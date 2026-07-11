@@ -11,5 +11,6 @@ export type AutomationRunTrigger = (typeof AutomationRunTrigger)[keyof typeof Au
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const AutomationRunTrigger = {
   scheduled: 'scheduled',
+  event: 'event',
   manual: 'manual',
 } as const

@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ProfileSignalAuditItemCreatedAt = string | null
+export type AutomationTriggerExpressionRoot = { [key: string]: unknown }

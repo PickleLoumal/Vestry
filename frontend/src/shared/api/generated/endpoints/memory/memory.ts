@@ -27,14 +27,12 @@ import type {
   CuratedMemoryListResponse,
   DeleteCuratedMemoryMemoryCuratedMemoryIdDelete200,
   DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams,
-  DreamProfilePatchRequest,
   DreamProfileResponse,
+  DreamProfileWriteRequest,
   EditCuratedRequest,
   EditCuratedResponse,
   HTTPValidationError,
   ListCuratedMemoryMemoryCuratedGetParams,
-  ListProfileSignalsMemoryProfileSignalsGetParams,
-  ProfileSignalsAuditResponse,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -518,7 +516,7 @@ export const getPatchDreamProfileMemoryDreamProfilePatchUrl = () => {
 }
 
 export const patchDreamProfileMemoryDreamProfilePatch = async (
-  dreamProfilePatchRequest: DreamProfilePatchRequest,
+  dreamProfileWriteRequest: DreamProfileWriteRequest,
   options?: RequestInit
 ): Promise<patchDreamProfileMemoryDreamProfilePatchResponse> => {
   return customFetch<patchDreamProfileMemoryDreamProfilePatchResponse>(
@@ -527,7 +525,7 @@ export const patchDreamProfileMemoryDreamProfilePatch = async (
       ...options,
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(dreamProfilePatchRequest),
+      body: JSON.stringify(dreamProfileWriteRequest),
     }
   )
 }
@@ -539,13 +537,13 @@ export const getPatchDreamProfileMemoryDreamProfilePatchMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>,
     TError,
-    { data: DreamProfilePatchRequest },
+    { data: DreamProfileWriteRequest },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>,
   TError,
-  { data: DreamProfilePatchRequest },
+  { data: DreamProfileWriteRequest },
   TContext
 > => {
   const mutationKey = ['patchDreamProfileMemoryDreamProfilePatch']
@@ -557,7 +555,7 @@ export const getPatchDreamProfileMemoryDreamProfilePatchMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>,
-    { data: DreamProfilePatchRequest }
+    { data: DreamProfileWriteRequest }
   > = (props) => {
     const { data } = props ?? {}
 
@@ -570,7 +568,7 @@ export const getPatchDreamProfileMemoryDreamProfilePatchMutationOptions = <
 export type PatchDreamProfileMemoryDreamProfilePatchMutationResult = NonNullable<
   Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>
 >
-export type PatchDreamProfileMemoryDreamProfilePatchMutationBody = DreamProfilePatchRequest
+export type PatchDreamProfileMemoryDreamProfilePatchMutationBody = DreamProfileWriteRequest
 export type PatchDreamProfileMemoryDreamProfilePatchMutationError = HTTPValidationError
 
 /**
@@ -584,7 +582,7 @@ export const usePatchDreamProfileMemoryDreamProfilePatch = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>,
       TError,
-      { data: DreamProfilePatchRequest },
+      { data: DreamProfileWriteRequest },
       TContext
     >
   },
@@ -592,7 +590,7 @@ export const usePatchDreamProfileMemoryDreamProfilePatch = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof patchDreamProfileMemoryDreamProfilePatch>>,
   TError,
-  { data: DreamProfilePatchRequest },
+  { data: DreamProfileWriteRequest },
   TContext
 > => {
   const mutationOptions = getPatchDreamProfileMemoryDreamProfilePatchMutationOptions(options)
@@ -837,197 +835,4 @@ export const useDeleteCuratedMemoryMemoryCuratedMemoryIdDelete = <
   const mutationOptions = getDeleteCuratedMemoryMemoryCuratedMemoryIdDeleteMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
-}
-/**
- * @summary List Profile Signals
- */
-export type listProfileSignalsMemoryProfileSignalsGetResponse200 = {
-  data: ProfileSignalsAuditResponse
-  status: 200
-}
-
-export type listProfileSignalsMemoryProfileSignalsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listProfileSignalsMemoryProfileSignalsGetResponseSuccess =
-  listProfileSignalsMemoryProfileSignalsGetResponse200 & {
-    headers: Headers
-  }
-export type listProfileSignalsMemoryProfileSignalsGetResponseError =
-  listProfileSignalsMemoryProfileSignalsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listProfileSignalsMemoryProfileSignalsGetResponse =
-  | listProfileSignalsMemoryProfileSignalsGetResponseSuccess
-  | listProfileSignalsMemoryProfileSignalsGetResponseError
-
-export const getListProfileSignalsMemoryProfileSignalsGetUrl = (
-  params?: ListProfileSignalsMemoryProfileSignalsGetParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/memory/profile-signals?${stringifiedParams}`
-    : `/memory/profile-signals`
-}
-
-export const listProfileSignalsMemoryProfileSignalsGet = async (
-  params?: ListProfileSignalsMemoryProfileSignalsGetParams,
-  options?: RequestInit
-): Promise<listProfileSignalsMemoryProfileSignalsGetResponse> => {
-  return customFetch<listProfileSignalsMemoryProfileSignalsGetResponse>(
-    getListProfileSignalsMemoryProfileSignalsGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getListProfileSignalsMemoryProfileSignalsGetQueryKey = (
-  params?: ListProfileSignalsMemoryProfileSignalsGetParams
-) => {
-  return [`/memory/profile-signals`, ...(params ? [params] : [])] as const
-}
-
-export const getListProfileSignalsMemoryProfileSignalsGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-  TError = HTTPValidationError,
->(
-  params?: ListProfileSignalsMemoryProfileSignalsGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-        TError,
-        TData
-      >
-    >
-  }
-) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey =
-    queryOptions?.queryKey ?? getListProfileSignalsMemoryProfileSignalsGetQueryKey(params)
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>
-  > = ({ signal }) => listProfileSignalsMemoryProfileSignalsGet(params, signal)
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData> }
-}
-
-export type ListProfileSignalsMemoryProfileSignalsGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>
->
-export type ListProfileSignalsMemoryProfileSignalsGetQueryError = HTTPValidationError
-
-export function useListProfileSignalsMemoryProfileSignalsGet<
-  TData = Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-  TError = HTTPValidationError,
->(
-  params: undefined | ListProfileSignalsMemoryProfileSignalsGetParams,
-  options: {
-    query: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-          TError,
-          Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useListProfileSignalsMemoryProfileSignalsGet<
-  TData = Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-  TError = HTTPValidationError,
->(
-  params?: ListProfileSignalsMemoryProfileSignalsGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-          TError,
-          Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useListProfileSignalsMemoryProfileSignalsGet<
-  TData = Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-  TError = HTTPValidationError,
->(
-  params?: ListProfileSignalsMemoryProfileSignalsGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-/**
- * @summary List Profile Signals
- */
-
-export function useListProfileSignalsMemoryProfileSignalsGet<
-  TData = Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-  TError = HTTPValidationError,
->(
-  params?: ListProfileSignalsMemoryProfileSignalsGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listProfileSignalsMemoryProfileSignalsGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getListProfileSignalsMemoryProfileSignalsGetQueryOptions(params, options)
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData>
-  }
-
-  query.queryKey = queryOptions.queryKey
-
-  return query
 }

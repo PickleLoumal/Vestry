@@ -19,7 +19,6 @@ export interface AuthMeResponse {
   via?: AuthMeResponseVia
   expires_in_seconds?: AuthMeResponseExpiresInSeconds
   curated_enabled: boolean
-  dream_enabled: boolean
   /** Canonical user_id this single-tenant deployment owns. MemoryManagerPage pre-selects this in the user combobox so operators don't have to guess the magic string. */
   default_user_id?: string
 }

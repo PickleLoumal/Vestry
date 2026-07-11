@@ -231,8 +231,6 @@ export const getDreamProfileMemoryDreamProfileGetHeader = zod.object({
 })
 
 export const getDreamProfileMemoryDreamProfileGetResponseExistsDefault = false
-export const getDreamProfileMemoryDreamProfileGetResponseSectionsItemContentDefault = ''
-export const getDreamProfileMemoryDreamProfileGetResponseSectionsItemOrderDefault = 0
 
 export const getDreamProfileMemoryDreamProfileGetResponse = zod
   .object({
@@ -241,19 +239,7 @@ export const getDreamProfileMemoryDreamProfileGetResponse = zod
     title: zod.string(),
     current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
     exists: zod.boolean().optional(),
-    sections: zod
-      .array(
-        zod
-          .object({
-            key: zod.string(),
-            title: zod.string(),
-            content: zod.string().optional(),
-            order: zod.number().optional(),
-          })
-          .describe('One section in the independent Dream financial profile block.')
-      )
-      .optional(),
-    rendered_markdown: zod.string(),
+    content_markdown: zod.string(),
     source: zod.union([zod.string(), zod.null()]).optional(),
     created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
     updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
@@ -271,28 +257,19 @@ export const patchDreamProfileMemoryDreamProfilePatchHeader = zod.object({
 
 export const patchDreamProfileMemoryDreamProfilePatchBodyTitleMax = 200
 
+export const patchDreamProfileMemoryDreamProfilePatchBodyContentMarkdownMax = 100000
+
 export const patchDreamProfileMemoryDreamProfilePatchBody = zod
   .object({
     base_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
     title: zod.string().min(1).max(patchDreamProfileMemoryDreamProfilePatchBodyTitleMax),
-    patches: zod
-      .array(
-        zod
-          .object({
-            key: zod.string(),
-            action: zod.string().describe('One of replace|clear|keep.'),
-            content: zod.union([zod.string(), zod.null()]).optional(),
-            reason: zod.union([zod.string(), zod.null()]).optional(),
-          })
-          .describe('Section-level patch for a Dream financial profile block.')
-      )
-      .optional(),
+    content_markdown: zod
+      .string()
+      .max(patchDreamProfileMemoryDreamProfilePatchBodyContentMarkdownMax),
   })
-  .describe('Current-user Dream profile update request.')
+  .describe('Replace the current-user Dream profile Markdown document.')
 
 export const patchDreamProfileMemoryDreamProfilePatchResponseExistsDefault = false
-export const patchDreamProfileMemoryDreamProfilePatchResponseSectionsItemContentDefault = ''
-export const patchDreamProfileMemoryDreamProfilePatchResponseSectionsItemOrderDefault = 0
 
 export const patchDreamProfileMemoryDreamProfilePatchResponse = zod
   .object({
@@ -301,19 +278,7 @@ export const patchDreamProfileMemoryDreamProfilePatchResponse = zod
     title: zod.string(),
     current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
     exists: zod.boolean().optional(),
-    sections: zod
-      .array(
-        zod
-          .object({
-            key: zod.string(),
-            title: zod.string(),
-            content: zod.string().optional(),
-            order: zod.number().optional(),
-          })
-          .describe('One section in the independent Dream financial profile block.')
-      )
-      .optional(),
-    rendered_markdown: zod.string(),
+    content_markdown: zod.string(),
     source: zod.union([zod.string(), zod.null()]).optional(),
     created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
     updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
@@ -405,64 +370,6 @@ export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse = zod.record
 )
 
 /**
- * @summary List Profile Signals
- */
-export const listProfileSignalsMemoryProfileSignalsGetQueryLimitDefault = 200
-export const listProfileSignalsMemoryProfileSignalsGetQueryLimitMax = 1000
-
-export const listProfileSignalsMemoryProfileSignalsGetQueryParams = zod.object({
-  limit: zod
-    .number()
-    .min(1)
-    .max(listProfileSignalsMemoryProfileSignalsGetQueryLimitMax)
-    .default(listProfileSignalsMemoryProfileSignalsGetQueryLimitDefault),
-})
-
-export const listProfileSignalsMemoryProfileSignalsGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const listProfileSignalsMemoryProfileSignalsGetResponse = zod
-  .object({
-    user_id: zod.string(),
-    signals: zod.array(
-      zod
-        .object({
-          id: zod.union([zod.string().uuid(), zod.null()]).optional(),
-          user_id: zod.string(),
-          signal_key: zod.string(),
-          signal_type: zod.string(),
-          source_kind: zod.string(),
-          source_id: zod.string(),
-          observed_at: zod.string().datetime({}),
-          label: zod.string(),
-          metadata: zod.record(zod.string(), zod.unknown()).optional(),
-          confidence: zod.number(),
-          consolidated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-          created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-        })
-        .describe('Auditable signal row that can feed Dream user_profile synthesis.')
-    ),
-    candidates: zod.array(
-      zod
-        .object({
-          signal_key: zod.string(),
-          signal_type: zod.string(),
-          label: zod.string(),
-          wording: zod.string(),
-          evidence_ids: zod.array(zod.string()),
-          evidence_count: zod.number(),
-          source_scope: zod.string(),
-          confidence: zod.number(),
-          metadata: zod.record(zod.string(), zod.unknown()).optional(),
-        })
-        .describe('Thresholded evidence bundle Dream may fold into its financial profile.')
-    ),
-  })
-  .describe('Response for ``GET /admin/memory/profile-signals``.')
-
-/**
  * Exchange the admin bearer token for a signed session cookie.
 
 Rate-limited per IP to ``5 attempts / minute`` so a leaked log file
@@ -489,7 +396,6 @@ export const adminLoginAdminAuthLoginPostResponse = zod
     via: zod.union([zod.string(), zod.null()]).optional(),
     expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
     curated_enabled: zod.boolean(),
-    dream_enabled: zod.boolean(),
     default_user_id: zod
       .string()
       .default(adminLoginAdminAuthLoginPostResponseDefaultUserIdDefault)
@@ -517,7 +423,6 @@ export const adminMeAdminAuthMeGetResponse = zod
     via: zod.union([zod.string(), zod.null()]).optional(),
     expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
     curated_enabled: zod.boolean(),
-    dream_enabled: zod.boolean(),
     default_user_id: zod
       .string()
       .default(adminMeAdminAuthMeGetResponseDefaultUserIdDefault)
@@ -770,65 +675,6 @@ export const adminCreateCuratedMemoryAdminMemoryCuratedPostResponse = zod
   .describe('Response for ``POST /admin/memory/curated``.')
 
 /**
- * Return pending profile evidence and thresholded Dream candidates.
- * @summary Admin List Profile Signals
- */
-export const adminListProfileSignalsAdminMemoryProfileSignalsGetQueryLimitDefault = 200
-export const adminListProfileSignalsAdminMemoryProfileSignalsGetQueryLimitMax = 1000
-
-export const adminListProfileSignalsAdminMemoryProfileSignalsGetQueryParams = zod.object({
-  user_id: zod.union([zod.string(), zod.null()]).optional(),
-  limit: zod
-    .number()
-    .min(1)
-    .max(adminListProfileSignalsAdminMemoryProfileSignalsGetQueryLimitMax)
-    .default(adminListProfileSignalsAdminMemoryProfileSignalsGetQueryLimitDefault),
-})
-
-export const adminListProfileSignalsAdminMemoryProfileSignalsGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const adminListProfileSignalsAdminMemoryProfileSignalsGetResponse = zod
-  .object({
-    user_id: zod.string(),
-    signals: zod.array(
-      zod
-        .object({
-          id: zod.union([zod.string().uuid(), zod.null()]).optional(),
-          user_id: zod.string(),
-          signal_key: zod.string(),
-          signal_type: zod.string(),
-          source_kind: zod.string(),
-          source_id: zod.string(),
-          observed_at: zod.string().datetime({}),
-          label: zod.string(),
-          metadata: zod.record(zod.string(), zod.unknown()).optional(),
-          confidence: zod.number(),
-          consolidated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-          created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-        })
-        .describe('Auditable signal row that can feed Dream user_profile synthesis.')
-    ),
-    candidates: zod.array(
-      zod
-        .object({
-          signal_key: zod.string(),
-          signal_type: zod.string(),
-          label: zod.string(),
-          wording: zod.string(),
-          evidence_ids: zod.array(zod.string()),
-          evidence_count: zod.number(),
-          source_scope: zod.string(),
-          confidence: zod.number(),
-          metadata: zod.record(zod.string(), zod.unknown()).optional(),
-        })
-        .describe('Thresholded evidence bundle Dream may fold into its financial profile.')
-    ),
-  })
-  .describe('Response for ``GET /admin/memory/profile-signals``.')
-
-/**
  * Edit a curated memory by *superseding* it.
 
 Inserts a new row and points ``old.superseded_by`` at it — never an
@@ -900,7 +746,7 @@ export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse = zod
 
 /**
  * Hard-delete a curated memory. Refuses ``user_profile`` rows
-unless ``force=true`` — same guardrail as the dream runner and the
+unless ``force=true`` — the same protected-profile guardrail used by the
 ``/forget`` slash command.
  * @summary Admin Delete Curated Memory
  */
@@ -928,10 +774,8 @@ export const adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse = 
 /**
  * List every user_id that has at least one active curated memory.
 
-Joined with ``rag_memory_consolidation_log.last_consolidated_at`` so
-the UI can hint when a user is overdue for a dream run. Implemented
-inline against ``memory._connection()`` to avoid spinning up a new
-service surface for a single query.
+Implemented inline against ``memory._connection()`` to avoid spinning up
+a new service surface for a single query.
  * @summary Admin List Curated Users
  */
 export const adminListCuratedUsersAdminMemoryUsersGetHeader = zod.object({
@@ -945,7 +789,6 @@ export const adminListCuratedUsersAdminMemoryUsersGetResponse = zod
         .object({
           user_id: zod.string(),
           count: zod.number(),
-          last_consolidated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
         })
         .describe('Per-user roll-up surfaced in the user combobox.')
     ),
@@ -8512,6 +8355,64 @@ export const putSkillsPreferencesAgentsSkillsPreferencesPutResponse = zod.object
 })
 
 /**
+ * @summary Compile Automation Trigger
+ */
+export const compileAutomationTriggerAutomationsTriggersCompilePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const compileAutomationTriggerAutomationsTriggersCompilePostBodyDescriptionMaxOne = 2000
+
+export const compileAutomationTriggerAutomationsTriggersCompilePostBodyTriggersVersionDefault = 1
+export const compileAutomationTriggerAutomationsTriggersCompilePostBodyTimezoneDefault = 'UTC'
+export const compileAutomationTriggerAutomationsTriggersCompilePostBodyTimezoneMax = 128
+
+export const compileAutomationTriggerAutomationsTriggersCompilePostBody = zod.object({
+  description: zod
+    .union([
+      zod
+        .string()
+        .min(1)
+        .max(compileAutomationTriggerAutomationsTriggersCompilePostBodyDescriptionMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  triggers: zod
+    .union([
+      zod.object({
+        version: zod
+          .number()
+          .default(
+            compileAutomationTriggerAutomationsTriggersCompilePostBodyTriggersVersionDefault
+          ),
+        root: zod.record(zod.string(), zod.unknown()),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  timezone: zod
+    .string()
+    .min(1)
+    .max(compileAutomationTriggerAutomationsTriggersCompilePostBodyTimezoneMax)
+    .default(compileAutomationTriggerAutomationsTriggersCompilePostBodyTimezoneDefault),
+})
+
+export const compileAutomationTriggerAutomationsTriggersCompilePostResponseTriggersVersionDefault = 1
+
+export const compileAutomationTriggerAutomationsTriggersCompilePostResponse = zod.object({
+  triggers: zod.object({
+    version: zod
+      .number()
+      .default(
+        compileAutomationTriggerAutomationsTriggersCompilePostResponseTriggersVersionDefault
+      ),
+    root: zod.record(zod.string(), zod.unknown()),
+  }),
+  preview: zod.string(),
+})
+
+/**
  * @summary Create Automation
  */
 export const createAutomationAutomationsPostHeader = zod.object({
@@ -8523,15 +8424,10 @@ export const createAutomationAutomationsPostBodyNameMax = 255
 
 export const createAutomationAutomationsPostBodyInstructionMax = 50000
 
-export const createAutomationAutomationsPostBodyScheduleKindDefault = 'once'
-export const createAutomationAutomationsPostBodyScheduleKindDefaultOne = 'cron'
-export const createAutomationAutomationsPostBodyScheduleExpressionMax = 128
-
+export const createAutomationAutomationsPostBodyTriggersVersionDefault = 1
 export const createAutomationAutomationsPostBodyExecutionConfigProviderMaxOne = 64
 
 export const createAutomationAutomationsPostBodyExecutionConfigModelMaxOne = 255
-
-export const createAutomationAutomationsPostBodyExecutionConfigTemplateIdMaxOne = 128
 
 export const createAutomationAutomationsPostBodyExecutionConfigWebSearchDefault = false
 export const createAutomationAutomationsPostBodyGrantsItemToolNameMax = 255
@@ -8541,18 +8437,10 @@ export const createAutomationAutomationsPostBodyGrantsItemActionsMax = 1
 export const createAutomationAutomationsPostBody = zod.object({
   name: zod.string().min(1).max(createAutomationAutomationsPostBodyNameMax),
   instruction: zod.string().min(1).max(createAutomationAutomationsPostBodyInstructionMax),
-  schedule: zod.union([
-    zod.object({
-      kind: zod.literal('once').default(createAutomationAutomationsPostBodyScheduleKindDefault),
-      run_at: zod.string().datetime({}),
-      timezone: zod.string(),
-    }),
-    zod.object({
-      kind: zod.literal('cron').default(createAutomationAutomationsPostBodyScheduleKindDefaultOne),
-      expression: zod.string().min(1).max(createAutomationAutomationsPostBodyScheduleExpressionMax),
-      timezone: zod.string(),
-    }),
-  ]),
+  triggers: zod.object({
+    version: zod.number().default(createAutomationAutomationsPostBodyTriggersVersionDefault),
+    root: zod.record(zod.string(), zod.unknown()),
+  }),
   execution_config: zod
     .object({
       provider: zod
@@ -8564,12 +8452,6 @@ export const createAutomationAutomationsPostBody = zod.object({
       model: zod
         .union([
           zod.string().max(createAutomationAutomationsPostBodyExecutionConfigModelMaxOne),
-          zod.null(),
-        ])
-        .optional(),
-      template_id: zod
-        .union([
-          zod.string().max(createAutomationAutomationsPostBodyExecutionConfigTemplateIdMaxOne),
           zod.null(),
         ])
         .optional(),
@@ -8605,15 +8487,10 @@ export const listAutomationsAutomationsGetHeader = zod.object({
   'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listAutomationsAutomationsGetResponseAutomationsItemScheduleKindDefault = 'once'
-export const listAutomationsAutomationsGetResponseAutomationsItemScheduleKindDefaultOne = 'cron'
-export const listAutomationsAutomationsGetResponseAutomationsItemScheduleExpressionMax = 128
-
+export const listAutomationsAutomationsGetResponseAutomationsItemTriggersVersionDefault = 1
 export const listAutomationsAutomationsGetResponseAutomationsItemExecutionConfigProviderMaxOne = 64
 
 export const listAutomationsAutomationsGetResponseAutomationsItemExecutionConfigModelMaxOne = 255
-
-export const listAutomationsAutomationsGetResponseAutomationsItemExecutionConfigTemplateIdMaxOne = 128
 
 export const listAutomationsAutomationsGetResponseAutomationsItemExecutionConfigWebSearchDefault = false
 export const listAutomationsAutomationsGetResponseAutomationsItemGrantsItemToolNameMax = 255
@@ -8628,25 +8505,12 @@ export const listAutomationsAutomationsGetResponse = zod.object({
       name: zod.string(),
       instruction: zod.string(),
       status: zod.enum(['active', 'paused', 'completed']),
-      schedule: zod.union([
-        zod.object({
-          kind: zod
-            .literal('once')
-            .default(listAutomationsAutomationsGetResponseAutomationsItemScheduleKindDefault),
-          run_at: zod.string().datetime({}),
-          timezone: zod.string(),
-        }),
-        zod.object({
-          kind: zod
-            .literal('cron')
-            .default(listAutomationsAutomationsGetResponseAutomationsItemScheduleKindDefaultOne),
-          expression: zod
-            .string()
-            .min(1)
-            .max(listAutomationsAutomationsGetResponseAutomationsItemScheduleExpressionMax),
-          timezone: zod.string(),
-        }),
-      ]),
+      triggers: zod.object({
+        version: zod
+          .number()
+          .default(listAutomationsAutomationsGetResponseAutomationsItemTriggersVersionDefault),
+        root: zod.record(zod.string(), zod.unknown()),
+      }),
       execution_config: zod.object({
         provider: zod
           .union([
@@ -8663,16 +8527,6 @@ export const listAutomationsAutomationsGetResponse = zod.object({
             zod
               .string()
               .max(listAutomationsAutomationsGetResponseAutomationsItemExecutionConfigModelMaxOne),
-            zod.null(),
-          ])
-          .optional(),
-        template_id: zod
-          .union([
-            zod
-              .string()
-              .max(
-                listAutomationsAutomationsGetResponseAutomationsItemExecutionConfigTemplateIdMaxOne
-              ),
             zod.null(),
           ])
           .optional(),
@@ -8786,15 +8640,10 @@ export const getAutomationAutomationsAutomationIdGetHeader = zod.object({
   'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const getAutomationAutomationsAutomationIdGetResponseScheduleKindDefault = 'once'
-export const getAutomationAutomationsAutomationIdGetResponseScheduleKindDefaultOne = 'cron'
-export const getAutomationAutomationsAutomationIdGetResponseScheduleExpressionMax = 128
-
+export const getAutomationAutomationsAutomationIdGetResponseTriggersVersionDefault = 1
 export const getAutomationAutomationsAutomationIdGetResponseExecutionConfigProviderMaxOne = 64
 
 export const getAutomationAutomationsAutomationIdGetResponseExecutionConfigModelMaxOne = 255
-
-export const getAutomationAutomationsAutomationIdGetResponseExecutionConfigTemplateIdMaxOne = 128
 
 export const getAutomationAutomationsAutomationIdGetResponseExecutionConfigWebSearchDefault = false
 export const getAutomationAutomationsAutomationIdGetResponseGrantsItemToolNameMax = 255
@@ -8807,25 +8656,12 @@ export const getAutomationAutomationsAutomationIdGetResponse = zod.object({
   name: zod.string(),
   instruction: zod.string(),
   status: zod.enum(['active', 'paused', 'completed']),
-  schedule: zod.union([
-    zod.object({
-      kind: zod
-        .literal('once')
-        .default(getAutomationAutomationsAutomationIdGetResponseScheduleKindDefault),
-      run_at: zod.string().datetime({}),
-      timezone: zod.string(),
-    }),
-    zod.object({
-      kind: zod
-        .literal('cron')
-        .default(getAutomationAutomationsAutomationIdGetResponseScheduleKindDefaultOne),
-      expression: zod
-        .string()
-        .min(1)
-        .max(getAutomationAutomationsAutomationIdGetResponseScheduleExpressionMax),
-      timezone: zod.string(),
-    }),
-  ]),
+  triggers: zod.object({
+    version: zod
+      .number()
+      .default(getAutomationAutomationsAutomationIdGetResponseTriggersVersionDefault),
+    root: zod.record(zod.string(), zod.unknown()),
+  }),
   execution_config: zod.object({
     provider: zod
       .union([
@@ -8838,14 +8674,6 @@ export const getAutomationAutomationsAutomationIdGetResponse = zod.object({
     model: zod
       .union([
         zod.string().max(getAutomationAutomationsAutomationIdGetResponseExecutionConfigModelMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    template_id: zod
-      .union([
-        zod
-          .string()
-          .max(getAutomationAutomationsAutomationIdGetResponseExecutionConfigTemplateIdMaxOne),
         zod.null(),
       ])
       .optional(),
@@ -8892,15 +8720,10 @@ export const updateAutomationAutomationsAutomationIdPatchBodyNameMaxOne = 255
 
 export const updateAutomationAutomationsAutomationIdPatchBodyInstructionMaxOne = 50000
 
-export const updateAutomationAutomationsAutomationIdPatchBodyScheduleKindDefault = 'once'
-export const updateAutomationAutomationsAutomationIdPatchBodyScheduleKindDefaultOne = 'cron'
-export const updateAutomationAutomationsAutomationIdPatchBodyScheduleExpressionMax = 128
-
+export const updateAutomationAutomationsAutomationIdPatchBodyTriggersVersionDefault = 1
 export const updateAutomationAutomationsAutomationIdPatchBodyExecutionConfigProviderMaxOne = 64
 
 export const updateAutomationAutomationsAutomationIdPatchBodyExecutionConfigModelMaxOne = 255
-
-export const updateAutomationAutomationsAutomationIdPatchBodyExecutionConfigTemplateIdMaxOne = 128
 
 export const updateAutomationAutomationsAutomationIdPatchBodyExecutionConfigWebSearchDefault = false
 export const updateAutomationAutomationsAutomationIdPatchBodyGrantsItemToolNameMax = 255
@@ -8920,27 +8743,14 @@ export const updateAutomationAutomationsAutomationIdPatchBody = zod.object({
       zod.null(),
     ])
     .optional(),
-  schedule: zod
+  triggers: zod
     .union([
-      zod.union([
-        zod.object({
-          kind: zod
-            .literal('once')
-            .default(updateAutomationAutomationsAutomationIdPatchBodyScheduleKindDefault),
-          run_at: zod.string().datetime({}),
-          timezone: zod.string(),
-        }),
-        zod.object({
-          kind: zod
-            .literal('cron')
-            .default(updateAutomationAutomationsAutomationIdPatchBodyScheduleKindDefaultOne),
-          expression: zod
-            .string()
-            .min(1)
-            .max(updateAutomationAutomationsAutomationIdPatchBodyScheduleExpressionMax),
-          timezone: zod.string(),
-        }),
-      ]),
+      zod.object({
+        version: zod
+          .number()
+          .default(updateAutomationAutomationsAutomationIdPatchBodyTriggersVersionDefault),
+        root: zod.record(zod.string(), zod.unknown()),
+      }),
       zod.null(),
     ])
     .optional(),
@@ -8960,14 +8770,6 @@ export const updateAutomationAutomationsAutomationIdPatchBody = zod.object({
             zod
               .string()
               .max(updateAutomationAutomationsAutomationIdPatchBodyExecutionConfigModelMaxOne),
-            zod.null(),
-          ])
-          .optional(),
-        template_id: zod
-          .union([
-            zod
-              .string()
-              .max(updateAutomationAutomationsAutomationIdPatchBodyExecutionConfigTemplateIdMaxOne),
             zod.null(),
           ])
           .optional(),
@@ -9000,15 +8802,10 @@ export const updateAutomationAutomationsAutomationIdPatchBody = zod.object({
     .optional(),
 })
 
-export const updateAutomationAutomationsAutomationIdPatchResponseScheduleKindDefault = 'once'
-export const updateAutomationAutomationsAutomationIdPatchResponseScheduleKindDefaultOne = 'cron'
-export const updateAutomationAutomationsAutomationIdPatchResponseScheduleExpressionMax = 128
-
+export const updateAutomationAutomationsAutomationIdPatchResponseTriggersVersionDefault = 1
 export const updateAutomationAutomationsAutomationIdPatchResponseExecutionConfigProviderMaxOne = 64
 
 export const updateAutomationAutomationsAutomationIdPatchResponseExecutionConfigModelMaxOne = 255
-
-export const updateAutomationAutomationsAutomationIdPatchResponseExecutionConfigTemplateIdMaxOne = 128
 
 export const updateAutomationAutomationsAutomationIdPatchResponseExecutionConfigWebSearchDefault = false
 export const updateAutomationAutomationsAutomationIdPatchResponseGrantsItemToolNameMax = 255
@@ -9021,25 +8818,12 @@ export const updateAutomationAutomationsAutomationIdPatchResponse = zod.object({
   name: zod.string(),
   instruction: zod.string(),
   status: zod.enum(['active', 'paused', 'completed']),
-  schedule: zod.union([
-    zod.object({
-      kind: zod
-        .literal('once')
-        .default(updateAutomationAutomationsAutomationIdPatchResponseScheduleKindDefault),
-      run_at: zod.string().datetime({}),
-      timezone: zod.string(),
-    }),
-    zod.object({
-      kind: zod
-        .literal('cron')
-        .default(updateAutomationAutomationsAutomationIdPatchResponseScheduleKindDefaultOne),
-      expression: zod
-        .string()
-        .min(1)
-        .max(updateAutomationAutomationsAutomationIdPatchResponseScheduleExpressionMax),
-      timezone: zod.string(),
-    }),
-  ]),
+  triggers: zod.object({
+    version: zod
+      .number()
+      .default(updateAutomationAutomationsAutomationIdPatchResponseTriggersVersionDefault),
+    root: zod.record(zod.string(), zod.unknown()),
+  }),
   execution_config: zod.object({
     provider: zod
       .union([
@@ -9054,14 +8838,6 @@ export const updateAutomationAutomationsAutomationIdPatchResponse = zod.object({
         zod
           .string()
           .max(updateAutomationAutomationsAutomationIdPatchResponseExecutionConfigModelMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    template_id: zod
-      .union([
-        zod
-          .string()
-          .max(updateAutomationAutomationsAutomationIdPatchResponseExecutionConfigTemplateIdMaxOne),
         zod.null(),
       ])
       .optional(),
@@ -9162,15 +8938,10 @@ export const pauseAutomationAutomationsAutomationIdPausePostHeader = zod.object(
   'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const pauseAutomationAutomationsAutomationIdPausePostResponseScheduleKindDefault = 'once'
-export const pauseAutomationAutomationsAutomationIdPausePostResponseScheduleKindDefaultOne = 'cron'
-export const pauseAutomationAutomationsAutomationIdPausePostResponseScheduleExpressionMax = 128
-
+export const pauseAutomationAutomationsAutomationIdPausePostResponseTriggersVersionDefault = 1
 export const pauseAutomationAutomationsAutomationIdPausePostResponseExecutionConfigProviderMaxOne = 64
 
 export const pauseAutomationAutomationsAutomationIdPausePostResponseExecutionConfigModelMaxOne = 255
-
-export const pauseAutomationAutomationsAutomationIdPausePostResponseExecutionConfigTemplateIdMaxOne = 128
 
 export const pauseAutomationAutomationsAutomationIdPausePostResponseExecutionConfigWebSearchDefault = false
 export const pauseAutomationAutomationsAutomationIdPausePostResponseGrantsItemToolNameMax = 255
@@ -9183,25 +8954,12 @@ export const pauseAutomationAutomationsAutomationIdPausePostResponse = zod.objec
   name: zod.string(),
   instruction: zod.string(),
   status: zod.enum(['active', 'paused', 'completed']),
-  schedule: zod.union([
-    zod.object({
-      kind: zod
-        .literal('once')
-        .default(pauseAutomationAutomationsAutomationIdPausePostResponseScheduleKindDefault),
-      run_at: zod.string().datetime({}),
-      timezone: zod.string(),
-    }),
-    zod.object({
-      kind: zod
-        .literal('cron')
-        .default(pauseAutomationAutomationsAutomationIdPausePostResponseScheduleKindDefaultOne),
-      expression: zod
-        .string()
-        .min(1)
-        .max(pauseAutomationAutomationsAutomationIdPausePostResponseScheduleExpressionMax),
-      timezone: zod.string(),
-    }),
-  ]),
+  triggers: zod.object({
+    version: zod
+      .number()
+      .default(pauseAutomationAutomationsAutomationIdPausePostResponseTriggersVersionDefault),
+    root: zod.record(zod.string(), zod.unknown()),
+  }),
   execution_config: zod.object({
     provider: zod
       .union([
@@ -9218,16 +8976,6 @@ export const pauseAutomationAutomationsAutomationIdPausePostResponse = zod.objec
         zod
           .string()
           .max(pauseAutomationAutomationsAutomationIdPausePostResponseExecutionConfigModelMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    template_id: zod
-      .union([
-        zod
-          .string()
-          .max(
-            pauseAutomationAutomationsAutomationIdPausePostResponseExecutionConfigTemplateIdMaxOne
-          ),
         zod.null(),
       ])
       .optional(),
@@ -9270,16 +9018,10 @@ export const resumeAutomationAutomationsAutomationIdResumePostHeader = zod.objec
   'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const resumeAutomationAutomationsAutomationIdResumePostResponseScheduleKindDefault = 'once'
-export const resumeAutomationAutomationsAutomationIdResumePostResponseScheduleKindDefaultOne =
-  'cron'
-export const resumeAutomationAutomationsAutomationIdResumePostResponseScheduleExpressionMax = 128
-
+export const resumeAutomationAutomationsAutomationIdResumePostResponseTriggersVersionDefault = 1
 export const resumeAutomationAutomationsAutomationIdResumePostResponseExecutionConfigProviderMaxOne = 64
 
 export const resumeAutomationAutomationsAutomationIdResumePostResponseExecutionConfigModelMaxOne = 255
-
-export const resumeAutomationAutomationsAutomationIdResumePostResponseExecutionConfigTemplateIdMaxOne = 128
 
 export const resumeAutomationAutomationsAutomationIdResumePostResponseExecutionConfigWebSearchDefault = false
 export const resumeAutomationAutomationsAutomationIdResumePostResponseGrantsItemToolNameMax = 255
@@ -9292,25 +9034,12 @@ export const resumeAutomationAutomationsAutomationIdResumePostResponse = zod.obj
   name: zod.string(),
   instruction: zod.string(),
   status: zod.enum(['active', 'paused', 'completed']),
-  schedule: zod.union([
-    zod.object({
-      kind: zod
-        .literal('once')
-        .default(resumeAutomationAutomationsAutomationIdResumePostResponseScheduleKindDefault),
-      run_at: zod.string().datetime({}),
-      timezone: zod.string(),
-    }),
-    zod.object({
-      kind: zod
-        .literal('cron')
-        .default(resumeAutomationAutomationsAutomationIdResumePostResponseScheduleKindDefaultOne),
-      expression: zod
-        .string()
-        .min(1)
-        .max(resumeAutomationAutomationsAutomationIdResumePostResponseScheduleExpressionMax),
-      timezone: zod.string(),
-    }),
-  ]),
+  triggers: zod.object({
+    version: zod
+      .number()
+      .default(resumeAutomationAutomationsAutomationIdResumePostResponseTriggersVersionDefault),
+    root: zod.record(zod.string(), zod.unknown()),
+  }),
   execution_config: zod.object({
     provider: zod
       .union([
@@ -9327,16 +9056,6 @@ export const resumeAutomationAutomationsAutomationIdResumePostResponse = zod.obj
         zod
           .string()
           .max(resumeAutomationAutomationsAutomationIdResumePostResponseExecutionConfigModelMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    template_id: zod
-      .union([
-        zod
-          .string()
-          .max(
-            resumeAutomationAutomationsAutomationIdResumePostResponseExecutionConfigTemplateIdMaxOne
-          ),
         zod.null(),
       ])
       .optional(),
@@ -9385,13 +9104,15 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
       id: zod.string().uuid(),
       automation_id: zod.string().uuid(),
       user_id: zod.string(),
-      trigger: zod.enum(['scheduled', 'manual']),
+      trigger: zod.enum(['scheduled', 'event', 'manual']),
       status: zod.enum(['queued', 'running', 'needs_approval', 'succeeded', 'failed', 'cancelled']),
       scheduled_for: zod.union([zod.string().datetime({}), zod.null()]),
       attempt_count: zod.number(),
       coalesced_count: zod.number(),
       reviewed_at: zod.union([zod.string().datetime({}), zod.null()]),
       error: zod.union([zod.string(), zod.null()]),
+      trigger_facts_snapshot: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+      contributing_event_ids: zod.array(zod.string()).optional(),
       attempts: zod
         .array(
           zod.object({
@@ -9441,13 +9162,15 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
       id: zod.string().uuid(),
       automation_id: zod.string().uuid(),
       user_id: zod.string(),
-      trigger: zod.enum(['scheduled', 'manual']),
+      trigger: zod.enum(['scheduled', 'event', 'manual']),
       status: zod.enum(['queued', 'running', 'needs_approval', 'succeeded', 'failed', 'cancelled']),
       scheduled_for: zod.union([zod.string().datetime({}), zod.null()]),
       attempt_count: zod.number(),
       coalesced_count: zod.number(),
       reviewed_at: zod.union([zod.string().datetime({}), zod.null()]),
       error: zod.union([zod.string(), zod.null()]),
+      trigger_facts_snapshot: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+      contributing_event_ids: zod.array(zod.string()).optional(),
       attempts: zod
         .array(
           zod.object({
@@ -9491,13 +9214,15 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
   id: zod.string().uuid(),
   automation_id: zod.string().uuid(),
   user_id: zod.string(),
-  trigger: zod.enum(['scheduled', 'manual']),
+  trigger: zod.enum(['scheduled', 'event', 'manual']),
   status: zod.enum(['queued', 'running', 'needs_approval', 'succeeded', 'failed', 'cancelled']),
   scheduled_for: zod.union([zod.string().datetime({}), zod.null()]),
   attempt_count: zod.number(),
   coalesced_count: zod.number(),
   reviewed_at: zod.union([zod.string().datetime({}), zod.null()]),
   error: zod.union([zod.string(), zod.null()]),
+  trigger_facts_snapshot: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+  contributing_event_ids: zod.array(zod.string()).optional(),
   attempts: zod
     .array(
       zod.object({

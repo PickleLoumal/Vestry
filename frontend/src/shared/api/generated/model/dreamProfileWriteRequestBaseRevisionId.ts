@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AutomationExecutionConfigTemplateId = string | null
+export type DreamProfileWriteRequestBaseRevisionId = string | null

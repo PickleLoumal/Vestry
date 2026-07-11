@@ -5,11 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AutomationTriggerExpression } from './automationTriggerExpression'
 
-export type ListProfileSignalsMemoryProfileSignalsGetParams = {
-  /**
-   * @minimum 1
-   * @maximum 1000
-   */
-  limit?: number
-}
+export type TriggerCompileRequestTriggers = AutomationTriggerExpression | null

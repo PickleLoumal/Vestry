@@ -30,7 +30,6 @@ import type {
   AdminDiagMonthAdminDiagMonthGetParams,
   AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams,
   AdminListCuratedMemoryAdminMemoryCuratedGetParams,
-  AdminListProfileSignalsAdminMemoryProfileSignalsGetParams,
   AuthMeResponse,
   BodyAdminImportCookieAdminImportCookiePost,
   BodyAdminResetRunAdminResetRunPost,
@@ -45,7 +44,6 @@ import type {
   ImportCookieResponse,
   ListAccessRequestsAdminLandingAccessRequestsGetParams,
   LoginRequest,
-  ProfileSignalsAuditResponse,
   ReconcileOpeningResponse,
   ResetLedgerResponse,
   SupersedeChainResponse,
@@ -1241,204 +1239,6 @@ export const useAdminCreateCuratedMemoryAdminMemoryCuratedPost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Return pending profile evidence and thresholded Dream candidates.
- * @summary Admin List Profile Signals
- */
-export type adminListProfileSignalsAdminMemoryProfileSignalsGetResponse200 = {
-  data: ProfileSignalsAuditResponse
-  status: 200
-}
-
-export type adminListProfileSignalsAdminMemoryProfileSignalsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminListProfileSignalsAdminMemoryProfileSignalsGetResponseSuccess =
-  adminListProfileSignalsAdminMemoryProfileSignalsGetResponse200 & {
-    headers: Headers
-  }
-export type adminListProfileSignalsAdminMemoryProfileSignalsGetResponseError =
-  adminListProfileSignalsAdminMemoryProfileSignalsGetResponse422 & {
-    headers: Headers
-  }
-
-export type adminListProfileSignalsAdminMemoryProfileSignalsGetResponse =
-  | adminListProfileSignalsAdminMemoryProfileSignalsGetResponseSuccess
-  | adminListProfileSignalsAdminMemoryProfileSignalsGetResponseError
-
-export const getAdminListProfileSignalsAdminMemoryProfileSignalsGetUrl = (
-  params?: AdminListProfileSignalsAdminMemoryProfileSignalsGetParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/admin/memory/profile-signals?${stringifiedParams}`
-    : `/admin/memory/profile-signals`
-}
-
-export const adminListProfileSignalsAdminMemoryProfileSignalsGet = async (
-  params?: AdminListProfileSignalsAdminMemoryProfileSignalsGetParams,
-  options?: RequestInit
-): Promise<adminListProfileSignalsAdminMemoryProfileSignalsGetResponse> => {
-  return customFetch<adminListProfileSignalsAdminMemoryProfileSignalsGetResponse>(
-    getAdminListProfileSignalsAdminMemoryProfileSignalsGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getAdminListProfileSignalsAdminMemoryProfileSignalsGetQueryKey = (
-  params?: AdminListProfileSignalsAdminMemoryProfileSignalsGetParams
-) => {
-  return [`/admin/memory/profile-signals`, ...(params ? [params] : [])] as const
-}
-
-export const getAdminListProfileSignalsAdminMemoryProfileSignalsGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-  TError = HTTPValidationError,
->(
-  params?: AdminListProfileSignalsAdminMemoryProfileSignalsGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-        TError,
-        TData
-      >
-    >
-  }
-) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey =
-    queryOptions?.queryKey ?? getAdminListProfileSignalsAdminMemoryProfileSignalsGetQueryKey(params)
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>
-  > = ({ signal }) => adminListProfileSignalsAdminMemoryProfileSignalsGet(params, signal)
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData> }
-}
-
-export type AdminListProfileSignalsAdminMemoryProfileSignalsGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>
->
-export type AdminListProfileSignalsAdminMemoryProfileSignalsGetQueryError = HTTPValidationError
-
-export function useAdminListProfileSignalsAdminMemoryProfileSignalsGet<
-  TData = Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-  TError = HTTPValidationError,
->(
-  params: undefined | AdminListProfileSignalsAdminMemoryProfileSignalsGetParams,
-  options: {
-    query: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-          TError,
-          Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useAdminListProfileSignalsAdminMemoryProfileSignalsGet<
-  TData = Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-  TError = HTTPValidationError,
->(
-  params?: AdminListProfileSignalsAdminMemoryProfileSignalsGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-          TError,
-          Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useAdminListProfileSignalsAdminMemoryProfileSignalsGet<
-  TData = Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-  TError = HTTPValidationError,
->(
-  params?: AdminListProfileSignalsAdminMemoryProfileSignalsGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-/**
- * @summary Admin List Profile Signals
- */
-
-export function useAdminListProfileSignalsAdminMemoryProfileSignalsGet<
-  TData = Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-  TError = HTTPValidationError,
->(
-  params?: AdminListProfileSignalsAdminMemoryProfileSignalsGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof adminListProfileSignalsAdminMemoryProfileSignalsGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getAdminListProfileSignalsAdminMemoryProfileSignalsGetQueryOptions(
-    params,
-    options
-  )
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData>
-  }
-
-  query.queryKey = queryOptions.queryKey
-
-  return query
-}
-
-/**
  * Edit a curated memory by *superseding* it.
 
 Inserts a new row and points ``old.superseded_by`` at it — never an
@@ -1594,7 +1394,7 @@ export const useAdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch = <
 }
 /**
  * Hard-delete a curated memory. Refuses ``user_profile`` rows
-unless ``force=true`` — same guardrail as the dream runner and the
+unless ``force=true`` — the same protected-profile guardrail used by the
 ``/forget`` slash command.
  * @summary Admin Delete Curated Memory
  */
@@ -1726,10 +1526,8 @@ export const useAdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete = <
 /**
  * List every user_id that has at least one active curated memory.
 
-Joined with ``rag_memory_consolidation_log.last_consolidated_at`` so
-the UI can hint when a user is overdue for a dream run. Implemented
-inline against ``memory._connection()`` to avoid spinning up a new
-service surface for a single query.
+Implemented inline against ``memory._connection()`` to avoid spinning up
+a new service surface for a single query.
  * @summary Admin List Curated Users
  */
 export type adminListCuratedUsersAdminMemoryUsersGetResponse200 = {

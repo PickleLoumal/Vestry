@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ProfileClaimCandidateItemMetadata = { [key: string]: unknown }
+export type TriggerCompileRequestDescription = string | null

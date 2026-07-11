@@ -5,5 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AutomationTriggerExpression } from './automationTriggerExpression'
 
-export type CuratedUserSummaryLastConsolidatedAt = string | null
+export type AutomationUpdateRequestTriggers = AutomationTriggerExpression | null

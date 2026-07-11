@@ -34,10 +34,127 @@ import type {
   GrantInferenceResponse,
   HTTPValidationError,
   ListAutomationReviewRunsAutomationRunsGetParams,
+  TriggerCompileRequest,
+  TriggerCompileResponse,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
+/**
+ * @summary Compile Automation Trigger
+ */
+export type compileAutomationTriggerAutomationsTriggersCompilePostResponse200 = {
+  data: TriggerCompileResponse
+  status: 200
+}
+
+export type compileAutomationTriggerAutomationsTriggersCompilePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type compileAutomationTriggerAutomationsTriggersCompilePostResponseSuccess =
+  compileAutomationTriggerAutomationsTriggersCompilePostResponse200 & {
+    headers: Headers
+  }
+export type compileAutomationTriggerAutomationsTriggersCompilePostResponseError =
+  compileAutomationTriggerAutomationsTriggersCompilePostResponse422 & {
+    headers: Headers
+  }
+
+export type compileAutomationTriggerAutomationsTriggersCompilePostResponse =
+  | compileAutomationTriggerAutomationsTriggersCompilePostResponseSuccess
+  | compileAutomationTriggerAutomationsTriggersCompilePostResponseError
+
+export const getCompileAutomationTriggerAutomationsTriggersCompilePostUrl = () => {
+  return `/automations/triggers/compile`
+}
+
+export const compileAutomationTriggerAutomationsTriggersCompilePost = async (
+  triggerCompileRequest: TriggerCompileRequest,
+  options?: RequestInit
+): Promise<compileAutomationTriggerAutomationsTriggersCompilePostResponse> => {
+  return customFetch<compileAutomationTriggerAutomationsTriggersCompilePostResponse>(
+    getCompileAutomationTriggerAutomationsTriggersCompilePostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(triggerCompileRequest),
+    }
+  )
+}
+
+export const getCompileAutomationTriggerAutomationsTriggersCompilePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof compileAutomationTriggerAutomationsTriggersCompilePost>>,
+    TError,
+    { data: TriggerCompileRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof compileAutomationTriggerAutomationsTriggersCompilePost>>,
+  TError,
+  { data: TriggerCompileRequest },
+  TContext
+> => {
+  const mutationKey = ['compileAutomationTriggerAutomationsTriggersCompilePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof compileAutomationTriggerAutomationsTriggersCompilePost>>,
+    { data: TriggerCompileRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return compileAutomationTriggerAutomationsTriggersCompilePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type CompileAutomationTriggerAutomationsTriggersCompilePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof compileAutomationTriggerAutomationsTriggersCompilePost>>
+>
+export type CompileAutomationTriggerAutomationsTriggersCompilePostMutationBody =
+  TriggerCompileRequest
+export type CompileAutomationTriggerAutomationsTriggersCompilePostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Compile Automation Trigger
+ */
+export const useCompileAutomationTriggerAutomationsTriggersCompilePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof compileAutomationTriggerAutomationsTriggersCompilePost>>,
+      TError,
+      { data: TriggerCompileRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof compileAutomationTriggerAutomationsTriggersCompilePost>>,
+  TError,
+  { data: TriggerCompileRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getCompileAutomationTriggerAutomationsTriggersCompilePostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
 /**
  * @summary Create Automation
  */

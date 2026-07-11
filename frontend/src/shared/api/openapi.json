@@ -749,7 +749,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DreamProfilePatchRequest"
+                "$ref": "#/components/schemas/DreamProfileWriteRequest"
               }
             }
           }
@@ -995,99 +995,6 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Delete Curated Memory Memory Curated  Memory Id  Delete"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/memory/profile-signals": {
-      "get": {
-        "tags": [
-          "Memory"
-        ],
-        "summary": "List Profile Signals",
-        "operationId": "list_profile_signals_memory_profile_signals_get",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 1000,
-              "minimum": 1,
-              "default": 200,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileSignalsAuditResponse"
                 }
               }
             }
@@ -1814,100 +1721,6 @@
         }
       }
     },
-    "/admin/memory/profile-signals": {
-      "get": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Admin List Profile Signals",
-        "description": "Return pending profile evidence and thresholded Dream candidates.",
-        "operationId": "admin_list_profile_signals_admin_memory_profile_signals_get",
-        "parameters": [
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "User Id"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 1000,
-              "minimum": 1,
-              "default": 200,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_admin_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Admin Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileSignalsAuditResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/admin/memory/curated/{memory_id}": {
       "patch": {
         "tags": [
@@ -2030,7 +1843,7 @@
           "Admin"
         ],
         "summary": "Admin Delete Curated Memory",
-        "description": "Hard-delete a curated memory. Refuses ``user_profile`` rows\nunless ``force=true`` — same guardrail as the dream runner and the\n``/forget`` slash command.",
+        "description": "Hard-delete a curated memory. Refuses ``user_profile`` rows\nunless ``force=true`` — the same protected-profile guardrail used by the\n``/forget`` slash command.",
         "operationId": "admin_delete_curated_memory_admin_memory_curated__memory_id__delete",
         "parameters": [
           {
@@ -2150,7 +1963,7 @@
           "Admin"
         ],
         "summary": "Admin List Curated Users",
-        "description": "List every user_id that has at least one active curated memory.\n\nJoined with ``rag_memory_consolidation_log.last_consolidated_at`` so\nthe UI can hint when a user is overdue for a dream run. Implemented\ninline against ``memory._connection()`` to avoid spinning up a new\nservice surface for a single query.",
+        "description": "List every user_id that has at least one active curated memory.\n\nImplemented inline against ``memory._connection()`` to avoid spinning up\na new service surface for a single query.",
         "operationId": "admin_list_curated_users_admin_memory_users_get",
         "parameters": [
           {
@@ -11910,6 +11723,97 @@
         }
       }
     },
+    "/automations/triggers/compile": {
+      "post": {
+        "tags": [
+          "Automations"
+        ],
+        "summary": "Compile Automation Trigger",
+        "operationId": "compile_automation_trigger_automations_triggers_compile_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-Vestry-Auth-Mode",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-Auth-Mode"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerCompileRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerCompileResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/automations": {
       "post": {
         "tags": [
@@ -14772,10 +14676,6 @@
             "type": "boolean",
             "title": "Curated Enabled"
           },
-          "dream_enabled": {
-            "type": "boolean",
-            "title": "Dream Enabled"
-          },
           "default_user_id": {
             "type": "string",
             "title": "Default User Id",
@@ -14786,8 +14686,7 @@
         "type": "object",
         "required": [
           "authenticated",
-          "curated_enabled",
-          "dream_enabled"
+          "curated_enabled"
         ],
         "title": "AuthMeResponse",
         "description": "Response for ``GET /admin/auth/me``.\n\nCarries enough flag state for the SPA to gate its UI without\nneeding a separate ``/admin/flags`` endpoint."
@@ -14935,23 +14834,8 @@
             "minLength": 1,
             "title": "Instruction"
           },
-          "schedule": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/OnceAutomationSchedule"
-              },
-              {
-                "$ref": "#/components/schemas/CronAutomationSchedule"
-              }
-            ],
-            "title": "Schedule",
-            "discriminator": {
-              "propertyName": "kind",
-              "mapping": {
-                "cron": "#/components/schemas/CronAutomationSchedule",
-                "once": "#/components/schemas/OnceAutomationSchedule"
-              }
-            }
+          "triggers": {
+            "$ref": "#/components/schemas/AutomationTriggerExpression"
           },
           "execution_config": {
             "$ref": "#/components/schemas/AutomationExecutionConfig"
@@ -14969,7 +14853,7 @@
         "required": [
           "name",
           "instruction",
-          "schedule"
+          "triggers"
         ],
         "title": "AutomationCreateRequest"
       },
@@ -14998,18 +14882,6 @@
               }
             ],
             "title": "Model"
-          },
-          "template_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Template Id"
           },
           "options": {
             "additionalProperties": true,
@@ -15143,23 +15015,8 @@
           "status": {
             "$ref": "#/components/schemas/AutomationStatus"
           },
-          "schedule": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/OnceAutomationSchedule"
-              },
-              {
-                "$ref": "#/components/schemas/CronAutomationSchedule"
-              }
-            ],
-            "title": "Schedule",
-            "discriminator": {
-              "propertyName": "kind",
-              "mapping": {
-                "cron": "#/components/schemas/CronAutomationSchedule",
-                "once": "#/components/schemas/OnceAutomationSchedule"
-              }
-            }
+          "triggers": {
+            "$ref": "#/components/schemas/AutomationTriggerExpression"
           },
           "execution_config": {
             "$ref": "#/components/schemas/AutomationExecutionConfig"
@@ -15220,7 +15077,7 @@
           "name",
           "instruction",
           "status",
-          "schedule",
+          "triggers",
           "execution_config",
           "grants",
           "version",
@@ -15318,6 +15175,21 @@
             ],
             "title": "Error"
           },
+          "trigger_facts_snapshot": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Trigger Facts Snapshot"
+          },
+          "contributing_event_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Contributing Event Ids"
+          },
           "attempts": {
             "items": {
               "$ref": "#/components/schemas/AutomationAttemptResponse"
@@ -15369,6 +15241,7 @@
         "type": "string",
         "enum": [
           "scheduled",
+          "event",
           "manual"
         ],
         "title": "AutomationRunTrigger"
@@ -15446,6 +15319,27 @@
         ],
         "title": "AutomationToolCatalogResponse"
       },
+      "AutomationTriggerExpression": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Version",
+            "default": 1
+          },
+          "root": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Root"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "root"
+        ],
+        "title": "AutomationTriggerExpression"
+      },
       "AutomationUpdateRequest": {
         "properties": {
           "name": {
@@ -15474,30 +15368,15 @@
             ],
             "title": "Instruction"
           },
-          "schedule": {
+          "triggers": {
             "anyOf": [
               {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/OnceAutomationSchedule"
-                  },
-                  {
-                    "$ref": "#/components/schemas/CronAutomationSchedule"
-                  }
-                ],
-                "discriminator": {
-                  "propertyName": "kind",
-                  "mapping": {
-                    "cron": "#/components/schemas/CronAutomationSchedule",
-                    "once": "#/components/schemas/OnceAutomationSchedule"
-                  }
-                }
+                "$ref": "#/components/schemas/AutomationTriggerExpression"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Schedule"
+            ]
           },
           "execution_config": {
             "anyOf": [
@@ -17943,33 +17822,6 @@
         ],
         "title": "CreditCardStatementResponse"
       },
-      "CronAutomationSchedule": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "cron",
-            "title": "Kind",
-            "default": "cron"
-          },
-          "expression": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Expression"
-          },
-          "timezone": {
-            "type": "string",
-            "title": "Timezone"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "expression",
-          "timezone"
-        ],
-        "title": "CronAutomationSchedule"
-      },
       "CuratedMemoryItem": {
         "properties": {
           "id": {
@@ -18126,18 +17978,6 @@
           "count": {
             "type": "integer",
             "title": "Count"
-          },
-          "last_consolidated_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Consolidated At"
           }
         },
         "type": "object",
@@ -18211,83 +18051,6 @@
         "title": "DiagMonthResponse",
         "description": "Response for diagnostic month summary."
       },
-      "DreamProfilePatchItem": {
-        "properties": {
-          "key": {
-            "type": "string",
-            "title": "Key"
-          },
-          "action": {
-            "type": "string",
-            "title": "Action",
-            "description": "One of replace|clear|keep."
-          },
-          "content": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          }
-        },
-        "type": "object",
-        "required": [
-          "key",
-          "action"
-        ],
-        "title": "DreamProfilePatchItem",
-        "description": "Section-level patch for a Dream financial profile block."
-      },
-      "DreamProfilePatchRequest": {
-        "properties": {
-          "base_revision_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Revision Id"
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Title"
-          },
-          "patches": {
-            "items": {
-              "$ref": "#/components/schemas/DreamProfilePatchItem"
-            },
-            "type": "array",
-            "title": "Patches"
-          }
-        },
-        "type": "object",
-        "required": [
-          "title"
-        ],
-        "title": "DreamProfilePatchRequest",
-        "description": "Current-user Dream profile update request."
-      },
       "DreamProfileResponse": {
         "properties": {
           "id": {
@@ -18327,16 +18090,9 @@
             "title": "Exists",
             "default": false
           },
-          "sections": {
-            "items": {
-              "$ref": "#/components/schemas/DreamProfileSectionItem"
-            },
-            "type": "array",
-            "title": "Sections"
-          },
-          "rendered_markdown": {
+          "content_markdown": {
             "type": "string",
-            "title": "Rendered Markdown"
+            "title": "Content Markdown"
           },
           "source": {
             "anyOf": [
@@ -18378,39 +18134,44 @@
         "required": [
           "user_id",
           "title",
-          "rendered_markdown"
+          "content_markdown"
         ],
         "title": "DreamProfileResponse",
         "description": "Current user's independent Dream financial profile block."
       },
-      "DreamProfileSectionItem": {
+      "DreamProfileWriteRequest": {
         "properties": {
-          "key": {
-            "type": "string",
-            "title": "Key"
+          "base_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Revision Id"
           },
           "title": {
             "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
             "title": "Title"
           },
-          "content": {
+          "content_markdown": {
             "type": "string",
-            "title": "Content",
-            "default": ""
-          },
-          "order": {
-            "type": "integer",
-            "title": "Order",
-            "default": 0
+            "maxLength": 100000,
+            "title": "Content Markdown"
           }
         },
         "type": "object",
         "required": [
-          "key",
-          "title"
+          "title",
+          "content_markdown"
         ],
-        "title": "DreamProfileSectionItem",
-        "description": "One section in the independent Dream financial profile block."
+        "title": "DreamProfileWriteRequest",
+        "description": "Replace the current-user Dream profile Markdown document."
       },
       "EditCuratedRequest": {
         "properties": {
@@ -22661,32 +22422,6 @@
         ],
         "title": "NetWorth"
       },
-      "OnceAutomationSchedule": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "once",
-            "title": "Kind",
-            "default": "once"
-          },
-          "run_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Run At"
-          },
-          "timezone": {
-            "type": "string",
-            "title": "Timezone"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "run_at",
-          "timezone"
-        ],
-        "title": "OnceAutomationSchedule"
-      },
       "PiggyBankCreateRequest": {
         "properties": {
           "name": {
@@ -23397,184 +23132,6 @@
         "type": "object",
         "title": "PiggyBankUpdateRequest",
         "description": "Request schema for updating a piggy bank."
-      },
-      "ProfileClaimCandidateItem": {
-        "properties": {
-          "signal_key": {
-            "type": "string",
-            "title": "Signal Key"
-          },
-          "signal_type": {
-            "type": "string",
-            "title": "Signal Type"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "wording": {
-            "type": "string",
-            "title": "Wording"
-          },
-          "evidence_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Evidence Ids"
-          },
-          "evidence_count": {
-            "type": "integer",
-            "title": "Evidence Count"
-          },
-          "source_scope": {
-            "type": "string",
-            "title": "Source Scope"
-          },
-          "confidence": {
-            "type": "number",
-            "title": "Confidence"
-          },
-          "metadata": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Metadata"
-          }
-        },
-        "type": "object",
-        "required": [
-          "signal_key",
-          "signal_type",
-          "label",
-          "wording",
-          "evidence_ids",
-          "evidence_count",
-          "source_scope",
-          "confidence"
-        ],
-        "title": "ProfileClaimCandidateItem",
-        "description": "Thresholded evidence bundle Dream may fold into its financial profile."
-      },
-      "ProfileSignalAuditItem": {
-        "properties": {
-          "id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Id"
-          },
-          "user_id": {
-            "type": "string",
-            "title": "User Id"
-          },
-          "signal_key": {
-            "type": "string",
-            "title": "Signal Key"
-          },
-          "signal_type": {
-            "type": "string",
-            "title": "Signal Type"
-          },
-          "source_kind": {
-            "type": "string",
-            "title": "Source Kind"
-          },
-          "source_id": {
-            "type": "string",
-            "title": "Source Id"
-          },
-          "observed_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Observed At"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "metadata": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Metadata"
-          },
-          "confidence": {
-            "type": "number",
-            "title": "Confidence"
-          },
-          "consolidated_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Consolidated At"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "user_id",
-          "signal_key",
-          "signal_type",
-          "source_kind",
-          "source_id",
-          "observed_at",
-          "label",
-          "confidence"
-        ],
-        "title": "ProfileSignalAuditItem",
-        "description": "Auditable signal row that can feed Dream user_profile synthesis."
-      },
-      "ProfileSignalsAuditResponse": {
-        "properties": {
-          "user_id": {
-            "type": "string",
-            "title": "User Id"
-          },
-          "signals": {
-            "items": {
-              "$ref": "#/components/schemas/ProfileSignalAuditItem"
-            },
-            "type": "array",
-            "title": "Signals"
-          },
-          "candidates": {
-            "items": {
-              "$ref": "#/components/schemas/ProfileClaimCandidateItem"
-            },
-            "type": "array",
-            "title": "Candidates"
-          }
-        },
-        "type": "object",
-        "required": [
-          "user_id",
-          "signals",
-          "candidates"
-        ],
-        "title": "ProfileSignalsAuditResponse",
-        "description": "Response for ``GET /admin/memory/profile-signals``."
       },
       "ProposalApproveAllRequest": {
         "properties": {
@@ -27019,6 +26576,60 @@
         "type": "object",
         "title": "TransactionUpdateRequest",
         "description": "Request schema for updating a transaction."
+      },
+      "TriggerCompileRequest": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "triggers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationTriggerExpression"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Timezone",
+            "default": "UTC"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TriggerCompileRequest"
+      },
+      "TriggerCompileResponse": {
+        "properties": {
+          "triggers": {
+            "$ref": "#/components/schemas/AutomationTriggerExpression"
+          },
+          "preview": {
+            "type": "string",
+            "title": "Preview"
+          }
+        },
+        "type": "object",
+        "required": [
+          "triggers",
+          "preview"
+        ],
+        "title": "TriggerCompileResponse"
       },
       "UserLoginRequest": {
         "properties": {

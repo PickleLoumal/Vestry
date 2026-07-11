@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ProfileSignalAuditItemMetadata = { [key: string]: unknown }
+export type AutomationRunResponseTriggerFactsSnapshotItem = { [key: string]: unknown }

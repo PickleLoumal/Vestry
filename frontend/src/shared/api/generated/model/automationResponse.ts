@@ -6,7 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { AutomationStatus } from './automationStatus'
-import type { AutomationResponseSchedule } from './automationResponseSchedule'
+import type { AutomationTriggerExpression } from './automationTriggerExpression'
 import type { AutomationExecutionConfig } from './automationExecutionConfig'
 import type { AutomationGrant } from './automationGrant'
 import type { AutomationResponseNextRunAt } from './automationResponseNextRunAt'
@@ -18,7 +18,7 @@ export interface AutomationResponse {
   name: string
   instruction: string
   status: AutomationStatus
-  schedule: AutomationResponseSchedule
+  triggers: AutomationTriggerExpression
   execution_config: AutomationExecutionConfig
   grants: AutomationGrant[]
   version: number

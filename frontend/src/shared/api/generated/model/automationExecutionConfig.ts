@@ -7,13 +7,11 @@
  */
 import type { AutomationExecutionConfigProvider } from './automationExecutionConfigProvider'
 import type { AutomationExecutionConfigModel } from './automationExecutionConfigModel'
-import type { AutomationExecutionConfigTemplateId } from './automationExecutionConfigTemplateId'
 import type { AutomationExecutionConfigOptions } from './automationExecutionConfigOptions'
 
 export interface AutomationExecutionConfig {
   provider?: AutomationExecutionConfigProvider
   model?: AutomationExecutionConfigModel
-  template_id?: AutomationExecutionConfigTemplateId
   options?: AutomationExecutionConfigOptions
   web_search?: boolean
   skill_ids?: string[]

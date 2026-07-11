@@ -7,14 +7,14 @@
  */
 import type { AutomationUpdateRequestName } from './automationUpdateRequestName'
 import type { AutomationUpdateRequestInstruction } from './automationUpdateRequestInstruction'
-import type { AutomationUpdateRequestSchedule } from './automationUpdateRequestSchedule'
+import type { AutomationUpdateRequestTriggers } from './automationUpdateRequestTriggers'
 import type { AutomationUpdateRequestExecutionConfig } from './automationUpdateRequestExecutionConfig'
 import type { AutomationUpdateRequestGrants } from './automationUpdateRequestGrants'
 
 export interface AutomationUpdateRequest {
   name?: AutomationUpdateRequestName
   instruction?: AutomationUpdateRequestInstruction
-  schedule?: AutomationUpdateRequestSchedule
+  triggers?: AutomationUpdateRequestTriggers
   execution_config?: AutomationUpdateRequestExecutionConfig
   grants?: AutomationUpdateRequestGrants
 }

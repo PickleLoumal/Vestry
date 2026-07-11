@@ -150,23 +150,6 @@ export interface paths {
         patch: operations["edit_curated_memory_memory_curated__memory_id__patch"];
         trace?: never;
     };
-    "/memory/profile-signals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Profile Signals */
-        get: operations["list_profile_signals_memory_profile_signals_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/auth/login": {
         parameters: {
             query?: never;
@@ -330,26 +313,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/memory/profile-signals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Admin List Profile Signals
-         * @description Return pending profile evidence and thresholded Dream candidates.
-         */
-        get: operations["admin_list_profile_signals_admin_memory_profile_signals_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/memory/curated/{memory_id}": {
         parameters: {
             query?: never;
@@ -363,7 +326,7 @@ export interface paths {
         /**
          * Admin Delete Curated Memory
          * @description Hard-delete a curated memory. Refuses ``user_profile`` rows
-         *     unless ``force=true`` — same guardrail as the dream runner and the
+         *     unless ``force=true`` — the same protected-profile guardrail used by the
          *     ``/forget`` slash command.
          */
         delete: operations["admin_delete_curated_memory_admin_memory_curated__memory_id__delete"];
@@ -390,10 +353,8 @@ export interface paths {
          * Admin List Curated Users
          * @description List every user_id that has at least one active curated memory.
          *
-         *     Joined with ``rag_memory_consolidation_log.last_consolidated_at`` so
-         *     the UI can hint when a user is overdue for a dream run. Implemented
-         *     inline against ``memory._connection()`` to avoid spinning up a new
-         *     service surface for a single query.
+         *     Implemented inline against ``memory._connection()`` to avoid spinning up
+         *     a new service surface for a single query.
          */
         get: operations["admin_list_curated_users_admin_memory_users_get"];
         put?: never;
@@ -1966,6 +1927,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/automations/triggers/compile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compile Automation Trigger */
+        post: operations["compile_automation_trigger_automations_triggers_compile_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/automations": {
         parameters: {
             query?: never;
@@ -2782,8 +2760,6 @@ export interface components {
             expires_in_seconds?: number | null;
             /** Curated Enabled */
             curated_enabled: boolean;
-            /** Dream Enabled */
-            dream_enabled: boolean;
             /**
              * Default User Id
              * @description Canonical user_id this single-tenant deployment owns. MemoryManagerPage pre-selects this in the user combobox so operators don't have to guess the magic string.
@@ -2843,8 +2819,7 @@ export interface components {
             name: string;
             /** Instruction */
             instruction: string;
-            /** Schedule */
-            schedule: components["schemas"]["OnceAutomationSchedule"] | components["schemas"]["CronAutomationSchedule"];
+            triggers: components["schemas"]["AutomationTriggerExpression"];
             execution_config?: components["schemas"]["AutomationExecutionConfig"];
             /** Grants */
             grants?: components["schemas"]["AutomationGrant"][];
@@ -2855,8 +2830,6 @@ export interface components {
             provider?: string | null;
             /** Model */
             model?: string | null;
-            /** Template Id */
-            template_id?: string | null;
             /** Options */
             options?: {
                 [key: string]: unknown;
@@ -2918,8 +2891,7 @@ export interface components {
             /** Instruction */
             instruction: string;
             status: components["schemas"]["AutomationStatus"];
-            /** Schedule */
-            schedule: components["schemas"]["OnceAutomationSchedule"] | components["schemas"]["CronAutomationSchedule"];
+            triggers: components["schemas"]["AutomationTriggerExpression"];
             execution_config: components["schemas"]["AutomationExecutionConfig"];
             /** Grants */
             grants: components["schemas"]["AutomationGrant"][];
@@ -2975,6 +2947,12 @@ export interface components {
             reviewed_at: string | null;
             /** Error */
             error: string | null;
+            /** Trigger Facts Snapshot */
+            trigger_facts_snapshot?: {
+                [key: string]: unknown;
+            }[];
+            /** Contributing Event Ids */
+            contributing_event_ids?: string[];
             /** Attempts */
             attempts?: components["schemas"]["AutomationAttemptResponse"][];
             /**
@@ -2997,7 +2975,7 @@ export interface components {
          * AutomationRunTrigger
          * @enum {string}
          */
-        AutomationRunTrigger: "scheduled" | "manual";
+        AutomationRunTrigger: "scheduled" | "event" | "manual";
         /**
          * AutomationStatus
          * @enum {string}
@@ -3027,14 +3005,26 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** AutomationTriggerExpression */
+        AutomationTriggerExpression: {
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+            /** Root */
+            root: {
+                [key: string]: unknown;
+            };
+        };
         /** AutomationUpdateRequest */
         AutomationUpdateRequest: {
             /** Name */
             name?: string | null;
             /** Instruction */
             instruction?: string | null;
-            /** Schedule */
-            schedule?: (components["schemas"]["OnceAutomationSchedule"] | components["schemas"]["CronAutomationSchedule"]) | null;
+            triggers?: components["schemas"]["AutomationTriggerExpression"] | null;
             execution_config?: components["schemas"]["AutomationExecutionConfig"] | null;
             /** Grants */
             grants?: components["schemas"]["AutomationGrant"][] | null;
@@ -4007,18 +3997,6 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
-        /** CronAutomationSchedule */
-        CronAutomationSchedule: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "cron";
-            /** Expression */
-            expression: string;
-            /** Timezone */
-            timezone: string;
-        };
         /**
          * CuratedMemoryItem
          * @description A single curated-memory row exposed via the admin API.
@@ -4093,8 +4071,6 @@ export interface components {
             user_id: string;
             /** Count */
             count: number;
-            /** Last Consolidated At */
-            last_consolidated_at?: string | null;
         };
         /**
          * DiagMonthResponse
@@ -4129,35 +4105,6 @@ export interface components {
             };
         };
         /**
-         * DreamProfilePatchItem
-         * @description Section-level patch for a Dream financial profile block.
-         */
-        DreamProfilePatchItem: {
-            /** Key */
-            key: string;
-            /**
-             * Action
-             * @description One of replace|clear|keep.
-             */
-            action: string;
-            /** Content */
-            content?: string | null;
-            /** Reason */
-            reason?: string | null;
-        };
-        /**
-         * DreamProfilePatchRequest
-         * @description Current-user Dream profile update request.
-         */
-        DreamProfilePatchRequest: {
-            /** Base Revision Id */
-            base_revision_id?: string | null;
-            /** Title */
-            title: string;
-            /** Patches */
-            patches?: components["schemas"]["DreamProfilePatchItem"][];
-        };
-        /**
          * DreamProfileResponse
          * @description Current user's independent Dream financial profile block.
          */
@@ -4175,10 +4122,8 @@ export interface components {
              * @default false
              */
             exists: boolean;
-            /** Sections */
-            sections?: components["schemas"]["DreamProfileSectionItem"][];
-            /** Rendered Markdown */
-            rendered_markdown: string;
+            /** Content Markdown */
+            content_markdown: string;
             /** Source */
             source?: string | null;
             /** Created At */
@@ -4187,24 +4132,16 @@ export interface components {
             updated_at?: string | null;
         };
         /**
-         * DreamProfileSectionItem
-         * @description One section in the independent Dream financial profile block.
+         * DreamProfileWriteRequest
+         * @description Replace the current-user Dream profile Markdown document.
          */
-        DreamProfileSectionItem: {
-            /** Key */
-            key: string;
+        DreamProfileWriteRequest: {
+            /** Base Revision Id */
+            base_revision_id?: string | null;
             /** Title */
             title: string;
-            /**
-             * Content
-             * @default
-             */
-            content: string;
-            /**
-             * Order
-             * @default 0
-             */
-            order: number;
+            /** Content Markdown */
+            content_markdown: string;
         };
         /**
          * EditCuratedRequest
@@ -5902,21 +5839,6 @@ export interface components {
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
             financial_structure?: components["schemas"]["FinancialStructure"] | null;
         };
-        /** OnceAutomationSchedule */
-        OnceAutomationSchedule: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "once";
-            /**
-             * Run At
-             * Format: date-time
-             */
-            run_at: string;
-            /** Timezone */
-            timezone: string;
-        };
         /**
          * PiggyBankCreateRequest
          * @description Request schema for creating a piggy bank.
@@ -6185,79 +6107,6 @@ export interface components {
             include_ledger_balance_by_account_id?: {
                 [key: string]: boolean;
             } | null;
-        };
-        /**
-         * ProfileClaimCandidateItem
-         * @description Thresholded evidence bundle Dream may fold into its financial profile.
-         */
-        ProfileClaimCandidateItem: {
-            /** Signal Key */
-            signal_key: string;
-            /** Signal Type */
-            signal_type: string;
-            /** Label */
-            label: string;
-            /** Wording */
-            wording: string;
-            /** Evidence Ids */
-            evidence_ids: string[];
-            /** Evidence Count */
-            evidence_count: number;
-            /** Source Scope */
-            source_scope: string;
-            /** Confidence */
-            confidence: number;
-            /** Metadata */
-            metadata?: {
-                [key: string]: unknown;
-            };
-        };
-        /**
-         * ProfileSignalAuditItem
-         * @description Auditable signal row that can feed Dream user_profile synthesis.
-         */
-        ProfileSignalAuditItem: {
-            /** Id */
-            id?: string | null;
-            /** User Id */
-            user_id: string;
-            /** Signal Key */
-            signal_key: string;
-            /** Signal Type */
-            signal_type: string;
-            /** Source Kind */
-            source_kind: string;
-            /** Source Id */
-            source_id: string;
-            /**
-             * Observed At
-             * Format: date-time
-             */
-            observed_at: string;
-            /** Label */
-            label: string;
-            /** Metadata */
-            metadata?: {
-                [key: string]: unknown;
-            };
-            /** Confidence */
-            confidence: number;
-            /** Consolidated At */
-            consolidated_at?: string | null;
-            /** Created At */
-            created_at?: string | null;
-        };
-        /**
-         * ProfileSignalsAuditResponse
-         * @description Response for ``GET /admin/memory/profile-signals``.
-         */
-        ProfileSignalsAuditResponse: {
-            /** User Id */
-            user_id: string;
-            /** Signals */
-            signals: components["schemas"]["ProfileSignalAuditItem"][];
-            /** Candidates */
-            candidates: components["schemas"]["ProfileClaimCandidateItem"][];
         };
         /**
          * ProposalApproveAllRequest
@@ -7563,6 +7412,23 @@ export interface components {
             exclude_from_budget?: boolean | null;
             /** Exclude From Ei */
             exclude_from_ei?: boolean | null;
+        };
+        /** TriggerCompileRequest */
+        TriggerCompileRequest: {
+            /** Description */
+            description?: string | null;
+            triggers?: components["schemas"]["AutomationTriggerExpression"] | null;
+            /**
+             * Timezone
+             * @default UTC
+             */
+            timezone: string;
+        };
+        /** TriggerCompileResponse */
+        TriggerCompileResponse: {
+            triggers: components["schemas"]["AutomationTriggerExpression"];
+            /** Preview */
+            preview: string;
         };
         /** UserLoginRequest */
         UserLoginRequest: {
@@ -9091,7 +8957,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DreamProfilePatchRequest"];
+                "application/json": components["schemas"]["DreamProfileWriteRequest"];
             };
         };
         responses: {
@@ -9184,42 +9050,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EditCuratedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_profile_signals_memory_profile_signals_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-            };
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProfileSignalsAuditResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9529,42 +9359,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreateCuratedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_list_profile_signals_admin_memory_profile_signals_get: {
-        parameters: {
-            query?: {
-                user_id?: string | null;
-                limit?: number;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProfileSignalsAuditResponse"];
                 };
             };
             /** @description Validation Error */
@@ -13429,6 +13223,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserSkillPreferencesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compile_automation_trigger_automations_triggers_compile_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriggerCompileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerCompileResponse"];
                 };
             };
             /** @description Validation Error */
