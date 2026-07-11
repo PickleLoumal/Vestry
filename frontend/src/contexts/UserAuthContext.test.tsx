@@ -84,6 +84,7 @@ describe('UserAuthContext Supabase auth', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.unstubAllEnvs()
+    window.sessionStorage.clear()
     supabaseAuthMocks.signInWithPassword.mockResolvedValue({ data: {}, error: null })
     supabaseAuthMocks.signOut.mockResolvedValue({ error: null })
     supabaseAuthMocks.onAuthStateChange.mockReturnValue({
@@ -165,6 +166,22 @@ describe('UserAuthContext Supabase auth', () => {
       expect.anything()
     )
     expect(screen.getByTestId('status').textContent).toBe('unauthed')
+  })
+
+  it('clears a paused onboarding session when the user logs out', async () => {
+    window.sessionStorage.setItem('vestry:onboarding-paused:auth-user-1', '1')
+    render(
+      <UserAuthProvider>
+        <Harness />
+      </UserAuthProvider>
+    )
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authed'))
+
+    await act(async () => {
+      screen.getByText('logout').click()
+    })
+
+    expect(window.sessionStorage.getItem('vestry:onboarding-paused:auth-user-1')).toBeNull()
   })
 
   it('does not let a stale in-flight profile refresh overwrite the newly signed-in user', async () => {

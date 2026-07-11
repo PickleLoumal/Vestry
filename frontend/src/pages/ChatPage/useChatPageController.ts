@@ -77,7 +77,17 @@ type EditingMessageDraft = {
   originalContent: string
 }
 
-export function useChatPageController() {
+export interface UseChatPageControllerOptions {
+  /** A server-owned session that guided flows may not replace or expose in history. */
+  fixedSessionId?: string | null
+  /** Called after a runtime turn completes so guided flows can refresh their side data. */
+  onSessionSettled?: () => void
+}
+
+export function useChatPageController({
+  fixedSessionId = null,
+  onSessionSettled,
+}: UseChatPageControllerOptions = {}) {
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
@@ -104,8 +114,12 @@ export function useChatPageController() {
   const [webSearchEnabled, setWebSearchEnabled] = useState(false)
 
   const initialSessionId = useMemo(() => {
-    return chatLocationSessionId(location.search) ?? getStorageItem(activeSessionStorageKey)
-  }, [activeSessionStorageKey, location.search])
+    return (
+      fixedSessionId ??
+      chatLocationSessionId(location.search) ??
+      getStorageItem(activeSessionStorageKey)
+    )
+  }, [activeSessionStorageKey, fixedSessionId, location.search])
   const [sessionId, setSessionId] = useState<string>(() => initialSessionId ?? crypto.randomUUID())
   const activeSessionIdRef = useRef(sessionId)
   const historyLoadVersionRef = useRef(0)
@@ -130,9 +144,9 @@ export function useChatPageController() {
     (id: string) => {
       activeSessionIdRef.current = id
       setSessionId(id)
-      setStorageItem(activeSessionStorageKey, id)
+      if (!fixedSessionId) setStorageItem(activeSessionStorageKey, id)
     },
-    [activeSessionStorageKey]
+    [activeSessionStorageKey, fixedSessionId]
   )
 
   const invalidateHistoryLoads = useCallback(() => {
@@ -221,7 +235,7 @@ export function useChatPageController() {
       return
     }
     userIdRef.current = userId
-    const stored = getStorageItem(activeSessionStorageKey)
+    const stored = fixedSessionId ?? getStorageItem(activeSessionStorageKey)
     const nextSessionId = stored ?? crypto.randomUUID()
     invalidateHistoryLoads()
     setInput('')
@@ -229,7 +243,14 @@ export function useChatPageController() {
     setEditingMessageDraft(null)
     setActiveSession(nextSessionId)
     bindSession(nextSessionId, { fresh: !stored })
-  }, [activeSessionStorageKey, bindSession, invalidateHistoryLoads, setActiveSession, userId])
+  }, [
+    activeSessionStorageKey,
+    bindSession,
+    fixedSessionId,
+    invalidateHistoryLoads,
+    setActiveSession,
+    userId,
+  ])
 
   // Initial bind (once). Restore an existing session (cold replay) or start a
   // fresh one (?new=1 or no stored session).
@@ -250,6 +271,7 @@ export function useChatPageController() {
   // Chat runtime with `?session=<id>`. This works both on a cold mount and when
   // Chat is already mounted, then strips the query so refreshes remain clean.
   useEffect(() => {
+    if (fixedSessionId) return
     const requestedSessionId = chatLocationSessionId(location.search)
     if (!requestedSessionId) {
       handledSessionLinkRef.current = null
@@ -277,6 +299,7 @@ export function useChatPageController() {
     navigate,
     setActiveSession,
     setComposerMentions,
+    fixedSessionId,
   ])
 
   // "New session" deep-link (?new=1). The sidebar button navigates here while
@@ -285,6 +308,7 @@ export function useChatPageController() {
   // "New session 无效" bug). Allocate a fresh id, reset the composer, and strip
   // the query so a refresh doesn't re-trigger a brand-new session.
   useEffect(() => {
+    if (fixedSessionId) return
     if (!chatLocationWantsFreshSession(location.search)) {
       return
     }
@@ -306,6 +330,7 @@ export function useChatPageController() {
     navigate,
     setActiveSession,
     setComposerMentions,
+    fixedSessionId,
   ])
 
   // Legacy fallback: a pre-event-sourcing session has no `chat_run_events`, so
@@ -355,8 +380,9 @@ export function useChatPageController() {
       setSessionRefreshTrigger((p) => p + 1)
     } else if (prev && !isProcessing) {
       setSessionRefreshTrigger((p) => p + 1)
+      onSessionSettled?.()
     }
-  }, [isProcessing, invalidateHistoryLoads, requestScrollToActiveMessage])
+  }, [isProcessing, invalidateHistoryLoads, onSessionSettled, requestScrollToActiveMessage])
 
   const handleEditMessage = useCallback(
     (messageId: number) => {
@@ -852,6 +878,7 @@ export function useChatPageController() {
     sessionRefreshTrigger,
     chatHistory,
     isProcessing,
+    isSessionHistoryLoading,
     isEmptySession,
     abortActiveStream: handleStopGeneration,
     handleSend,

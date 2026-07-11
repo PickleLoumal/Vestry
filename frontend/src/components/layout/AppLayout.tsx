@@ -453,11 +453,11 @@ function SidebarProfileFooter({
         {avatarBody}
       </Link>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-bold tracking-[-0.02em] text-zinc-900">
-          {primary}
-        </p>
+        <p className="truncate text-[13px] font-bold tracking-[-0.02em] text-zinc-900">{primary}</p>
         {subtitle ? (
-          <p className="truncate text-xs font-medium tracking-[-0.01em] text-zinc-500">{subtitle}</p>
+          <p className="truncate text-xs font-medium tracking-[-0.01em] text-zinc-500">
+            {subtitle}
+          </p>
         ) : null}
       </div>
       <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
@@ -1340,19 +1340,34 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const mainColumnStyle: CSSProperties | undefined = isDesktopShell
     ? {
         paddingLeft: sidebarCollapsed ? DESKTOP_SHELL_GUTTER_PX : 0,
-        transition: sidebarResizing
-          ? undefined
-          : `padding-left ${SIDEBAR_TOGGLE_MS}ms ease-in-out`,
+        transition: sidebarResizing ? undefined : `padding-left ${SIDEBAR_TOGGLE_MS}ms ease-in-out`,
       }
     : undefined
   const toolbarRowStyle: CSSProperties | undefined = isDesktopShell
     ? {
         paddingLeft: sidebarCollapsed ? titlebarGeometry.toolbarClearPx : 0,
-        transition: sidebarResizing
-          ? undefined
-          : `padding-left ${SIDEBAR_TOGGLE_MS}ms ease-in-out`,
+        transition: sidebarResizing ? undefined : `padding-left ${SIDEBAR_TOGGLE_MS}ms ease-in-out`,
       }
     : undefined
+
+  if (location.pathname === '/onboarding') {
+    return (
+      <div
+        className="relative flex h-screen w-full flex-col overflow-hidden bg-[#f7f7f6] text-zinc-900 font-sans"
+        data-onboarding-focus-layout
+      >
+        {isDesktopShell ? (
+          <div
+            className="electron-titlebar-h electron-drag-region hidden w-full shrink-0 bg-[#f7f7f6] md:block"
+            aria-hidden
+          />
+        ) : null}
+        <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          <Outlet context={layoutOutletContext} />
+        </main>
+      </div>
+    )
+  }
 
   return (
     <div className="relative flex h-screen w-full overflow-hidden bg-[#F3F3F4] text-zinc-900 font-sans">

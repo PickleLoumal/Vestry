@@ -31,6 +31,8 @@ interface ChatInputProps {
   containerClassName?: string
   /** `welcome` — empty session (money + @). `followUp` — ongoing transcript. */
   composerPlaceholderVariant?: ChatComposerPlaceholderVariant
+  /** Keeps only the conversational surface for guided flows such as onboarding. */
+  focusMode?: boolean
 }
 
 export const ChatInput = ({
@@ -51,6 +53,7 @@ export const ChatInput = ({
   dropUp = false,
   containerClassName,
   composerPlaceholderVariant = 'followUp',
+  focusMode = false,
 }: ChatInputProps) => {
   const [showModelMenu, setShowModelMenu] = useState(false)
   const modelMenuRef = useRef<HTMLDivElement>(null)
@@ -148,7 +151,7 @@ export const ChatInput = ({
 
           <div className="flex items-center justify-between px-4 pb-3 pt-0">
             {/* Left: Plus + Web search */}
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-center gap-0.5" hidden={focusMode}>
               <button
                 type="button"
                 className="group flex items-center justify-center size-8 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
@@ -185,9 +188,9 @@ export const ChatInput = ({
             </div>
 
             {/* Right: Model + Mic + Send */}
-            <div className="flex items-center gap-1.5">
+            <div className={cn('flex items-center gap-1.5', focusMode && 'ml-auto')}>
               {/* Model selector */}
-              <div className="relative" ref={modelMenuRef}>
+              <div className="relative" ref={modelMenuRef} hidden={focusMode}>
                 <button
                   type="button"
                   onClick={() => setShowModelMenu((prev) => !prev)}
@@ -307,6 +310,7 @@ export const ChatInput = ({
                 type="button"
                 className="group flex items-center justify-center size-7 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
                 aria-label="Voice input"
+                hidden={focusMode}
               >
                 <Mic size={16} strokeWidth={1.5} className="transition-opacity" />
               </button>
