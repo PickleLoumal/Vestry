@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS memory.automations (
     instruction TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('active', 'paused', 'completed')),
-    schedule JSONB NOT NULL,
+    triggers JSONB NOT NULL,
     execution_config JSONB NOT NULL DEFAULT '{}'::jsonb,
     grants JSONB NOT NULL DEFAULT '[]'::jsonb,
     version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
@@ -22,9 +22,10 @@ CREATE TABLE IF NOT EXISTS memory.automations (
     consecutive_failures INTEGER NOT NULL DEFAULT 0
         CHECK (consecutive_failures >= 0),
     pause_reason TEXT,
+    event_cursor_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CHECK (jsonb_typeof(schedule) = 'object'),
+    CHECK (jsonb_typeof(triggers) = 'object'),
     CHECK (jsonb_typeof(execution_config) = 'object'),
     CHECK (jsonb_typeof(grants) = 'array')
 );
@@ -34,7 +35,7 @@ CREATE TABLE IF NOT EXISTS memory.automation_runs (
     automation_id UUID NOT NULL
         REFERENCES memory.automations(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL,
-    trigger TEXT NOT NULL CHECK (trigger IN ('scheduled', 'manual')),
+    trigger TEXT NOT NULL CHECK (trigger IN ('scheduled', 'event', 'manual')),
     status TEXT NOT NULL DEFAULT 'queued'
         CHECK (status IN (
             'queued', 'running', 'needs_approval',
@@ -46,6 +47,8 @@ CREATE TABLE IF NOT EXISTS memory.automation_runs (
     instruction_snapshot TEXT NOT NULL,
     config_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
     grants_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
+    trigger_facts_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb,
+    contributing_event_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     definition_version INTEGER NOT NULL DEFAULT 1 CHECK (definition_version > 0),
     attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
     coalesced_count INTEGER NOT NULL DEFAULT 0 CHECK (coalesced_count >= 0),
@@ -59,8 +62,22 @@ CREATE TABLE IF NOT EXISTS memory.automation_runs (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (automation_id, occurrence_key),
     CHECK (jsonb_typeof(config_snapshot) = 'object'),
-    CHECK (jsonb_typeof(grants_snapshot) = 'array')
+    CHECK (jsonb_typeof(grants_snapshot) = 'array'),
+    CHECK (jsonb_typeof(trigger_facts_snapshot) = 'array'),
+    CHECK (jsonb_typeof(contributing_event_ids) = 'array')
 );
+
+ALTER TABLE memory.automation_runs
+    DROP CONSTRAINT IF EXISTS automation_runs_trigger_check;
+ALTER TABLE memory.automation_runs
+    ADD CONSTRAINT automation_runs_trigger_check
+    CHECK (trigger IN ('scheduled', 'event', 'manual'));
+ALTER TABLE memory.automation_runs
+    ADD COLUMN IF NOT EXISTS trigger_facts_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE memory.automation_runs
+    ADD COLUMN IF NOT EXISTS contributing_event_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE memory.automations
+    ADD COLUMN IF NOT EXISTS event_cursor_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 ALTER TABLE memory.automation_runs
     ADD COLUMN IF NOT EXISTS definition_version INTEGER NOT NULL DEFAULT 1;
@@ -120,6 +137,25 @@ CREATE TABLE IF NOT EXISTS memory.automation_local_migrations (
     completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS memory.automation_events (
+    id UUID PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    source_ref TEXT NOT NULL,
+    occurred_at TIMESTAMPTZ NOT NULL,
+    payload JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (jsonb_typeof(payload) = 'object')
+);
+
+CREATE TABLE IF NOT EXISTS memory.automation_event_deliveries (
+    automation_id UUID NOT NULL REFERENCES memory.automations(id) ON DELETE CASCADE,
+    event_id UUID NOT NULL REFERENCES memory.automation_events(id) ON DELETE CASCADE,
+    run_id UUID REFERENCES memory.automation_runs(id) ON DELETE SET NULL,
+    matched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (automation_id, event_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_automations_owner_status_next
     ON memory.automations (user_id, status, next_run_at);
 CREATE INDEX IF NOT EXISTS idx_automation_runs_owner_created
@@ -127,9 +163,7 @@ CREATE INDEX IF NOT EXISTS idx_automation_runs_owner_created
 CREATE INDEX IF NOT EXISTS idx_automation_runs_due
     ON memory.automation_runs (available_at, created_at)
     WHERE status = 'queued';
-CREATE UNIQUE INDEX IF NOT EXISTS idx_automation_runs_one_queued
-    ON memory.automation_runs (automation_id)
-    WHERE status = 'queued';
+DROP INDEX IF EXISTS memory.idx_automation_runs_one_queued;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_automation_runs_one_active
     ON memory.automation_runs (automation_id)
     WHERE status IN ('running', 'needs_approval');
@@ -138,11 +172,15 @@ CREATE INDEX IF NOT EXISTS idx_automation_attempts_run
 CREATE INDEX IF NOT EXISTS idx_automation_attempts_expired_lease
     ON memory.automation_run_attempts (lease_expires_at)
     WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS idx_automation_events_owner_type_time
+    ON memory.automation_events (user_id, event_type, occurred_at DESC);
 
 ALTER TABLE memory.automations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memory.automation_runs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memory.automation_run_attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memory.automation_local_migrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE memory.automation_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE memory.automation_event_deliveries ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS automations_owner_all ON memory.automations;
 CREATE POLICY automations_owner_all ON memory.automations
@@ -163,6 +201,32 @@ CREATE POLICY automation_run_attempts_owner_all
 FOR ALL
 USING (user_id = current_setting('app.current_user_id', true))
 WITH CHECK (user_id = current_setting('app.current_user_id', true));
+
+DROP POLICY IF EXISTS automation_events_owner_all ON memory.automation_events;
+CREATE POLICY automation_events_owner_all ON memory.automation_events
+FOR ALL
+USING (user_id = current_setting('app.current_user_id', true))
+WITH CHECK (user_id = current_setting('app.current_user_id', true));
+
+DROP POLICY IF EXISTS automation_event_deliveries_owner_all
+    ON memory.automation_event_deliveries;
+CREATE POLICY automation_event_deliveries_owner_all
+    ON memory.automation_event_deliveries
+FOR ALL
+USING (
+    EXISTS (
+        SELECT 1 FROM memory.automations a
+        WHERE a.id = automation_id
+          AND a.user_id = current_setting('app.current_user_id', true)
+    )
+)
+WITH CHECK (
+    EXISTS (
+        SELECT 1 FROM memory.automations a
+        WHERE a.id = automation_id
+          AND a.user_id = current_setting('app.current_user_id', true)
+    )
+);
 
 CREATE OR REPLACE FUNCTION memory.list_runnable_automation_user_ids(
     at_time TIMESTAMPTZ,
@@ -212,237 +276,6 @@ $$;
 """
 
 
-_DREAM_TO_AUTOMATION_MIGRATION_SQL = """
-CREATE TEMP TABLE IF NOT EXISTS vestry_dream_automation_candidates (
-    user_id TEXT PRIMARY KEY,
-    preference JSONB NOT NULL DEFAULT '{}'::jsonb
-) ON COMMIT DROP;
-
-TRUNCATE vestry_dream_automation_candidates;
-
-DO $$
-BEGIN
-    IF to_regclass('public.rag_memory_curated') IS NOT NULL THEN
-        EXECUTE $sql$
-            INSERT INTO vestry_dream_automation_candidates (user_id)
-            SELECT DISTINCT user_id
-            FROM public.rag_memory_curated
-            WHERE superseded_by IS NULL
-              AND NULLIF(BTRIM(user_id), '') IS NOT NULL
-            ON CONFLICT (user_id) DO NOTHING
-        $sql$;
-    END IF;
-
-    IF to_regclass('memory.rag_memory_curated') IS NOT NULL THEN
-        EXECUTE $sql$
-            INSERT INTO vestry_dream_automation_candidates (user_id)
-            SELECT DISTINCT user_id
-            FROM memory.rag_memory_curated
-            WHERE superseded_by IS NULL
-              AND NULLIF(BTRIM(user_id), '') IS NOT NULL
-            ON CONFLICT (user_id) DO NOTHING
-        $sql$;
-    END IF;
-
-    IF to_regclass('public.rag_profile_signals') IS NOT NULL THEN
-        EXECUTE $sql$
-            INSERT INTO vestry_dream_automation_candidates (user_id)
-            SELECT DISTINCT user_id
-            FROM public.rag_profile_signals
-            WHERE consolidated_at IS NULL
-              AND NULLIF(BTRIM(user_id), '') IS NOT NULL
-            ON CONFLICT (user_id) DO NOTHING
-        $sql$;
-    END IF;
-
-    IF to_regclass('memory.rag_profile_signals') IS NOT NULL THEN
-        EXECUTE $sql$
-            INSERT INTO vestry_dream_automation_candidates (user_id)
-            SELECT DISTINCT user_id
-            FROM memory.rag_profile_signals
-            WHERE consolidated_at IS NULL
-              AND NULLIF(BTRIM(user_id), '') IS NOT NULL
-            ON CONFLICT (user_id) DO NOTHING
-        $sql$;
-    END IF;
-
-    IF to_regclass('public.rag_user_dream_preferences') IS NOT NULL THEN
-        EXECUTE $sql$
-            INSERT INTO vestry_dream_automation_candidates (user_id, preference)
-            SELECT
-                BTRIM(actor),
-                CASE
-                    WHEN jsonb_typeof(payload) = 'object' THEN payload
-                    ELSE '{}'::jsonb
-                END
-            FROM public.rag_user_dream_preferences
-            WHERE NULLIF(BTRIM(actor), '') IS NOT NULL
-            ON CONFLICT (user_id) DO UPDATE
-            SET preference = vestry_dream_automation_candidates.preference
-                || EXCLUDED.preference
-        $sql$;
-    END IF;
-
-    IF to_regclass('memory.rag_user_dream_preferences') IS NOT NULL THEN
-        EXECUTE $sql$
-            INSERT INTO vestry_dream_automation_candidates (user_id, preference)
-            SELECT
-                BTRIM(actor),
-                CASE
-                    WHEN jsonb_typeof(payload) = 'object' THEN payload
-                    ELSE '{}'::jsonb
-                END
-            FROM memory.rag_user_dream_preferences
-            WHERE NULLIF(BTRIM(actor), '') IS NOT NULL
-            ON CONFLICT (user_id) DO UPDATE
-            SET preference = vestry_dream_automation_candidates.preference
-                || EXCLUDED.preference
-        $sql$;
-    END IF;
-
-    WITH normalized AS (
-        SELECT
-            user_id,
-            preference,
-            COALESCE(
-                NULLIF(preference ->> 'mode', ''),
-                NULLIF(preference ->> 'model', ''),
-                'reasoning'
-            ) AS mode_id
-        FROM vestry_dream_automation_candidates
-    ), configured AS (
-        SELECT
-            gen_random_uuid() AS automation_id,
-            user_id,
-            COALESCE(
-                NULLIF(preference ->> 'provider', ''),
-                CASE
-                    WHEN mode_id IN ('gemini', 'gemini-thinking') THEN 'gemini'
-                    WHEN mode_id IN ('glm', 'glm-thinking') THEN 'glm'
-                    ELSE 'xai'
-                END
-            ) AS provider,
-            COALESCE(
-                NULLIF(preference ->> 'provider_model', ''),
-                CASE
-                    WHEN NULLIF(preference ->> 'model', '') IS NOT NULL
-                         AND preference ->> 'model' NOT IN (
-                             'fast', 'reasoning', 'gemini', 'gemini-thinking',
-                             'glm', 'glm-thinking'
-                         )
-                        THEN preference ->> 'model'
-                    WHEN mode_id IN ('gemini', 'gemini-thinking')
-                        THEN 'gemini-3.5-flash'
-                    WHEN mode_id IN ('glm', 'glm-thinking') THEN 'glm-5.2'
-                    ELSE 'grok-4.3-latest'
-                END
-            ) AS provider_model
-        FROM normalized
-    )
-    INSERT INTO memory.automations (
-        id,
-        user_id,
-        name,
-        instruction,
-        status,
-        schedule,
-        execution_config,
-        grants,
-        next_run_at,
-        pause_reason
-    )
-    SELECT
-        automation_id,
-        user_id,
-        'Dream profile consolidation',
-        'Load the dream-profile skill, call memory_dream_consolidate exactly '
-            || 'once with force=false, then summarize the result without '
-            || 'repeating private evidence.',
-        'paused',
-        jsonb_build_object(
-            'kind', 'cron',
-            'expression', '0 3 * * *',
-            'timezone', 'Asia/Hong_Kong'
-        ),
-        jsonb_build_object(
-            'template_id', 'dream',
-            'provider', provider,
-            'model', provider_model,
-            'options', '{}'::jsonb,
-            'web_search', false,
-            'skill_ids', jsonb_build_array('dream-profile'),
-            'enabled_tool_names',
-                jsonb_build_array('memory_dream_consolidate')
-        ),
-        jsonb_build_array(
-            jsonb_build_object(
-                'tool_name', 'memory_dream_consolidate',
-                'actions', jsonb_build_array('invoke'),
-                'scope', jsonb_build_object(
-                    'user_id', user_id,
-                    'force', false
-                )
-            )
-        ),
-        CASE
-            WHEN (NOW() AT TIME ZONE 'Asia/Hong_Kong')::time < time '03:00'
-                THEN (
-                    date_trunc('day', NOW() AT TIME ZONE 'Asia/Hong_Kong')
-                    + interval '3 hours'
-                ) AT TIME ZONE 'Asia/Hong_Kong'
-            ELSE (
-                date_trunc('day', NOW() AT TIME ZONE 'Asia/Hong_Kong')
-                + interval '1 day 3 hours'
-            ) AT TIME ZONE 'Asia/Hong_Kong'
-        END,
-        'migrated_requires_enable'
-    FROM configured
-    WHERE NOT EXISTS (
-        SELECT 1
-        FROM memory.automations AS existing
-        WHERE existing.user_id = configured.user_id
-          AND existing.execution_config ->> 'template_id' = 'dream'
-    );
-END
-$$;
-
-INSERT INTO memory.automation_local_migrations (name, completed_at)
-VALUES ('dream_to_automation_v1', NOW())
-ON CONFLICT (name) DO NOTHING;
-"""
-
-
 async def ensure_automation_schema(conn: Any) -> None:
     """Create the private Automation tables during local schema bootstrap."""
     await conn.execute(_AUTOMATION_SCHEMA_SQL)
-    await migrate_dream_automations(conn)
-
-
-async def migrate_dream_automations(conn: Any) -> None:
-    """Backfill one paused Dream Automation for each existing owner."""
-    has_dream_source = await conn.fetchval(
-        """
-        SELECT
-            to_regclass('memory.rag_user_dream_preferences') IS NOT NULL
-            OR to_regclass('public.rag_user_dream_preferences') IS NOT NULL
-            OR to_regclass('memory.rag_memory_dream_runs') IS NOT NULL
-            OR to_regclass('public.rag_memory_dream_runs') IS NOT NULL
-            OR to_regclass('memory.rag_memory_dream_run_events') IS NOT NULL
-            OR to_regclass('public.rag_memory_dream_run_events') IS NOT NULL
-        """
-    )
-    if not has_dream_source:
-        return
-    already_migrated = await conn.fetchval(
-        """
-        SELECT EXISTS (
-            SELECT 1
-            FROM memory.automation_local_migrations
-            WHERE name = 'dream_to_automation_v1'
-        )
-        """
-    )
-    if already_migrated:
-        return
-    async with conn.transaction():
-        await conn.execute(_DREAM_TO_AUTOMATION_MIGRATION_SQL)

@@ -169,7 +169,7 @@ class _PendingPermissionChatService:
             run_id=run_id,
             sequence=1,
             call_id="call-dream-pending",
-            tool_name="memory_dream_consolidate",
+            tool_name="dream_profile_write",
             arguments={},
             reason="Approval required.",
         )
@@ -300,9 +300,9 @@ async def test_session_actor_forwards_automation_identity_and_runtime_metadata()
             runtime_metadata={
                 "automation_id": "automation-1",
                 "automation_run_id": "occurrence-1",
-                "automation_enabled_tool_names": ["memory_dream_consolidate"],
+                "automation_enabled_tool_names": ["dream_profile_write"],
                 "automation_grants": [
-                    {"tool_name": "memory_dream_consolidate", "resource_scope": {}}
+                    {"tool_name": "dream_profile_write", "resource_scope": {}}
                 ],
             },
         )
@@ -313,9 +313,9 @@ async def test_session_actor_forwards_automation_identity_and_runtime_metadata()
     assert chat_service.calls[0]["_runtime_metadata"] == {
         "automation_id": "automation-1",
         "automation_run_id": "occurrence-1",
-        "automation_enabled_tool_names": ["memory_dream_consolidate"],
+        "automation_enabled_tool_names": ["dream_profile_write"],
         "automation_grants": [
-            {"tool_name": "memory_dream_consolidate", "resource_scope": {}}
+            {"tool_name": "dream_profile_write", "resource_scope": {}}
         ],
     }
 
@@ -399,7 +399,7 @@ async def test_reconcile_preserves_run_with_unresolved_tool_permission() -> None
                 run_id=run_id,
                 sequence=1,
                 call_id="call-dream-1",
-                tool_name="memory_dream_consolidate",
+                tool_name="dream_profile_write",
                 arguments={},
                 reason="Approval required.",
             ),

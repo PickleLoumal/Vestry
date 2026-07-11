@@ -15,7 +15,7 @@ create table if not exists memory.automations (
     instruction text not null,
     status text not null default 'active'
         check (status in ('active', 'paused', 'completed')),
-    schedule jsonb not null,
+    triggers jsonb not null,
     execution_config jsonb not null default '{}'::jsonb,
     grants jsonb not null default '[]'::jsonb,
     version integer not null default 1 check (version > 0),
@@ -23,9 +23,10 @@ create table if not exists memory.automations (
     consecutive_failures integer not null default 0
         check (consecutive_failures >= 0),
     pause_reason text,
+    event_cursor_at timestamptz not null default now(),
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
-    check (jsonb_typeof(schedule) = 'object'),
+    check (jsonb_typeof(triggers) = 'object'),
     check (jsonb_typeof(execution_config) = 'object'),
     check (jsonb_typeof(grants) = 'array')
 );
@@ -34,7 +35,7 @@ create table if not exists memory.automation_runs (
     id uuid primary key default gen_random_uuid(),
     automation_id uuid not null references memory.automations(id) on delete cascade,
     user_id text not null,
-    trigger text not null check (trigger in ('scheduled', 'manual')),
+    trigger text not null check (trigger in ('scheduled', 'event', 'manual')),
     status text not null default 'queued'
         check (status in (
             'queued', 'running', 'needs_approval',
@@ -46,6 +47,8 @@ create table if not exists memory.automation_runs (
     instruction_snapshot text not null,
     config_snapshot jsonb not null default '{}'::jsonb,
     grants_snapshot jsonb not null default '[]'::jsonb,
+    trigger_facts_snapshot jsonb not null default '[]'::jsonb,
+    contributing_event_ids jsonb not null default '[]'::jsonb,
     definition_version integer not null default 1 check (definition_version > 0),
     attempt_count integer not null default 0 check (attempt_count >= 0),
     coalesced_count integer not null default 0 check (coalesced_count >= 0),
@@ -59,7 +62,9 @@ create table if not exists memory.automation_runs (
     updated_at timestamptz not null default now(),
     unique (automation_id, occurrence_key),
     check (jsonb_typeof(config_snapshot) = 'object'),
-    check (jsonb_typeof(grants_snapshot) = 'array')
+    check (jsonb_typeof(grants_snapshot) = 'array'),
+    check (jsonb_typeof(trigger_facts_snapshot) = 'array'),
+    check (jsonb_typeof(contributing_event_ids) = 'array')
 );
 
 alter table memory.automation_runs
@@ -86,15 +91,31 @@ create table if not exists memory.automation_run_attempts (
     unique (run_id, attempt_no)
 );
 
+create table if not exists memory.automation_events (
+    id uuid primary key,
+    user_id text not null,
+    event_type text not null,
+    source_ref text not null,
+    occurred_at timestamptz not null,
+    payload jsonb not null,
+    created_at timestamptz not null default now(),
+    check (jsonb_typeof(payload) = 'object')
+);
+
+create table if not exists memory.automation_event_deliveries (
+    automation_id uuid not null references memory.automations(id) on delete cascade,
+    event_id uuid not null references memory.automation_events(id) on delete cascade,
+    run_id uuid references memory.automation_runs(id) on delete set null,
+    matched_at timestamptz not null default now(),
+    primary key (automation_id, event_id)
+);
+
 create index if not exists idx_automations_owner_status_next
     on memory.automations (user_id, status, next_run_at);
 create index if not exists idx_automation_runs_owner_created
     on memory.automation_runs (user_id, created_at desc);
 create index if not exists idx_automation_runs_due
     on memory.automation_runs (available_at, created_at)
-    where status = 'queued';
-create unique index if not exists idx_automation_runs_one_queued
-    on memory.automation_runs (automation_id)
     where status = 'queued';
 create unique index if not exists idx_automation_runs_one_active
     on memory.automation_runs (automation_id)
@@ -104,10 +125,14 @@ create index if not exists idx_automation_attempts_run
 create index if not exists idx_automation_attempts_expired_lease
     on memory.automation_run_attempts (lease_expires_at)
     where status = 'running';
+create index if not exists idx_automation_events_owner_type_time
+    on memory.automation_events (user_id, event_type, occurred_at desc);
 
 alter table memory.automations enable row level security;
 alter table memory.automation_runs enable row level security;
 alter table memory.automation_run_attempts enable row level security;
+alter table memory.automation_events enable row level security;
+alter table memory.automation_event_deliveries enable row level security;
 
 drop policy if exists automations_owner_all on memory.automations;
 create policy automations_owner_all on memory.automations
@@ -128,6 +153,26 @@ create policy automation_run_attempts_owner_all
 for all
 using (user_id = current_setting('app.current_user_id', true))
 with check (user_id = current_setting('app.current_user_id', true));
+
+drop policy if exists automation_events_owner_all on memory.automation_events;
+create policy automation_events_owner_all on memory.automation_events
+for all
+using (user_id = current_setting('app.current_user_id', true))
+with check (user_id = current_setting('app.current_user_id', true));
+
+drop policy if exists automation_event_deliveries_owner_all on memory.automation_event_deliveries;
+create policy automation_event_deliveries_owner_all on memory.automation_event_deliveries
+for all
+using (exists (
+    select 1 from memory.automations a
+    where a.id = automation_id
+      and a.user_id = current_setting('app.current_user_id', true)
+))
+with check (exists (
+    select 1 from memory.automations a
+    where a.id = automation_id
+      and a.user_id = current_setting('app.current_user_id', true)
+));
 
 -- The embedded scheduler cannot set an owner scope until it knows which owner
 -- has runnable work. Expose only that minimal identifier list through a private,

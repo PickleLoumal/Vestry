@@ -6,8 +6,10 @@ from uuid import uuid4
 
 import pytest
 
+from vestry.automation.events import AutomationDomainEvent
 from vestry.automation.models import AutomationRunStatus
 from vestry.automation.service import AutomationService
+from vestry.automation.triggers import schedule_trigger
 from vestry.ledger.tenancy import ledger_owner_scope
 
 
@@ -22,11 +24,13 @@ async def test_postgres_store_persists_owner_scoped_automation(automation_db) ->
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
             execution_config={"model": "gemini-3.5-flash"},
             grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
         )
@@ -48,11 +52,13 @@ async def test_manual_runs_coalesce_into_one_pending_snapshot(automation_db) -> 
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
             execution_config={"model": "gemini-3.5-flash"},
             grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
         )
@@ -86,11 +92,13 @@ async def test_due_schedule_materializes_once_and_advances_past_misfires(
             user_id=user_id,
             name="Hourly review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 * * * *",
-                "timezone": "UTC",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 * * * *",
+                    "timezone": "UTC",
+                }
+            ),
         )
         runs = await service.materialize_due_runs(
             user_id=user_id,
@@ -107,13 +115,9 @@ async def test_due_schedule_materializes_once_and_advances_past_misfires(
 
     assert len(runs) == 1
     assert runs[0].trigger == "scheduled"
-    assert runs[0].scheduled_for == datetime(
-        2026, 7, 10, 1, 0, tzinfo=timezone.utc
-    )
+    assert runs[0].scheduled_for == datetime(2026, 7, 10, 1, 0, tzinfo=timezone.utc)
     assert duplicate == []
-    assert refreshed.next_run_at == datetime(
-        2026, 7, 10, 5, 0, tzinfo=timezone.utc
-    )
+    assert refreshed.next_run_at == datetime(2026, 7, 10, 5, 0, tzinfo=timezone.utc)
 
 
 @pytest.mark.asyncio
@@ -128,11 +132,13 @@ async def test_unscoped_discovery_returns_only_owner_ids_with_runnable_work(
             user_id=user_id,
             name="Hourly review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 * * * *",
-                "timezone": "UTC",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 * * * *",
+                    "timezone": "UTC",
+                }
+            ),
         )
 
     discovered = await service.list_runnable_user_ids(
@@ -152,11 +158,13 @@ async def test_grant_update_and_pause_cancel_queued_snapshots(automation_db) -> 
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
             grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
         )
         first = await service.run_now(
@@ -204,11 +212,13 @@ async def test_new_definition_trigger_replaces_a_racing_stale_queued_run(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
             grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
         )
         old_snapshot = await service.run_now(
@@ -247,3 +257,128 @@ async def test_new_definition_trigger_replaces_a_racing_stale_queued_run(
     assert current.status == "queued"
     assert current.definition_version == updated.version
     assert current.id != stale.id
+
+
+@pytest.mark.asyncio
+async def test_event_trigger_snapshots_fact_rows_and_ignores_events_while_paused(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    trigger = {
+        "version": 1,
+        "root": {
+            "kind": "event",
+            "event_type": "ledger.transaction.created",
+            "condition": {
+                "op": "compare",
+                "field": "description",
+                "operator": "contains",
+                "value": "Apple",
+            },
+            "coalesce_seconds": 300,
+        },
+    }
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Apple purchase follow-up",
+            instruction="Review the matching purchase and summarize its impact.",
+            triggers=trigger,
+        )
+        event = AutomationDomainEvent(
+            id=uuid4(),
+            user_id=user_id,
+            event_type="ledger.transaction.created",
+            source_ref="transaction:tx-1",
+            occurred_at=now,
+            payload={
+                "description": "Apple Store",
+                "reporting_amount": "999.00",
+                "reporting_currency": "HKD",
+            },
+        )
+        runs = await service.ingest_event(event)
+        assert len(runs) == 1
+        assert runs[0].trigger.value == "event"
+        assert runs[0].contributing_event_ids == (str(event.id),)
+        assert runs[0].trigger_facts_snapshot[0]["metadata"]["event_id"] == str(
+            event.id
+        )
+
+        await service.pause_automation(user_id=user_id, automation_id=automation.id)
+        paused_event = AutomationDomainEvent(
+            id=uuid4(),
+            user_id=user_id,
+            event_type="ledger.transaction.created",
+            source_ref="transaction:tx-2",
+            occurred_at=now.replace(minute=1),
+            payload={"description": "Apple Store", "reporting_amount": "10"},
+        )
+        assert await service.ingest_event(paused_event) == []
+
+
+@pytest.mark.asyncio
+async def test_event_coalescing_stops_at_the_configured_window(automation_db) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Transaction follow-up",
+            instruction="Summarize matching purchases.",
+            triggers={
+                "version": 1,
+                "root": {
+                    "kind": "event",
+                    "event_type": "ledger.transaction.created",
+                    "condition": {
+                        "op": "compare",
+                        "field": "description",
+                        "operator": "ne",
+                        "value": "",
+                    },
+                    "coalesce_seconds": 300,
+                },
+            },
+        )
+        first = AutomationDomainEvent(
+            id=uuid4(),
+            user_id=user_id,
+            event_type="ledger.transaction.created",
+            source_ref="transaction:first",
+            occurred_at=now,
+            payload={"description": "First", "reporting_amount": "10"},
+        )
+        second = AutomationDomainEvent(
+            id=uuid4(),
+            user_id=user_id,
+            event_type="ledger.transaction.created",
+            source_ref="transaction:second",
+            occurred_at=now.replace(minute=6),
+            payload={"description": "Second", "reporting_amount": "20"},
+        )
+        third = AutomationDomainEvent(
+            id=uuid4(),
+            user_id=user_id,
+            event_type="ledger.transaction.created",
+            source_ref="transaction:third",
+            occurred_at=now.replace(minute=7),
+            payload={"description": "Third", "reporting_amount": "30"},
+        )
+
+        assert len(await service.ingest_event(first)) == 1
+        assert len(await service.ingest_event(second)) == 1
+        assert len(await service.ingest_event(third)) == 1
+        runs = await service.list_runs(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+
+    assert len(runs) == 2
+    assert {run.contributing_event_ids for run in runs} == {
+        (str(first.id),),
+        (str(second.id), str(third.id)),
+    }

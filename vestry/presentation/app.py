@@ -332,6 +332,7 @@ def create_app() -> FastAPI:
                             build_automation_event_listener,
                             build_automation_heartbeat,
                         )
+                        from vestry.automation.event_relay import AutomationEventRelay
                         from vestry.automation.scheduler import AutomationScheduler
 
                         session_manager.set_event_listener(
@@ -345,6 +346,9 @@ def create_app() -> FastAPI:
                             service=automation_service,
                             dispatcher=session_manager.dispatch_automation_turn,
                             worker_id=f"api:{uuid.uuid4()}",
+                            event_relay=AutomationEventRelay(
+                                service=automation_service
+                            ).run_once,
                         )
                         app.state.automation_scheduler_task = asyncio.create_task(
                             automation_scheduler.run_forever(

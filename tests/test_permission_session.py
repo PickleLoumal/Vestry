@@ -88,9 +88,9 @@ def test_permission_session_preserves_automation_resume_boundary() -> None:
         run_id="automation-attempt:attempt-1",
         runtime_metadata={
             "automation_id": "automation-1",
-            "automation_enabled_tool_names": ["memory_dream_consolidate"],
+            "automation_enabled_tool_names": ["dream_profile_write"],
             "automation_grants": [
-                {"tool_name": "memory_dream_consolidate", "resource_scope": {}}
+                {"tool_name": "dream_profile_write", "resource_scope": {}}
             ],
         },
     )

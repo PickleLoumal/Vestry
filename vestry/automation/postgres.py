@@ -5,9 +5,16 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
+from vestry.automation.events import (
+    AutomationDomainEvent,
+    EventTriggerMatch,
+    match_schedule_trigger_expression,
+    match_trigger_expression,
+)
 from vestry.automation.models import (
     Automation,
     AutomationAttemptContext,
@@ -20,7 +27,11 @@ from vestry.automation.models import (
     AutomationStatus,
     ClaimedAutomationRun,
 )
-from vestry.automation.schedules import compute_next_run_at
+from vestry.automation.triggers import (
+    DEFAULT_COALESCE_SECONDS,
+    compute_next_schedule_match,
+    iter_event_nodes,
+)
 
 if TYPE_CHECKING:
     from vestry.infrastructure.rag.memory import MemoryService
@@ -61,13 +72,14 @@ def _automation_from_row(row: Any) -> Automation:
         name=str(row["name"]),
         instruction=str(row["instruction"]),
         status=AutomationStatus(str(row["status"])),
-        schedule=_json_object(row["schedule"]),
+        triggers=_json_object(row["triggers"]),
         execution_config=_json_object(row["execution_config"]),
         grants=_json_array(row["grants"]),
         version=int(row["version"]),
         next_run_at=row["next_run_at"],
         consecutive_failures=int(row["consecutive_failures"]),
         pause_reason=row["pause_reason"],
+        event_cursor_at=row["event_cursor_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -86,6 +98,8 @@ def _run_from_row(row: Any) -> AutomationRun:
         instruction_snapshot=str(row["instruction_snapshot"]),
         config_snapshot=_json_object(row["config_snapshot"]),
         grants_snapshot=_json_array(row["grants_snapshot"]),
+        trigger_facts_snapshot=_json_array(row["trigger_facts_snapshot"]),
+        contributing_event_ids=_json_string_array(row["contributing_event_ids"]),
         definition_version=int(row["definition_version"]),
         attempt_count=int(row["attempt_count"]),
         coalesced_count=int(row["coalesced_count"]),
@@ -153,12 +167,13 @@ class PostgresAutomationStore:
                 """
                 INSERT INTO memory.automations (
                     id, user_id, name, instruction, status,
-                    schedule, execution_config, grants, version, next_run_at,
-                    consecutive_failures, pause_reason, created_at, updated_at
+                    triggers, execution_config, grants, version, next_run_at,
+                    consecutive_failures, pause_reason, event_cursor_at,
+                    created_at, updated_at
                 ) VALUES (
                     $1, $2, $3, $4, $5,
                     $6::jsonb, $7::jsonb, $8::jsonb, $9, $10,
-                    $11, $12, $13, $14
+                    $11, $12, $13, $14, $15
                 )
                 RETURNING *
                 """,
@@ -167,13 +182,14 @@ class PostgresAutomationStore:
                 automation.name,
                 automation.instruction,
                 str(automation.status),
-                json.dumps(automation.schedule),
+                json.dumps(automation.triggers),
                 json.dumps(automation.execution_config),
                 json.dumps(list(automation.grants)),
                 automation.version,
                 automation.next_run_at,
                 automation.consecutive_failures,
                 automation.pause_reason,
+                automation.event_cursor_at,
                 automation.created_at,
                 automation.updated_at,
             )
@@ -223,14 +239,15 @@ class PostgresAutomationStore:
                 SET name = $3,
                     instruction = $4,
                     status = $5,
-                    schedule = $6::jsonb,
+                    triggers = $6::jsonb,
                     execution_config = $7::jsonb,
                     grants = $8::jsonb,
                     version = $9,
                     next_run_at = $10,
                     consecutive_failures = $11,
                     pause_reason = $12,
-                    updated_at = $13
+                    event_cursor_at = $13,
+                    updated_at = $14
                 WHERE id = $1 AND user_id = $2
                 RETURNING *
                 """,
@@ -239,13 +256,14 @@ class PostgresAutomationStore:
                 automation.name,
                 automation.instruction,
                 str(automation.status),
-                json.dumps(automation.schedule),
+                json.dumps(automation.triggers),
                 json.dumps(automation.execution_config),
                 json.dumps(list(automation.grants)),
                 automation.version,
                 automation.next_run_at,
                 automation.consecutive_failures,
                 automation.pause_reason,
+                automation.event_cursor_at,
                 automation.updated_at,
             )
             if row is not None and cancel_queued:
@@ -288,44 +306,222 @@ class PostgresAutomationStore:
         async with self._memory._connection() as conn, conn.transaction():
             return await self._enqueue_run_on_connection(conn, run)
 
+    async def ingest_event(self, event: AutomationDomainEvent) -> list[AutomationRun]:
+        materialized: list[AutomationRun] = []
+        async with self._memory._connection() as conn, conn.transaction():
+            inserted = await conn.fetchval(
+                """
+                INSERT INTO memory.automation_events (
+                    id, user_id, event_type, source_ref, occurred_at, payload
+                ) VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+                ON CONFLICT (id) DO NOTHING
+                RETURNING id
+                """,
+                event.id,
+                event.user_id,
+                event.event_type,
+                event.source_ref,
+                event.occurred_at,
+                json.dumps(event.payload),
+            )
+            if inserted is None:
+                return []
+            history_rows = await conn.fetch(
+                """
+                SELECT id, user_id, event_type, source_ref, occurred_at, payload
+                FROM memory.automation_events
+                WHERE user_id = $1
+                  AND occurred_at >= $2::timestamptz - interval '30 days'
+                  AND occurred_at <= $2::timestamptz
+                ORDER BY occurred_at ASC, id ASC
+                """,
+                event.user_id,
+                event.occurred_at,
+            )
+            history = [
+                AutomationDomainEvent(
+                    id=row["id"],
+                    user_id=str(row["user_id"]),
+                    event_type=str(row["event_type"]),
+                    source_ref=str(row["source_ref"]),
+                    occurred_at=row["occurred_at"],
+                    payload=_json_object(row["payload"]),
+                )
+                for row in history_rows
+            ]
+            rows = await conn.fetch(
+                """
+                SELECT * FROM memory.automations
+                WHERE user_id = $1 AND status = 'active'
+                ORDER BY id ASC
+                FOR UPDATE SKIP LOCKED
+                """,
+                event.user_id,
+            )
+            for row in rows:
+                automation = _automation_from_row(row)
+                if not any(
+                    node.get("event_type") == event.event_type
+                    for node in iter_event_nodes(automation.triggers)
+                ):
+                    continue
+                # Definition updates (including pause/resume) establish a new
+                # event cursor. Events observed while paused stay in the
+                # generic log but cannot satisfy this Automation after resume.
+                eligible_history = [
+                    candidate
+                    for candidate in history
+                    if candidate.occurred_at
+                    >= (automation.event_cursor_at or automation.created_at)
+                ]
+                matched = match_trigger_expression(
+                    automation.triggers,
+                    current=event,
+                    history=eligible_history,
+                )
+                if matched is None:
+                    continue
+                delivery = await conn.fetchval(
+                    """
+                    INSERT INTO memory.automation_event_deliveries (
+                        automation_id, event_id, matched_at
+                    ) VALUES ($1, $2, $3)
+                    ON CONFLICT DO NOTHING
+                    RETURNING event_id
+                    """,
+                    automation.id,
+                    event.id,
+                    event.occurred_at,
+                )
+                if delivery is None:
+                    continue
+                coalesce_seconds = max(
+                    (
+                        int(node.get("coalesce_seconds", DEFAULT_COALESCE_SECONDS))
+                        for node in iter_event_nodes(automation.triggers)
+                        if node.get("event_type") == event.event_type
+                    ),
+                    default=DEFAULT_COALESCE_SECONDS,
+                )
+                run_id = uuid4()
+                run = await self._enqueue_run_on_connection(
+                    conn,
+                    AutomationRun(
+                        id=run_id,
+                        automation_id=automation.id,
+                        user_id=automation.user_id,
+                        trigger=AutomationRunTrigger.EVENT,
+                        status=AutomationRunStatus.QUEUED,
+                        occurrence_key=f"event:{event.id}",
+                        scheduled_for=None,
+                        available_at=event.occurred_at
+                        + timedelta(seconds=coalesce_seconds),
+                        instruction_snapshot=automation.instruction,
+                        config_snapshot=dict(automation.execution_config),
+                        grants_snapshot=automation.grants,
+                        trigger_facts_snapshot=matched.facts,
+                        contributing_event_ids=matched.event_ids,
+                        definition_version=automation.version,
+                        created_at=event.occurred_at,
+                        updated_at=event.occurred_at,
+                    ),
+                )
+                await conn.execute(
+                    """
+                    UPDATE memory.automation_event_deliveries
+                    SET run_id = $3
+                    WHERE automation_id = $1 AND event_id = $2
+                    """,
+                    automation.id,
+                    event.id,
+                    run.id,
+                )
+                materialized.append(run)
+        return materialized
+
     async def _enqueue_run_on_connection(
         self,
         conn: Any,
         run: AutomationRun,
     ) -> AutomationRun:
+        pending = await conn.fetchrow(
+            """
+            SELECT *
+            FROM memory.automation_runs
+            WHERE automation_id = $1 AND status = 'queued'
+            ORDER BY created_at DESC
+            LIMIT 1
+            FOR UPDATE
+            """,
+            run.automation_id,
+        )
+        if pending is not None and pending["occurrence_key"] != run.occurrence_key:
+            if int(pending["definition_version"]) != run.definition_version:
+                await conn.execute(
+                    """
+                    UPDATE memory.automation_runs
+                    SET status = 'cancelled', completed_at = $2,
+                        error = 'definition changed before enqueue', updated_at = $2
+                    WHERE id = $1 AND status = 'queued'
+                    """,
+                    pending["id"],
+                    run.updated_at,
+                )
+            else:
+                within_event_window = (
+                    run.trigger == AutomationRunTrigger.EVENT
+                    and pending["trigger"] == AutomationRunTrigger.EVENT.value
+                    and run.created_at <= pending["available_at"]
+                )
+                same_trigger = pending["trigger"] == run.trigger.value
+                if same_trigger and (
+                    run.trigger != AutomationRunTrigger.EVENT or within_event_window
+                ):
+                    coalesced = await self._coalesce_run(
+                        conn,
+                        run_id=pending["id"],
+                        incoming=run,
+                    )
+                    if coalesced is not None:
+                        return coalesced
+
         row = await conn.fetchrow(
-                """
+            """
                 INSERT INTO memory.automation_runs (
                     id, automation_id, user_id, trigger, status,
                     occurrence_key, scheduled_for, available_at,
                     instruction_snapshot, config_snapshot, grants_snapshot,
+                    trigger_facts_snapshot, contributing_event_ids,
                     definition_version, attempt_count, coalesced_count,
                     created_at, updated_at
                 ) VALUES (
                     $1, $2, $3, $4, $5,
                     $6, $7, $8,
                     $9, $10::jsonb, $11::jsonb,
-                    $12, $13, $14, $15, $16
+                    $12::jsonb, $13::jsonb,
+                    $14, $15, $16, $17, $18
                 )
                 ON CONFLICT DO NOTHING
                 RETURNING *
                 """,
-                run.id,
-                run.automation_id,
-                run.user_id,
-                str(run.trigger),
-                str(run.status),
-                run.occurrence_key,
-                run.scheduled_for,
-                run.available_at,
-                run.instruction_snapshot,
-                json.dumps(run.config_snapshot),
-                json.dumps(list(run.grants_snapshot)),
-                run.definition_version,
-                run.attempt_count,
-                run.coalesced_count,
-                run.created_at,
-                run.updated_at,
+            run.id,
+            run.automation_id,
+            run.user_id,
+            str(run.trigger),
+            str(run.status),
+            run.occurrence_key,
+            run.scheduled_for,
+            run.available_at,
+            run.instruction_snapshot,
+            json.dumps(run.config_snapshot),
+            json.dumps(list(run.grants_snapshot)),
+            json.dumps(list(run.trigger_facts_snapshot)),
+            json.dumps(list(run.contributing_event_ids)),
+            run.definition_version,
+            run.attempt_count,
+            run.coalesced_count,
+            run.created_at,
+            run.updated_at,
         )
         if row is not None:
             return _run_from_row(row)
@@ -334,14 +530,14 @@ class PostgresAutomationStore:
         # definition changed before dispatch, however, refresh the still-queued
         # occurrence so a stale grant/config snapshot cannot survive the edit.
         row = await conn.fetchrow(
-                """
+            """
                 SELECT *
                 FROM memory.automation_runs
                 WHERE automation_id = $1 AND occurrence_key = $2
                 FOR UPDATE
                 """,
-                run.automation_id,
-                run.occurrence_key,
+            run.automation_id,
+            run.occurrence_key,
         )
         if row is not None:
             if (
@@ -356,8 +552,10 @@ class PostgresAutomationStore:
                         instruction_snapshot = $4,
                         config_snapshot = $5::jsonb,
                         grants_snapshot = $6::jsonb,
-                        definition_version = $7,
-                        updated_at = $8
+                        trigger_facts_snapshot = $7::jsonb,
+                        contributing_event_ids = $8::jsonb,
+                        definition_version = $9,
+                        updated_at = $10
                     WHERE id = $1 AND status = 'queued'
                     RETURNING *
                     """,
@@ -367,6 +565,8 @@ class PostgresAutomationStore:
                     run.instruction_snapshot,
                     json.dumps(run.config_snapshot),
                     json.dumps(list(run.grants_snapshot)),
+                    json.dumps(list(run.trigger_facts_snapshot)),
+                    json.dumps(list(run.contributing_event_ids)),
                     run.definition_version,
                     run.updated_at,
                 )
@@ -374,53 +574,58 @@ class PostgresAutomationStore:
                     return _run_from_row(refreshed)
             return _run_from_row(row)
 
-        # A different manual/scheduled trigger arrived while a run was already
-        # pending. Coalesce only into the same definition version. A queued run
-        # from an older definition must be cancelled before inserting the new
-        # snapshot, otherwise the claim-time version guard would discard both
-        # the stale run and the newly coalesced trigger.
-        row = await conn.fetchrow(
-                """
-                SELECT *
-                FROM memory.automation_runs
-                WHERE automation_id = $1 AND status = 'queued'
-                ORDER BY created_at ASC
-                LIMIT 1
-                FOR UPDATE
-                """,
-                run.automation_id,
-        )
-        if row is None:
-            raise RuntimeError("pending Automation run changed while coalescing")
-        if int(row["definition_version"]) != run.definition_version:
-            await conn.execute(
-                """
-                UPDATE memory.automation_runs
-                SET status = 'cancelled',
-                    completed_at = $2,
-                    error = 'definition changed before enqueue',
-                    updated_at = $2
-                WHERE id = $1 AND status = 'queued'
-                """,
-                row["id"],
-                run.updated_at,
-            )
-            return await self._enqueue_run_on_connection(conn, run)
+        # The only uniqueness constraint at this point is
+        # (automation_id, occurrence_key). ON CONFLICT waits for concurrent
+        # writers, so the matching row must be visible to this statement.
+        raise RuntimeError("Automation occurrence conflicted without a stored run")
 
-        coalesced = await conn.fetchrow(
+    @staticmethod
+    async def _coalesce_run(
+        conn: Any,
+        *,
+        run_id: UUID,
+        incoming: AutomationRun,
+    ) -> AutomationRun | None:
+        row = await conn.fetchrow(
             """
             UPDATE memory.automation_runs
             SET coalesced_count = coalesced_count + 1,
+                trigger_facts_snapshot = (
+                    SELECT COALESCE(
+                        jsonb_agg(value ORDER BY first_position),
+                        '[]'::jsonb
+                    )
+                    FROM (
+                        SELECT value, MIN(position) AS first_position
+                        FROM jsonb_array_elements(
+                            trigger_facts_snapshot || $3::jsonb
+                        ) WITH ORDINALITY AS fact(value, position)
+                        GROUP BY value
+                    ) AS deduplicated_facts
+                ),
+                contributing_event_ids = (
+                    SELECT COALESCE(
+                        jsonb_agg(value ORDER BY first_position),
+                        '[]'::jsonb
+                    )
+                    FROM (
+                        SELECT value, MIN(position) AS first_position
+                        FROM jsonb_array_elements(
+                            contributing_event_ids || $4::jsonb
+                        ) WITH ORDINALITY AS event_id(value, position)
+                        GROUP BY value
+                    ) AS deduplicated_event_ids
+                ),
                 updated_at = $2
             WHERE id = $1 AND status = 'queued'
             RETURNING *
             """,
-            row["id"],
-            run.updated_at,
+            run_id,
+            incoming.updated_at,
+            json.dumps(list(incoming.trigger_facts_snapshot)),
+            json.dumps(list(incoming.contributing_event_ids)),
         )
-        if coalesced is None:
-            raise RuntimeError("pending Automation run changed while coalescing")
-        return _run_from_row(coalesced)
+        return _run_from_row(row) if row is not None else None
 
     async def materialize_due_runs(
         self,
@@ -452,6 +657,78 @@ class PostgresAutomationStore:
                 scheduled_for = automation.next_run_at
                 if scheduled_for is None:
                     continue
+                matched = EventTriggerMatch(
+                    event_ids=(),
+                    facts=(),
+                    reporting_total=Decimal(),
+                )
+                if iter_event_nodes(automation.triggers):
+                    event_rows = await conn.fetch(
+                        """
+                        SELECT id, user_id, event_type, source_ref, occurred_at, payload
+                        FROM memory.automation_events
+                        WHERE user_id = $1
+                          AND occurred_at >= GREATEST(
+                              $2::timestamptz - interval '30 days',
+                              $3::timestamptz
+                          )
+                          AND occurred_at <= $2::timestamptz
+                        ORDER BY occurred_at ASC, id ASC
+                        """,
+                        automation.user_id,
+                        scheduled_for,
+                        automation.event_cursor_at or automation.created_at,
+                    )
+                    history = [
+                        AutomationDomainEvent(
+                            id=event_row["id"],
+                            user_id=str(event_row["user_id"]),
+                            event_type=str(event_row["event_type"]),
+                            source_ref=str(event_row["source_ref"]),
+                            occurred_at=event_row["occurred_at"],
+                            payload=_json_object(event_row["payload"]),
+                        )
+                        for event_row in event_rows
+                    ]
+                    schedule_match = match_schedule_trigger_expression(
+                        automation.triggers,
+                        scheduled_at=scheduled_for,
+                        history=history,
+                    )
+                    if schedule_match is None:
+                        await self._advance_schedule(
+                            conn,
+                            automation=automation,
+                            after=now,
+                            updated_at=now,
+                        )
+                        continue
+                    matched = schedule_match
+                    claimed_events = True
+                    for event_id in matched.event_ids:
+                        inserted = await conn.fetchval(
+                            """
+                            INSERT INTO memory.automation_event_deliveries (
+                                automation_id, event_id, matched_at
+                            ) VALUES ($1, $2, $3)
+                            ON CONFLICT DO NOTHING
+                            RETURNING event_id
+                            """,
+                            automation.id,
+                            UUID(event_id),
+                            scheduled_for,
+                        )
+                        if inserted is None:
+                            claimed_events = False
+                            break
+                    if not claimed_events:
+                        await self._advance_schedule(
+                            conn,
+                            automation=automation,
+                            after=now,
+                            updated_at=now,
+                        )
+                        continue
                 run_id = uuid4()
                 run = AutomationRun(
                     id=run_id,
@@ -464,31 +741,57 @@ class PostgresAutomationStore:
                     available_at=now,
                     instruction_snapshot=automation.instruction,
                     config_snapshot=dict(automation.execution_config),
-                    grants_snapshot=tuple(
-                        dict(grant) for grant in automation.grants
-                    ),
+                    grants_snapshot=tuple(dict(grant) for grant in automation.grants),
+                    trigger_facts_snapshot=matched.facts,
+                    contributing_event_ids=matched.event_ids,
                     definition_version=automation.version,
                     created_at=now,
                     updated_at=now,
                 )
-                materialized.append(
-                    await self._enqueue_run_on_connection(conn, run)
-                )
+                persisted = await self._enqueue_run_on_connection(conn, run)
+                materialized.append(persisted)
+                if matched.event_ids:
+                    await conn.execute(
+                        """
+                        UPDATE memory.automation_event_deliveries
+                        SET run_id = $3
+                        WHERE automation_id = $1
+                          AND event_id = ANY($2::uuid[])
+                        """,
+                        automation.id,
+                        [UUID(event_id) for event_id in matched.event_ids],
+                        persisted.id,
+                    )
                 # Advance from wall-clock `now`, not from the old occurrence.
                 # This creates one catch-up run after downtime and skips a burst
                 # of every missed interval.
-                next_run_at = compute_next_run_at(automation.schedule, after=now)
-                await conn.execute(
-                    """
-                    UPDATE memory.automations
-                    SET next_run_at = $2, updated_at = $3
-                    WHERE id = $1
-                    """,
-                    automation.id,
-                    next_run_at,
-                    now,
+                await self._advance_schedule(
+                    conn,
+                    automation=automation,
+                    after=now,
+                    updated_at=now,
                 )
         return materialized
+
+    @staticmethod
+    async def _advance_schedule(
+        conn: Any,
+        *,
+        automation: Automation,
+        after: datetime,
+        updated_at: datetime,
+    ) -> None:
+        next_run_at = compute_next_schedule_match(automation.triggers, after=after)
+        await conn.execute(
+            """
+            UPDATE memory.automations
+            SET next_run_at = $2, updated_at = $3
+            WHERE id = $1
+            """,
+            automation.id,
+            next_run_at,
+            updated_at,
+        )
 
     async def claim_next_run(
         self,
@@ -830,11 +1133,11 @@ class PostgresAutomationStore:
                 UPDATE memory.automations
                 SET consecutive_failures = 0,
                     status = CASE
-                        WHEN schedule->>'kind' = 'once' THEN 'completed'
+                        WHEN triggers#>>'{root,schedule,kind}' = 'once' THEN 'completed'
                         ELSE status
                     END,
                     next_run_at = CASE
-                        WHEN schedule->>'kind' = 'once' THEN NULL
+                        WHEN triggers#>>'{root,schedule,kind}' = 'once' THEN NULL
                         ELSE next_run_at
                     END,
                     pause_reason = CASE
@@ -876,10 +1179,7 @@ class PostgresAutomationStore:
             )
             if context is None:
                 return None
-            if (
-                _only_if_expired
-                and context["attempt_lease_expires_at"] > now
-            ):
+            if _only_if_expired and context["attempt_lease_expires_at"] > now:
                 return None
             if context["attempt_status"] not in {"running", "needs_approval"}:
                 row = await conn.fetchrow(
@@ -975,17 +1275,18 @@ class PostgresAutomationStore:
                     UPDATE memory.automations
                     SET consecutive_failures = consecutive_failures + 1,
                         status = CASE
-                            WHEN schedule->>'kind' = 'once' THEN 'paused'
+                            WHEN triggers#>>'{root,schedule,kind}' = 'once'
+                                THEN 'paused'
                             WHEN consecutive_failures + 1 >= 3 THEN 'paused'
                             ELSE status
                         END,
                         next_run_at = CASE
-                            WHEN schedule->>'kind' = 'once' THEN NULL
+                            WHEN triggers#>>'{root,schedule,kind}' = 'once' THEN NULL
                             WHEN consecutive_failures + 1 >= 3 THEN NULL
                             ELSE next_run_at
                         END,
                         pause_reason = CASE
-                            WHEN schedule->>'kind' = 'once'
+                            WHEN triggers#>>'{root,schedule,kind}' = 'once'
                                 THEN 'one_time_failed'
                             WHEN consecutive_failures + 1 >= 3
                                 THEN 'consecutive_failures'
@@ -998,10 +1299,7 @@ class PostgresAutomationStore:
                     context["automation_id"],
                     now,
                 )
-                if (
-                    automation_row is not None
-                    and automation_row["status"] == "paused"
-                ):
+                if automation_row is not None and automation_row["status"] == "paused":
                     await conn.execute(
                         """
                         UPDATE memory.automation_runs
@@ -1143,16 +1441,20 @@ class PostgresAutomationStore:
                 automation_id,
                 user_id,
             )
-            attempts = await conn.fetch(
-                """
+            attempts = (
+                await conn.fetch(
+                    """
                 SELECT *
                 FROM memory.automation_run_attempts
                 WHERE user_id = $1 AND run_id = ANY($2::uuid[])
                 ORDER BY attempt_no ASC
                 """,
-                user_id,
-                [row["id"] for row in rows],
-            ) if rows else []
+                    user_id,
+                    [row["id"] for row in rows],
+                )
+                if rows
+                else []
+            )
         return _runs_with_attempts(rows, attempts)
 
     async def list_review_runs(
@@ -1174,16 +1476,20 @@ class PostgresAutomationStore:
                 user_id,
                 unread_only,
             )
-            attempts = await conn.fetch(
-                """
+            attempts = (
+                await conn.fetch(
+                    """
                 SELECT *
                 FROM memory.automation_run_attempts
                 WHERE user_id = $1 AND run_id = ANY($2::uuid[])
                 ORDER BY attempt_no ASC
                 """,
-                user_id,
-                [row["id"] for row in rows],
-            ) if rows else []
+                    user_id,
+                    [row["id"] for row in rows],
+                )
+                if rows
+                else []
+            )
         return _runs_with_attempts(rows, attempts)
 
     async def mark_run_reviewed(

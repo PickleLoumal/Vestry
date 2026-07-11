@@ -432,6 +432,12 @@ class RuntimeTurnContext:
     def automation_skill_ids(self) -> tuple[str, ...]:
         return _coerce_string_tuple(self.extra_metadata.get("automation_skill_ids"))
 
+    def automation_trigger_facts(self) -> tuple[dict[str, JsonValue], ...]:
+        value = self.extra_metadata.get("automation_trigger_facts")
+        if not isinstance(value, (list, tuple)):
+            return ()
+        return tuple(dict(item) for item in value if isinstance(item, Mapping))
+
     def retrieval_session_id(self) -> str | None:
         return self.session_id
 

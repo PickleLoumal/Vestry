@@ -12,6 +12,11 @@ from vestry.automation.service import (
     AutomationNotFoundError,
     AutomationService,
 )
+from vestry.automation.triggers import (
+    compile_trigger_description,
+    describe_trigger_expression,
+    validate_trigger_expression,
+)
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
@@ -32,9 +37,40 @@ from vestry.presentation.schemas.automations import (
     AutomationUpdateRequest,
     GrantInferenceRequest,
     GrantInferenceResponse,
+    TriggerCompileRequest,
+    TriggerCompileResponse,
 )
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
+
+
+@router.post(
+    "/automations/triggers/compile",
+    response_model=TriggerCompileResponse,
+)
+async def compile_automation_trigger(
+    request: TriggerCompileRequest,
+) -> TriggerCompileResponse:
+    if request.triggers is None and request.description is None:
+        raise HTTPException(
+            status_code=422,
+            detail="description or triggers is required",
+        )
+    try:
+        expression = (
+            validate_trigger_expression(request.triggers.model_dump(mode="json"))
+            if request.triggers is not None
+            else compile_trigger_description(
+                request.description or "",
+                timezone=request.timezone,
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return TriggerCompileResponse(
+        triggers=expression,
+        preview=describe_trigger_expression(expression),
+    )
 
 
 def _require_automation_service(
@@ -64,7 +100,7 @@ async def create_automation(
                 user_id=current_user.actor,
                 name=request.name,
                 instruction=request.instruction,
-                schedule=request.schedule.model_dump(mode="json"),
+                triggers=request.triggers.model_dump(mode="json"),
                 execution_config=request.execution_config.model_dump(mode="json"),
                 grants=[grant.model_dump(mode="json") for grant in request.grants],
             )

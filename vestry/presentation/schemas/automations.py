@@ -22,6 +22,7 @@ from vestry.automation.models import (
     AutomationStatus,
 )
 from vestry.automation.schedules import InvalidScheduleError, compute_next_run_at
+from vestry.automation.triggers import InvalidTriggerError, validate_trigger_expression
 
 
 class OnceAutomationSchedule(BaseModel):
@@ -73,12 +74,26 @@ AutomationSchedule = Annotated[
 ]
 
 
+class AutomationTriggerExpression(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal[1] = 1
+    root: dict[str, Any]
+
+    @field_validator("root")
+    @classmethod
+    def _validate_root(cls, value: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return validate_trigger_expression({"version": 1, "root": value})["root"]
+        except InvalidTriggerError as exc:
+            raise ValueError(str(exc)) from exc
+
+
 class AutomationExecutionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: str | None = Field(default=None, max_length=64)
     model: str | None = Field(default=None, max_length=255)
-    template_id: str | None = Field(default=None, max_length=128)
     options: dict[str, Any] = Field(default_factory=dict)
     web_search: bool = False
     skill_ids: list[str] = Field(default_factory=list)
@@ -102,7 +117,7 @@ class AutomationCreateRequest(BaseModel):
 
     name: str = Field(min_length=1, max_length=255)
     instruction: str = Field(min_length=1, max_length=50_000)
-    schedule: AutomationSchedule
+    triggers: AutomationTriggerExpression
     execution_config: AutomationExecutionConfig = Field(
         default_factory=AutomationExecutionConfig
     )
@@ -114,7 +129,7 @@ class AutomationUpdateRequest(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     instruction: str | None = Field(default=None, min_length=1, max_length=50_000)
-    schedule: AutomationSchedule | None = None
+    triggers: AutomationTriggerExpression | None = None
     execution_config: AutomationExecutionConfig | None = None
     grants: list[AutomationGrant] | None = None
 
@@ -127,7 +142,7 @@ class AutomationResponse(BaseModel):
     name: str
     instruction: str
     status: AutomationStatus
-    schedule: AutomationSchedule
+    triggers: AutomationTriggerExpression
     execution_config: AutomationExecutionConfig
     grants: list[AutomationGrant]
     version: int
@@ -175,6 +190,8 @@ class AutomationRunResponse(BaseModel):
     coalesced_count: int
     reviewed_at: datetime | None
     error: str | None
+    trigger_facts_snapshot: list[dict[str, Any]] = Field(default_factory=list)
+    contributing_event_ids: list[str] = Field(default_factory=list)
     attempts: list[AutomationAttemptResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
@@ -200,6 +217,24 @@ class GrantInferenceRequest(BaseModel):
 class GrantInferenceResponse(BaseModel):
     grants: list[AutomationGrant]
     requires_confirmation: Literal[True] = True
+
+
+class TriggerCompileRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str | None = Field(default=None, min_length=1, max_length=2_000)
+    triggers: AutomationTriggerExpression | None = None
+    timezone: str = Field(default="UTC", min_length=1, max_length=128)
+
+    @field_validator("timezone")
+    @classmethod
+    def _validate_compile_timezone(cls, value: str) -> str:
+        return _validated_timezone(value)
+
+
+class TriggerCompileResponse(BaseModel):
+    triggers: AutomationTriggerExpression
+    preview: str
 
 
 class AutomationToolCatalogItem(BaseModel):

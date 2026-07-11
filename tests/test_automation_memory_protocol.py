@@ -6,6 +6,7 @@ import pytest
 
 from vestry.automation.memory_store import AutomationMemoryStore
 from vestry.automation.service import AutomationService
+from vestry.automation.triggers import schedule_trigger
 
 
 @pytest.mark.asyncio
@@ -24,11 +25,13 @@ async def test_successful_attempt_requires_and_appends_staged_memory(
         user_id=user_id,
         name="Daily brief",
         instruction="Prepare the daily brief.",
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * *",
-            "timezone": "Asia/Hong_Kong",
-        },
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
     )
     await service.run_now(user_id=user_id, automation_id=automation.id)
     claimed = await service.claim_next_run(
@@ -72,11 +75,13 @@ async def test_missing_memory_is_non_retryable_protocol_failure(
         user_id=user_id,
         name="Daily brief",
         instruction="Prepare the daily brief.",
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * *",
-            "timezone": "Asia/Hong_Kong",
-        },
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
     )
     await service.run_now(user_id=user_id, automation_id=automation.id)
     claimed = await service.claim_next_run(
@@ -116,11 +121,13 @@ async def test_failure_memory_is_visible_to_a_new_retry_attempt(
         user_id=user_id,
         name="Daily brief",
         instruction="Prepare the daily brief.",
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * *",
-            "timezone": "Asia/Hong_Kong",
-        },
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
     )
     await service.run_now(user_id=user_id, automation_id=automation.id)
     first = await service.claim_next_run(
@@ -166,11 +173,13 @@ async def test_needs_approval_keeps_attempt_chat_and_does_not_write_memory(
         user_id=user_id,
         name="Daily brief",
         instruction="Prepare the daily brief.",
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * *",
-            "timezone": "Asia/Hong_Kong",
-        },
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
     )
     await service.run_now(user_id=user_id, automation_id=automation.id)
     claimed = await service.claim_next_run(

@@ -13,9 +13,6 @@ from vestry.runtime.chat_run_events import ChatRunEventRecord
 
 logger = get_logger(__name__)
 
-_DREAM_TOOL_NAME = "memory_dream_consolidate"
-
-
 class AutomationLifecycleService(Protocol):
     async def touch_attempt(
         self,
@@ -69,17 +66,6 @@ def build_automation_event_listener(
         event_type = record.event.get("event")
         lifecycle_event = event_type
         lifecycle_error = _event_error(record.event)
-        if (
-            event_type == "tool_result"
-            and record.event.get("tool_name") == _DREAM_TOOL_NAME
-            and record.event.get("status") == "error"
-        ):
-            # Tool boundaries intentionally turn handler exceptions into an
-            # error result so the Chat agent may continue. Dream is also a
-            # durable Automation outcome, however, so its consolidation error
-            # must win before a later Chat run_completed event is projected.
-            lifecycle_event = "run_failed"
-            lifecycle_error = "Dream consolidation failed"
         terminal_or_pause_events = {
             "run_completed",
             "run_failed",

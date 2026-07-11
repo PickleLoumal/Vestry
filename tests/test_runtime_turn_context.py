@@ -245,7 +245,7 @@ def test_turn_context_helpers_build_tool_pool_and_skill_activation_scope() -> No
 def test_automation_context_scopes_tools_skills_and_grants() -> None:
     grants = [
         {
-            "tool_name": "memory_dream_consolidate",
+            "tool_name": "dream_profile_write",
             "resource_scope": {},
         }
     ]
@@ -261,7 +261,7 @@ def test_automation_context_scopes_tools_skills_and_grants() -> None:
             "automation_run_id": "occurrence-1",
             "automation_skill_ids": ["dream"],
             "automation_enabled_tool_names": [
-                "memory_dream_consolidate",
+                "dream_profile_write",
             ],
             "automation_grants": grants,
         },
@@ -276,7 +276,7 @@ def test_automation_context_scopes_tools_skills_and_grants() -> None:
         route="langgraph",
         mode="automation",
         enabled_tool_names=frozenset(
-            {"Skill", "automation_memory_append", "memory_dream_consolidate"}
+            {"Skill", "automation_memory_append", "dream_profile_write"}
         ),
         automation_id="automation-1",
         automation_user_id="tenant-1",

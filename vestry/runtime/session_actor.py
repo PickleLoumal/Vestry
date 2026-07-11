@@ -55,13 +55,7 @@ AutomationHeartbeat = Callable[..., Awaitable[bool]]
 def _is_automation_lifecycle_record(record: ChatRunEventRecord) -> bool:
     event = record.event
     event_type = event.get("event")
-    if event_type in {"run_completed", "run_failed", "tool_permission_request"}:
-        return True
-    return (
-        event_type == "tool_result"
-        and event.get("tool_name") == "memory_dream_consolidate"
-        and event.get("status") == "error"
-    )
+    return event_type in {"run_completed", "run_failed", "tool_permission_request"}
 
 
 # ---------------------------------------------------------------------------
@@ -963,6 +957,9 @@ class SessionManager:
                     "automation_grants": [
                         dict(grant) for grant in request.grant_snapshot
                     ],
+                    "automation_trigger_facts": [
+                        dict(fact) for fact in request.trigger_facts
+                    ],
                     "automation_scheduled_for": (
                         request.scheduled_for.isoformat()
                         if request.scheduled_for is not None
@@ -1027,8 +1024,8 @@ class SessionManager:
                         user_id=user_id,
                     )
                     heartbeat_checked = True
-                    # A successfully projected Dream error or permission pause
-                    # makes touch return false. Avoid replaying it twice.
+                    # A successfully projected terminal state or permission
+                    # pause makes touch return false. Avoid replaying it twice.
                     if not alive:
                         return
                 if lifecycle_records:

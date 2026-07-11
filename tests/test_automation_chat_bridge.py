@@ -48,7 +48,7 @@ async def test_persisted_permission_event_updates_automation_lifecycle() -> None
 
 
 @pytest.mark.asyncio
-async def test_dream_tool_error_fails_automation_before_chat_completion() -> None:
+async def test_tool_error_is_activity_until_the_chat_reports_terminal_status() -> None:
     service = SimpleNamespace(
         handle_chat_runtime_event=AsyncMock(),
         touch_attempt=AsyncMock(),
@@ -63,7 +63,7 @@ async def test_dream_tool_error_fails_automation_before_chat_completion() -> Non
         item_kind="emitted_event",
         event={
             "event": "tool_result",
-            "tool_name": "memory_dream_consolidate",
+            "tool_name": "dream_profile_write",
             "status": "error",
             "summary": "Internal provider details that must not be persisted here.",
         },
@@ -72,12 +72,8 @@ async def test_dream_tool_error_fails_automation_before_chat_completion() -> Non
 
     await listener(record)
 
-    service.handle_chat_runtime_event.assert_awaited_once_with(
-        chat_run_id=record.run_id,
-        event_type="run_failed",
-        error="Dream consolidation failed",
-    )
-    service.touch_attempt.assert_not_awaited()
+    service.handle_chat_runtime_event.assert_not_awaited()
+    service.touch_attempt.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -187,10 +183,10 @@ async def test_session_manager_translates_dispatch_request_into_background_turn(
         options={"thinking": True},
         web_search=False,
         skill_ids=("dream-profile",),
-        enabled_tool_names=("memory_dream_consolidate",),
+        enabled_tool_names=("dream_profile_write",),
         grant_snapshot=(
             {
-                "tool_name": "memory_dream_consolidate",
+                "tool_name": "dream_profile_write",
                 "scope": {"user_id": "tenant-1"},
             },
         ),
@@ -365,90 +361,3 @@ async def test_heartbeat_replays_permission_after_initial_projection_failure() -
         error="Approval required",
     )
     heartbeat.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_dream_failure_projection_blocks_completion_until_ordered_replay(
-) -> None:
-    dream_error = ChatRunEventRecord(
-        global_seq=10,
-        run_id="automation-attempt:dream-retry",
-        session_id="automation:automation-1",
-        user_id="tenant-1",
-        seq=9,
-        item_kind="emitted_event",
-        event={
-            "event": "tool_result",
-            "tool_name": "memory_dream_consolidate",
-            "status": "error",
-            "summary": "private provider detail",
-        },
-        created_at=datetime(2026, 7, 10, 0, 6, tzinfo=UTC),
-    )
-    completed = ChatRunEventRecord(
-        global_seq=11,
-        run_id=dream_error.run_id,
-        session_id=dream_error.session_id,
-        user_id=dream_error.user_id,
-        seq=10,
-        item_kind="emitted_event",
-        event={"event": "run_completed"},
-        created_at=datetime(2026, 7, 10, 0, 6, 1, tzinfo=UTC),
-    )
-
-    class _LifecycleService:
-        def __init__(self) -> None:
-            self.status = "running"
-            self.fail_once = True
-            self.events: list[str] = []
-
-        async def touch_attempt(self, **_kwargs: object) -> bool:
-            return self.status == "running"
-
-        async def handle_chat_runtime_event(
-            self,
-            *,
-            chat_run_id: str,
-            event_type: str,
-            error: str | None = None,
-        ) -> None:
-            del chat_run_id, error
-            self.events.append(event_type)
-            if event_type == "run_failed" and self.fail_once:
-                self.fail_once = False
-                raise RuntimeError("transient projection failure")
-            if event_type == "run_failed" and self.status == "running":
-                self.status = "failed"
-            elif event_type == "run_completed" and self.status == "running":
-                self.status = "succeeded"
-
-    service = _LifecycleService()
-    listener = build_automation_event_listener(service)
-    with pytest.raises(RuntimeError, match="transient projection failure"):
-        await listener(dream_error)
-    # The bridge must not project a later completion past the failed earlier
-    # lifecycle record; SessionActor persists/broadcasts it and heartbeat
-    # performs the ordered retry.
-    with pytest.raises(RuntimeError, match="earlier event"):
-        await listener(completed)
-    assert service.status == "running"
-
-    manager = SessionManager(
-        chat_service=SimpleNamespace(),  # type: ignore[arg-type]
-        event_store=SimpleNamespace(
-            list_events=AsyncMock(return_value=[dream_error, completed])
-        ),  # type: ignore[arg-type]
-        event_listener=listener,
-        automation_heartbeat=service.touch_attempt,
-        automation_heartbeat_interval_seconds=0.001,
-    )
-    await asyncio.wait_for(
-        manager._automation_heartbeat_loop(
-            chat_run_id=dream_error.run_id,
-            user_id=dream_error.user_id or "tenant-1",
-        ),
-        timeout=0.1,
-    )
-
-    assert service.events == ["run_failed", "run_failed", "run_completed"]
-    assert service.status == "failed"

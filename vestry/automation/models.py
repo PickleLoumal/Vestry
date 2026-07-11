@@ -26,6 +26,7 @@ class AutomationRunStatus(StrEnum):
 
 class AutomationRunTrigger(StrEnum):
     SCHEDULED = "scheduled"
+    EVENT = "event"
     MANUAL = "manual"
 
 
@@ -51,13 +52,14 @@ class Automation:
     name: str
     instruction: str
     status: AutomationStatus
-    schedule: dict[str, Any]
+    triggers: dict[str, Any]
     execution_config: dict[str, Any] = field(default_factory=dict)
     grants: tuple[dict[str, Any], ...] = ()
     version: int = 1
     next_run_at: datetime | None = None
     consecutive_failures: int = 0
     pause_reason: str | None = None
+    event_cursor_at: datetime | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
@@ -75,6 +77,8 @@ class AutomationRun:
     instruction_snapshot: str
     config_snapshot: dict[str, Any] = field(default_factory=dict)
     grants_snapshot: tuple[dict[str, Any], ...] = ()
+    trigger_facts_snapshot: tuple[dict[str, Any], ...] = ()
+    contributing_event_ids: tuple[str, ...] = ()
     definition_version: int = 1
     attempt_count: int = 0
     coalesced_count: int = 0

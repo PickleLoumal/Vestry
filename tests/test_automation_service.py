@@ -8,6 +8,7 @@ import pytest
 
 from vestry.automation.models import Automation
 from vestry.automation.service import AutomationService
+from vestry.automation.triggers import schedule_trigger
 
 
 class InMemoryAutomationStore:
@@ -39,6 +40,116 @@ class InMemoryAutomationStore:
 
 
 @pytest.mark.asyncio
+async def test_create_uses_one_prompt_and_separate_trigger_capabilities() -> None:
+    store = InMemoryAutomationStore()
+    service = AutomationService(
+        store=store,
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        id_factory=lambda: UUID("00000000-0000-0000-0000-000000000122"),
+    )
+    triggers = schedule_trigger(
+        {
+            "kind": "cron",
+            "expression": "0 9 * * *",
+            "timezone": "Asia/Hong_Kong",
+        }
+    )
+
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Morning brief",
+        instruction="Summarize my financial position in Chinese.",
+        triggers=triggers,
+        execution_config={"enabled_tool_names": ["quant_get_balance"]},
+    )
+
+    assert created.instruction == "Summarize my financial position in Chinese."
+    assert created.triggers == triggers
+    assert "template_id" not in created.execution_config
+
+
+@pytest.mark.asyncio
+async def test_create_rejects_tool_calls_inside_the_prompt() -> None:
+    service = AutomationService(
+        store=InMemoryAutomationStore(),
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        capability_names_provider=lambda: ("ledger_recent_spending_read",),
+    )
+
+    with pytest.raises(ValueError, match="must not contain tool calls"):
+        await service.create_automation(
+            user_id="user-1",
+            name="Technical brief",
+            instruction=(
+                "Call quant_get_balance(include_breakdown=false), then summarize."
+            ),
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+            execution_config={"enabled_tool_names": ["quant_get_balance"]},
+        )
+
+    with pytest.raises(ValueError, match="must not contain tool calls"):
+        await service.create_automation(
+            user_id="user-1",
+            name="Leaked capability",
+            instruction="Use ledger_recent_spending_read for the weekly review.",
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+        )
+
+    with pytest.raises(ValueError, match="API-style parameters"):
+        await service.create_automation(
+            user_id="user-1",
+            name="Leaked parameters",
+            instruction='Build the review with period="this_week".',
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_accepts_business_markdown_with_snake_case_labels() -> None:
+    service = AutomationService(
+        store=InMemoryAutomationStore(),
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        capability_names_provider=lambda: ("quant_get_balance",),
+    )
+
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Friendly brief",
+        instruction=(
+            "Summarize the reporting_currency and use the `weekly_total` label "
+            "in the Markdown table."
+        ),
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+    )
+
+    assert "reporting_currency" in created.instruction
+
+
+@pytest.mark.asyncio
 async def test_create_automation_defers_chat_session_until_first_attempt() -> None:
     store = InMemoryAutomationStore()
     fixed_id = UUID("00000000-0000-0000-0000-000000000123")
@@ -53,11 +164,13 @@ async def test_create_automation_defers_chat_session_until_first_attempt() -> No
         user_id="user-1",
         name="Morning brief",
         instruction="Summarize my financial position.",
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * *",
-            "timezone": "Asia/Hong_Kong",
-        },
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
         execution_config={"model": "gemini-3.5-flash"},
         grants=[],
     )
@@ -84,21 +197,21 @@ async def test_pause_stops_future_claims_without_deleting_the_schedule() -> None
         user_id="user-1",
         name="Morning brief",
         instruction="Summarize my financial position.",
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * *",
-            "timezone": "Asia/Hong_Kong",
-        },
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
     )
 
-    paused = await service.pause_automation(
-        user_id="user-1", automation_id=created.id
-    )
+    paused = await service.pause_automation(user_id="user-1", automation_id=created.id)
 
     assert paused.status == "paused"
     assert paused.next_run_at is None
     assert paused.pause_reason == "manual"
-    assert paused.schedule == created.schedule
+    assert paused.triggers == created.triggers
     assert paused.version == 2
 
 
@@ -116,11 +229,13 @@ async def test_resume_recomputes_next_run_from_current_time() -> None:
         user_id="user-1",
         name="Morning brief",
         instruction="Summarize my financial position.",
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * *",
-            "timezone": "Asia/Hong_Kong",
-        },
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
     )
     await service.pause_automation(user_id="user-1", automation_id=created.id)
     current["value"] = datetime(2026, 7, 10, 2, 0, tzinfo=timezone.utc)
@@ -136,8 +251,9 @@ async def test_resume_recomputes_next_run_from_current_time() -> None:
 
 
 @pytest.mark.asyncio
-async def test_create_keeps_definition_when_session_registration_is_unavailable(
-) -> None:
+async def test_create_keeps_definition_when_session_registration_is_unavailable() -> (
+    None
+):
     store = InMemoryAutomationStore()
 
     async def unavailable_registrar(*_args, **_kwargs) -> None:
@@ -154,11 +270,13 @@ async def test_create_keeps_definition_when_session_registration_is_unavailable(
         user_id="user-1",
         name="Morning brief",
         instruction="Summarize my financial position.",
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * *",
-            "timezone": "Asia/Hong_Kong",
-        },
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
     )
 
     assert await service.list_automations(user_id="user-1") == [created]
@@ -178,11 +296,13 @@ async def test_resume_after_failure_pause_resets_consecutive_failure_counter() -
         user_id="user-1",
         name="Morning brief",
         instruction="Summarize my financial position.",
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * *",
-            "timezone": "Asia/Hong_Kong",
-        },
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
     )
     store.automations[created.id] = replace(
         created,

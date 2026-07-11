@@ -906,8 +906,18 @@ class SynthesisNodeService:
             if isinstance(resume_payload, Mapping)
             else ()
         )
+        trigger_fact_rows = _coerce_resume_fact_rows(
+            turn_context.automation_trigger_facts()
+        )
+        seed_fact_rows = tuple(
+            {
+                fact.id: fact
+                for fact in (*trigger_fact_rows, *resume_fact_rows)
+                if fact.id
+            }.values()
+        )
         fact_collector = FactCollector(id_prefix="q", pad_width=3)
-        resume_fact_sequence_floor = _max_fact_sequence(resume_fact_rows)
+        resume_fact_sequence_floor = _max_fact_sequence(seed_fact_rows)
         if resume_fact_sequence_floor > 0:
             fact_collector.advance_to(resume_fact_sequence_floor)
         runtime_handlers = build_runtime_tool_handlers(
@@ -1036,6 +1046,21 @@ class SynthesisNodeService:
                 if skill_reminder:
                     loop_input.append({"role": "user", "content": skill_reminder})
 
+        if trigger_fact_rows and not is_revise:
+            trigger_fact_block = _format_fact_rows_for_revise(trigger_fact_rows)
+            loop_input.append(
+                {
+                    "role": "system",
+                    "content": (
+                        "## AUTOMATION TRIGGER FACTS\n"
+                        "These immutable facts caused this Automation run. Treat them "
+                        "as ordinary collected facts and cite their IDs with "
+                        "`[ref:<id>]` when using their values.\n\n"
+                        f"{trigger_fact_block}"
+                    ),
+                }
+            )
+
         loop_kwargs: dict[str, Any] = {
             "model": context.provider.model,
             "input": loop_input,
@@ -1069,13 +1094,12 @@ class SynthesisNodeService:
         # against the discovery recommendations after the loop for activation
         # observability (mirrors Claude Code's was_discovered telemetry).
         loaded_skill_ids: set[str] = set()
-        resume_evidence, resume_provenance = _evidence_from_fact_rows(resume_fact_rows)
-        collected_evidence: list[EvidenceRecord] = list(resume_evidence)
-        collected_provenance: list[ProvenanceRecord] = list(resume_provenance)
+        seed_evidence, seed_provenance = _evidence_from_fact_rows(seed_fact_rows)
+        collected_evidence: list[EvidenceRecord] = list(seed_evidence)
+        collected_provenance: list[ProvenanceRecord] = list(seed_provenance)
         collected_artifacts: list[ArtifactPayload] = []
         known_fact_ids: set[str] = set()
-        resume_seed_ids = {fact.id for fact in resume_fact_rows if fact.id}
-        known_fact_ids.update(resume_seed_ids)
+        known_fact_ids.update(fact.id for fact in seed_fact_rows if fact.id)
         # On revise, no tools fire so RuntimeToolEnd never registers fact IDs.
         # Seed the normalizer + known_fact_ids with the prior synthesis pass's
         # collected_facts so `[ref:qXXX]` markers in the revised draft are
@@ -1460,7 +1484,7 @@ class SynthesisNodeService:
             collected_facts=(
                 ()
                 if is_revise
-                else (*resume_fact_rows, *tuple(fact_collector.get_facts()))
+                else (*seed_fact_rows, *tuple(fact_collector.get_facts()))
             ),
             final_answer=AnswerPayload(
                 format="markdown",

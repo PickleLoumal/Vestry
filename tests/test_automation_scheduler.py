@@ -10,6 +10,7 @@ import pytest
 from vestry.automation.models import AutomationRunStatus, AutomationRunTrigger
 from vestry.automation.scheduler import AutomationDispatchRequest, AutomationScheduler
 from vestry.automation.service import AutomationService
+from vestry.automation.triggers import schedule_trigger
 from vestry.ledger.tenancy import get_ledger_owner_user_id, ledger_owner_scope
 
 
@@ -104,11 +105,13 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
             execution_config={
                 "provider": "google",
                 "model": "gemini-3.5-flash",
@@ -169,11 +172,13 @@ async def test_chat_run_completed_marks_attempt_and_run_succeeded(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
         )
         await service.run_now(user_id=user_id, automation_id=automation.id)
 
@@ -219,11 +224,13 @@ async def test_dispatch_rejection_requeues_first_retry_after_one_minute(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
         )
         await service.run_now(user_id=user_id, automation_id=automation.id)
 
@@ -247,9 +254,7 @@ async def test_dispatch_rejection_requeues_first_retry_after_one_minute(
 
     assert runs[0].status == "queued"
     assert runs[0].attempt_count == 1
-    assert runs[0].available_at == datetime(
-        2026, 7, 10, 0, 1, tzinfo=timezone.utc
-    )
+    assert runs[0].available_at == datetime(2026, 7, 10, 0, 1, tzinfo=timezone.utc)
     assert runs[0].error == "dispatcher rejected Automation run"
 
 
@@ -263,11 +268,13 @@ async def test_run_fails_after_three_backoff_retries(automation_db) -> None:
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
         )
         await service.run_now(user_id=user_id, automation_id=automation.id)
 
@@ -282,9 +289,7 @@ async def test_run_fails_after_three_backoff_retries(automation_db) -> None:
         clock=lambda: current["value"],
     )
     for minute in (0, 1, 6, 21):
-        current["value"] = datetime(
-            2026, 7, 10, 0, minute, tzinfo=timezone.utc
-        )
+        current["value"] = datetime(2026, 7, 10, 0, minute, tzinfo=timezone.utc)
         await scheduler.run_once()
 
     with ledger_owner_scope(user_id):
@@ -310,11 +315,13 @@ async def test_tool_permission_request_pauses_the_automation_for_review(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
         )
         await service.run_now(user_id=user_id, automation_id=automation.id)
 
@@ -365,11 +372,13 @@ async def test_expired_worker_lease_is_recovered_into_retry_queue(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
         )
         await service.run_now(user_id=user_id, automation_id=automation.id)
 
@@ -394,9 +403,7 @@ async def test_expired_worker_lease_is_recovered_into_retry_queue(
             automation_id=automation.id,
         )
     assert runs[0].status == "queued"
-    assert runs[0].available_at == datetime(
-        2026, 7, 10, 0, 7, tzinfo=timezone.utc
-    )
+    assert runs[0].available_at == datetime(2026, 7, 10, 0, 7, tzinfo=timezone.utc)
     assert runs[0].error == "Automation lease expired"
 
 
@@ -410,11 +417,13 @@ async def test_completed_run_moves_through_unread_review_queue(automation_db) ->
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
         )
         await service.run_now(user_id=user_id, automation_id=automation.id)
 
@@ -464,11 +473,13 @@ async def test_persisted_activity_extends_attempt_lease_before_recovery(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
         )
         await service.run_now(user_id=user_id, automation_id=automation.id)
 
@@ -489,9 +500,7 @@ async def test_persisted_activity_extends_attempt_lease_before_recovery(
         renewed = await service.touch_attempt(
             chat_run_id=request.chat_run_id,
             now=current["value"],
-            lease_expires_at=datetime(
-                2026, 7, 10, 0, 10, tzinfo=timezone.utc
-            ),
+            lease_expires_at=datetime(2026, 7, 10, 0, 10, tzinfo=timezone.utc),
         )
     current["value"] = datetime(2026, 7, 10, 0, 6, tzinfo=timezone.utc)
 
@@ -517,11 +526,13 @@ async def test_terminal_result_becomes_unread_again_after_approval_was_reviewed(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
         )
         await service.run_now(user_id=user_id, automation_id=automation.id)
 
@@ -572,11 +583,13 @@ async def test_claim_cancels_a_racing_stale_definition_snapshot(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
             grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
         )
         old_snapshot = await service.run_now(
@@ -638,11 +651,13 @@ async def test_scheduler_does_not_claim_scheduled_work_while_paused(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
         )
         manual = await service.run_now(
             user_id=user_id,
@@ -704,11 +719,13 @@ async def test_scheduler_allows_manual_run_while_automation_is_paused(
             user_id=user_id,
             name="Daily review",
             instruction="Review my finances.",
-            schedule={
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
         )
         await service.pause_automation(
             user_id=user_id,
@@ -751,11 +768,13 @@ async def test_failed_one_time_occurrence_pauses_instead_of_staying_inert_active
             user_id=user_id,
             name="One-time review",
             instruction="Review my finances once.",
-            schedule={
-                "kind": "once",
-                "run_at": "2026-07-10T00:01:00+00:00",
-                "timezone": "UTC",
-            },
+            triggers=schedule_trigger(
+                {
+                    "kind": "once",
+                    "run_at": "2026-07-10T00:01:00+00:00",
+                    "timezone": "UTC",
+                }
+            ),
         )
 
     async def reject(_request: AutomationDispatchRequest) -> bool:
@@ -769,9 +788,7 @@ async def test_failed_one_time_occurrence_pauses_instead_of_staying_inert_active
         clock=lambda: current["value"],
     )
     for minute in (1, 2, 7, 22):
-        current["value"] = datetime(
-            2026, 7, 10, 0, minute, tzinfo=timezone.utc
-        )
+        current["value"] = datetime(2026, 7, 10, 0, minute, tzinfo=timezone.utc)
         await scheduler.run_once()
 
     with ledger_owner_scope(user_id):

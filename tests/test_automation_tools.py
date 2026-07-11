@@ -7,6 +7,7 @@ from uuid import UUID
 import pytest
 
 from vestry.automation.models import Automation, AutomationStatus
+from vestry.automation.triggers import schedule_trigger
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_policy import ToolPermissionContext
 from vestry.orchestrator.tool_pool import ToolPoolRequest
@@ -73,11 +74,13 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
         name="Morning brief",
         instruction="Review upcoming obligations.",
         status=AutomationStatus.ACTIVE,
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * 1-5",
-            "timezone": "Asia/Hong_Kong",
-        },
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * 1-5",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
         execution_config={
             "provider": "xai",
             "model": "grok-4.3-latest",
@@ -103,8 +106,13 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
                 "action": "create",
                 "name": "Morning brief",
                 "instruction": "Review upcoming obligations.",
-                "schedule_kind": "cron",
-                "cron_expression": "0 9 * * 1-5",
+                "triggers": schedule_trigger(
+                    {
+                        "kind": "cron",
+                        "expression": "0 9 * * 1-5",
+                        "timezone": "Asia/Hong_Kong",
+                    }
+                ),
                 "provider": "untrusted-provider",
                 "model": "untrusted-model",
             }
@@ -112,7 +120,7 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
 
     kwargs = service.create_automation.await_args.kwargs
     assert kwargs["user_id"] == "user-1"
-    assert kwargs["schedule"]["timezone"] == "Asia/Hong_Kong"
+    assert kwargs["triggers"]["root"]["schedule"]["timezone"] == "Asia/Hong_Kong"
     assert kwargs["execution_config"]["provider"] == "xai"
     assert kwargs["execution_config"]["model"] == "grok-4.3-latest"
     assert all("session" not in key for key in result["automation"])

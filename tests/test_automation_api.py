@@ -34,10 +34,16 @@ def test_create_automation_uses_authenticated_owner_and_validates_response() -> 
         name="Morning brief",
         instruction="Review my finances.",
         status=AutomationStatus.ACTIVE,
-        schedule={
-            "kind": "cron",
-            "expression": "0 9 * * *",
-            "timezone": "Asia/Hong_Kong",
+        triggers={
+            "version": 1,
+            "root": {
+                "kind": "schedule",
+                "schedule": {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                },
+            },
         },
         execution_config={"model": "gemini-3.5-flash"},
         grants=(),
@@ -63,10 +69,16 @@ def test_create_automation_uses_authenticated_owner_and_validates_response() -> 
         json={
             "name": "Morning brief",
             "instruction": "Review my finances.",
-            "schedule": {
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
+            "triggers": {
+                "version": 1,
+                "root": {
+                    "kind": "schedule",
+                    "schedule": {
+                        "kind": "cron",
+                        "expression": "0 9 * * *",
+                        "timezone": "Asia/Hong_Kong",
+                    },
+                },
             },
             "execution_config": {"model": "gemini-3.5-flash"},
             "grants": [],
@@ -75,7 +87,7 @@ def test_create_automation_uses_authenticated_owner_and_validates_response() -> 
 
     assert response.status_code == 201
     assert response.json()["id"] == str(automation_id)
-    assert response.json()["schedule"]["kind"] == "cron"
+    assert response.json()["triggers"]["root"]["kind"] == "schedule"
     assert all("session" not in key for key in response.json())
     assert service.create_automation.await_args.kwargs["user_id"] == str(user_id)
 
@@ -92,6 +104,7 @@ def test_automation_router_exposes_crud_actions_and_review_contract() -> None:
         "delete",
     }
     assert "post" in paths["/automations/grants/infer"]
+    assert "post" in paths["/automations/triggers/compile"]
     assert "get" in paths["/automations/tools/catalog"]
     assert "post" in paths["/automations/{automation_id}/run-now"]
     assert "post" in paths["/automations/{automation_id}/pause"]
@@ -99,7 +112,6 @@ def test_automation_router_exposes_crud_actions_and_review_contract() -> None:
     assert "get" in paths["/automations/{automation_id}/runs"]
     assert "get" in paths["/automation-runs"]
     assert "post" in paths["/automation-runs/{run_id}/mark-reviewed"]
-
 
 def test_main_app_includes_automation_router() -> None:
     paths = app_module.create_app().openapi()["paths"]
@@ -142,14 +154,20 @@ def test_create_rejects_grants_without_the_invoke_action() -> None:
         json={
             "name": "Morning brief",
             "instruction": "Review my finances.",
-            "schedule": {
-                "kind": "cron",
-                "expression": "0 9 * * *",
-                "timezone": "Asia/Hong_Kong",
+            "triggers": {
+                "version": 1,
+                "root": {
+                    "kind": "schedule",
+                    "schedule": {
+                        "kind": "cron",
+                        "expression": "0 9 * * *",
+                        "timezone": "Asia/Hong_Kong",
+                    },
+                },
             },
             "grants": [
                 {
-                    "tool_name": "memory_dream_consolidate",
+                    "tool_name": "dream_profile_write",
                     "actions": [],
                     "scope": {},
                 }
@@ -159,6 +177,31 @@ def test_create_rejects_grants_without_the_invoke_action() -> None:
 
     assert response.status_code == 422
     service.create_automation.assert_not_awaited()
+
+
+def test_trigger_compile_returns_validated_ast_and_preview() -> None:
+    user_id = UUID("00000000-0000-0000-0000-000000000321")
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=user_id,
+        username="owner",
+        display_name=None,
+        avatar_url=None,
+        is_admin=False,
+    )
+
+    response = TestClient(app).post(
+        "/automations/triggers/compile",
+        json={
+            "description": "当出现 Apple transaction 之后运行",
+            "timezone": "Asia/Hong_Kong",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["triggers"]["root"]["kind"] == "event"
+    assert "Apple" in response.json()["preview"]
 
 
 def test_tool_catalog_projects_domain_capabilities_without_internal_controls() -> None:

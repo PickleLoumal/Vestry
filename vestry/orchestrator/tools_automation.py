@@ -10,10 +10,13 @@ from typing import Any
 from uuid import UUID
 
 from vestry.automation.models import Automation, AutomationRun
-from vestry.automation.schedules import compute_next_run_at
 from vestry.automation.service import (
     AutomationConflictError,
     AutomationService,
+)
+from vestry.automation.triggers import (
+    compute_next_schedule_match,
+    validate_trigger_expression,
 )
 from vestry.orchestrator.runtime_context import (
     get_runtime_automation_id,
@@ -107,22 +110,6 @@ def _duplicate_candidates(
     return candidates
 
 
-def _schedule(arguments: dict[str, Any]) -> dict[str, Any]:
-    kind = str(arguments.get("schedule_kind") or "").strip()
-    timezone = str(arguments.get("timezone") or "Asia/Hong_Kong").strip()
-    if kind == "cron":
-        expression = str(arguments.get("cron_expression") or "").strip()
-        if not expression:
-            raise ValueError("cron_expression is required for a cron schedule")
-        return {"kind": "cron", "expression": expression, "timezone": timezone}
-    if kind == "once":
-        run_at = str(arguments.get("run_at") or "").strip()
-        if not run_at:
-            raise ValueError("run_at is required for a one-time schedule")
-        return {"kind": "once", "run_at": run_at, "timezone": timezone}
-    raise ValueError("schedule_kind must be 'cron' or 'once'")
-
-
 def _chat_only_permission(context: ToolPermissionContext) -> PermissionDecision:
     if context.request_ctx.mode == "automation" or context.request_ctx.automation_id:
         return PermissionDecision.deny(
@@ -149,18 +136,14 @@ def _prepare_manage_permission(arguments: dict[str, Any]) -> dict[str, Any]:
     if str(prepared.get("action") or "").strip() != "create":
         return prepared
 
-    prepared["timezone"] = str(
-        prepared.get("timezone") or "Asia/Hong_Kong"
-    ).strip()
     prepared["provider"] = get_runtime_provider()
     prepared["model"] = get_runtime_provider_model()
-    next_run_at = compute_next_run_at(
-        _schedule(prepared),
+    triggers = validate_trigger_expression(prepared.get("triggers"))
+    next_run_at = compute_next_schedule_match(
+        triggers,
         after=datetime.now(timezone.utc),
     )
-    if next_run_at is None:
-        raise AutomationConflictError("the one-time schedule is already past")
-    prepared["first_run_at"] = next_run_at.isoformat()
+    prepared["first_run_at"] = next_run_at.isoformat() if next_run_at else None
     return prepared
 
 
@@ -340,7 +323,7 @@ def make_automation_tool_defs(
                 user_id=user_id,
                 name=name,
                 instruction=instruction,
-                schedule=_schedule(arguments),
+                triggers=validate_trigger_expression(arguments.get("triggers")),
                 execution_config=execution_config,
                 grants=grants,
             )
@@ -371,8 +354,10 @@ def make_automation_tool_defs(
             for key in ("name", "instruction"):
                 if arguments.get(key) is not None:
                     changes[key] = str(arguments[key])
-            if arguments.get("schedule_kind") is not None:
-                changes["schedule"] = _schedule(arguments)
+            if arguments.get("triggers") is not None:
+                changes["triggers"] = validate_trigger_expression(
+                    arguments.get("triggers")
+                )
             execution_fields = {
                 "provider",
                 "model",
@@ -475,11 +460,19 @@ def make_automation_tool_defs(
         "automation_id": {"type": "string", "description": "Automation UUID."},
         "run_id": {"type": "string", "description": "Automation run UUID."},
         "name": {"type": "string"},
-        "instruction": {"type": "string"},
-        "schedule_kind": {"type": "string", "enum": ["cron", "once"]},
-        "cron_expression": {"type": "string"},
-        "run_at": {"type": "string"},
-        "timezone": {"type": "string", "default": "Asia/Hong_Kong"},
+        "instruction": {
+            "type": "string",
+            "description": (
+                "The complete user-facing Markdown prompt. Describe outcomes, "
+                "rules, and output format only. Never include tool names, API "
+                "arguments, or tool-call order."
+            ),
+        },
+        "triggers": {
+            "type": "object",
+            "description": "Validated versioned schedule/event trigger expression.",
+            "additionalProperties": True,
+        },
         "provider": {"type": "string"},
         "model": {"type": "string"},
         "options": {"type": "object", "additionalProperties": True},

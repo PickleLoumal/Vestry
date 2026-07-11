@@ -35,6 +35,7 @@ class AutomationDispatchRequest:
     grant_snapshot: tuple[dict[str, Any], ...]
     trigger: AutomationRunTrigger
     scheduled_for: datetime | None
+    trigger_facts: tuple[dict[str, Any], ...] = ()
     automation_name: str = "Automation"
     attempt_no: int = 1
     started_at: datetime | None = None
@@ -60,6 +61,7 @@ class AutomationScheduler:
         clock: Callable[[], datetime] = _utc_now,
         lease_duration: timedelta = timedelta(minutes=5),
         poll_interval_seconds: float = 5.0,
+        event_relay: Callable[[], Awaitable[int]] | None = None,
     ) -> None:
         self._service = service
         self._dispatcher = dispatcher
@@ -68,9 +70,12 @@ class AutomationScheduler:
         self._clock = clock
         self._lease_duration = lease_duration
         self._poll_interval_seconds = max(0.1, poll_interval_seconds)
+        self._event_relay = event_relay
 
     async def run_once(self) -> AutomationDispatchRequest | None:
         now = self._clock().astimezone(timezone.utc)
+        if self._event_relay is not None:
+            await self._event_relay()
         if self._user_id is not None:
             owners = [self._user_id]
         else:
@@ -126,6 +131,9 @@ class AutomationScheduler:
             enabled_tool_names=_string_tuple(config.get("enabled_tool_names")),
             grant_snapshot=tuple(
                 dict(grant) for grant in claimed.run.grants_snapshot
+            ),
+            trigger_facts=tuple(
+                dict(fact) for fact in claimed.run.trigger_facts_snapshot
             ),
             trigger=claimed.run.trigger,
             scheduled_for=claimed.run.scheduled_for,

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
+from vestry.automation.events import AutomationDomainEvent
+from vestry.automation.instruction import validate_automation_instruction
 from vestry.automation.memory_store import AutomationMemoryStore
 from vestry.automation.models import (
     Automation,
@@ -20,7 +22,10 @@ from vestry.automation.models import (
     AutomationStatus,
     ClaimedAutomationRun,
 )
-from vestry.automation.schedules import compute_next_run_at
+from vestry.automation.triggers import (
+    compute_next_schedule_match,
+    validate_trigger_expression,
+)
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -50,11 +55,13 @@ class AutomationStore(Protocol):
         cancel_queued: bool = False,
     ) -> Automation: ...
 
-    async def delete_automation(
-        self, *, user_id: str, automation_id: UUID
-    ) -> bool: ...
+    async def delete_automation(self, *, user_id: str, automation_id: UUID) -> bool: ...
 
     async def enqueue_run(self, run: AutomationRun) -> AutomationRun: ...
+
+    async def ingest_event(
+        self, event: AutomationDomainEvent
+    ) -> list[AutomationRun]: ...
 
     async def materialize_due_runs(
         self,
@@ -183,12 +190,21 @@ class AutomationService:
         id_factory: Callable[[], UUID] = uuid4,
         session_registrar: Callable[..., Any] | None = None,
         memory_store: AutomationMemoryStore | None = None,
+        capability_names_provider: Callable[[], Iterable[str]] = tuple,
     ) -> None:
         self._store = store
         self._clock = clock
         self._id_factory = id_factory
         self._session_registrar = session_registrar
         self._memory_store = memory_store
+        self._capability_names_provider = capability_names_provider
+
+    def _known_capability_names(self, config: Mapping[str, Any]) -> set[str]:
+        names = {str(name) for name in self._capability_names_provider()}
+        enabled = config.get("enabled_tool_names")
+        if isinstance(enabled, list):
+            names.update(str(name) for name in enabled)
+        return names
 
     async def create_automation(
         self,
@@ -196,25 +212,24 @@ class AutomationService:
         user_id: str,
         name: str,
         instruction: str,
-        schedule: Mapping[str, Any],
+        triggers: Mapping[str, Any],
         execution_config: Mapping[str, Any] | None = None,
         grants: Sequence[Mapping[str, Any]] = (),
     ) -> Automation:
         owner = user_id.strip()
         normalized_name = name.strip()
-        normalized_instruction = instruction.strip()
+        config = dict(execution_config or {})
+        normalized_instruction = validate_automation_instruction(
+            instruction,
+            capability_names=self._known_capability_names(config),
+        )
         if not owner:
             raise ValueError("user_id is required")
         if not normalized_name:
             raise ValueError("name is required")
-        if not normalized_instruction:
-            raise ValueError("instruction is required")
-
         now = self._clock().astimezone(timezone.utc)
-        normalized_schedule = dict(schedule)
-        next_run_at = compute_next_run_at(normalized_schedule, after=now)
-        if next_run_at is None:
-            raise AutomationConflictError("the one-time schedule is already past")
+        normalized_triggers = validate_trigger_expression(dict(triggers))
+        next_run_at = compute_next_schedule_match(normalized_triggers, after=now)
         automation_id = self._id_factory()
         automation = Automation(
             id=automation_id,
@@ -222,10 +237,11 @@ class AutomationService:
             name=normalized_name,
             instruction=normalized_instruction,
             status=AutomationStatus.ACTIVE,
-            schedule=normalized_schedule,
-            execution_config=dict(execution_config or {}),
+            triggers=normalized_triggers,
+            execution_config=config,
             grants=tuple(dict(grant) for grant in grants),
             next_run_at=next_run_at,
+            event_cursor_at=now,
             created_at=now,
             updated_at=now,
         )
@@ -254,9 +270,7 @@ class AutomationService:
     async def list_automations(self, *, user_id: str) -> list[Automation]:
         return await self._store.list_automations(user_id=user_id)
 
-    async def get_automation(
-        self, *, user_id: str, automation_id: UUID
-    ) -> Automation:
+    async def get_automation(self, *, user_id: str, automation_id: UUID) -> Automation:
         automation = await self._store.get_automation(
             user_id=user_id,
             automation_id=automation_id,
@@ -283,6 +297,7 @@ class AutomationService:
                 status=AutomationStatus.PAUSED,
                 next_run_at=None,
                 pause_reason=reason,
+                event_cursor_at=now,
                 version=automation.version + 1,
                 updated_at=now,
             ),
@@ -301,34 +316,33 @@ class AutomationService:
             automation_id=automation_id,
         )
         now = self._clock().astimezone(timezone.utc)
-        schedule = dict(changes.get("schedule", automation.schedule))
+        triggers = validate_trigger_expression(
+            dict(changes.get("triggers", automation.triggers))
+        )
         next_run_at = automation.next_run_at
-        if "schedule" in changes and automation.status == AutomationStatus.ACTIVE:
-            next_run_at = compute_next_run_at(schedule, after=now)
-            if next_run_at is None:
-                raise AutomationConflictError("the one-time schedule is already past")
+        if "triggers" in changes and automation.status == AutomationStatus.ACTIVE:
+            next_run_at = compute_next_schedule_match(triggers, after=now)
 
         name = str(changes.get("name", automation.name)).strip()
-        instruction = str(
-            changes.get("instruction", automation.instruction)
-        ).strip()
+        config_value = changes.get("execution_config", automation.execution_config)
+        normalized_config = dict(config_value)
+        instruction = validate_automation_instruction(
+            str(changes.get("instruction", automation.instruction)),
+            capability_names=self._known_capability_names(normalized_config),
+        )
         if not name:
             raise ValueError("name is required")
-        if not instruction:
-            raise ValueError("instruction is required")
-        config_value = changes.get(
-            "execution_config", automation.execution_config
-        )
         grants_value = changes.get("grants", automation.grants)
         updated = await self._store.update_automation(
             replace(
                 automation,
                 name=name,
                 instruction=instruction,
-                schedule=schedule,
-                execution_config=dict(config_value),
+                triggers=triggers,
+                execution_config=normalized_config,
                 grants=tuple(dict(grant) for grant in grants_value),
                 next_run_at=next_run_at,
+                event_cursor_at=now,
                 version=automation.version + 1,
                 updated_at=now,
             ),
@@ -408,9 +422,7 @@ class AutomationService:
             automation_id=automation_id,
         )
         now = self._clock().astimezone(timezone.utc)
-        next_run_at = compute_next_run_at(automation.schedule, after=now)
-        if next_run_at is None:
-            raise AutomationConflictError("the one-time schedule is already past")
+        next_run_at = compute_next_schedule_match(automation.triggers, after=now)
         return await self._store.update_automation(
             replace(
                 automation,
@@ -418,6 +430,7 @@ class AutomationService:
                 next_run_at=next_run_at,
                 consecutive_failures=0,
                 pause_reason=None,
+                event_cursor_at=now,
                 version=automation.version + 1,
                 updated_at=now,
             ),
@@ -458,6 +471,10 @@ class AutomationService:
                 updated_at=now,
             )
         )
+
+    async def ingest_event(self, event: AutomationDomainEvent) -> list[AutomationRun]:
+        """Persist and deterministically match one domain event."""
+        return await self._store.ingest_event(event)
 
     async def materialize_due_runs(
         self,
@@ -674,9 +691,7 @@ class AutomationService:
         now: datetime | None = None,
     ) -> AutomationRunAttempt:
         normalized = tuple(
-            " ".join(str(item).strip().split())
-            for item in bullets
-            if str(item).strip()
+            " ".join(str(item).strip().split()) for item in bullets if str(item).strip()
         )
         if not normalized:
             raise ValueError("at least one memory bullet is required")
