@@ -53,7 +53,7 @@ def test_cookie_grants_admin_access_without_bearer() -> None:
     assert body["authenticated"] is True
     assert body["via"] == "cookie"
     assert "curated_enabled" in body
-    assert "dream_enabled" in body
+    assert "dream_enabled" not in body
     # default_user_id is what the SPA uses to pre-select the memory-manager
     # combobox; absence here would re-introduce the "Pick an existing user…"
     # dead-end the operator hit before this field existed.
@@ -132,7 +132,7 @@ def test_bearer_only_caller_still_works() -> None:
     assert response.json()["via"] == "bearer"
 
 
-def test_me_reflects_feature_flags(monkeypatch) -> None:
+def test_me_reflects_feature_flags() -> None:
     """Flags surfaced via /admin/auth/me let the SPA gate UI without a
     second flags endpoint. We patch the settings module the router
     imports rather than the global symbol so this test works even when
@@ -140,8 +140,8 @@ def test_me_reflects_feature_flags(monkeypatch) -> None:
     cookie = issue_session_cookie(sub="admin")
     client = TestClient(_app())
 
-    with patch.object(admin_auth.settings, "use_curated_memory", True), patch.object(
-        admin_auth.settings, "dream_enabled", True
+    with patch.object(
+        admin_auth.settings, "use_curated_memory", True
     ), patch.object(admin_auth.settings, "default_user_id", "aaron"):
         response = client.get(
             "/admin/auth/me",
@@ -151,5 +151,5 @@ def test_me_reflects_feature_flags(monkeypatch) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["curated_enabled"] is True
-    assert body["dream_enabled"] is True
+    assert "dream_enabled" not in body
     assert body["default_user_id"] == "aaron"

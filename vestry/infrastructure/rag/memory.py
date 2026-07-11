@@ -190,7 +190,6 @@ class MemoryService:
             else getattr(settings, "use_curated_memory", False)
         )
         self._curated = curated
-        self._profile_signals = None
         self._default_user_id = default_user_id
         self._schema_bootstrap_enabled = settings.memory_schema_bootstrap_enabled
 
@@ -445,10 +444,8 @@ class MemoryService:
                 user_id TEXT NOT NULL UNIQUE,
                 title TEXT NOT NULL,
                 current_revision_id UUID,
-                sections JSONB NOT NULL DEFAULT '[]'::jsonb,
-                rendered_markdown TEXT NOT NULL DEFAULT '',
+                content_markdown TEXT NOT NULL DEFAULT '',
                 source TEXT,
-                last_successful_run_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
@@ -460,16 +457,67 @@ class MemoryService:
                 source TEXT NOT NULL,
                 title TEXT NOT NULL,
                 base_revision_id UUID,
-                sections_before JSONB NOT NULL DEFAULT '[]'::jsonb,
-                sections_after JSONB NOT NULL DEFAULT '[]'::jsonb,
-                rendered_before TEXT NOT NULL DEFAULT '',
-                rendered_after TEXT NOT NULL DEFAULT '',
-                patches JSONB NOT NULL DEFAULT '[]'::jsonb,
-                evidence_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-                model TEXT,
-                run_id UUID,
+                content_before TEXT NOT NULL DEFAULT '',
+                content_after TEXT NOT NULL DEFAULT '',
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
+        """)
+        await conn.execute("""
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_blocks'
+                      AND column_name = 'rendered_markdown'
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_blocks'
+                      AND column_name = 'content_markdown'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_blocks
+                    RENAME COLUMN rendered_markdown TO content_markdown;
+                END IF;
+
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_revisions'
+                      AND column_name = 'rendered_before'
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_revisions'
+                      AND column_name = 'content_before'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_revisions
+                    RENAME COLUMN rendered_before TO content_before;
+                END IF;
+
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_revisions'
+                      AND column_name = 'rendered_after'
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_revisions'
+                      AND column_name = 'content_after'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_revisions
+                    RENAME COLUMN rendered_after TO content_after;
+                END IF;
+            END
+            $$;
+
+            ALTER TABLE rag_dream_profile_blocks
+                DROP COLUMN IF EXISTS sections;
+            ALTER TABLE rag_dream_profile_revisions
+                DROP COLUMN IF EXISTS sections_before,
+                DROP COLUMN IF EXISTS sections_after,
+                DROP COLUMN IF EXISTS patches;
         """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_dream_profile_revisions_user_created
@@ -805,48 +853,6 @@ class MemoryService:
                 CREATE INDEX IF NOT EXISTS idx_curated_embedding
                 ON rag_memory_curated USING ivfflat (embedding vector_cosine_ops)
             """)
-        # One row per user; Dream's evidence gate reads it to decide whether
-        # enough time/sessions have elapsed since the last consolidation.
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS rag_memory_consolidation_log (
-                user_id TEXT PRIMARY KEY,
-                last_consolidated_at TIMESTAMPTZ,
-                last_run_status TEXT,
-                last_run_ops_applied INTEGER NOT NULL DEFAULT 0,
-                last_run_failure_reason TEXT,
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        """)
-        # Evidence table for Dream's spending/lifestyle profile synthesis.
-        # Transaction and session hooks write deterministic observations here;
-        # Dream later batches them into auditable user_profile memories.
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS rag_profile_signals (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                user_id TEXT NOT NULL,
-                signal_key TEXT NOT NULL,
-                signal_type TEXT NOT NULL,
-                source_kind TEXT NOT NULL,
-                source_id TEXT NOT NULL,
-                observed_at TIMESTAMPTZ NOT NULL,
-                label TEXT NOT NULL,
-                metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-                confidence REAL NOT NULL DEFAULT 0.7,
-                consolidated_at TIMESTAMPTZ,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                CHECK (source_kind IN ('transaction', 'session')),
-                CHECK (confidence >= 0.0 AND confidence <= 1.0)
-            )
-        """)
-        await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_signals_unique_evidence
-            ON rag_profile_signals (user_id, signal_key, source_kind, source_id)
-        """)
-        await conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_profile_signals_pending
-            ON rag_profile_signals (user_id, consolidated_at, observed_at DESC)
-            WHERE consolidated_at IS NULL
-        """)
         logger.debug("rag_memory_curated_table_ensured")
 
     async def close(self) -> None:
@@ -1211,10 +1217,6 @@ class MemoryService:
         if self._use_tiered:
             await self.store_interaction_tiered(interaction, user_id=user_id)
         await self._store_to_conversations(interaction, user_id=user_id)
-        await self._record_session_profile_signals_best_effort(
-            interaction,
-            user_id=user_id,
-        )
 
     def _memory_owner_user_id(self, interaction: Interaction) -> str:
         return get_ledger_owner_user_id() or self._interaction_user_id(interaction)
@@ -1226,40 +1228,6 @@ class MemoryService:
             if isinstance(value, str) and value.strip():
                 return value.strip()
         return self._default_user_id
-
-    async def _record_session_profile_signals_best_effort(
-        self,
-        interaction: Interaction,
-        *,
-        user_id: str | None = None,
-    ) -> None:
-        recorder = self._resolve_profile_signal_service()
-        if recorder is None:
-            return
-        try:
-            await recorder.record_session_signal(
-                user_id=user_id or self._default_user_id,
-                session_id=interaction.session_id,
-                interaction_id=interaction.interaction_id,
-                query=interaction.query,
-                created_at=interaction.created_at,
-            )
-        except Exception as exc:  # noqa: BLE001 - memory persistence must remain primary
-            logger.warning(
-                "session_profile_signal_record_failed",
-                session_id=interaction.session_id,
-                interaction_id=interaction.interaction_id,
-                error=str(exc),
-            )
-
-    def _resolve_profile_signal_service(self):
-        if not self._use_curated:
-            return None
-        if self._profile_signals is None:
-            from vestry.infrastructure.rag.profile_signals import ProfileSignalService
-
-            self._profile_signals = ProfileSignalService(memory_service=self)
-        return self._profile_signals
 
     async def set_interaction_feedback(
         self,
@@ -2789,8 +2757,8 @@ class MemoryService:
         self,
         *,
         user_id: str,
-    ) -> list[dict[str, Any]]:
-        """Fetch current Dream profile sections for prompt context.
+    ) -> tuple[str | None, str | None]:
+        """Fetch the current Dream profile document for prompt context.
 
         Revisions and evidence payloads intentionally stay out of chat context.
         """
@@ -2802,14 +2770,12 @@ class MemoryService:
             )
         except Exception as exc:
             logger.warning("dream_profile_context_retrieval_failed", error=str(exc))
-            return []
+            return None, None
         if not profile.exists:
-            return []
-        return [
-            dict(section)
-            for section in profile.sections
-            if str(section.get("content") or "").strip()
-        ]
+            return None, None
+        if not profile.content_markdown.strip():
+            return profile.title, None
+        return profile.title, profile.content_markdown
 
     async def retrieve_context_tiered(
         self,
@@ -2875,8 +2841,8 @@ class MemoryService:
             user_id=owner,
             query=query,
         )
-        dream_profile_sections = await self._retrieve_dream_profile_for_context(
-            user_id=owner
+        dream_profile_title, dream_profile_markdown = (
+            await self._retrieve_dream_profile_for_context(user_id=owner)
         )
 
         context = MemoryContext(
@@ -2885,7 +2851,8 @@ class MemoryService:
             session_digests=digests,
             known_entities=entities,
             curated_memories=curated_memories,
-            dream_profile_sections=dream_profile_sections,
+            dream_profile_title=dream_profile_title,
+            dream_profile_markdown=dream_profile_markdown,
         )
 
         logger.info(
@@ -2896,7 +2863,7 @@ class MemoryService:
             entity_count=len(entities),
             similar_count=len(similar_filtered),
             curated_count=len(curated_memories),
-            dream_profile_section_count=len(dream_profile_sections),
+            dream_profile_present=bool(dream_profile_markdown),
             is_empty=context.is_empty,
         )
 

@@ -13,19 +13,16 @@ from vestry.presentation.dependencies.auth import require_user_write_header
 from vestry.presentation.dependencies.memory import (
     curated_to_item,
     get_memory_dream_facade,
-    profile_candidate_to_item,
-    profile_signal_to_item,
     require_curated_enabled,
 )
 from vestry.presentation.schemas.admin import (
     CreateCuratedRequest,
     CreateCuratedResponse,
     CuratedMemoryListResponse,
-    DreamProfilePatchRequest,
     DreamProfileResponse,
+    DreamProfileWriteRequest,
     EditCuratedRequest,
     EditCuratedResponse,
-    ProfileSignalsAuditResponse,
 )
 
 router = APIRouter(prefix="/memory", tags=["Memory"])
@@ -45,8 +42,7 @@ def _dream_profile_to_response(profile) -> DreamProfileResponse:
         title=profile.title,
         current_revision_id=profile.current_revision_id,
         exists=profile.exists,
-        sections=profile.sections,
-        rendered_markdown=profile.rendered_markdown,
+        content_markdown=profile.content_markdown,
         source=profile.source,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
@@ -89,16 +85,16 @@ async def get_dream_profile(
     dependencies=[Depends(require_user_write_header)],
 )
 async def patch_dream_profile(
-    body: DreamProfilePatchRequest,
+    body: DreamProfileWriteRequest,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> DreamProfileResponse:
     require_curated_enabled()
     try:
-        profile = await get_memory_dream_facade().patch_dream_profile(
+        profile = await get_memory_dream_facade().write_dream_profile(
             _ctx(current_user),
             title=body.title,
             base_revision_id=body.base_revision_id,
-            patches=[patch.model_dump() for patch in body.patches],
+            content_markdown=body.content_markdown,
         )
     except DreamProfileConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -168,20 +164,3 @@ async def delete_curated_memory(
         memory_id=memory_id,
     )
     return {"deleted": deleted, "memory_id": str(memory_id)}
-
-
-@router.get("/profile-signals", response_model=ProfileSignalsAuditResponse)
-async def list_profile_signals(
-    current_user: CurrentUser = Depends(get_current_user),
-    limit: int = Query(default=200, ge=1, le=1000),
-) -> ProfileSignalsAuditResponse:
-    require_curated_enabled()
-    signals, candidates = await get_memory_dream_facade().profile_signals(
-        _ctx(current_user),
-        limit=limit,
-    )
-    return ProfileSignalsAuditResponse(
-        user_id=current_user.actor,
-        signals=[profile_signal_to_item(signal) for signal in signals],
-        candidates=[profile_candidate_to_item(candidate) for candidate in candidates],
-    )

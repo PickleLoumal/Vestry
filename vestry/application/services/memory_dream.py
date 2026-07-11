@@ -7,7 +7,6 @@ from uuid import UUID
 
 from vestry.application.services.use_case_context import UseCaseContext
 from vestry.infrastructure.rag.dream_profile import DreamProfileService
-from vestry.infrastructure.rag.profile_signals import ProfileSignalService
 
 
 class MemoryDreamFacade:
@@ -39,21 +38,19 @@ class MemoryDreamFacade:
             user_id=ctx.subject_user_id,
         )
 
-    async def patch_dream_profile(
+    async def write_dream_profile(
         self,
         ctx: UseCaseContext,
         *,
         title: str,
         base_revision_id: UUID | None,
-        patches: list[dict[str, Any]],
+        content_markdown: str,
     ) -> Any:
-        return await DreamProfileService(
-            memory_service=self._memory
-        ).apply_user_patches(
+        return await DreamProfileService(memory_service=self._memory).write_document(
             user_id=ctx.subject_user_id,
             title=title,
             base_revision_id=base_revision_id,
-            patches=patches,
+            content_markdown=content_markdown,
         )
 
     async def create_curated(
@@ -99,22 +96,5 @@ class MemoryDreamFacade:
             user_id=ctx.subject_user_id,
             memory_id=memory_id,
         )
-
-    async def profile_signals(
-        self,
-        ctx: UseCaseContext,
-        *,
-        limit: int,
-    ) -> tuple[list[Any], list[Any]]:
-        service = ProfileSignalService(memory_service=self._memory)
-        signals = await service.list_unconsolidated_signals(
-            user_id=ctx.subject_user_id,
-            limit=limit,
-        )
-        candidates = await service.list_candidates_for_dream(
-            user_id=ctx.subject_user_id,
-        )
-        return signals, candidates
-
 
 __all__ = ["MemoryDreamFacade"]

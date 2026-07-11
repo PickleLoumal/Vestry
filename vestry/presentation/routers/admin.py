@@ -27,7 +27,6 @@ from vestry.application.admin.import_cookie import import_cookie_csv
 from vestry.application.admin.reset_ledger import reset_from_cookie_csv
 from vestry.config import settings as _settings
 from vestry.infrastructure.rag.models import CuratedMemory
-from vestry.infrastructure.rag.profile_signals import ProfileSignalService
 from vestry.ledger.reconcile import reconcile_opening_balances
 from vestry.logging import get_logger
 from vestry.presentation.dependencies.auth import (
@@ -47,9 +46,6 @@ from vestry.presentation.schemas.admin import (
     EditCuratedRequest,
     EditCuratedResponse,
     ImportCookieResponse,
-    ProfileClaimCandidateItem,
-    ProfileSignalAuditItem,
-    ProfileSignalsAuditResponse,
     ReconcileOpeningResponse,
     ResetLedgerResponse,
     SupersedeChainResponse,
@@ -229,37 +225,6 @@ def _curated_to_item(memory: CuratedMemory) -> CuratedMemoryItem:
     )
 
 
-def _profile_signal_to_item(signal) -> ProfileSignalAuditItem:
-    return ProfileSignalAuditItem(
-        id=signal.id,
-        user_id=signal.user_id,
-        signal_key=signal.signal_key,
-        signal_type=signal.signal_type,
-        source_kind=signal.source_kind,
-        source_id=signal.source_id,
-        observed_at=signal.observed_at,
-        label=signal.label,
-        metadata=signal.metadata,
-        confidence=signal.confidence,
-        consolidated_at=signal.consolidated_at,
-        created_at=signal.created_at,
-    )
-
-
-def _profile_candidate_to_item(candidate) -> ProfileClaimCandidateItem:
-    return ProfileClaimCandidateItem(
-        signal_key=candidate.signal_key,
-        signal_type=candidate.signal_type,
-        label=candidate.label,
-        wording=candidate.wording,
-        evidence_ids=list(candidate.evidence_ids),
-        evidence_count=candidate.evidence_count,
-        source_scope=candidate.source_scope,
-        confidence=candidate.confidence,
-        metadata=candidate.metadata,
-    )
-
-
 def _require_services():
     """Resolve curated + memory services or raise 503.
 
@@ -312,31 +277,6 @@ async def admin_list_curated_memory(
         memory_type=memory_type,
         count=len(memories),
         memories=[_curated_to_item(m) for m in memories],
-    )
-
-
-@router.get(
-    "/memory/profile-signals",
-    response_model=ProfileSignalsAuditResponse,
-)
-async def admin_list_profile_signals(
-    user_id: str | None = Query(default=None),
-    limit: int = Query(default=200, ge=1, le=1000),
-) -> ProfileSignalsAuditResponse:
-    """Return pending profile evidence and thresholded Dream candidates."""
-    _require_curated_enabled()
-    _curated, memory = _require_services()
-    resolved_user = _resolve_user_id(user_id)
-    service = ProfileSignalService(memory_service=memory)
-    signals = await service.list_unconsolidated_signals(
-        user_id=resolved_user,
-        limit=limit,
-    )
-    candidates = await service.list_candidates_for_dream(user_id=resolved_user)
-    return ProfileSignalsAuditResponse(
-        user_id=resolved_user,
-        signals=[_profile_signal_to_item(signal) for signal in signals],
-        candidates=[_profile_candidate_to_item(candidate) for candidate in candidates],
     )
 
 
@@ -464,10 +404,8 @@ async def admin_edit_curated_memory(
 async def admin_list_curated_users() -> CuratedMemoryUsersResponse:
     """List every user_id that has at least one active curated memory.
 
-    Joined with ``rag_memory_consolidation_log.last_consolidated_at`` so
-    the UI can hint when a user is overdue for a dream run. Implemented
-    inline against ``memory._connection()`` to avoid spinning up a new
-    service surface for a single query.
+    Implemented inline against ``memory._connection()`` to avoid spinning up
+    a new service surface for a single query.
     """
     _require_curated_enabled()
     _curated, memory = _require_services()
@@ -477,13 +415,10 @@ async def admin_list_curated_users() -> CuratedMemoryUsersResponse:
             """
             SELECT
               c.user_id,
-              COUNT(*)::INT AS count,
-              l.last_consolidated_at
+              COUNT(*)::INT AS count
             FROM rag_memory_curated c
-            LEFT JOIN rag_memory_consolidation_log l
-              ON l.user_id = c.user_id
             WHERE c.superseded_by IS NULL
-            GROUP BY c.user_id, l.last_consolidated_at
+            GROUP BY c.user_id
             ORDER BY count DESC, c.user_id ASC
             """
         )
@@ -493,7 +428,6 @@ async def admin_list_curated_users() -> CuratedMemoryUsersResponse:
             CuratedUserSummary(
                 user_id=row["user_id"],
                 count=row["count"],
-                last_consolidated_at=row["last_consolidated_at"],
             )
             for row in rows
         ]
@@ -602,7 +536,7 @@ async def admin_delete_curated_memory(
     principal: AdminPrincipal = Depends(verify_admin_principal),
 ) -> dict[str, Any]:
     """Hard-delete a curated memory. Refuses ``user_profile`` rows
-    unless ``force=true`` — same guardrail as the dream runner and the
+    unless ``force=true`` — the same protected-profile guardrail used by the
     ``/forget`` slash command."""
     _require_curated_enabled()
     curated, _memory = _require_services()

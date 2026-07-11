@@ -384,38 +384,31 @@ def curated_memory_to_retrieved_item(memory: CuratedMemory) -> RetrievedItem:
     )
 
 
-def dream_profile_sections_to_retrieved_item(
-    sections: Sequence[Mapping[str, Any]],
+def dream_profile_document_to_retrieved_item(
+    *,
+    title: str,
+    content_markdown: str,
 ) -> RetrievedItem:
-    ordered = sorted(sections, key=lambda item: int(item.get("order", 0)))
-    content_parts: list[str] = [
+    context_note = (
         "For financial profile, payments, risk constraints, and goals, prefer "
         "this Dream profile over curated user_profile memories."
-    ]
-    snippet_parts: list[str] = []
-    for section in ordered:
-        raw_title = section.get("title") or section.get("key")
-        raw_content = section.get("content")
-        title = sanitize_text(str(raw_title)) if raw_title is not None else None
-        content = sanitize_content_text(str(raw_content)) if raw_content is not None else None
-        if not title or not content:
-            continue
-        content_parts.append(f"## {title}\n\n{content}")
-        snippet_parts.append(f"{title}: {content}")
-    content = "\n\n".join(content_parts)
-    snippet = " | ".join(snippet_parts)
+    )
+    safe_title = sanitize_text(title) or "Dream profile"
+    safe_content = sanitize_content_text(content_markdown) or ""
+    content = f"{context_note}\n\n{safe_content}".strip()
+    snippet = " ".join(safe_content.split())[:280]
     return _build_retrieved_item(
         item_id="dream-financial-profile",
         source="memory",
         item_kind="dream_financial_profile",
-        title="Dream Financial Profile",
+        title=safe_title,
         snippet=snippet,
         content=content,
         score=1.0,
         provenance_id="memory:dream_financial_profile:current",
         source_kind="memory",
         locator_uri="memory://dream/profile",
-        locator_path="sections",
+        locator_path="content_markdown",
         metadata=build_authoritative_metadata(
             canonical={
                 "retrieval_source": "memory",
@@ -647,7 +640,7 @@ __all__ = [
     "build_provenance_map",
     "clamp_score",
     "curated_memory_to_retrieved_item",
-    "dream_profile_sections_to_retrieved_item",
+    "dream_profile_document_to_retrieved_item",
     "interaction_to_retrieved_item",
     "knowledge_entry_to_retrieved_item",
     "memory_entity_to_retrieved_item",

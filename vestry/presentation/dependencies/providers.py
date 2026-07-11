@@ -209,43 +209,12 @@ def get_curated_memory_service() -> CuratedMemoryService | None:
 
 
 @lru_cache(maxsize=1)
-def get_dream_runner_factory():
-    """Build provider/model-specific Dream runners for the unified Chat tool."""
-    from vestry.config import get_settings
-    from vestry.infrastructure.rag.dream import DreamRunner
-
-    settings = get_settings()
-    if not settings.dream_enabled:
-        return None
+def get_dream_profile_service():
+    """Return ordinary profile storage used by public profile tools."""
+    from vestry.infrastructure.rag.dream_profile import DreamProfileService
 
     memory = get_memory_service()
-    curated = get_curated_memory_service()
-    if memory is None or curated is None:
-        return None
-
-    provider_registry = get_langgraph_provider_registry()
-    runners: dict[tuple[str | None, str | None], DreamRunner] = {}
-
-    def factory(
-        *,
-        provider: str | None,
-        provider_model: str | None,
-    ) -> DreamRunner:
-        key = (provider, provider_model)
-        runner = runners.get(key)
-        if runner is None:
-            runner = DreamRunner(
-                memory=memory,
-                curated=curated,
-                provider_registry=provider_registry,
-                settings=settings,
-                provider=provider,
-                provider_model=provider_model,
-            )
-            runners[key] = runner
-        return runner
-
-    return factory
+    return DreamProfileService(memory_service=memory) if memory is not None else None
 
 
 @lru_cache(maxsize=1)
@@ -411,14 +380,14 @@ def _get_tool_definition_registry():
     scout = get_scout_agent()
     proposal = get_proposal_service()
     curated = get_curated_memory_service()
-    dream_runner_factory = get_dream_runner_factory()
+    dream_profile_service = get_dream_profile_service()
     automation_service = get_automation_service()
     return create_tool_registry(
         quant_agent=quant,
         scout_agent=scout,
         proposal_service=proposal,
         curated=curated,
-        dream_runner_factory=dream_runner_factory,
+        dream_profile_service=dream_profile_service,
         automation_service=automation_service,
     )
 
@@ -620,6 +589,9 @@ def get_automation_service():
     return AutomationService(
         store=PostgresAutomationStore(memory=memory),
         memory_store=AutomationMemoryStore(root=get_settings().automation_root),
+        capability_names_provider=lambda: (
+            tool.name for tool in get_tool_definition_registry().tool_defs
+        ),
     )
 
 

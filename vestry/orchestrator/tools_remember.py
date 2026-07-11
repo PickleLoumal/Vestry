@@ -19,9 +19,8 @@ skill, adapted for Vestry's 4 memory types):
 - Identity (``user_id`` / ``session_id``) is read from the
   ``vestry.orchestrator.runtime_context`` ContextVars, NOT from tool
   arguments — the LLM cannot forge a write to a different user.
-- ``source`` is hard-coded to ``"agent_inline"`` so PR4's dream
-  consolidation can distinguish agent-curated from auto-extracted
-  rows (they get different deletion guardrails).
+- ``source`` is hard-coded to ``"agent_inline"`` so agent-curated rows
+  remain distinguishable from auto-extracted rows.
 - ``on_write`` callback is fired after a successful create / supersede.
   The chat service uses this to set the per-turn
   ``remember_called`` flag for mutual exclusion with the post-stream

@@ -18,7 +18,6 @@ def test_automation_runtime_migration_is_owner_scoped_and_claim_safe() -> None:
     assert "automations_owner_all" in sql
     assert "automation_runs_owner_all" in sql
     assert "automation_run_attempts_owner_all" in sql
-    assert "where status = 'queued'" in sql
     assert "where status in ('running', 'needs_approval')" in sql
     assert "list_runnable_automation_user_ids" in sql
     assert "security definer" in sql
@@ -75,27 +74,17 @@ def test_supabase_fresh_bootstrap_contains_automation_runtime() -> None:
     assert "create policy automation_run_attempts_owner_all" in sql
 
 
-def test_cloud_and_local_dream_backfills_share_the_safety_contract() -> None:
-    cloud = (
-        ROOT
-        / "supabase/migrations/20260710000200_migrate_dream_to_automation.sql"
-    ).read_text().lower()
-    local = (ROOT / "vestry/automation/schema.py").read_text().lower()
+def test_automation_runtime_has_no_dream_specific_bootstrap() -> None:
+    sources = [
+        (ROOT / "vestry/automation/schema.py").read_text().lower(),
+        MIGRATION.read_text().lower(),
+        (ROOT / "supabase/bootstrap/002_memory_schema.sql").read_text().lower(),
+    ]
 
-    for source in (cloud, local):
-        assert "from public.rag_memory_curated" in source
-        assert "from memory.rag_memory_curated" in source
-        assert "from public.rag_profile_signals" in source
-        assert "from memory.rag_profile_signals" in source
-        assert "from public.rag_user_dream_preferences" in source
-        assert "from memory.rag_user_dream_preferences" in source
-        assert "(user_id, preference)" in source
-        assert "'paused'" in source
-        assert "'migrated_requires_enable'" in source
-        assert "'force', false" in source
-        assert "drop table if exists public.rag_memory_dream" not in source
-        assert "drop table if exists memory.rag_memory_dream" not in source
-        assert "drop table if exists public.rag_memory_dream_runs" not in source
-        assert "drop table if exists memory.rag_memory_dream_runs" not in source
-        assert "drop table if exists public.rag_user_dream_preferences" not in source
-        assert "drop table if exists memory.rag_user_dream_preferences" not in source
+    for source in sources:
+        assert "memory_dream_consolidate" not in source
+        assert "rag_profile_signals" not in source
+        assert "rag_memory_consolidation_log" not in source
+        assert "template_id" not in source
+        assert "triggers jsonb not null" in source
+        assert "'scheduled', 'event', 'manual'" in source

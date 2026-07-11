@@ -4,24 +4,28 @@ display_name: "Dream profile consolidation"
 version: "1"
 priority: 90
 enabled_by_default: false
-description: "Consolidate the current user's latest financial evidence into the independent Dream profile through the unified Chat tool. Use only for Dream Automation turns or an explicit user request to refresh their Dream profile."
-when_to_use: "Use for the built-in Dream Automation or when the current user explicitly asks to consolidate or refresh their Dream financial profile."
+description: "Safely read and maintain the current user's Dream Profile as a revisioned Markdown document."
+when_to_use: "Use when an Automation explicitly enables this Skill or when the current user asks to update their Dream Profile."
 context: inline
 allowed_tools:
-  - memory_dream_consolidate
+  - dream_profile_read
+  - dream_profile_write
 ---
 
 # Dream profile consolidation
 
-Use `memory_dream_consolidate` exactly once. Do not recreate the consolidation
-logic in prose and do not request a `user_id`, provider, or model: the runtime
-supplies those values from the current Chat turn.
+Treat the Automation's visible Instruction as the complete task prompt. This Skill
+only defines the safe profile-editing protocol; it must not introduce a hidden
+Dream workflow, timing gate, evidence threshold, or output template.
 
-Keep `force=false` for scheduled Automation turns so the evidence and timing gate
-remains authoritative. Use `force=true` only when the current user explicitly asks
-to bypass normal eligibility and the tool permission is approved for that call.
+1. Call `dream_profile_read` before proposing any profile changes.
+2. Ground changes in the facts and context available to the current turn.
+3. Follow the profile template in the Automation's visible Instruction. Call
+   `dream_profile_write` with the returned `current_revision_id` as
+   `base_revision_id` and the complete updated Markdown document.
+4. If the evidence does not justify a change, do not call the write tool.
+5. Do not copy raw private evidence into the profile. Summarize durable patterns
+   and retain uncertainty where evidence is limited.
 
-After the tool returns, summarize only its status, reason, applied-operation count,
-and whether a profile revision was created. Do not repeat raw transaction or Chat
-evidence. The `application/vnd.vestry.dream-audit+json` artifact is the audit record;
-do not duplicate its JSON in the answer.
+The runtime supplies user identity. Never request or invent a user id. A revision
+conflict means the profile changed after it was read; read again before retrying.

@@ -100,7 +100,7 @@ create table if not exists automations (
     instruction text not null,
     status text not null default 'active'
         check (status in ('active', 'paused', 'completed')),
-    schedule jsonb not null,
+    triggers jsonb not null,
     execution_config jsonb not null default '{}'::jsonb,
     grants jsonb not null default '[]'::jsonb,
     version integer not null default 1 check (version > 0),
@@ -108,9 +108,10 @@ create table if not exists automations (
     consecutive_failures integer not null default 0
         check (consecutive_failures >= 0),
     pause_reason text,
+    event_cursor_at timestamptz not null default now(),
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
-    check (jsonb_typeof(schedule) = 'object'),
+    check (jsonb_typeof(triggers) = 'object'),
     check (jsonb_typeof(execution_config) = 'object'),
     check (jsonb_typeof(grants) = 'array')
 );
@@ -119,7 +120,7 @@ create table if not exists automation_runs (
     id uuid primary key default gen_random_uuid(),
     automation_id uuid not null references automations(id) on delete cascade,
     user_id text not null,
-    trigger text not null check (trigger in ('scheduled', 'manual')),
+    trigger text not null check (trigger in ('scheduled', 'event', 'manual')),
     status text not null default 'queued'
         check (status in (
             'queued', 'running', 'needs_approval',
@@ -131,6 +132,8 @@ create table if not exists automation_runs (
     instruction_snapshot text not null,
     config_snapshot jsonb not null default '{}'::jsonb,
     grants_snapshot jsonb not null default '[]'::jsonb,
+    trigger_facts_snapshot jsonb not null default '[]'::jsonb,
+    contributing_event_ids jsonb not null default '[]'::jsonb,
     definition_version integer not null default 1 check (definition_version > 0),
     attempt_count integer not null default 0 check (attempt_count >= 0),
     coalesced_count integer not null default 0 check (coalesced_count >= 0),
@@ -144,7 +147,9 @@ create table if not exists automation_runs (
     updated_at timestamptz not null default now(),
     unique (automation_id, occurrence_key),
     check (jsonb_typeof(config_snapshot) = 'object'),
-    check (jsonb_typeof(grants_snapshot) = 'array')
+    check (jsonb_typeof(grants_snapshot) = 'array'),
+    check (jsonb_typeof(trigger_facts_snapshot) = 'array'),
+    check (jsonb_typeof(contributing_event_ids) = 'array')
 );
 
 create table if not exists automation_run_attempts (
@@ -168,15 +173,32 @@ create table if not exists automation_run_attempts (
     unique (run_id, attempt_no)
 );
 
+create table if not exists automation_events (
+    id uuid primary key,
+    user_id text not null,
+    event_type text not null,
+    source_ref text not null,
+    occurred_at timestamptz not null,
+    payload jsonb not null,
+    created_at timestamptz not null default now(),
+    check (jsonb_typeof(payload) = 'object')
+);
+
+create table if not exists automation_event_deliveries (
+    automation_id uuid not null references automations(id) on delete cascade,
+    event_id uuid not null references automation_events(id) on delete cascade,
+    run_id uuid references automation_runs(id) on delete set null,
+    matched_at timestamptz not null default now(),
+    primary key (automation_id, event_id)
+);
+
 create table if not exists rag_dream_profile_blocks (
     id uuid primary key default gen_random_uuid(),
     user_id text not null unique,
     title text not null,
     current_revision_id uuid,
-    sections jsonb not null default '[]'::jsonb,
-    rendered_markdown text not null default '',
+    content_markdown text not null default '',
     source text,
-    last_successful_run_at timestamptz,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
@@ -187,14 +209,8 @@ create table if not exists rag_dream_profile_revisions (
     source text not null,
     title text not null,
     base_revision_id uuid,
-    sections_before jsonb not null default '[]'::jsonb,
-    sections_after jsonb not null default '[]'::jsonb,
-    rendered_before text not null default '',
-    rendered_after text not null default '',
-    patches jsonb not null default '[]'::jsonb,
-    evidence_payload jsonb not null default '{}'::jsonb,
-    model text,
-    run_id uuid,
+    content_before text not null default '',
+    content_after text not null default '',
     created_at timestamptz not null default now()
 );
 
@@ -304,32 +320,6 @@ create table if not exists rag_memory_curated (
     updated_at timestamptz not null default now()
 );
 
-create table if not exists rag_memory_consolidation_log (
-    user_id text primary key,
-    last_consolidated_at timestamptz,
-    last_run_status text,
-    last_run_ops_applied integer not null default 0,
-    last_run_failure_reason text,
-    updated_at timestamptz not null default now()
-);
-
-create table if not exists rag_profile_signals (
-    id uuid primary key default gen_random_uuid(),
-    user_id text not null,
-    signal_key text not null,
-    signal_type text not null,
-    source_kind text not null,
-    source_id text not null,
-    observed_at timestamptz not null,
-    label text not null,
-    metadata jsonb not null default '{}'::jsonb,
-    confidence real not null default 0.7,
-    consolidated_at timestamptz,
-    created_at timestamptz not null default now(),
-    check (source_kind in ('transaction', 'session')),
-    check (confidence >= 0.0 and confidence <= 1.0)
-);
-
 create index if not exists idx_rag_documents_collection on rag_documents (collection);
 create index if not exists idx_knowledge_category on rag_knowledge (category);
 create index if not exists idx_knowledge_source on rag_knowledge (source);
@@ -349,10 +339,10 @@ create index if not exists idx_chat_run_events_run on chat_run_events (run_id, s
 create index if not exists idx_automations_owner_status_next on automations (user_id, status, next_run_at);
 create index if not exists idx_automation_runs_owner_created on automation_runs (user_id, created_at desc);
 create index if not exists idx_automation_runs_due on automation_runs (available_at, created_at) where status = 'queued';
-create unique index if not exists idx_automation_runs_one_queued on automation_runs (automation_id) where status = 'queued';
 create unique index if not exists idx_automation_runs_one_active on automation_runs (automation_id) where status in ('running', 'needs_approval');
 create index if not exists idx_automation_attempts_run on automation_run_attempts (run_id, attempt_no desc);
 create index if not exists idx_automation_attempts_expired_lease on automation_run_attempts (lease_expires_at) where status = 'running';
+create index if not exists idx_automation_events_owner_type_time on automation_events (user_id, event_type, occurred_at desc);
 create index if not exists idx_short_session on rag_memory_short (session_id);
 create index if not exists idx_short_session_created on rag_memory_short (session_id, created_at desc);
 create index if not exists idx_short_created on rag_memory_short (created_at desc);
@@ -369,9 +359,6 @@ create index if not exists idx_entity_name_type on rag_memory_entity (entity_nam
 create index if not exists idx_entity_tags on rag_memory_entity using gin (tags);
 create index if not exists idx_curated_user_type on rag_memory_curated (user_id, memory_type);
 create index if not exists idx_curated_user_active on rag_memory_curated (user_id) where superseded_by is null;
-create unique index if not exists idx_profile_signals_unique_evidence on rag_profile_signals (user_id, signal_key, source_kind, source_id);
-create index if not exists idx_profile_signals_pending on rag_profile_signals (user_id, consolidated_at, observed_at desc) where consolidated_at is null;
-
 do $$
 begin
     create index if not exists idx_rag_documents_embedding
@@ -425,13 +412,13 @@ begin
         'automations',
         'automation_runs',
         'automation_run_attempts',
+        'automation_events',
+        'automation_event_deliveries',
         'rag_dream_profile_blocks',
         'rag_dream_profile_revisions',
         'rag_interaction_feedback',
         'chat_run_events',
-        'rag_memory_curated',
-        'rag_memory_consolidation_log',
-        'rag_profile_signals'
+        'rag_memory_curated'
     ] loop
         execute format('alter table %I enable row level security', table_name);
         execute format('drop policy if exists %I on %I', table_name || '_owner_all', table_name);
@@ -466,6 +453,20 @@ with check (user_id = current_memory_user_id());
 create policy automation_run_attempts_owner_all on automation_run_attempts
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
+
+create policy automation_events_owner_all on automation_events
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy automation_event_deliveries_owner_all on automation_event_deliveries
+for all using (exists (
+    select 1 from automations a
+    where a.id = automation_id and a.user_id = current_memory_user_id()
+))
+with check (exists (
+    select 1 from automations a
+    where a.id = automation_id and a.user_id = current_memory_user_id()
+));
 
 create or replace function list_runnable_automation_user_ids(
     at_time timestamptz,
@@ -530,14 +531,6 @@ for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
 create policy rag_memory_curated_owner_all on rag_memory_curated
-for all using (user_id = current_memory_user_id())
-with check (user_id = current_memory_user_id());
-
-create policy rag_memory_consolidation_log_owner_all on rag_memory_consolidation_log
-for all using (user_id = current_memory_user_id())
-with check (user_id = current_memory_user_id());
-
-create policy rag_profile_signals_owner_all on rag_profile_signals
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 

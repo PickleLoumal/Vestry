@@ -10,7 +10,7 @@ Textual TUI palette:
                                  a full UUID or a unique prefix from
                                  ``/memory``'s output. Refuses
                                  ``user_profile`` deletes by default
-                                 (matches the dream guardrail);
+                                 (protected profile guardrail);
                                  ``--force`` overrides.
 Each dispatcher returns a small ``SlashCommandResult`` so the calling
 UI layer can render text + a status colour without re-implementing
@@ -178,10 +178,9 @@ async def cmd_forget(
     """Delete a single curated memory by id (or unique prefix).
 
     Refuses to delete a ``user_profile`` row unless ``--force`` is
-    supplied — matches the dream-runner guardrail. If you want to
+    supplied. If you want to
     *correct* a profile fact rather than nuke it, use the agent's
-    ``remember`` tool to write a corrected memory and let the dream
-    job supersede the old one.
+    ``remember`` tool to write a corrected memory that supersedes the old one.
     """
     positional, force = _split_args(args)
     if not positional:

@@ -5,7 +5,6 @@ Schemas for admin API endpoints.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -102,7 +101,6 @@ class AuthMeResponse(BaseModel):
     via: str | None = None
     expires_in_seconds: int | None = None
     curated_enabled: bool
-    dream_enabled: bool
     default_user_id: str = Field(
         default="default",
         description=(
@@ -212,7 +210,6 @@ class CuratedUserSummary(BaseModel):
 
     user_id: str
     count: int
-    last_consolidated_at: datetime | None = None
 
 
 class CuratedMemoryUsersResponse(BaseModel):
@@ -231,76 +228,9 @@ class SupersedeChainResponse(BaseModel):
     chain: list[CuratedMemoryItem]
 
 
-class ProfileSignalAuditItem(BaseModel):
-    """Auditable signal row that can feed Dream user_profile synthesis."""
-
-    model_config = ConfigDict(strict=False)
-
-    id: UUID | None = None
-    user_id: str
-    signal_key: str
-    signal_type: str
-    source_kind: str
-    source_id: str
-    observed_at: datetime
-    label: str
-    metadata: dict[str, Any] = Field(default_factory=dict)
-    confidence: float
-    consolidated_at: datetime | None = None
-    created_at: datetime | None = None
-
-
-class ProfileClaimCandidateItem(BaseModel):
-    """Thresholded evidence bundle Dream may fold into its financial profile."""
-
-    model_config = ConfigDict(strict=False)
-
-    signal_key: str
-    signal_type: str
-    label: str
-    wording: str
-    evidence_ids: list[str]
-    evidence_count: int
-    source_scope: str
-    confidence: float
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class ProfileSignalsAuditResponse(BaseModel):
-    """Response for ``GET /admin/memory/profile-signals``."""
-
-    model_config = ConfigDict(strict=False)
-
-    user_id: str
-    signals: list[ProfileSignalAuditItem]
-    candidates: list[ProfileClaimCandidateItem]
-
-
 # ---------------------------------------------------------------------------
 # Dream financial profile block
 # ---------------------------------------------------------------------------
-
-
-class DreamProfileSectionItem(BaseModel):
-    """One section in the independent Dream financial profile block."""
-
-    model_config = ConfigDict(strict=False)
-
-    key: str
-    title: str
-    content: str = ""
-    order: int = 0
-
-
-class DreamProfilePatchItem(BaseModel):
-    """Section-level patch for a Dream financial profile block."""
-
-    model_config = ConfigDict(strict=False)
-
-    key: str
-    action: str = Field(description="One of replace|clear|keep.")
-    content: str | None = None
-    reason: str | None = None
 
 
 class DreamProfileResponse(BaseModel):
@@ -313,18 +243,17 @@ class DreamProfileResponse(BaseModel):
     title: str
     current_revision_id: UUID | None = None
     exists: bool = False
-    sections: list[DreamProfileSectionItem] = Field(default_factory=list)
-    rendered_markdown: str
+    content_markdown: str
     source: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
 
-class DreamProfilePatchRequest(BaseModel):
-    """Current-user Dream profile update request."""
+class DreamProfileWriteRequest(BaseModel):
+    """Replace the current-user Dream profile Markdown document."""
 
     model_config = ConfigDict(strict=False)
 
     base_revision_id: UUID | None = None
     title: str = Field(min_length=1, max_length=200)
-    patches: list[DreamProfilePatchItem] = Field(default_factory=list)
+    content_markdown: str = Field(max_length=100_000)

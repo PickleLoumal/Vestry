@@ -26,7 +26,6 @@ from vestry.presentation.routers import admin
 def _bearer_token(monkeypatch) -> None:
     monkeypatch.setenv("VESTRY_API_TOKEN", "test-admin-token")
     monkeypatch.setattr(admin._settings, "use_curated_memory", True, raising=False)
-    monkeypatch.setattr(admin._settings, "dream_enabled", True, raising=False)
     reset_login_rate_limit()
 
 

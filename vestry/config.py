@@ -877,37 +877,6 @@ class Settings(BaseSettings):
             "AI critic model (cheap, JSON-friendly)."
         ),
     )
-    dream_enabled: bool = Field(
-        default=False,
-        validation_alias=AliasChoices("dream_enabled", "DREAM_ENABLED"),
-        description=(
-            "Register and allow Dream profile consolidation through Chat and "
-            "Automation. Disabled means the Dream tool is unavailable. Migrated "
-            "Dream Automations remain paused until explicitly resumed. Requires "
-            "use_curated_memory=True."
-        ),
-    )
-    dream_min_hours: int = Field(
-        default=24,
-        ge=1,
-        le=24 * 30,
-        validation_alias=AliasChoices("dream_min_hours", "DREAM_MIN_HOURS"),
-        description=(
-            "Minimum hours since the last successful Dream consolidation "
-            "before its evidence gate allows another."
-        ),
-    )
-    dream_min_sessions: int = Field(
-        default=5,
-        ge=1,
-        le=200,
-        validation_alias=AliasChoices("dream_min_sessions", "DREAM_MIN_SESSIONS"),
-        description=(
-            "Minimum distinct sessions touched since the last consolidation "
-            "before Dream's evidence gate allows another run."
-        ),
-    )
-
     # =====================================================
     # OpenTelemetry Configuration (Observability)
     # =====================================================
@@ -1011,19 +980,15 @@ class Settings(BaseSettings):
         """Auto-promote `use_tiered_memory` when curated memory is on.
 
         Without this, setting only ``USE_CURATED_MEMORY=true`` (or
-        ``DREAM_ENABLED=true``) silently downgrades:
+        silently downgrades:
         ``get_curated_memory_service()`` returns ``None`` and every
         ``/admin/memory/*`` route 503s with "curated memory or memory
         service unavailable" — a footgun we hit in prod once already.
         Tiered memory is the documented prerequisite, so we just turn
         it on instead of crashing the process.
         """
-        if (
-            self.use_curated_memory or self.dream_enabled
-        ) and not self.use_tiered_memory:
+        if self.use_curated_memory and not self.use_tiered_memory:
             object.__setattr__(self, "use_tiered_memory", True)
-        if self.dream_enabled and not self.use_curated_memory:
-            object.__setattr__(self, "use_curated_memory", True)
         if self.runtime_mode == "local_app":
             object.__setattr__(self, "ledger_db_mode", "local")
             object.__setattr__(self, "rag_db_mode", "local")

@@ -59,7 +59,6 @@ from vestry.orchestrator.tools.spec import (
     _ask_user_question_tool_def,
     _bookkeeping_suggest_tool_def,
     _custom_tool_def,
-    _dream_consolidate_tool_def,
     _ledger_read_tool_def,
     _native_tool_defs,
     _proposal_tool_def,
@@ -69,11 +68,7 @@ from vestry.orchestrator.tools.spec import (
     _tool_search_def,
 )
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
-from vestry.orchestrator.tools_dream import (
-    DREAM_CONSOLIDATE_TOOL_NAME,
-    DreamRunnerFactory,
-    make_dream_consolidate_handler,
-)
+from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
 from vestry.orchestrator.tools_remember import (
     REMEMBER_TOOL_NAME,
     make_remember_handler,
@@ -85,6 +80,7 @@ if TYPE_CHECKING:
     from vestry.agents.scout import ScoutAgent
     from vestry.automation.service import AutomationService
     from vestry.infrastructure.rag.curated import CuratedMemoryService
+    from vestry.infrastructure.rag.dream_profile import DreamProfileService
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 FactExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
@@ -126,7 +122,7 @@ def create_tool_registry(
     *,
     include_runtime_skill_tool: bool = True,
     curated: CuratedMemoryService | None = None,
-    dream_runner_factory: DreamRunnerFactory | None = None,
+    dream_profile_service: DreamProfileService | None = None,
     automation_service: AutomationService | None = None,
 ) -> ToolRegistry:
     resolved_proposal_service = proposal_service or create_default_proposal_service()
@@ -239,10 +235,12 @@ def create_tool_registry(
             remember_handler = make_remember_handler(curated)
             custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
             tool_defs.append(_remember_tool_def(handler=remember_handler))
-    if dream_runner_factory is not None:
-        dream_handler = make_dream_consolidate_handler(dream_runner_factory)
-        custom_tool_handlers[DREAM_CONSOLIDATE_TOOL_NAME] = dream_handler
-        tool_defs.append(_dream_consolidate_tool_def(handler=dream_handler))
+    if dream_profile_service is not None:
+        profile_tools = make_dream_profile_tool_defs(dream_profile_service)
+        tool_defs.extend(profile_tools)
+        for tool_def in profile_tools:
+            if tool_def.custom_handler is not None:
+                custom_tool_handlers[tool_def.name] = tool_def.custom_handler
     if automation_service is not None:
         tool_defs.extend(
             make_automation_tool_defs(
@@ -265,7 +263,7 @@ def create_request_tool_pool(
     request_ctx: ToolPoolRequest | None = None,
     *,
     include_runtime_skill_tool: bool = True,
-    dream_runner_factory: DreamRunnerFactory | None = None,
+    dream_profile_service: DreamProfileService | None = None,
     automation_service: AutomationService | None = None,
 ) -> RequestScopedToolPool:
     registry = create_tool_registry(
@@ -273,7 +271,7 @@ def create_request_tool_pool(
         scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
-        dream_runner_factory=dream_runner_factory,
+        dream_profile_service=dream_profile_service,
         automation_service=automation_service,
     )
     return assemble_tool_pool(registry, request_ctx)
@@ -286,7 +284,7 @@ def create_all_tools(
     request_ctx: ToolPoolRequest | None = None,
     *,
     include_runtime_skill_tool: bool = True,
-    dream_runner_factory: DreamRunnerFactory | None = None,
+    dream_profile_service: DreamProfileService | None = None,
     automation_service: AutomationService | None = None,
 ) -> ResponseToolRegistry:
     registry = create_tool_registry(
@@ -294,7 +292,7 @@ def create_all_tools(
         scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
-        dream_runner_factory=dream_runner_factory,
+        dream_profile_service=dream_profile_service,
         automation_service=automation_service,
     )
     tool_pool = assemble_tool_pool(registry, request_ctx)

@@ -107,7 +107,6 @@ async def admin_login(
         via="cookie",
         expires_in_seconds=SESSION_TTL_SECONDS,
         curated_enabled=settings.use_curated_memory,
-        dream_enabled=settings.dream_enabled,
         default_user_id=settings.default_user_id,
     )
 
@@ -137,6 +136,5 @@ async def admin_me(
         via=principal.via,
         expires_in_seconds=SESSION_TTL_SECONDS if principal.via == "cookie" else None,
         curated_enabled=settings.use_curated_memory,
-        dream_enabled=settings.dream_enabled,
         default_user_id=settings.default_user_id,
     )

@@ -37,8 +37,6 @@ async def _adopt_rag_data(memory: MemoryService, *, user_id: str) -> None:
                 "automation_runs",
                 "automation_run_attempts",
                 "rag_memory_curated",
-                "rag_memory_consolidation_log",
-                "rag_profile_signals",
             ):
                 exists = await conn.fetchval("SELECT to_regclass($1)", table)
                 if exists:

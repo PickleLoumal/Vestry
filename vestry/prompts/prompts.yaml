@@ -104,17 +104,3 @@ prompts:
     source: nodes/memory-extractor/system-v1.md
     runtime_entrypoint: vestry.orchestrator.prompts.memory_extract.EXTRACTOR_SYSTEM_PROMPT
     status: active
-  - id: nodes/memory-dream/system-v1
-    purpose: Curated-memory dream consolidation system prompt.
-    owner: memory
-    agent: memory_dream
-    source: nodes/memory-dream/system-v1.md
-    runtime_entrypoint: vestry.orchestrator.prompts.memory_dream.DREAM_SYSTEM_PROMPT
-    status: active
-  - id: nodes/profile-dream/system-v1
-    purpose: Evidence-backed consumer profile synthesis system prompt.
-    owner: memory
-    agent: profile_dream
-    source: nodes/profile-dream/system-v1.md
-    runtime_entrypoint: vestry.orchestrator.prompts.memory_profile_dream.PROFILE_DREAM_SYSTEM_PROMPT
-    status: active

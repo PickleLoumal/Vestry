@@ -10,8 +10,6 @@ from vestry.application.services.memory_dream import MemoryDreamFacade
 from vestry.config import settings
 from vestry.presentation.schemas.admin import (
     CuratedMemoryItem,
-    ProfileClaimCandidateItem,
-    ProfileSignalAuditItem,
 )
 
 
@@ -61,35 +59,4 @@ def curated_to_item(memory) -> CuratedMemoryItem:
         last_referenced_at=memory.last_referenced_at,
         created_at=memory.created_at,
         updated_at=memory.updated_at,
-    )
-
-
-def profile_signal_to_item(signal) -> ProfileSignalAuditItem:
-    return ProfileSignalAuditItem(
-        id=signal.id,
-        user_id=signal.user_id,
-        signal_key=signal.signal_key,
-        signal_type=signal.signal_type,
-        source_kind=signal.source_kind,
-        source_id=signal.source_id,
-        observed_at=signal.observed_at,
-        label=signal.label,
-        metadata=signal.metadata,
-        confidence=signal.confidence,
-        consolidated_at=signal.consolidated_at,
-        created_at=signal.created_at,
-    )
-
-
-def profile_candidate_to_item(candidate) -> ProfileClaimCandidateItem:
-    return ProfileClaimCandidateItem(
-        signal_key=candidate.signal_key,
-        signal_type=candidate.signal_type,
-        label=candidate.label,
-        wording=candidate.wording,
-        evidence_ids=list(candidate.evidence_ids),
-        evidence_count=candidate.evidence_count,
-        source_scope=candidate.source_scope,
-        confidence=candidate.confidence,
-        metadata=candidate.metadata,
     )
