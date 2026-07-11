@@ -61,6 +61,10 @@ vi.mock('@/shared/api', () => ({
   },
 }))
 
+vi.mock('@/shared/api/fetcher', () => ({
+  customFetch: apiMocks.customFetch,
+}))
+
 const wsMocks = vi.hoisted(() => {
   class FakeChatWsClient {
     static latest: FakeChatWsClient | null = null
@@ -111,11 +115,13 @@ vi.mock('../ChatInput', () => ({
     setInput,
     handleSend,
     isProcessing,
+    onAddFiles,
   }: {
     input: string
     setInput: (value: string) => void
     handleSend: () => void
     isProcessing: boolean
+    onAddFiles?: (files: FileList) => void
   }) => (
     <div>
       <input
@@ -127,6 +133,13 @@ vi.mock('../ChatInput', () => ({
         send
       </button>
       <span data-testid="processing-state">{String(isProcessing)}</span>
+      <input
+        type="file"
+        aria-label="mock-csv-file"
+        onChange={(event) => {
+          if (event.target.files) onAddFiles?.(event.target.files)
+        }}
+      />
     </div>
   ),
 }))
@@ -253,6 +266,42 @@ describe('ChatPage (event-sourced)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     apiMocks.customFetch.mockReset()
     apiMocks.customFetch.mockResolvedValue([])
+  })
+
+  it('uploads a CSV from the chat composer and shows its conversational status card', async () => {
+    apiMocks.customFetch.mockImplementation((url: string, options?: { method?: string }) => {
+      if (url === '/imports/csv' && options?.method === 'POST') {
+        return Promise.resolve({
+          id: 'import-chat-1',
+          filename: 'statement.csv',
+          status: 'queued',
+          version: 1,
+          counts: {
+            total: 0,
+            importable: 0,
+            included: 0,
+            excluded: 0,
+            duplicates: 0,
+            exceptions: 0,
+          },
+          progress: { stage: 'upload', completed: 0, total: 1, percent: 0 },
+          created_at: '2026-07-11T00:00:00Z',
+          updated_at: '2026-07-11T00:00:00Z',
+        })
+      }
+      return Promise.resolve([])
+    })
+    renderChatPage()
+    const file = new File(['Date,Amount\n2026-07-01,-42'], 'statement.csv', {
+      type: 'text/csv',
+    })
+
+    fireEvent.change(screen.getByLabelText('mock-csv-file'), {
+      target: { files: [file] },
+    })
+
+    expect(await screen.findByRole('heading', { name: 'statement.csv' })).toBeInTheDocument()
+    expect(screen.getAllByText('Queued for analysis').length).toBeGreaterThan(0)
   })
 
   afterEach(() => {

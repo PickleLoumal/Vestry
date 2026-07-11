@@ -15,8 +15,8 @@ import {
   AccountDetailPage,
   AccountsPage,
   ArticlesPage,
-  AutomationsPage,
   AutomationDetailPage,
+  AutomationsPage,
   BloombergQuantPage,
   BudgetPage,
   BudgetingPage,
@@ -24,6 +24,7 @@ import {
   ChangelogPage,
   ChatPage,
   ChatSessionHistoryPage,
+  CsvImportPage,
   DreamMemoryPage,
   GoalsPage,
   InstallmentsPage,
@@ -73,6 +74,7 @@ function AppContent() {
         <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
           <Route path="/quant" element={<QuantPage />} />
           <Route path="/transactions" element={<TransactionsPage />} />
+          <Route path="/imports/csv" element={<CsvImportPage />} />
           <Route path="/savings" element={<SavingsPage />} />
           <Route path="/goals" element={<GoalsPage />} />
           <Route path="/chat" element={<ChatPage />} />
