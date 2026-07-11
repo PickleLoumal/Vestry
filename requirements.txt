@@ -53,3 +53,4 @@ numpy-financial>=1.0.0
 mortgage>=1.0.5
 riskfolio-lib>=6.0.0
 cashflower>=0.4.0
+celery[redis]>=5.5.0,<6.0.0

@@ -1,0 +1,190 @@
+export type CsvImportStatus =
+  | 'uploaded'
+  | 'queued'
+  | 'parsing'
+  | 'analyzing'
+  | 'needs_input'
+  | 'ready'
+  | 'committing'
+  | 'committed'
+  | 'failed'
+
+export type CsvImportStage =
+  | 'upload'
+  | 'parse'
+  | 'profile'
+  | 'analyze'
+  | 'resolve'
+  | 'validate'
+  | 'commit'
+  | 'complete'
+
+export interface CsvImportProgress {
+  stage: CsvImportStage
+  completed: number
+  total: number
+  percent: number
+  message?: string | null
+}
+
+export interface CsvImportCounts {
+  total: number
+  importable: number
+  included: number
+  excluded: number
+  duplicates: number
+  exceptions: number
+  committed?: number
+}
+
+export type CsvImportCanonicalField =
+  | 'date'
+  | 'description'
+  | 'amount'
+  | 'debit'
+  | 'credit'
+  | 'currency'
+  | 'account'
+  | 'category'
+  | 'merchant'
+  | 'transaction_id'
+  | 'balance'
+
+export interface CsvImportFieldMapping {
+  canonical_field: CsvImportCanonicalField
+  source_columns: string[]
+  transformation?: string | null
+  confidence?: number | null
+}
+
+export interface CsvImportMapping {
+  fields: CsvImportFieldMapping[]
+  date_format?: string | null
+  decimal_separator?: '.' | ',' | null
+  amount_direction?: 'signed' | 'debit_credit' | 'inflow_positive' | 'outflow_positive' | null
+  default_currency?: string | null
+  default_account_id?: string | null
+  answers?: Record<string, string>
+}
+
+export type CsvImportEntityResolution = 'reuse' | 'create' | 'unresolved'
+
+export interface CsvImportEntityMatch {
+  source_value: string
+  entity_id?: string | null
+  entity_name?: string | null
+  path?: string[] | null
+  resolution: CsvImportEntityResolution
+  confidence?: number | null
+}
+
+export interface CsvImportDateRange {
+  start: string
+  end: string
+}
+
+export interface CsvImportQuestion {
+  id: string
+  prompt: string
+  options?: Array<{ value: string; label: string }>
+}
+
+export interface CsvImportProposalGroupReference {
+  group_id: string
+  kind: string
+  title: string
+  status: string
+  item_count: number
+}
+
+export interface CsvImportReconciliationAccount {
+  account_id: string
+  name: string
+}
+
+export interface CsvImportSession {
+  id: string
+  status: CsvImportStatus
+  version: number
+  filename: string
+  file_size?: number | null
+  row_count?: number | null
+  date_range?: CsvImportDateRange | null
+  currencies?: string[]
+  counts: CsvImportCounts
+  progress?: CsvImportProgress | null
+  mapping?: CsvImportMapping | null
+  account_matches?: CsvImportEntityMatch[]
+  category_matches?: CsvImportEntityMatch[]
+  questions?: CsvImportQuestion[]
+  proposal_groups?: CsvImportProposalGroupReference[]
+  proposal_warnings?: string[]
+  reconciliation_accounts?: CsvImportReconciliationAccount[]
+  allowed_actions?: string[]
+  error?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type CsvImportRowDecision = 'pending' | 'include' | 'exclude'
+export type CsvImportDuplicateStatus = 'none' | 'exact' | 'possible'
+export type CsvImportConfidenceBand = 'high' | 'medium' | 'low'
+
+export interface CsvImportRowEntity {
+  id?: string | null
+  name: string
+  path?: string[] | null
+}
+
+export interface CsvImportRow {
+  id: string
+  row_number: number
+  date?: string | null
+  description?: string | null
+  amount?: number | null
+  currency?: string | null
+  account?: CsvImportRowEntity | null
+  category?: CsvImportRowEntity | null
+  decision: CsvImportRowDecision
+  duplicate_status: CsvImportDuplicateStatus
+  confidence: number
+  issues: string[]
+  raw?: Record<string, string | null>
+}
+
+export interface CsvImportRowsResponse {
+  items: CsvImportRow[]
+  page: number
+  page_size: number
+  total: number
+  pages: number
+}
+
+export interface CsvImportRowFilters {
+  page?: number
+  page_size?: number
+  decision?: CsvImportRowDecision | 'all'
+  confidence?: CsvImportConfidenceBand | 'all'
+  account_id?: string
+  category_id?: string
+}
+
+export interface CsvImportMappingUpdate {
+  version: number
+  mapping: CsvImportMapping
+}
+
+export interface CsvImportRowDecisionUpdate {
+  row_id: string
+  decision: Extract<CsvImportRowDecision, 'include' | 'exclude'>
+}
+
+export interface CsvImportRowDecisionsUpdate {
+  version: number
+  decisions: CsvImportRowDecisionUpdate[]
+}
+
+export interface CsvImportApproveRequest {
+  version: number
+  idempotency_key: string
+}

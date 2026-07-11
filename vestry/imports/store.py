@@ -1,0 +1,1839 @@
+"""Persistence interfaces for CSV import sessions."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Protocol
+from uuid import UUID
+
+from sqlalchemy import delete, func, or_, select, update
+
+from vestry.imports.contracts import (
+    CsvImportCommitClaim,
+    CsvImportRow,
+    CsvImportRowPage,
+    CsvImportSession,
+    CsvImportStatus,
+)
+from vestry.imports.errors import (
+    CsvImportNotFoundError,
+    CsvImportStateError,
+    CsvImportVersionConflictError,
+)
+from vestry.imports.models import (
+    CsvImportAuditModel,
+    CsvImportBlobModel,
+    CsvImportProfileModel,
+    CsvImportRowModel,
+    CsvImportSessionModel,
+)
+from vestry.ledger.db import session_scope
+from vestry.ledger.models import AccountModel, CategoryModel
+
+if TYPE_CHECKING:
+    from vestry.imports.parser import CsvProfile
+
+
+class CsvImportStore(Protocol):
+    async def create_session(
+        self,
+        session: CsvImportSession,
+        *,
+        raw_bytes: bytes,
+    ) -> CsvImportSession: ...
+
+    async def set_task_id(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        task_id: str,
+    ) -> CsvImportSession: ...
+
+    async def get_session(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> CsvImportSession | None: ...
+
+    async def get_raw_bytes(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> bytes | None: ...
+
+    async def get_learned_mapping(
+        self,
+        *,
+        owner_user_id: str,
+        ledger_id: UUID,
+        schema_fingerprint: str,
+    ) -> dict | None: ...
+
+    async def complete_analysis(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        profile: CsvProfile,
+        schema_fingerprint: str,
+        mapping: dict,
+        status: CsvImportStatus,
+        rows: tuple[CsvImportRow, ...] | None = None,
+        account_matches: tuple[dict, ...] = (),
+        category_matches: tuple[dict, ...] = (),
+    ) -> CsvImportSession: ...
+
+    async def list_rows(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        page: int,
+        page_size: int,
+        decision: str | None = None,
+        confidence: str | None = None,
+        account_id: UUID | None = None,
+        category_id: UUID | None = None,
+    ) -> CsvImportRowPage | None: ...
+
+    async def get_rows_by_numbers(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        row_numbers: set[int],
+    ) -> dict[int, CsvImportRow]: ...
+
+    async def record_post_commit_proposals(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        proposal_groups: list[dict],
+        warnings: list[str],
+    ) -> CsvImportSession: ...
+
+    async def delete_raw_data(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> bool: ...
+
+    async def mark_failed(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        error: str,
+    ) -> CsvImportSession: ...
+
+    async def purge_expired_raw_data(self, *, now: datetime) -> int: ...
+
+    async def apply_row_decisions(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        decisions: dict[UUID, str],
+    ) -> CsvImportSession: ...
+
+    async def update_mapping(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        mapping: dict,
+    ) -> CsvImportSession: ...
+
+    async def queue_analysis(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+    ) -> CsvImportSession: ...
+
+    async def begin_commit(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        idempotency_key: str,
+    ) -> CsvImportCommitClaim: ...
+
+    async def commit_import(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        idempotency_key: str,
+        transaction_writer: Any,
+    ) -> CsvImportSession: ...
+
+
+class InMemoryCsvImportStore:
+    """Small real store used by API contract tests and local compositions."""
+
+    def __init__(self) -> None:
+        self._sessions: dict[UUID, CsvImportSession] = {}
+        self._blobs: dict[UUID, bytes] = {}
+        self._rows: dict[UUID, list[CsvImportRow]] = {}
+        self._commit_keys: dict[UUID, str] = {}
+        self._learned_mappings: dict[tuple[str, UUID, str], dict] = {}
+
+    async def create_session(
+        self,
+        session: CsvImportSession,
+        *,
+        raw_bytes: bytes,
+    ) -> CsvImportSession:
+        self._sessions[session.id] = session
+        self._blobs[session.id] = bytes(raw_bytes)
+        return session
+
+    async def set_task_id(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        task_id: str,
+    ) -> CsvImportSession:
+        current = self._sessions[session_id]
+        if current.owner_user_id != owner_user_id:
+            raise KeyError(session_id)
+        updated = replace(current, task_id=task_id)
+        self._sessions[session_id] = updated
+        return updated
+
+    async def begin_commit(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        idempotency_key: str,
+    ) -> CsvImportCommitClaim:
+        current = self._sessions.get(session_id)
+        if current is None or current.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        if current.version != version:
+            raise CsvImportVersionConflictError(current.version)
+        existing_key = self._commit_keys.get(session_id)
+        if current.status in {CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED}:
+            if existing_key == idempotency_key:
+                return CsvImportCommitClaim(current, should_dispatch=False)
+            raise CsvImportStateError("CSV import is already being committed")
+        if current.status is not CsvImportStatus.READY:
+            raise CsvImportStateError("CSV import must be ready before approval")
+        if int(current.counts.get("included", 0)) <= 0:
+            raise CsvImportStateError("CSV import has no included rows")
+        updated = replace(
+            current,
+            status=CsvImportStatus.COMMITTING,
+            progress=replace(
+                current.progress,
+                stage="committing",
+                completed=0,
+                total=1,
+            ),
+            allowed_actions=("view",),
+        )
+        self._sessions[session_id] = updated
+        self._commit_keys[session_id] = idempotency_key
+        return CsvImportCommitClaim(updated, should_dispatch=True)
+
+    async def get_session(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> CsvImportSession | None:
+        session = self._sessions.get(session_id)
+        if session is None or session.owner_user_id != owner_user_id:
+            return None
+        return session
+
+    async def commit_import(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        idempotency_key: str,
+        transaction_writer: Any,
+    ) -> CsvImportSession:
+        current = self._sessions.get(session_id)
+        if current is None or current.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        if self._commit_keys.get(session_id) != idempotency_key:
+            raise CsvImportStateError("CSV import approval key does not match")
+        if current.status is CsvImportStatus.COMMITTED:
+            return current
+        if current.status is not CsvImportStatus.COMMITTING:
+            raise CsvImportStateError("CSV import is not being committed")
+        committed = 0
+        next_rows = []
+        for row in self._rows.get(session_id, []):
+            if row.decision != "include" or row.transaction_id is not None:
+                next_rows.append(row)
+                committed += int(row.transaction_id is not None)
+                continue
+            result = await transaction_writer.create_transaction(
+                _transaction_payload(session_id, row)
+            )
+            transaction_id = UUID(str(result["transaction"]["id"]))
+            next_rows.append(replace(row, transaction_id=transaction_id))
+            committed += 1
+        self._rows[session_id] = next_rows
+        counts = dict(current.counts)
+        counts["committed"] = committed
+        updated = replace(
+            current,
+            status=CsvImportStatus.COMMITTED,
+            counts=counts,
+            progress=replace(
+                current.progress,
+                stage="committed",
+                completed=committed,
+                total=committed,
+            ),
+            allowed_actions=("view", "delete_raw_data"),
+        )
+        self._sessions[session_id] = updated
+        if current.schema_fingerprint:
+            self._learned_mappings[
+                (
+                    current.owner_user_id,
+                    current.ledger_id,
+                    current.schema_fingerprint,
+                )
+            ] = dict(current.mapping)
+        return updated
+
+    async def get_raw_bytes(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> bytes | None:
+        session = await self.get_session(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+        )
+        return self._blobs.get(session_id) if session is not None else None
+
+    async def get_learned_mapping(
+        self,
+        *,
+        owner_user_id: str,
+        ledger_id: UUID,
+        schema_fingerprint: str,
+    ) -> dict | None:
+        value = self._learned_mappings.get(
+            (owner_user_id, ledger_id, schema_fingerprint)
+        )
+        return dict(value) if value is not None else None
+
+    async def complete_analysis(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        profile: CsvProfile,
+        schema_fingerprint: str,
+        mapping: dict,
+        status: CsvImportStatus,
+        rows: tuple[CsvImportRow, ...] | None = None,
+        account_matches: tuple[dict, ...] = (),
+        category_matches: tuple[dict, ...] = (),
+    ) -> CsvImportSession:
+        current = self._sessions[session_id]
+        if current.owner_user_id != owner_user_id or current.version != version:
+            raise KeyError(session_id)
+        decisions = "include" if status is CsvImportStatus.READY else "pending"
+        staged_rows: list[CsvImportRow] = list(rows or ())
+        if rows is None:
+            for index, parsed_row in enumerate(profile.rows, start=1):
+                staged_rows.append(
+                    CsvImportRow(
+                        id=UUID(int=index),
+                        row_number=index,
+                        raw_data=dict(
+                            zip(profile.headers, parsed_row.values, strict=False)
+                        ),
+                        normalized_data={},
+                        confidence=None,
+                        decision=decisions,
+                        issues=(),
+                        duplicate=None,
+                        relationship=None,
+                        fingerprint=None,
+                        transaction_id=None,
+                    )
+                )
+        self._rows[session_id] = staged_rows
+        included = sum(row.decision == "include" for row in staged_rows)
+        excluded = sum(row.decision == "exclude" for row in staged_rows)
+        duplicates = sum(row.duplicate is not None for row in staged_rows)
+        issues = sum(_row_has_non_duplicate_issue(row) for row in staged_rows)
+        updated = replace(
+            current,
+            status=status,
+            schema_fingerprint=schema_fingerprint,
+            encoding=profile.encoding,
+            delimiter=profile.delimiter,
+            header_row=profile.header_row_index,
+            mapping=mapping,
+            counts={
+                "total": profile.row_count,
+                "included": included,
+                "excluded": excluded,
+                "duplicates": duplicates,
+                "issues": issues,
+            },
+            account_matches=account_matches,
+            category_matches=category_matches,
+            progress=replace(
+                current.progress, stage=status.value, completed=4, total=4
+            ),
+            allowed_actions=_analysis_actions(
+                status=status,
+                included=included,
+            ),
+        )
+        self._sessions[session_id] = updated
+        return updated
+
+    async def list_rows(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        page: int,
+        page_size: int,
+        decision: str | None = None,
+        confidence: str | None = None,
+        account_id: UUID | None = None,
+        category_id: UUID | None = None,
+    ) -> CsvImportRowPage | None:
+        session = await self.get_session(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+        )
+        if session is None:
+            return None
+        rows = self._rows.get(session_id, [])
+        if decision is not None:
+            rows = [row for row in rows if row.decision == decision]
+        if confidence is not None:
+            rows = [
+                row for row in rows if _confidence_matches(row.confidence, confidence)
+            ]
+        if account_id is not None:
+            rows = [
+                row
+                for row in rows
+                if str((row.normalized_data.get("account") or {}).get("id"))
+                == str(account_id)
+            ]
+        if category_id is not None:
+            rows = [
+                row
+                for row in rows
+                if str((row.normalized_data.get("category") or {}).get("id"))
+                == str(category_id)
+            ]
+        total = len(rows)
+        start = (page - 1) * page_size
+        return CsvImportRowPage(
+            items=tuple(rows[start : start + page_size]),
+            page=page,
+            page_size=page_size,
+            total=total,
+            pages=max(1, (total + page_size - 1) // page_size),
+        )
+
+    async def get_rows_by_numbers(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        row_numbers: set[int],
+    ) -> dict[int, CsvImportRow]:
+        session = await self.get_session(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+        )
+        if session is None:
+            raise CsvImportNotFoundError(session_id)
+        return {
+            row.row_number: row
+            for row in self._rows.get(session_id, [])
+            if row.row_number in row_numbers
+        }
+
+    async def record_post_commit_proposals(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        proposal_groups: list[dict],
+        warnings: list[str],
+    ) -> CsvImportSession:
+        current = self._sessions.get(session_id)
+        if current is None or current.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        mapping = dict(current.mapping)
+        mapping["proposal_groups"] = [dict(value) for value in proposal_groups]
+        mapping["proposal_generation_warnings"] = list(warnings)
+        updated = replace(current, mapping=mapping)
+        self._sessions[session_id] = updated
+        return updated
+
+    async def delete_raw_data(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> bool:
+        session = await self.get_session(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+        )
+        if session is None:
+            return False
+        self._blobs.pop(session_id, None)
+        self._rows[session_id] = [
+            replace(row, raw_data={}) for row in self._rows.get(session_id, [])
+        ]
+        return True
+
+    async def mark_failed(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        error: str,
+    ) -> CsvImportSession:
+        current = self._sessions[session_id]
+        if current.owner_user_id != owner_user_id or current.version != version:
+            raise KeyError(session_id)
+        updated = replace(
+            current,
+            status=CsvImportStatus.FAILED,
+            progress=replace(
+                current.progress,
+                stage=CsvImportStatus.FAILED.value,
+            ),
+            last_error=error,
+            allowed_actions=("retry", "delete_raw_data"),
+        )
+        self._sessions[session_id] = updated
+        return updated
+
+    async def purge_expired_raw_data(self, *, now: datetime) -> int:
+        expired_ids = [
+            session_id
+            for session_id, session in self._sessions.items()
+            if session.raw_expires_at <= now and session_id in self._blobs
+        ]
+        for session_id in expired_ids:
+            self._blobs.pop(session_id, None)
+        return len(expired_ids)
+
+    async def apply_row_decisions(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        decisions: dict[UUID, str],
+    ) -> CsvImportSession:
+        current = self._sessions.get(session_id)
+        if current is None or current.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        if current.version != version:
+            raise CsvImportVersionConflictError(current.version)
+        rows = self._rows.get(session_id, [])
+        known_ids = {row.id for row in rows}
+        if not decisions.keys() <= known_ids:
+            raise CsvImportNotFoundError("CSV import row not found")
+        updated_rows = [
+            replace(row, decision=decisions.get(row.id, row.decision)) for row in rows
+        ]
+        self._rows[session_id] = updated_rows
+        counts = dict(current.counts)
+        counts["included"] = sum(row.decision == "include" for row in updated_rows)
+        counts["excluded"] = sum(row.decision == "exclude" for row in updated_rows)
+        mapping = dict(current.mapping)
+        ready = _rows_are_commit_ready(updated_rows)
+        if ready:
+            mapping["questions"] = [
+                question
+                for question in mapping.get("questions", [])
+                if not isinstance(question, dict) or question.get("field") != "rows"
+            ]
+        ready = ready and not mapping.get("questions")
+        next_status = CsvImportStatus.READY if ready else CsvImportStatus.NEEDS_INPUT
+        updated = replace(
+            current,
+            status=next_status,
+            version=current.version + 1,
+            counts=counts,
+            mapping=mapping,
+            progress=replace(current.progress, stage=next_status.value),
+            allowed_actions=_analysis_actions(
+                status=next_status,
+                included=int(counts["included"]),
+            ),
+        )
+        self._sessions[session_id] = updated
+        return updated
+
+    async def update_mapping(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        mapping: dict,
+    ) -> CsvImportSession:
+        current = self._sessions.get(session_id)
+        if current is None or current.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        if current.version != version:
+            raise CsvImportVersionConflictError(current.version)
+        updated = replace(
+            current,
+            status=CsvImportStatus.NEEDS_INPUT,
+            version=current.version + 1,
+            mapping=dict(mapping),
+            progress=replace(
+                current.progress,
+                stage=CsvImportStatus.NEEDS_INPUT.value,
+            ),
+            allowed_actions=("view", "reanalyze", "delete_raw_data"),
+        )
+        self._sessions[session_id] = updated
+        return updated
+
+    async def queue_analysis(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+    ) -> CsvImportSession:
+        current = self._sessions.get(session_id)
+        if current is None or current.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        if current.version != version:
+            raise CsvImportVersionConflictError(current.version)
+        if current.status in {CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED}:
+            raise CsvImportStateError("Committed CSV imports cannot be reanalyzed")
+        updated = replace(
+            current,
+            status=CsvImportStatus.QUEUED,
+            task_id=None,
+            progress=replace(current.progress, stage="queued", completed=0, total=4),
+            last_error=None,
+            allowed_actions=("view", "delete_raw_data"),
+        )
+        self._sessions[session_id] = updated
+        return updated
+
+
+class PostgresCsvImportStore:
+    """Owner-scoped PostgreSQL persistence used by API and Celery workers."""
+
+    @staticmethod
+    def _to_domain(row: CsvImportSessionModel) -> CsvImportSession:
+        from vestry.imports.contracts import CsvImportProgress, CsvImportStatus
+
+        return CsvImportSession(
+            id=row.id,
+            owner_user_id=row.owner_user_id,
+            ledger_id=row.ledger_id,
+            status=CsvImportStatus(row.status),
+            filename=row.filename,
+            content_type=row.content_type,
+            file_size_bytes=row.file_size_bytes,
+            file_sha256=row.file_sha256,
+            schema_fingerprint=row.schema_fingerprint,
+            encoding=row.encoding,
+            delimiter=row.delimiter,
+            header_row=row.header_row,
+            version=row.version,
+            progress=CsvImportProgress(
+                stage=row.progress_stage,
+                completed=row.progress_completed,
+                total=row.progress_total,
+            ),
+            task_id=row.task_id,
+            counts={str(key): int(value) for key, value in row.counts.items()},
+            mapping=dict(row.mapping),
+            account_matches=tuple(row.account_matches),
+            category_matches=tuple(row.category_matches),
+            allowed_actions=tuple(str(value) for value in row.allowed_actions),
+            last_error=row.last_error,
+            raw_expires_at=row.raw_expires_at,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    async def create_session(
+        self,
+        session: CsvImportSession,
+        *,
+        raw_bytes: bytes,
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            row = CsvImportSessionModel(
+                id=session.id,
+                owner_user_id=session.owner_user_id,
+                ledger_id=session.ledger_id,
+                status=session.status.value,
+                filename=session.filename,
+                content_type=session.content_type,
+                file_size_bytes=session.file_size_bytes,
+                file_sha256=session.file_sha256,
+                mapping=session.mapping,
+                source_profile={},
+                counts=session.counts,
+                account_matches=list(session.account_matches),
+                category_matches=list(session.category_matches),
+                allowed_actions=list(session.allowed_actions),
+                progress_stage=session.progress.stage,
+                progress_completed=session.progress.completed,
+                progress_total=session.progress.total,
+                task_id=session.task_id,
+                version=session.version,
+                last_error=session.last_error,
+                raw_expires_at=session.raw_expires_at,
+                created_at=session.created_at,
+                updated_at=session.updated_at,
+            )
+            db.add(row)
+            await db.flush()
+            db.add(CsvImportBlobModel(session_id=session.id, payload=raw_bytes))
+            await db.flush()
+            return self._to_domain(row)
+
+    async def set_task_id(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        task_id: str,
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            row = await db.scalar(
+                select(CsvImportSessionModel).where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+            )
+            if row is None:
+                raise KeyError(session_id)
+            row.task_id = task_id
+            await db.flush()
+            await db.refresh(row)
+            return self._to_domain(row)
+
+    async def get_session(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> CsvImportSession | None:
+        async with session_scope() as db:
+            row = await db.scalar(
+                select(CsvImportSessionModel).where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+            )
+            return self._to_domain(row) if row is not None else None
+
+    async def get_raw_bytes(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> bytes | None:
+        async with session_scope() as db:
+            payload = await db.scalar(
+                select(CsvImportBlobModel.payload)
+                .join(
+                    CsvImportSessionModel,
+                    CsvImportSessionModel.id == CsvImportBlobModel.session_id,
+                )
+                .where(
+                    CsvImportBlobModel.session_id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+            )
+            return bytes(payload) if payload is not None else None
+
+    async def get_learned_mapping(
+        self,
+        *,
+        owner_user_id: str,
+        ledger_id: UUID,
+        schema_fingerprint: str,
+    ) -> dict | None:
+        async with session_scope() as db:
+            mapping = await db.scalar(
+                select(CsvImportProfileModel.mapping).where(
+                    CsvImportProfileModel.owner_user_id == owner_user_id,
+                    CsvImportProfileModel.ledger_id == ledger_id,
+                    CsvImportProfileModel.schema_fingerprint == schema_fingerprint,
+                )
+            )
+            return dict(mapping) if mapping is not None else None
+
+    async def complete_analysis(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        profile: CsvProfile,
+        schema_fingerprint: str,
+        mapping: dict,
+        status: CsvImportStatus,
+        rows: tuple[CsvImportRow, ...] | None = None,
+        account_matches: tuple[dict, ...] = (),
+        category_matches: tuple[dict, ...] = (),
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            session_row = await db.scalar(
+                select(CsvImportSessionModel).where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                    CsvImportSessionModel.version == version,
+                )
+            )
+            if session_row is None:
+                raise KeyError(session_id)
+
+            await db.execute(
+                delete(CsvImportRowModel).where(
+                    CsvImportRowModel.session_id == session_id
+                )
+            )
+            staged_rows = rows
+            if staged_rows is None:
+                default_decision = (
+                    "include" if status is CsvImportStatus.READY else "pending"
+                )
+                staged_rows = tuple(
+                    CsvImportRow(
+                        id=UUID(int=index),
+                        row_number=index,
+                        raw_data=dict(
+                            zip(profile.headers, parsed.values, strict=False)
+                        ),
+                        normalized_data={},
+                        confidence=None,
+                        decision=default_decision,
+                        issues=(),
+                        duplicate=None,
+                        relationship=None,
+                        fingerprint=None,
+                        transaction_id=None,
+                    )
+                    for index, parsed in enumerate(profile.rows, start=1)
+                )
+            for offset in range(0, len(staged_rows), 1000):
+                batch = staged_rows[offset : offset + 1000]
+                db.add_all(
+                    [
+                        CsvImportRowModel(
+                            id=staged.id,
+                            session_id=session_id,
+                            row_number=staged.row_number,
+                            raw_data=staged.raw_data,
+                            normalized_data=staged.normalized_data,
+                            confidence=staged.confidence,
+                            decision=staged.decision,
+                            issues=list(staged.issues),
+                            duplicate=staged.duplicate,
+                            relationship=staged.relationship,
+                            fingerprint=staged.fingerprint,
+                        )
+                        for staged in batch
+                    ]
+                )
+                await db.flush()
+
+            session_row.status = status.value
+            session_row.schema_fingerprint = schema_fingerprint
+            session_row.encoding = profile.encoding
+            session_row.delimiter = profile.delimiter
+            session_row.header_row = profile.header_row_index
+            session_row.mapping = mapping
+            session_row.account_matches = list(account_matches)
+            session_row.category_matches = list(category_matches)
+            session_row.source_profile = _serialize_profile(profile)
+            session_row.counts = {
+                "total": profile.row_count,
+                "included": sum(row.decision == "include" for row in staged_rows),
+                "excluded": sum(row.decision == "exclude" for row in staged_rows),
+                "duplicates": sum(row.duplicate is not None for row in staged_rows),
+                "issues": sum(_row_has_non_duplicate_issue(row) for row in staged_rows),
+            }
+            session_row.progress_stage = status.value
+            session_row.progress_completed = 4
+            session_row.progress_total = 4
+            session_row.allowed_actions = list(
+                _analysis_actions(
+                    status=status,
+                    included=int(session_row.counts["included"]),
+                )
+            )
+            await db.flush()
+            await db.refresh(session_row)
+            return self._to_domain(session_row)
+
+    async def list_rows(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        page: int,
+        page_size: int,
+        decision: str | None = None,
+        confidence: str | None = None,
+        account_id: UUID | None = None,
+        category_id: UUID | None = None,
+    ) -> CsvImportRowPage | None:
+        async with session_scope() as db:
+            owned = await db.scalar(
+                select(CsvImportSessionModel.id).where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+            )
+            if owned is None:
+                return None
+            filters = [CsvImportRowModel.session_id == session_id]
+            if decision is not None:
+                filters.append(CsvImportRowModel.decision == decision)
+            if confidence == "high":
+                filters.append(CsvImportRowModel.confidence >= 0.85)
+            elif confidence == "medium":
+                filters.extend(
+                    (
+                        CsvImportRowModel.confidence >= 0.65,
+                        CsvImportRowModel.confidence < 0.85,
+                    )
+                )
+            elif confidence == "low":
+                filters.append(
+                    (CsvImportRowModel.confidence < 0.65)
+                    | CsvImportRowModel.confidence.is_(None)
+                )
+            if account_id is not None:
+                filters.append(
+                    CsvImportRowModel.normalized_data["account"]["id"].astext
+                    == str(account_id)
+                )
+            if category_id is not None:
+                filters.append(
+                    CsvImportRowModel.normalized_data["category"]["id"].astext
+                    == str(category_id)
+                )
+            total = int(
+                await db.scalar(
+                    select(func.count(CsvImportRowModel.id)).where(*filters)
+                )
+                or 0
+            )
+            rows = (
+                (
+                    await db.execute(
+                        select(CsvImportRowModel)
+                        .where(*filters)
+                        .order_by(CsvImportRowModel.row_number.asc())
+                        .offset((page - 1) * page_size)
+                        .limit(page_size)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return CsvImportRowPage(
+                items=tuple(_row_to_domain(row) for row in rows),
+                page=page,
+                page_size=page_size,
+                total=total,
+                pages=max(1, (total + page_size - 1) // page_size),
+            )
+
+    async def get_rows_by_numbers(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        row_numbers: set[int],
+    ) -> dict[int, CsvImportRow]:
+        if not row_numbers:
+            return {}
+        async with session_scope() as db:
+            owned = await db.scalar(
+                select(CsvImportSessionModel.id).where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+            )
+            if owned is None:
+                raise CsvImportNotFoundError(session_id)
+            rows = (
+                (
+                    await db.execute(
+                        select(CsvImportRowModel).where(
+                            CsvImportRowModel.session_id == session_id,
+                            CsvImportRowModel.row_number.in_(row_numbers),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return {row.row_number: _row_to_domain(row) for row in rows}
+
+    async def record_post_commit_proposals(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        proposal_groups: list[dict],
+        warnings: list[str],
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            row = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                raise CsvImportNotFoundError(session_id)
+            mapping = dict(row.mapping)
+            mapping["proposal_groups"] = [dict(value) for value in proposal_groups]
+            mapping["proposal_generation_warnings"] = list(warnings)
+            row.mapping = mapping
+            await db.flush()
+            await db.refresh(row)
+            return self._to_domain(row)
+
+    async def delete_raw_data(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> bool:
+        async with session_scope() as db:
+            session_row = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if session_row is None:
+                return False
+            await db.execute(
+                delete(CsvImportBlobModel).where(
+                    CsvImportBlobModel.session_id == session_id
+                )
+            )
+            await db.execute(
+                update(CsvImportRowModel)
+                .where(CsvImportRowModel.session_id == session_id)
+                .values(raw_data=None)
+            )
+            session_row.source_profile = _redact_source_profile(
+                session_row.source_profile
+            )
+            return True
+
+    async def mark_failed(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        error: str,
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            row = await db.scalar(
+                select(CsvImportSessionModel).where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                    CsvImportSessionModel.version == version,
+                )
+            )
+            if row is None:
+                raise KeyError(session_id)
+            row.status = CsvImportStatus.FAILED.value
+            row.progress_stage = CsvImportStatus.FAILED.value
+            row.last_error = error
+            row.allowed_actions = ["retry", "delete_raw_data"]
+            await db.flush()
+            await db.refresh(row)
+            return self._to_domain(row)
+
+    async def purge_expired_raw_data(self, *, now: datetime) -> int:
+        async with session_scope() as db:
+            expired_sessions = list(
+                (
+                    await db.execute(
+                        select(CsvImportSessionModel).where(
+                            CsvImportSessionModel.raw_expires_at <= now
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if not expired_sessions:
+                return 0
+            expired_ids = [row.id for row in expired_sessions]
+            for session_row in expired_sessions:
+                session_row.source_profile = _redact_source_profile(
+                    session_row.source_profile
+                )
+            result = await db.execute(
+                delete(CsvImportBlobModel).where(
+                    CsvImportBlobModel.session_id.in_(expired_ids)
+                )
+            )
+            await db.execute(
+                update(CsvImportRowModel)
+                .where(CsvImportRowModel.session_id.in_(expired_ids))
+                .values(raw_data=None)
+            )
+            return int(result.rowcount or 0)
+
+    async def apply_row_decisions(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        decisions: dict[UUID, str],
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            session_row = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if session_row is None:
+                raise CsvImportNotFoundError(session_id)
+            if session_row.version != version:
+                raise CsvImportVersionConflictError(session_row.version)
+            rows = (
+                (
+                    await db.execute(
+                        select(CsvImportRowModel).where(
+                            CsvImportRowModel.session_id == session_id,
+                            CsvImportRowModel.id.in_(decisions),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if len(rows) != len(decisions):
+                raise CsvImportNotFoundError("CSV import row not found")
+            for row in rows:
+                row.decision = decisions[row.id]
+            await db.flush()
+            decision_counts = dict(
+                (
+                    await db.execute(
+                        select(
+                            CsvImportRowModel.decision,
+                            func.count(CsvImportRowModel.id),
+                        )
+                        .where(CsvImportRowModel.session_id == session_id)
+                        .group_by(CsvImportRowModel.decision)
+                    )
+                ).all()
+            )
+            counts = dict(session_row.counts)
+            counts["included"] = int(decision_counts.get("include", 0))
+            counts["excluded"] = int(decision_counts.get("exclude", 0))
+            session_row.counts = counts
+            pending_count = int(
+                await db.scalar(
+                    select(func.count(CsvImportRowModel.id)).where(
+                        CsvImportRowModel.session_id == session_id,
+                        CsvImportRowModel.decision == "pending",
+                    )
+                )
+                or 0
+            )
+            invalid_included_count = int(
+                await db.scalar(
+                    select(func.count(CsvImportRowModel.id)).where(
+                        CsvImportRowModel.session_id == session_id,
+                        CsvImportRowModel.decision == "include",
+                        or_(
+                            CsvImportRowModel.normalized_data["date"].astext.is_(None),
+                            CsvImportRowModel.normalized_data["amount"].astext.is_(
+                                None
+                            ),
+                            CsvImportRowModel.normalized_data["currency"].astext.is_(
+                                None
+                            ),
+                            (
+                                CsvImportRowModel.normalized_data["account"][
+                                    "id"
+                                ].astext.is_(None)
+                                & CsvImportRowModel.normalized_data["account"][
+                                    "proposal_key"
+                                ].astext.is_(None)
+                            ),
+                        ),
+                    )
+                )
+                or 0
+            )
+            mapping = dict(session_row.mapping)
+            ready = pending_count == 0 and invalid_included_count == 0
+            if ready:
+                mapping["questions"] = [
+                    question
+                    for question in mapping.get("questions", [])
+                    if not isinstance(question, dict) or question.get("field") != "rows"
+                ]
+            ready = ready and not mapping.get("questions")
+            next_status = (
+                CsvImportStatus.READY if ready else CsvImportStatus.NEEDS_INPUT
+            )
+            session_row.mapping = mapping
+            session_row.status = next_status.value
+            session_row.progress_stage = next_status.value
+            session_row.allowed_actions = list(
+                _analysis_actions(
+                    status=next_status,
+                    included=int(counts["included"]),
+                )
+            )
+            session_row.version += 1
+            await db.flush()
+            await db.refresh(session_row)
+            return self._to_domain(session_row)
+
+    async def update_mapping(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        mapping: dict,
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            row = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                raise CsvImportNotFoundError(session_id)
+            if row.version != version:
+                raise CsvImportVersionConflictError(row.version)
+            row.mapping = mapping
+            row.version += 1
+            row.status = CsvImportStatus.NEEDS_INPUT.value
+            row.progress_stage = CsvImportStatus.NEEDS_INPUT.value
+            row.allowed_actions = ["view", "reanalyze", "delete_raw_data"]
+            await db.flush()
+            await db.refresh(row)
+            return self._to_domain(row)
+
+    async def queue_analysis(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            row = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                raise CsvImportNotFoundError(session_id)
+            if row.version != version:
+                raise CsvImportVersionConflictError(row.version)
+            if row.status in {
+                CsvImportStatus.COMMITTING.value,
+                CsvImportStatus.COMMITTED.value,
+            }:
+                raise CsvImportStateError("Committed CSV imports cannot be reanalyzed")
+            row.status = CsvImportStatus.QUEUED.value
+            row.task_id = None
+            row.progress_stage = "queued"
+            row.progress_completed = 0
+            row.progress_total = 4
+            row.last_error = None
+            row.allowed_actions = ["view", "delete_raw_data"]
+            await db.flush()
+            await db.refresh(row)
+            return self._to_domain(row)
+
+    async def begin_commit(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        idempotency_key: str,
+    ) -> CsvImportCommitClaim:
+        async with session_scope() as db:
+            row = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                raise CsvImportNotFoundError(session_id)
+            if row.version != version:
+                raise CsvImportVersionConflictError(row.version)
+            if row.status in {
+                CsvImportStatus.COMMITTING.value,
+                CsvImportStatus.COMMITTED.value,
+            }:
+                if row.commit_idempotency_key == idempotency_key:
+                    return CsvImportCommitClaim(
+                        self._to_domain(row), should_dispatch=False
+                    )
+                raise CsvImportStateError("CSV import is already being committed")
+            if row.status != CsvImportStatus.READY.value:
+                raise CsvImportStateError("CSV import must be ready before approval")
+            if int(row.counts.get("included", 0)) <= 0:
+                raise CsvImportStateError("CSV import has no included rows")
+            row.status = CsvImportStatus.COMMITTING.value
+            row.progress_stage = "committing"
+            row.progress_completed = 0
+            row.progress_total = 1
+            row.allowed_actions = ["view"]
+            row.commit_idempotency_key = idempotency_key
+            await db.flush()
+            await db.refresh(row)
+            return CsvImportCommitClaim(self._to_domain(row), should_dispatch=True)
+
+    async def commit_import(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        idempotency_key: str,
+        transaction_writer: Any,
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            session_row = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if session_row is None:
+                raise CsvImportNotFoundError(session_id)
+            if session_row.commit_idempotency_key != idempotency_key:
+                raise CsvImportStateError("CSV import approval key does not match")
+            if session_row.status == CsvImportStatus.COMMITTED.value:
+                return self._to_domain(session_row)
+            if session_row.status != CsvImportStatus.COMMITTING.value:
+                raise CsvImportStateError("CSV import is not being committed")
+            rows = (
+                (
+                    await db.execute(
+                        select(CsvImportRowModel)
+                        .where(
+                            CsvImportRowModel.session_id == session_id,
+                        )
+                        .order_by(CsvImportRowModel.row_number)
+                        .with_for_update()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            await _materialize_entity_proposals(
+                db=db,
+                session_row=session_row,
+                rows=rows,
+            )
+            for row in rows:
+                if row.decision != "include":
+                    duplicate_status = (
+                        str(row.duplicate.get("status"))
+                        if isinstance(row.duplicate, dict)
+                        else None
+                    )
+                    db.add(
+                        CsvImportAuditModel(
+                            session_id=session_id,
+                            row_number=row.row_number,
+                            fingerprint=row.fingerprint or "",
+                            outcome=(
+                                "duplicate_skipped"
+                                if duplicate_status in {"exact", "possible"}
+                                else "excluded"
+                            ),
+                            mapping_version=session_row.version,
+                            target_refs={
+                                "account_id": (
+                                    row.normalized_data.get("account") or {}
+                                ).get("id"),
+                                "category_id": (
+                                    row.normalized_data.get("category") or {}
+                                ).get("id"),
+                                "duplicate_status": duplicate_status,
+                            },
+                            transaction_id=None,
+                        )
+                    )
+                    continue
+                if row.transaction_id is not None:
+                    continue
+                result = await transaction_writer.create_transaction(
+                    _transaction_payload(session_id, _row_to_domain(row)),
+                    session=db,
+                    ledger_id=session_row.ledger_id,
+                )
+                if not result.get("success") or not isinstance(
+                    result.get("transaction"), dict
+                ):
+                    raise ValueError(f"Ledger rejected CSV row {row.row_number}")
+                transaction_id = UUID(str(result["transaction"]["id"]))
+                row.transaction_id = transaction_id
+                db.add(
+                    CsvImportAuditModel(
+                        session_id=session_id,
+                        row_number=row.row_number,
+                        fingerprint=row.fingerprint or "",
+                        outcome="committed",
+                        mapping_version=session_row.version,
+                        target_refs={
+                            "account_id": (
+                                row.normalized_data.get("account") or {}
+                            ).get("id"),
+                            "category_id": (
+                                row.normalized_data.get("category") or {}
+                            ).get("id"),
+                            "source_external_id": row.normalized_data.get(
+                                "external_id"
+                            ),
+                        },
+                        transaction_id=transaction_id,
+                    )
+                )
+                await db.flush()
+            committed = sum(
+                row.decision == "include" and row.transaction_id is not None
+                for row in rows
+            )
+            counts = dict(session_row.counts)
+            counts["committed"] = committed
+            session_row.counts = counts
+            session_row.status = CsvImportStatus.COMMITTED.value
+            session_row.committed_at = func.now()
+            session_row.progress_stage = "committed"
+            session_row.progress_completed = committed
+            session_row.progress_total = max(1, committed)
+            session_row.allowed_actions = ["view", "delete_raw_data"]
+            await _learn_approved_mapping(db=db, session_row=session_row)
+            await db.flush()
+            await db.refresh(session_row)
+            return self._to_domain(session_row)
+
+
+async def _materialize_entity_proposals(
+    *,
+    db: Any,
+    session_row: CsvImportSessionModel,
+    rows: list[CsvImportRowModel],
+) -> None:
+    """Create approved account/category proposals in the commit transaction."""
+
+    included_rows = [row for row in rows if row.decision == "include"]
+    account_keys = {
+        str(account["proposal_key"])
+        for row in included_rows
+        if isinstance((account := row.normalized_data.get("account")), dict)
+        and account.get("proposal_key")
+    }
+    category_keys = {
+        str(category["proposal_key"])
+        for row in included_rows
+        if isinstance((category := row.normalized_data.get("category")), dict)
+        and category.get("proposal_key")
+    }
+
+    account_ids: dict[str, UUID] = {}
+    account_matches: list[dict] = []
+    reconciliation_accounts: list[dict[str, str]] = []
+    for raw_match in session_row.account_matches:
+        match = dict(raw_match)
+        proposal_key = str(match.get("proposal_key") or "")
+        if match.get("resolution") == "create" and proposal_key in account_keys:
+            name = str(
+                match.get("entity_name") or match.get("source_value") or ""
+            ).strip()
+            if not name:
+                raise ValueError("Proposed CSV account name is empty")
+            existing = await db.scalar(
+                select(AccountModel).where(
+                    AccountModel.ledger_id == session_row.ledger_id,
+                    AccountModel.is_system.is_(False),
+                    func.lower(func.btrim(AccountModel.name)) == name.casefold(),
+                )
+            )
+            if existing is None:
+                existing = AccountModel(
+                    ledger_id=session_row.ledger_id,
+                    name=name,
+                    type=str(match.get("account_type") or "asset"),
+                    subtype=(str(match["subtype"]) if match.get("subtype") else None),
+                    currency=str(match.get("currency") or "HKD").upper(),
+                    opening_balance=0,
+                    include_in_net_worth=True,
+                    card_last4=(
+                        str(match["card_last4"]) if match.get("card_last4") else None
+                    ),
+                )
+                db.add(existing)
+                await db.flush()
+                reconciliation_accounts.append(
+                    {"account_id": str(existing.id), "name": existing.name}
+                )
+            account_ids[proposal_key] = existing.id
+            match["entity_id"] = str(existing.id)
+        account_matches.append(match)
+
+    category_ids: dict[str, UUID] = {}
+    category_matches: list[dict] = []
+    for raw_match in session_row.category_matches:
+        match = dict(raw_match)
+        proposal_key = str(match.get("proposal_key") or "")
+        if match.get("resolution") == "create" and proposal_key in category_keys:
+            path = [
+                str(value).strip()
+                for value in match.get("path", [])
+                if str(value).strip()
+            ]
+            if not path:
+                raise ValueError("Proposed CSV category path is empty")
+            category_type = str(match.get("category_type") or "expense")
+            parent_id: UUID | None = None
+            leaf: CategoryModel | None = None
+            for name in path:
+                parent_filter = (
+                    CategoryModel.parent_id.is_(None)
+                    if parent_id is None
+                    else CategoryModel.parent_id == parent_id
+                )
+                leaf = await db.scalar(
+                    select(CategoryModel).where(
+                        CategoryModel.ledger_id == session_row.ledger_id,
+                        CategoryModel.type == category_type,
+                        parent_filter,
+                        func.lower(func.btrim(CategoryModel.name)) == name.casefold(),
+                    )
+                )
+                if leaf is None:
+                    leaf = CategoryModel(
+                        ledger_id=session_row.ledger_id,
+                        parent_id=parent_id,
+                        name=name,
+                        type=category_type,
+                        is_budgetable=category_type == "expense",
+                    )
+                    db.add(leaf)
+                    await db.flush()
+                parent_id = leaf.id
+            assert leaf is not None
+            category_ids[proposal_key] = leaf.id
+            match["entity_id"] = str(leaf.id)
+        category_matches.append(match)
+
+    for row in included_rows:
+        normalized_data = dict(row.normalized_data)
+        account = dict(normalized_data.get("account") or {})
+        if not account.get("id") and account.get("proposal_key"):
+            account_id = account_ids.get(str(account["proposal_key"]))
+            if account_id is not None:
+                account["id"] = str(account_id)
+                normalized_data["account"] = account
+        if not account.get("id"):
+            raise ValueError(f"CSV row {row.row_number} has no approved account")
+
+        category = dict(normalized_data.get("category") or {})
+        if not category.get("id") and category.get("proposal_key"):
+            category_id = category_ids.get(str(category["proposal_key"]))
+            if category_id is not None:
+                category["id"] = str(category_id)
+                normalized_data["category"] = category
+        row.normalized_data = normalized_data
+
+    mapping = dict(session_row.mapping)
+    default_proposal = mapping.get("default_account_proposal")
+    if isinstance(default_proposal, dict):
+        account_id = account_ids.get(str(default_proposal.get("proposal_key") or ""))
+        if account_id is not None:
+            mapping["default_account_id"] = str(account_id)
+            default_proposal = dict(default_proposal)
+            default_proposal["entity_id"] = str(account_id)
+            mapping["default_account_proposal"] = default_proposal
+    session_row.mapping = mapping
+    if reconciliation_accounts:
+        mapping["reconciliation_accounts"] = reconciliation_accounts
+        session_row.mapping = mapping
+    session_row.account_matches = account_matches
+    session_row.category_matches = category_matches
+    await db.flush()
+
+
+async def _learn_approved_mapping(
+    *,
+    db: Any,
+    session_row: CsvImportSessionModel,
+) -> None:
+    if not session_row.schema_fingerprint:
+        return
+    profile = await db.scalar(
+        select(CsvImportProfileModel).where(
+            CsvImportProfileModel.owner_user_id == session_row.owner_user_id,
+            CsvImportProfileModel.ledger_id == session_row.ledger_id,
+            CsvImportProfileModel.schema_fingerprint == session_row.schema_fingerprint,
+        )
+    )
+    account_aliases = {
+        str(match.get("source_value")): str(match.get("entity_id"))
+        for match in session_row.account_matches
+        if match.get("source_value") and match.get("entity_id")
+    }
+    category_aliases = {
+        str(match.get("source_value")): {
+            "category_id": str(match.get("entity_id")),
+            "path": list(match.get("path") or []),
+        }
+        for match in session_row.category_matches
+        if match.get("source_value") and match.get("entity_id")
+    }
+    source_metadata = {
+        "last_filename": session_row.filename,
+        "last_import_session_id": str(session_row.id),
+    }
+    learned_mapping = _learnable_mapping(session_row.mapping)
+    if profile is None:
+        profile = CsvImportProfileModel(
+            owner_user_id=session_row.owner_user_id,
+            ledger_id=session_row.ledger_id,
+            schema_fingerprint=session_row.schema_fingerprint,
+            mapping=learned_mapping,
+            account_aliases=account_aliases,
+            category_aliases=category_aliases,
+            merchant_aliases={},
+            source_metadata=source_metadata,
+        )
+        db.add(profile)
+    else:
+        profile.mapping = learned_mapping
+        profile.account_aliases = account_aliases
+        profile.category_aliases = category_aliases
+        profile.source_metadata = source_metadata
+
+
+def _serialize_profile(profile: CsvProfile) -> dict:
+    return {
+        "filename": profile.filename,
+        "encoding": profile.encoding,
+        "delimiter": profile.delimiter,
+        "header_row_index": profile.header_row_index,
+        "headers": list(profile.headers),
+        "row_count": profile.row_count,
+        "sampled_rows": [list(row.values) for row in profile.sampled_rows],
+        "columns": [
+            {
+                "index": column.index,
+                "header": column.header,
+                "inferred_kind": column.inferred_kind.value,
+                "non_empty_count": column.non_empty_count,
+                "empty_count": column.empty_count,
+                "distinct_count": column.distinct_count,
+                "sample_values": list(column.sample_values),
+                "minimum": column.minimum,
+                "maximum": column.maximum,
+            }
+            for column in profile.columns
+        ],
+    }
+
+
+def _learnable_mapping(mapping: dict) -> dict:
+    """Retain only reusable mapping rules, never session review artifacts."""
+
+    learned: dict = {}
+    for key in (
+        "date",
+        "description",
+        "amount",
+        "currency",
+        "account",
+        "category",
+        "external_id",
+        "balance",
+        "currency_aliases",
+    ):
+        value = mapping.get(key)
+        if isinstance(value, dict):
+            learned[key] = dict(value)
+    for key in (
+        "date_format",
+        "decimal_separator",
+        "default_currency",
+        "default_account_id",
+        "default_category_id",
+    ):
+        value = mapping.get(key)
+        if value is not None:
+            learned[key] = value
+    return learned
+
+
+def _redact_source_profile(source_profile: dict | None) -> dict:
+    """Remove raw cell values while retaining structural parsing metadata."""
+
+    redacted = dict(source_profile or {})
+    redacted.pop("sampled_rows", None)
+    columns = []
+    for value in redacted.get("columns", []):
+        if not isinstance(value, dict):
+            continue
+        column = dict(value)
+        for key in ("sample_values", "minimum", "maximum"):
+            column.pop(key, None)
+        columns.append(column)
+    redacted["columns"] = columns
+    return redacted
+
+
+def _row_to_domain(row: CsvImportRowModel) -> CsvImportRow:
+    return CsvImportRow(
+        id=row.id,
+        row_number=row.row_number,
+        raw_data=dict(row.raw_data or {}),
+        normalized_data=dict(row.normalized_data or {}),
+        confidence=float(row.confidence) if row.confidence is not None else None,
+        decision=row.decision,
+        issues=tuple(row.issues or []),
+        duplicate=dict(row.duplicate) if row.duplicate is not None else None,
+        relationship=(dict(row.relationship) if row.relationship is not None else None),
+        fingerprint=row.fingerprint,
+        transaction_id=row.transaction_id,
+    )
+
+
+def _confidence_matches(value: float | None, band: str) -> bool:
+    if band == "high":
+        return value is not None and value >= 0.85
+    if band == "medium":
+        return value is not None and 0.65 <= value < 0.85
+    return value is None or value < 0.65
+
+
+def _row_has_non_duplicate_issue(row: CsvImportRow) -> bool:
+    return any(
+        not isinstance(issue, dict) or issue.get("code") != "possible_duplicate"
+        for issue in row.issues
+    )
+
+
+def _rows_are_commit_ready(rows: list[CsvImportRow]) -> bool:
+    if any(row.decision == "pending" for row in rows):
+        return False
+    for row in rows:
+        if row.decision != "include":
+            continue
+        data = row.normalized_data
+        account = data.get("account")
+        if not all((data.get("date"), data.get("amount"), data.get("currency"))):
+            return False
+        if not isinstance(account, dict) or not (
+            account.get("id") or account.get("proposal_key")
+        ):
+            return False
+    return True
+
+
+def _analysis_actions(
+    *,
+    status: CsvImportStatus,
+    included: int,
+) -> tuple[str, ...]:
+    actions = [
+        "view",
+        "edit_mapping",
+        "edit_decisions",
+        "reanalyze",
+        "delete_raw_data",
+    ]
+    if status is CsvImportStatus.READY and included > 0:
+        actions.insert(3, "approve")
+    return tuple(actions)
+
+
+def _transaction_payload(session_id: UUID, row: CsvImportRow) -> dict[str, Any]:
+    data = row.normalized_data
+    account = data.get("account") or {}
+    category = data.get("category") or {}
+    return {
+        "transaction_type": data.get("transaction_type") or "expense",
+        "transaction_date": data.get("date"),
+        "amount": data.get("amount"),
+        "currency": data.get("currency"),
+        "description": data.get("description") or "",
+        "source_account_id": account.get("id"),
+        "category_id": category.get("id"),
+        "external_ref": f"csv_import:{session_id}:{row.row_number}",
+        "source_type": "csv_import",
+        "source_id": f"{session_id}:{row.row_number}",
+    }

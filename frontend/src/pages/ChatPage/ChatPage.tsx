@@ -3,6 +3,15 @@ import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutCh
 import GradualBlur from '@/components/ui/GradualBlur'
 import { ReferenceList } from '@/components/widgets'
 import { useUserAuth } from '@/contexts/UserAuthContext'
+import {
+  CsvImportCard,
+  type CsvImportSession,
+  CsvImportWorkspace,
+  approveCsvImport,
+  getCsvImport,
+  retryCsvImport,
+  uploadCsvImport,
+} from '@/features/csv-import'
 import { cn } from '@/lib/utils'
 import { ArrowMoveDownRightIcon, ShuffleIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -15,7 +24,7 @@ import { type ChatSourceBrowseEntry, ChatSourcesBrowsePanel } from './ChatSource
 import { ChatTranscriptTabs, type ChatTranscriptView } from './ChatTranscriptTabs'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
 import { TranscriptRow } from './TranscriptRow'
-import { deriveSourceUrlsFromFacts } from './chatStreamUtils'
+import { deriveSourceUrlsFromFacts, getStorageItem, setStorageItem } from './chatStreamUtils'
 import { pickRandomSuggestedTasks } from './suggestedTasks'
 import { useChatPageController } from './useChatPageController'
 
@@ -26,6 +35,8 @@ const SUGGESTION_ACCENT_CLASSES = [
   'text-emerald-600',
   'text-orange-600',
 ] as const
+const ACTIVE_CSV_IMPORT_STORAGE_KEY = 'vestry:active-csv-import'
+const CSV_IMPORT_POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
 
 function getGreeting() {
   const hour = new Date().getHours()
@@ -67,8 +78,112 @@ export default function ChatPage({
   )
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
   const [composerReservePx, setComposerReservePx] = useState(160)
+  const [csvImportSession, setCsvImportSession] = useState<CsvImportSession | null>(null)
+  const [csvWorkspaceOpen, setCsvWorkspaceOpen] = useState(false)
+  const [csvActionPending, setCsvActionPending] = useState(false)
+  const [csvImportError, setCsvImportError] = useState<string | null>(null)
+  const csvApprovalKeysRef = useRef<Record<string, string>>({})
   const composerReserveObserverRef = useRef<ResizeObserver | null>(null)
   const greetingName = me?.displayName?.trim() || me?.username || 'there'
+
+  const rememberCsvImportSession = useCallback((next: CsvImportSession) => {
+    setCsvImportSession(next)
+    setStorageItem(ACTIVE_CSV_IMPORT_STORAGE_KEY, next.id)
+  }, [])
+
+  useEffect(() => {
+    const storedId = getStorageItem(ACTIVE_CSV_IMPORT_STORAGE_KEY)
+    if (!storedId) return
+    const controller = new AbortController()
+    getCsvImport(storedId, controller.signal)
+      .then(rememberCsvImportSession)
+      .catch(() => {
+        try {
+          window.localStorage.removeItem(ACTIVE_CSV_IMPORT_STORAGE_KEY)
+        } catch {
+          // Storage may be disabled or replaced by a partial test/runtime shim.
+        }
+      })
+    return () => controller.abort()
+  }, [rememberCsvImportSession])
+
+  useEffect(() => {
+    if (!csvImportSession || !CSV_IMPORT_POLLING_STATUSES.has(csvImportSession.status)) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      getCsvImport(csvImportSession.id, controller.signal)
+        .then(rememberCsvImportSession)
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            setCsvImportError(
+              error instanceof Error ? error.message : 'Unable to refresh the CSV import'
+            )
+          }
+        })
+    }, 1500)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [csvImportSession, rememberCsvImportSession])
+
+  const handleCsvFiles = useCallback(
+    async (files: FileList) => {
+      const file = files[0] ?? files.item?.(0)
+      if (!file || csvActionPending) return
+      if (!file.name.toLocaleLowerCase().endsWith('.csv') && file.type !== 'text/csv') {
+        setCsvImportError('Choose a transaction CSV file.')
+        return
+      }
+      setCsvActionPending(true)
+      setCsvImportError(null)
+      try {
+        const next = await uploadCsvImport(file)
+        rememberCsvImportSession(next)
+      } catch (error: unknown) {
+        setCsvImportError(error instanceof Error ? error.message : 'Unable to upload this CSV')
+      } finally {
+        setCsvActionPending(false)
+      }
+    },
+    [csvActionPending, rememberCsvImportSession]
+  )
+
+  const handleCsvApprove = useCallback(async () => {
+    if (!csvImportSession || csvActionPending) return
+    const keyScope = `${csvImportSession.id}:${csvImportSession.version}`
+    const idempotencyKey =
+      csvApprovalKeysRef.current[keyScope] ??
+      `csv-import-${keyScope}-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`
+    csvApprovalKeysRef.current[keyScope] = idempotencyKey
+    setCsvActionPending(true)
+    setCsvImportError(null)
+    try {
+      rememberCsvImportSession(
+        await approveCsvImport(csvImportSession.id, {
+          version: csvImportSession.version,
+          idempotency_key: idempotencyKey,
+        })
+      )
+    } catch (error: unknown) {
+      setCsvImportError(error instanceof Error ? error.message : 'Unable to approve this import')
+    } finally {
+      setCsvActionPending(false)
+    }
+  }, [csvActionPending, csvImportSession, rememberCsvImportSession])
+
+  const handleCsvRetry = useCallback(async () => {
+    if (!csvImportSession || csvActionPending) return
+    setCsvActionPending(true)
+    setCsvImportError(null)
+    try {
+      rememberCsvImportSession(await retryCsvImport(csvImportSession.id))
+    } catch (error: unknown) {
+      setCsvImportError(error instanceof Error ? error.message : 'Unable to retry this import')
+    } finally {
+      setCsvActionPending(false)
+    }
+  }, [csvActionPending, csvImportSession, rememberCsvImportSession])
 
   const showNextSuggestedGroup = useCallback(() => {
     setSuggestedTasks(pickRandomSuggestedTasks(EMPTY_STATE_SUGGESTION_COUNT))
@@ -340,6 +455,24 @@ export default function ChatPage({
       )}
       {showInput ? (
         <div className="pointer-events-auto relative z-[1] w-full">
+          {csvImportSession ? (
+            <CsvImportCard
+              className="mb-3 max-h-[min(22rem,42vh)] overflow-y-auto"
+              session={csvImportSession}
+              onOpenWorkspace={() => setCsvWorkspaceOpen(true)}
+              onApprove={csvImportSession.status === 'ready' ? handleCsvApprove : undefined}
+              onRetry={csvImportSession.status === 'failed' ? handleCsvRetry : undefined}
+              actionPending={csvActionPending}
+            />
+          ) : null}
+          {csvImportError ? (
+            <p
+              role="alert"
+              className="mb-2 rounded-[12px] border border-red-100 bg-red-50 px-3 py-2 text-[11px] text-red-700"
+            >
+              {csvImportError}
+            </p>
+          ) : null}
           <ChatInput
             input={input}
             setInput={setInput}
@@ -356,6 +489,7 @@ export default function ChatPage({
             webSearchEnabled={webSearchEnabled}
             onWebSearchEnabledChange={setWebSearchEnabled}
             focusMode={isOnboarding}
+            onAddFiles={handleCsvFiles}
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
           />
@@ -632,6 +766,14 @@ export default function ChatPage({
           )}
         </main>
       </div>
+      {csvImportSession ? (
+        <CsvImportWorkspace
+          open={csvWorkspaceOpen}
+          session={csvImportSession}
+          onOpenChange={setCsvWorkspaceOpen}
+          onSessionChange={rememberCsvImportSession}
+        />
+      ) : null}
     </div>
   )
 }

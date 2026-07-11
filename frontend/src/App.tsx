@@ -26,6 +26,7 @@ import {
   ChangelogPage,
   ChatPage,
   ChatSessionHistoryPage,
+  CsvImportPage,
   DreamMemoryPage,
   GoalsPage,
   InstallmentsPage,
@@ -77,6 +78,7 @@ function AppContent() {
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/quant" element={<QuantPage />} />
             <Route path="/transactions" element={<TransactionsPage />} />
+            <Route path="/imports/csv" element={<CsvImportPage />} />
             <Route path="/savings" element={<SavingsPage />} />
             <Route path="/goals" element={<GoalsPage />} />
             <Route path="/chat" element={<ChatPage />} />

@@ -314,6 +314,7 @@ function buildSidebarSections({
       items: [
         { text: 'Overview', href: '/quant', icon: Home03Icon },
         { text: 'Transactions', href: '/transactions', icon: LeftToRightListBulletIcon },
+        { text: 'CSV imports', href: '/imports/csv', icon: File02Icon },
         { text: 'Accounts', href: '/accounts', icon: WalletCardsIcon },
         { text: 'Goals', href: '/goals', icon: Task01Icon },
         { text: 'Subscriptions', href: '/subscriptions', icon: Calendar03Icon },

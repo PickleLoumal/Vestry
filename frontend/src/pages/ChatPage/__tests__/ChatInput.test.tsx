@@ -103,4 +103,20 @@ describe('ChatInput', () => {
     expect(screen.queryByRole('button', { name: 'Select model' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Enable web search' })).not.toBeInTheDocument()
   })
+
+  it('passes a selected CSV file to the conversational import flow', () => {
+    const onAddFiles = vi.fn()
+    renderChatInput({ onAddFiles })
+    const file = new File(['Date,Amount\n2026-07-01,-42'], 'statement.csv', {
+      type: 'text/csv',
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add files' }))
+    fireEvent.change(screen.getByLabelText('Select a CSV file'), {
+      target: { files: [file] },
+    })
+
+    expect(onAddFiles).toHaveBeenCalledOnce()
+    expect(onAddFiles.mock.calls[0][0][0]).toBe(file)
+  })
 })

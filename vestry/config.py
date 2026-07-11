@@ -353,6 +353,90 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # CSV Import Worker Configuration
+    # =====================================================
+
+    celery_broker_url: str = Field(
+        default="redis://localhost:6379/0",
+        validation_alias=AliasChoices("celery_broker_url", "CELERY_BROKER_URL"),
+        description="Celery broker used by the CSV import worker.",
+    )
+    celery_result_backend: str = Field(
+        default="redis://localhost:6379/1",
+        validation_alias=AliasChoices(
+            "celery_result_backend",
+            "CELERY_RESULT_BACKEND",
+        ),
+        description="Ephemeral Celery result backend used for workflow coordination.",
+    )
+    celery_result_expires_seconds: int = Field(
+        default=3600,
+        ge=60,
+        validation_alias=AliasChoices(
+            "celery_result_expires_seconds",
+            "CELERY_RESULT_EXPIRES_SECONDS",
+        ),
+        description="Seconds to retain ephemeral Celery workflow results.",
+    )
+    csv_import_task_soft_time_limit_seconds: int = Field(
+        default=840,
+        ge=1,
+        validation_alias=AliasChoices(
+            "csv_import_task_soft_time_limit_seconds",
+            "CSV_IMPORT_TASK_SOFT_TIME_LIMIT_SECONDS",
+        ),
+        description="Soft execution limit for CSV import tasks.",
+    )
+    csv_import_task_time_limit_seconds: int = Field(
+        default=900,
+        ge=1,
+        validation_alias=AliasChoices(
+            "csv_import_task_time_limit_seconds",
+            "CSV_IMPORT_TASK_TIME_LIMIT_SECONDS",
+        ),
+        description="Hard execution limit for CSV import tasks.",
+    )
+    csv_import_ai_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices(
+            "csv_import_ai_enabled",
+            "CSV_IMPORT_AI_ENABLED",
+        ),
+        description=(
+            "Use the configured LLM to analyze CSV headers and transaction rows."
+        ),
+    )
+    csv_import_ai_chunk_max_rows: int = Field(
+        default=2000,
+        ge=1,
+        le=10000,
+        validation_alias=AliasChoices(
+            "csv_import_ai_chunk_max_rows",
+            "CSV_IMPORT_AI_CHUNK_MAX_ROWS",
+        ),
+        description="Maximum number of full CSV rows sent in one AI mapping chunk.",
+    )
+    csv_import_ai_chunk_max_characters: int = Field(
+        default=150000,
+        ge=1000,
+        validation_alias=AliasChoices(
+            "csv_import_ai_chunk_max_characters",
+            "CSV_IMPORT_AI_CHUNK_MAX_CHARACTERS",
+        ),
+        description="Approximate raw cell-character budget for one AI mapping chunk.",
+    )
+    csv_import_ai_max_concurrency: int = Field(
+        default=4,
+        ge=1,
+        le=16,
+        validation_alias=AliasChoices(
+            "csv_import_ai_max_concurrency",
+            "CSV_IMPORT_AI_MAX_CONCURRENCY",
+        ),
+        description="Maximum concurrent AI mapping chunk requests per import.",
+    )
+
+    # =====================================================
     # Ledger PostgreSQL Configuration
     # =====================================================
 
@@ -974,6 +1058,18 @@ class Settings(BaseSettings):
         if len(v) != 3:
             raise ValueError("Currency code must be 3 characters (e.g., USD, HKD)")
         return v
+
+    @model_validator(mode="after")
+    def _validate_csv_import_task_time_limits(self) -> "Settings":
+        if (
+            self.csv_import_task_time_limit_seconds
+            <= self.csv_import_task_soft_time_limit_seconds
+        ):
+            raise ValueError(
+                "CSV import hard task time limit must be greater than "
+                "the soft time limit"
+            )
+        return self
 
     @model_validator(mode="after")
     def _enforce_curated_memory_prereqs(self) -> "Settings":

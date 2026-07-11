@@ -1,4 +1,6 @@
-import { ArrowUp, ChevronDown, Mic, Plus, X } from 'lucide-react'
+import { PlusSignIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowUp, ChevronDown, Mic, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { WebSearchGlobeIcon } from '@/components/icons/web-search-globe'
@@ -27,6 +29,7 @@ interface ChatInputProps {
   onModelChange: (model: string) => void
   webSearchEnabled?: boolean
   onWebSearchEnabledChange?: (enabled: boolean) => void
+  onAddFiles?: (files: FileList) => void
   dropUp?: boolean
   containerClassName?: string
   /** `welcome` — empty session (money + @). `followUp` — ongoing transcript. */
@@ -50,6 +53,7 @@ export const ChatInput = ({
   onModelChange,
   webSearchEnabled = false,
   onWebSearchEnabledChange,
+  onAddFiles,
   dropUp = false,
   containerClassName,
   composerPlaceholderVariant = 'followUp',
@@ -57,6 +61,7 @@ export const ChatInput = ({
 }: ChatInputProps) => {
   const [showModelMenu, setShowModelMenu] = useState(false)
   const modelMenuRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const payloadRef = useRef<{ query: string; mentions: ChatMention[] }>({
     query: input,
     mentions,
@@ -156,9 +161,27 @@ export const ChatInput = ({
                 type="button"
                 className="group flex items-center justify-center size-8 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
                 aria-label="Add files"
+                onClick={() => fileInputRef.current?.click()}
               >
-                <Plus size={20} strokeWidth={1.5} className="transition-opacity" />
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  size={20}
+                  strokeWidth={1.5}
+                  className="transition-opacity"
+                  aria-hidden
+                />
               </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                aria-label="Select a CSV file"
+                className="sr-only"
+                onChange={(event) => {
+                  if (event.target.files?.length) onAddFiles?.(event.target.files)
+                  event.target.value = ''
+                }}
+              />
               <button
                 type="button"
                 aria-label={webSearchEnabled ? 'Disable web search' : 'Enable web search'}

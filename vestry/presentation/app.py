@@ -47,6 +47,7 @@ from vestry.presentation.routers import (
     budgets,
     categories,
     context,
+    csv_imports,
     goals,
     health,
     installments,
@@ -263,6 +264,7 @@ def create_app() -> FastAPI:
     app.include_router(market.router, tags=["Market Data"])
     app.include_router(context.router, prefix="/context", tags=["Context"])
     app.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
+    app.include_router(csv_imports.router)
     app.include_router(landing.router, tags=["Landing"])
     app.include_router(landing.admin_router, tags=["Admin"])
 

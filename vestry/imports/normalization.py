@@ -1,0 +1,237 @@
+"""Deterministic normalization of mapped CSV rows."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from enum import Enum
+from typing import Any
+
+
+class CsvTransactionDirection(str, Enum):
+    EXPENSE = "expense"
+    INCOME = "income"
+
+
+@dataclass(frozen=True, slots=True)
+class CsvNormalizationDefaults:
+    currency: str | None = None
+    account_id: str | None = None
+    category_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CsvTransactionDraft:
+    transaction_date: date
+    amount: Decimal
+    direction: CsvTransactionDirection
+    currency: str
+    description: str
+    external_id: str | None
+    account_source_value: str | None
+    category_source_value: str | None
+    account_id: str | None
+    category_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class CsvNormalizationIssue:
+    code: str
+    message: str
+    field: str
+
+
+@dataclass(frozen=True, slots=True)
+class CsvNormalizationResult:
+    draft: CsvTransactionDraft | None
+    issues: tuple[CsvNormalizationIssue, ...]
+
+
+def _mapped_value(
+    mapping: dict[str, Any], row: dict[str, Any], field: str
+) -> str | None:
+    rule = mapping.get(field)
+    if not isinstance(rule, dict) or not rule.get("column"):
+        return None
+    value = row.get(str(rule["column"]))
+    if value is None:
+        return None
+    normalized = unicodedata.normalize("NFKC", str(value)).strip()
+    return normalized or None
+
+
+def _parse_date(value: str | None, format_hint: str | None = None) -> date | None:
+    if value is None:
+        return None
+    hint_formats = {
+        "YYYY-MM-DD": "%Y-%m-%d",
+        "YYYY/MM/DD": "%Y/%m/%d",
+        "DD/MM/YYYY": "%d/%m/%Y",
+        "MM/DD/YYYY": "%m/%d/%Y",
+        "DD.MM.YYYY": "%d.%m.%Y",
+        "MM.DD.YYYY": "%m.%d.%Y",
+    }
+    formats = (
+        *((hint_formats.get(str(format_hint).upper()),) if format_hint else ()),
+        "%Y-%m-%d",
+        "%Y/%m/%d",
+        "%d/%m/%Y",
+        "%m/%d/%Y",
+        "%d-%m-%Y",
+        "%m-%d-%Y",
+        "%d.%m.%Y",
+        "%m.%d.%Y",
+    )
+    for format_string in formats:
+        if format_string is None:
+            continue
+        try:
+            return datetime.strptime(value[:10], format_string).date()
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+    except ValueError:
+        pass
+    return None
+
+
+def _parse_decimal(
+    value: str | None,
+    decimal_separator: str | None = None,
+) -> Decimal | None:
+    if value is None:
+        return None
+    normalized = unicodedata.normalize("NFKC", value).strip()
+    negative = normalized.startswith("(") and normalized.endswith(")")
+    normalized = normalized.strip("()").replace(" ", "")
+    if decimal_separator == ",":
+        normalized = normalized.replace(".", "").replace(",", ".")
+    elif decimal_separator == ".":
+        normalized = normalized.replace(",", "")
+    elif "," in normalized and "." in normalized:
+        if normalized.rfind(",") > normalized.rfind("."):
+            normalized = normalized.replace(".", "").replace(",", ".")
+        else:
+            normalized = normalized.replace(",", "")
+    elif "," in normalized:
+        fraction = normalized.rsplit(",", 1)[-1]
+        normalized = (
+            normalized.replace(".", "").replace(",", ".")
+            if len(fraction) in {1, 2}
+            else normalized.replace(",", "")
+        )
+    normalized = re.sub(r"[^0-9+\-.]", "", normalized)
+    try:
+        amount = Decimal(normalized)
+    except InvalidOperation:
+        return None
+    return -amount if negative else amount
+
+
+def _mapped_amount(mapping: dict[str, Any], row: dict[str, Any]) -> Decimal | None:
+    rule = mapping.get("amount")
+    if not isinstance(rule, dict):
+        return None
+    if rule.get("mode") == "debit_credit":
+        debit = _parse_decimal(
+            str(row.get(rule.get("debit_column")))
+            if row.get(rule.get("debit_column")) is not None
+            else None,
+            str(mapping.get("decimal_separator") or "") or None,
+        )
+        credit = _parse_decimal(
+            str(row.get(rule.get("credit_column")))
+            if row.get(rule.get("credit_column")) is not None
+            else None,
+            str(mapping.get("decimal_separator") or "") or None,
+        )
+        if debit is not None and debit != 0:
+            return -abs(debit)
+        if credit is not None:
+            return abs(credit)
+        return None
+    amount = _parse_decimal(
+        _mapped_value(mapping, row, "amount"),
+        str(mapping.get("decimal_separator") or "") or None,
+    )
+    if amount is None:
+        return None
+    mode = str(rule.get("mode") or "signed")
+    if mode == "outflow_positive":
+        return -abs(amount)
+    if mode == "inflow_positive":
+        return abs(amount)
+    return amount
+
+
+def normalize_csv_row(
+    mapping: dict[str, Any],
+    raw_row: dict[str, Any],
+    defaults: CsvNormalizationDefaults,
+) -> CsvNormalizationResult:
+    """Normalize one row without guessing required financial fields."""
+
+    issues: list[CsvNormalizationIssue] = []
+    transaction_date = _parse_date(
+        _mapped_value(mapping, raw_row, "date"),
+        str(mapping.get("date_format") or "") or None,
+    )
+    if transaction_date is None:
+        issues.append(
+            CsvNormalizationIssue(
+                "invalid_date", "Transaction date is missing or invalid.", "date"
+            )
+        )
+    signed_amount = _mapped_amount(mapping, raw_row)
+    if signed_amount is None or signed_amount == 0:
+        issues.append(
+            CsvNormalizationIssue(
+                "invalid_amount", "Transaction amount is missing or invalid.", "amount"
+            )
+        )
+    source_currency = _mapped_value(mapping, raw_row, "currency")
+    aliases = {
+        str(key).strip().casefold(): str(value).upper()
+        for key, value in dict(mapping.get("currency_aliases") or {}).items()
+    }
+    currency = (
+        (aliases.get(source_currency.casefold()) if source_currency else None)
+        or source_currency
+        or str(mapping.get("default_currency") or defaults.currency or "")
+    )
+    currency = currency.upper()
+    if len(currency) != 3:
+        issues.append(
+            CsvNormalizationIssue(
+                "invalid_currency", "A three-letter currency is required.", "currency"
+            )
+        )
+    if issues:
+        return CsvNormalizationResult(draft=None, issues=tuple(issues))
+
+    assert transaction_date is not None
+    assert signed_amount is not None
+    direction = (
+        CsvTransactionDirection.EXPENSE
+        if signed_amount < 0
+        else CsvTransactionDirection.INCOME
+    )
+    return CsvNormalizationResult(
+        draft=CsvTransactionDraft(
+            transaction_date=transaction_date,
+            amount=abs(signed_amount),
+            direction=direction,
+            currency=currency,
+            description=_mapped_value(mapping, raw_row, "description") or "",
+            external_id=_mapped_value(mapping, raw_row, "external_id"),
+            account_source_value=_mapped_value(mapping, raw_row, "account"),
+            category_source_value=_mapped_value(mapping, raw_row, "category"),
+            account_id=defaults.account_id or mapping.get("default_account_id"),
+            category_id=defaults.category_id or mapping.get("default_category_id"),
+        ),
+        issues=(),
+    )
