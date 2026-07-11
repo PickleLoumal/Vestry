@@ -2255,6 +2255,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/onboarding/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Onboarding State */
+        get: operations["get_onboarding_state_onboarding_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/onboarding/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Onboarding */
+        post: operations["start_onboarding_onboarding_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/onboarding/stages/{step}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace Onboarding Stage Draft */
+        put: operations["replace_onboarding_stage_draft_onboarding_stages__step__draft_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/onboarding/stages/{step}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Onboarding Stage */
+        post: operations["confirm_onboarding_stage_onboarding_stages__step__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/landing/access-requests": {
         parameters: {
             query?: never;
@@ -5839,6 +5907,72 @@ export interface components {
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
             financial_structure?: components["schemas"]["FinancialStructure"] | null;
         };
+        /** OnboardingConfirmRequest */
+        OnboardingConfirmRequest: {
+            /** Expected Version */
+            expected_version: number;
+        };
+        /** OnboardingConfirmResponse */
+        OnboardingConfirmResponse: {
+            state: components["schemas"]["OnboardingStateResponse"];
+            confirmed_step: components["schemas"]["OnboardingStep"];
+            /** Created Entity Ids */
+            created_entity_ids: string[];
+            /** Idempotent Retry */
+            idempotent_retry: boolean;
+        };
+        /** OnboardingDraftReplaceRequest */
+        OnboardingDraftReplaceRequest: {
+            /** Draft */
+            draft: {
+                [key: string]: unknown;
+            };
+            /** Expected Version */
+            expected_version: number;
+        };
+        /** OnboardingStageResponse */
+        OnboardingStageResponse: {
+            step: components["schemas"]["OnboardingStep"];
+            status: components["schemas"]["OnboardingStageStatus"];
+            /** Draft */
+            draft: {
+                [key: string]: unknown;
+            };
+            /** Version */
+            version: number;
+            /** Confirmed Entity Ids */
+            confirmed_entity_ids: string[];
+        };
+        /**
+         * OnboardingStageStatus
+         * @enum {string}
+         */
+        OnboardingStageStatus: "pending" | "draft" | "confirmed";
+        /** OnboardingStateResponse */
+        OnboardingStateResponse: {
+            status: components["schemas"]["OnboardingStatus"];
+            current_step: components["schemas"]["OnboardingStep"] | null;
+            /** Session Id */
+            session_id: string | null;
+            /** Steps */
+            steps: components["schemas"]["OnboardingStageResponse"][];
+            /** Created At */
+            created_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Completed At */
+            completed_at?: string | null;
+        };
+        /**
+         * OnboardingStatus
+         * @enum {string}
+         */
+        OnboardingStatus: "not_started" | "in_progress" | "completed";
+        /**
+         * OnboardingStep
+         * @enum {string}
+         */
+        OnboardingStep: "profile_goals" | "accounts" | "categories" | "budget";
         /**
          * PiggyBankCreateRequest
          * @description Request schema for creating a piggy bank.
@@ -13949,6 +14083,154 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_onboarding_state_onboarding_state_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_onboarding_onboarding_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_onboarding_stage_draft_onboarding_stages__step__draft_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                step: components["schemas"]["OnboardingStep"];
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingDraftReplaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_onboarding_stage_onboarding_stages__step__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path: {
+                step: components["schemas"]["OnboardingStep"];
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingConfirmResponse"];
                 };
             };
             /** @description Validation Error */

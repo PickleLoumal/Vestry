@@ -67,6 +67,20 @@ function loginErrorMessage(err: unknown) {
   return err instanceof Error ? err.message : 'Login failed.'
 }
 
+function clearPausedOnboardingSessions() {
+  if (typeof window === 'undefined') return
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < window.sessionStorage.length; index += 1) {
+      const key = window.sessionStorage.key(index)
+      if (key?.startsWith('vestry:onboarding-paused:')) keys.push(key)
+    }
+    for (const key of keys) window.sessionStorage.removeItem(key)
+  } catch {
+    /* Ignore unavailable session storage during sign-out. */
+  }
+}
+
 export type UserAuthStatus = 'loading' | 'authed' | 'unauthed' | 'expired'
 
 interface UserAuthContextValue {
@@ -175,6 +189,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
       const { data } = getSupabaseClient().auth.onAuthStateChange((event) => {
         if (!mountedRef.current) return
         if (event === 'SIGNED_OUT') {
+          clearPausedOnboardingSessions()
           bumpAuthEpoch()
           setMe(null)
           setStatus('unauthed')
@@ -233,6 +248,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     bumpAuthEpoch()
+    clearPausedOnboardingSessions()
     if (isLocalAppMode()) {
       try {
         await userClient.post('/auth/logout')

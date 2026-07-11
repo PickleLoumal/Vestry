@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { COMMAND_PRIORITY_CRITICAL } from 'lexical'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -35,7 +35,9 @@ function renderChatInput(overrides: Partial<React.ComponentProps<typeof ChatInpu
 describe('ChatInput', () => {
   it('sends with plain Enter and keeps Shift+Enter for newline input', () => {
     const props = renderChatInput()
-    const textbox = screen.getByText('Ask a follow-up').parentElement?.querySelector('[contenteditable]')
+    const textbox = screen
+      .getByText('Ask a follow-up')
+      .parentElement?.querySelector('[contenteditable]')
     expect(textbox).toBeTruthy()
 
     fireEvent.keyDown(textbox as Element, { key: 'Enter' })
@@ -47,7 +49,9 @@ describe('ChatInput', () => {
 
   it('does not send while an IME composition is confirming text', () => {
     const props = renderChatInput()
-    const textbox = screen.getByText('Ask a follow-up').parentElement?.querySelector('[contenteditable]')
+    const textbox = screen
+      .getByText('Ask a follow-up')
+      .parentElement?.querySelector('[contenteditable]')
     expect(textbox).toBeTruthy()
 
     fireEvent.keyDown(textbox as Element, { key: 'Enter', isComposing: true })
@@ -66,7 +70,9 @@ describe('ChatInput', () => {
       isProcessing: true,
       onStopGeneration,
     })
-    const textbox = screen.getByText('Ask a follow-up').parentElement?.querySelector('[contenteditable]')
+    const textbox = screen
+      .getByText('Ask a follow-up')
+      .parentElement?.querySelector('[contenteditable]')
     expect(textbox).toHaveAttribute('contenteditable', 'true')
     expect(screen.queryByLabelText('Stop generation')).toBeNull()
     fireEvent.keyDown(textbox as Element, { key: 'Enter' })
@@ -88,5 +94,13 @@ describe('ChatInput', () => {
     expect(screen.queryByLabelText('Send message')).toBeNull()
     fireEvent.click(screen.getByLabelText('Stop generation'))
     expect(onStopGeneration).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the composer available while hiding model and web controls in focus mode', () => {
+    renderChatInput({ focusMode: true })
+
+    expect(screen.getByLabelText('Send message')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Select model' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enable web search' })).not.toBeInTheDocument()
   })
 })

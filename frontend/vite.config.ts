@@ -54,6 +54,7 @@ export default defineConfig({
       '/memory/curated': apiProxy,
       '/memory/profile-signals': apiProxy,
       '/memory/dream': apiProxy,
+      '/onboarding': apiProxy,
       '/accounts/': apiProxy,
       '/agents': apiProxy,
       '/automations': apiProxy,

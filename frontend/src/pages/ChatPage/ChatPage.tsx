@@ -41,8 +41,26 @@ function getGreeting() {
  * Refined Layout: Clean grids, purposeful whitespace, and structured hierarchy.
  */
 
-export default function ChatPage() {
+export interface ChatPageProps {
+  mode?: 'standard' | 'onboarding'
+  fixedSessionId?: string | null
+  onSessionSettled?: () => void
+  onInteractionStateChange?: (state: ChatInteractionState) => void
+}
+
+export interface ChatInteractionState {
+  isProcessing: boolean
+  hasPendingQuestion: boolean
+}
+
+export default function ChatPage({
+  mode = 'standard',
+  fixedSessionId = null,
+  onSessionSettled,
+  onInteractionStateChange,
+}: ChatPageProps = {}) {
   const { setChatSessionApi } = useOutletContext<AppLayoutChatOutletContext>()
+  const isOnboarding = mode === 'onboarding'
   const { me } = useUserAuth()
   const [suggestedTasks, setSuggestedTasks] = useState(() =>
     pickRandomSuggestedTasks(EMPTY_STATE_SUGGESTION_COUNT)
@@ -69,6 +87,7 @@ export default function ChatPage() {
     sessionRefreshTrigger,
     chatHistory,
     isProcessing,
+    isSessionHistoryLoading,
     isEmptySession,
     isEditingMessage,
     composerFocusKey,
@@ -96,7 +115,7 @@ export default function ChatPage() {
     tailSpacerRef,
     scrollContainerRef,
     scrollContentRef,
-  } = useChatPageController()
+  } = useChatPageController({ fixedSessionId, onSessionSettled })
 
   const latestTurnAnchorIndex = useMemo(() => {
     if (chatHistory.length === 0) {
@@ -233,6 +252,13 @@ export default function ChatPage() {
         }))
     )
 
+  const hasPendingQuestion = pendingAskQuestions.length > 0
+
+  useEffect(() => {
+    if (isSessionHistoryLoading) return
+    onInteractionStateChange?.({ isProcessing, hasPendingQuestion })
+  }, [hasPendingQuestion, isProcessing, isSessionHistoryLoading, onInteractionStateChange])
+
   /** Ignore wheel/touch/pointer inside Thinking panel — bubbling was marking transcript intent and triggering resume pin after Thought collapse (second tiny scroll jump). */
   const guardedTranscriptScrollIntent = useCallback(
     (event: UIEvent) => {
@@ -246,6 +272,10 @@ export default function ChatPage() {
   )
 
   useEffect(() => {
+    if (isOnboarding) {
+      setChatSessionApi(null)
+      return
+    }
     setChatSessionApi({
       sessionId,
       sessionRefreshTrigger,
@@ -260,6 +290,7 @@ export default function ChatPage() {
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
+    isOnboarding,
     setChatSessionApi,
   ])
 
@@ -324,6 +355,7 @@ export default function ChatPage() {
             onModelChange={setModelPreference}
             webSearchEnabled={webSearchEnabled}
             onWebSearchEnabledChange={setWebSearchEnabled}
+            focusMode={isOnboarding}
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
           />
@@ -336,7 +368,7 @@ export default function ChatPage() {
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white text-[16px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white">
       <div className="flex min-h-0 flex-1 flex-col">
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white">
-          {isEmptySession ? (
+          {isEmptySession && !isOnboarding ? (
             /* EMPTY SESSION: a centered launchpad above the unchanged welcome composer. */
             <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">
               <motion.div
@@ -416,9 +448,11 @@ export default function ChatPage() {
             /* ACTIVE SESSION: transcript tabs squeeze the scroll region from the top */
             <>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                <div className="shrink-0">
-                  <ChatTranscriptTabs value={transcriptView} onChange={setTranscriptView} />
-                </div>
+                {!isOnboarding ? (
+                  <div className="shrink-0">
+                    <ChatTranscriptTabs value={transcriptView} onChange={setTranscriptView} />
+                  </div>
+                ) : null}
 
                 <div className="relative min-h-0 flex-1 min-w-0">
                   {/* Top GradualBlur overlays the scroll parent only */}
@@ -454,6 +488,20 @@ export default function ChatPage() {
                       }}
                     >
                       <div className="mx-auto w-full max-w-3xl">
+                        {isOnboarding && chatHistory.length === 0 ? (
+                          <div className="mb-16 max-w-md pt-8">
+                            <p className="text-[11px] font-medium tracking-[0.08em] text-zinc-400">
+                              Guided setup
+                            </p>
+                            <h1 className="mt-2 text-[28px] font-medium leading-tight tracking-[-0.04em] text-zinc-900">
+                              Start wherever feels natural
+                            </h1>
+                            <p className="mt-3 text-[14px] leading-6 text-zinc-500">
+                              Tell Vestry what matters to you. The structured draft will update as
+                              you talk.
+                            </p>
+                          </div>
+                        ) : null}
                         <div className="space-y-16 md:space-y-24">
                           <AnimatePresence initial={false}>
                             {chatHistory.map((msg, index) => (
@@ -489,10 +537,13 @@ export default function ChatPage() {
                                       onFeedback={handleMessageFeedback}
                                       onToolPermissionDecision={handleToolPermissionDecision}
                                       onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
-                                      onRegenerate={handleRegenerate}
+                                      onRegenerate={isOnboarding ? undefined : handleRegenerate}
                                     />
                                   ) : (
-                                    <TranscriptRow msg={msg} onEditMessage={handleEditMessage} />
+                                    <TranscriptRow
+                                      msg={msg}
+                                      onEditMessage={isOnboarding ? undefined : handleEditMessage}
+                                    />
                                   )}
                                 </div>
                               </motion.div>
@@ -507,6 +558,7 @@ export default function ChatPage() {
                   </div>
 
                   <div
+                    hidden={isOnboarding}
                     className={cn(
                       'absolute inset-0 overflow-y-auto scrollbar-hide',
                       transcriptView === 'facts' ? 'z-[1]' : 'pointer-events-none invisible z-0'
@@ -544,6 +596,7 @@ export default function ChatPage() {
                   </div>
 
                   <div
+                    hidden={isOnboarding}
                     className={cn(
                       'absolute inset-0 overflow-y-auto scrollbar-hide',
                       transcriptView === 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'

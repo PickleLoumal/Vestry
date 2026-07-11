@@ -371,6 +371,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     **(normalized_credit_card or {}),
                 )
                 await session.flush()
+            # `_to_account_dict` is synchronous. Ensure the async relationship is
+            # loaded before leaving SQLAlchemy's greenlet context, including for
+            # ordinary asset accounts with no credit-card profile.
+            await session.refresh(account, attribute_names=["credit_card_profile"])
             balance = (await self._balance_for_accounts_batch(session, [account]))[
                 account.id
             ]

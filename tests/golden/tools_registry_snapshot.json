@@ -345,6 +345,11 @@
     "market_historical_returns",
     "market_macro_indicators",
     "market_snapshot",
+    "onboarding_accounts_draft_update",
+    "onboarding_budget_draft_update",
+    "onboarding_categories_draft_update",
+    "onboarding_profile_goals_draft_update",
+    "onboarding_state_read",
     "propose_budget_plan",
     "propose_goal_change",
     "propose_installment",
@@ -398,6 +403,11 @@
     "market_historical_returns",
     "market_macro_indicators",
     "market_snapshot",
+    "onboarding_accounts_draft_update",
+    "onboarding_budget_draft_update",
+    "onboarding_categories_draft_update",
+    "onboarding_profile_goals_draft_update",
+    "onboarding_state_read",
     "propose_budget_plan",
     "propose_goal_change",
     "propose_installment",
@@ -1419,6 +1429,655 @@
           "required": [
             "tickers"
           ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "onboarding",
+        "result_kind": "table",
+        "user_facing_name": "Onboarding setup"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "onboarding_accounts_draft_update",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Replace the reversible accounts onboarding draft using the latest expected_version. Preserve all existing draft fields and rows that the user did not ask to change. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
+        "name": "onboarding_accounts_draft_update",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "draft": {
+              "additionalProperties": true,
+              "properties": {
+                "accounts": {
+                  "items": {
+                    "additionalProperties": true,
+                    "properties": {
+                      "account_type": {
+                        "enum": [
+                          "asset",
+                          "liability"
+                        ],
+                        "type": "string"
+                      },
+                      "card_last4": {
+                        "pattern": "^\\d{4}$",
+                        "type": "string"
+                      },
+                      "card_network": {
+                        "enum": [
+                          "generic",
+                          "visa",
+                          "mastercard",
+                          "unionpay"
+                        ],
+                        "type": "string"
+                      },
+                      "credit_card": {
+                        "additionalProperties": true,
+                        "properties": {
+                          "autopay_mode": {
+                            "enum": [
+                              "off",
+                              "minimum_due",
+                              "statement_balance",
+                              "full_balance"
+                            ],
+                            "type": "string"
+                          },
+                          "credit_limit": {
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "default_funding_account_id": {
+                            "type": "string"
+                          },
+                          "grace_period_days": {
+                            "maximum": 90,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "issuer": {
+                            "maxLength": 255,
+                            "type": "string"
+                          },
+                          "minimum_payment_fixed_amount": {
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "minimum_payment_rule": {
+                            "enum": [
+                              "issuer_default",
+                              "fixed_amount"
+                            ],
+                            "type": "string"
+                          },
+                          "payment_due_day": {
+                            "maximum": 31,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "statement_day": {
+                            "maximum": 31,
+                            "minimum": 1,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "currency_code": {
+                        "maxLength": 3,
+                        "minLength": 3,
+                        "pattern": "^[A-Za-z]{3}$",
+                        "type": "string"
+                      },
+                      "draft_id": {
+                        "type": "string"
+                      },
+                      "include_net_worth": {
+                        "type": "boolean"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "notes": {
+                        "type": "string"
+                      },
+                      "opening_balance": {
+                        "type": "number"
+                      },
+                      "subtype": {
+                        "enum": [
+                          "checking",
+                          "savings",
+                          "cash",
+                          "credit_card",
+                          "loan",
+                          "line_of_credit"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "draft_id",
+                      "name",
+                      "account_type",
+                      "currency_code",
+                      "opening_balance",
+                      "include_net_worth"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "reporting_currency": {
+                  "description": "Three-letter reporting currency such as HKD or USD.",
+                  "maxLength": 3,
+                  "minLength": 3,
+                  "pattern": "^[A-Za-z]{3}$",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "expected_version": {
+              "description": "Version from onboarding_state_read. The whole current-stage draft is replaced atomically. Preserve existing fields and rows.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "draft",
+            "expected_version"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "onboarding",
+        "result_kind": "table",
+        "user_facing_name": "Onboarding setup"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "onboarding_budget_draft_update",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Replace the reversible budget onboarding draft using the latest expected_version. Preserve all existing draft fields and rows that the user did not ask to change. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
+        "name": "onboarding_budget_draft_update",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "draft": {
+              "additionalProperties": true,
+              "properties": {
+                "allocations": {
+                  "items": {
+                    "additionalProperties": true,
+                    "properties": {
+                      "amount": {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "category_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "category_id",
+                      "amount"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "currency": {
+                  "maxLength": 3,
+                  "minLength": 3,
+                  "pattern": "^[A-Za-z]{3}$",
+                  "type": "string"
+                },
+                "fixed_monthly_expenses": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "month": {
+                  "description": "Budget start month in YYYY-MM format.",
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                "net_monthly_income": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "savings_target_amount": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "scope": {
+                  "enum": [
+                    "from_month"
+                  ],
+                  "type": "string"
+                },
+                "tag_allocations": {
+                  "items": {
+                    "additionalProperties": true,
+                    "properties": {
+                      "amount": {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "tag": {
+                        "enum": [
+                          "Fixed Expenses",
+                          "Daily Expenses",
+                          "Unexpected Expenses"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "tag",
+                      "amount"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "total_amount": {
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "expected_version": {
+              "description": "Version from onboarding_state_read. The whole current-stage draft is replaced atomically. Preserve existing fields and rows.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "draft",
+            "expected_version"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "onboarding",
+        "result_kind": "table",
+        "user_facing_name": "Onboarding setup"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "onboarding_categories_draft_update",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Replace the reversible categories onboarding draft using the latest expected_version. Preserve all existing draft fields and rows that the user did not ask to change. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
+        "name": "onboarding_categories_draft_update",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "draft": {
+              "additionalProperties": true,
+              "properties": {
+                "categories": {
+                  "items": {
+                    "additionalProperties": true,
+                    "properties": {
+                      "category_type": {
+                        "enum": [
+                          "income",
+                          "expense"
+                        ],
+                        "type": "string"
+                      },
+                      "draft_id": {
+                        "type": "string"
+                      },
+                      "icon_key": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "notes": {
+                        "type": "string"
+                      },
+                      "parent_draft_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "draft_id",
+                      "name",
+                      "category_type"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "expected_version": {
+              "description": "Version from onboarding_state_read. The whole current-stage draft is replaced atomically. Preserve existing fields and rows.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "draft",
+            "expected_version"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "default",
+        "group": "onboarding",
+        "result_kind": "table",
+        "user_facing_name": "Onboarding setup"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "onboarding_profile_goals_draft_update",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Replace the reversible profile_goals onboarding draft using the latest expected_version. Preserve all existing draft fields and rows that the user did not ask to change. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
+        "name": "onboarding_profile_goals_draft_update",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "draft": {
+              "additionalProperties": true,
+              "properties": {
+                "goals": {
+                  "items": {
+                    "additionalProperties": true,
+                    "properties": {
+                      "draft_id": {
+                        "type": "string"
+                      },
+                      "guardrails": {
+                        "items": {
+                          "additionalProperties": true,
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "metric_id": {
+                              "type": "string"
+                            },
+                            "operator": {
+                              "enum": [
+                                "gte",
+                                "lte",
+                                "eq"
+                              ],
+                              "type": "string"
+                            },
+                            "target_value": {
+                              "type": "number"
+                            },
+                            "unit": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "metric_id",
+                            "operator",
+                            "target_value"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "primary_metric": {
+                        "additionalProperties": true,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "metric_id": {
+                            "type": "string"
+                          },
+                          "operator": {
+                            "enum": [
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "type": "string"
+                          },
+                          "target_value": {
+                            "type": "number"
+                          },
+                          "unit": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "metric_id",
+                          "operator",
+                          "target_value"
+                        ],
+                        "type": "object"
+                      },
+                      "priority": {
+                        "enum": [
+                          "critical",
+                          "standard",
+                          "aspirational"
+                        ],
+                        "type": "string"
+                      },
+                      "rationale": {
+                        "type": "string"
+                      },
+                      "target_date": {
+                        "description": "Optional ISO date (YYYY-MM-DD).",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "draft_id",
+                      "title",
+                      "priority",
+                      "primary_metric"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "preferences": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "explanation_depth": {
+                      "enum": [
+                        "brief",
+                        "standard",
+                        "deep"
+                      ],
+                      "type": "string"
+                    },
+                    "language": {
+                      "maxLength": 32,
+                      "minLength": 2,
+                      "pattern": "^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+                      "type": "string"
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "risk_posture": {
+                      "enum": [
+                        "conservative",
+                        "balanced",
+                        "growth"
+                      ],
+                      "type": "string"
+                    },
+                    "tone": {
+                      "enum": [
+                        "concise",
+                        "balanced",
+                        "coach"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "expected_version": {
+              "description": "Version from onboarding_state_read. The whole current-stage draft is replaced atomically. Preserve existing fields and rows.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "draft",
+            "expected_version"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "collapse_kind": "read",
+        "group": "onboarding",
+        "result_kind": "table",
+        "user_facing_name": "Onboarding setup"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "onboarding_state_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read the server-owned onboarding state, current step, current draft, and version. Use before replacing a draft. This never confirms or creates formal financial data.",
+        "name": "onboarding_state_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {},
           "type": "object"
         },
         "strict": false,
