@@ -4,20 +4,10 @@ import GradualBlur from '@/components/ui/GradualBlur'
 import { ReferenceList } from '@/components/widgets'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
-import { ArrowMoveDownRightIcon } from '@hugeicons/core-free-icons'
+import { ArrowMoveDownRightIcon, ShuffleIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { format } from 'date-fns'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Shuffle } from 'lucide-react'
-import {
-  type CSSProperties,
-  type UIEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
@@ -29,9 +19,13 @@ import { deriveSourceUrlsFromFacts } from './chatStreamUtils'
 import { pickRandomSuggestedTasks } from './suggestedTasks'
 import { useChatPageController } from './useChatPageController'
 
-const EMPTY_STATE_SUGGESTION_COUNT = 3
-/** Lift empty-state anchor to optically center against AppLayout top chrome (date strip). */
-const EMPTY_STATE_CENTER_LIFT_PX = 64
+const EMPTY_STATE_SUGGESTION_COUNT = 4
+const SUGGESTION_ACCENT_CLASSES = [
+  'text-blue-600',
+  'text-violet-600',
+  'text-emerald-600',
+  'text-orange-600',
+] as const
 
 function getGreeting() {
   const hour = new Date().getHours()
@@ -55,9 +49,7 @@ export default function ChatPage() {
   )
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
   const [composerReservePx, setComposerReservePx] = useState(160)
-  const [emptyComposerHeightPx, setEmptyComposerHeightPx] = useState(92)
   const composerReserveObserverRef = useRef<ResizeObserver | null>(null)
-  const emptyComposerObserverRef = useRef<ResizeObserver | null>(null)
   const greetingName = me?.displayName?.trim() || me?.username || 'there'
 
   const showNextSuggestedGroup = useCallback(() => {
@@ -149,31 +141,10 @@ export default function ChatPage() {
     composerReserveObserverRef.current = observer
   }, [])
 
-  const handleEmptyComposerRef = useCallback((node: HTMLDivElement | null) => {
-    emptyComposerObserverRef.current?.disconnect()
-    emptyComposerObserverRef.current = null
-
-    if (!node || typeof ResizeObserver === 'undefined') {
-      return
-    }
-
-    const updateHeight = () => {
-      const nextHeight = Math.max(92, Math.ceil(node.getBoundingClientRect().height))
-      setEmptyComposerHeightPx((current) => (current === nextHeight ? current : nextHeight))
-    }
-
-    updateHeight()
-    const observer = new ResizeObserver(updateHeight)
-    observer.observe(node)
-    emptyComposerObserverRef.current = observer
-  }, [])
-
   useEffect(
     () => () => {
       composerReserveObserverRef.current?.disconnect()
       composerReserveObserverRef.current = null
-      emptyComposerObserverRef.current?.disconnect()
-      emptyComposerObserverRef.current = null
     },
     []
   )
@@ -292,11 +263,6 @@ export default function ChatPage() {
     setChatSessionApi,
   ])
 
-  const emptyComposerHalfHeightPx = Math.ceil(emptyComposerHeightPx / 2)
-  const emptyStateAnchorStyle = {
-    '--empty-center-lift': `${EMPTY_STATE_CENTER_LIFT_PX}px`,
-  } as CSSProperties
-
   const renderComposerStack = ({
     composerPlaceholderVariant = 'followUp',
     reserveRef,
@@ -371,82 +337,79 @@ export default function ChatPage() {
       <div className="flex min-h-0 flex-1 flex-col">
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white">
           {isEmptySession ? (
-            /* EMPTY SESSION: composer center is the anchor; greeting above, suggestions below. */
-            <div className="relative flex min-h-0 flex-1 flex-col px-8 tracking-normal md:px-16">
+            /* EMPTY SESSION: a centered launchpad above the unchanged welcome composer. */
+            <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
-                style={emptyStateAnchorStyle}
-                className="relative mx-auto min-h-0 w-full max-w-3xl flex-1"
+                className="mx-auto flex min-h-0 w-full max-w-[1120px] flex-1 flex-col"
               >
-                <div
-                  className="absolute inset-x-0"
-                  style={{
-                    bottom: `calc(50% + var(--empty-center-lift) + ${emptyComposerHalfHeightPx + 28}px)`,
-                  }}
-                >
-                  <p className="mb-3 text-[13px] font-medium text-zinc-400">
-                    {format(new Date(), 'EEEE, MMMM d')}
-                  </p>
-                  <h1 className="mb-0 flex items-center gap-3 text-[40px] font-normal leading-[1.1] tracking-[-0.06em] text-zinc-900 [font-family:var(--font-family-sans)] md:text-[48px]">
+                <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide">
+                  <div className="flex min-h-full flex-col items-center justify-center py-10 md:py-14">
                     <motion.span
-                      className="inline-flex size-12 shrink-0 translate-y-px cursor-pointer items-center justify-center"
+                      className="inline-flex size-14 shrink-0 cursor-pointer items-center justify-center"
                       whileHover={{ y: -2, scale: 1.08, rotate: -3 }}
                       whileTap={{ scale: 0.96, rotate: 0 }}
                       transition={{ type: 'spring', stiffness: 420, damping: 18, mass: 0.7 }}
+                      data-testid="new-chat-logo"
                     >
-                      <VestryLogo className="size-full" />
+                      <VestryLogo variant="muted" className="size-full" />
                     </motion.span>
-                    <span className="font-[200]">{getGreeting()}</span>,{' '}
-                    <span className="font-[400]">{greetingName}</span>
-                  </h1>
-                </div>
+                    <h1 className="mb-0 mt-8 flex items-center justify-center gap-3 text-center text-[40px] font-normal leading-[1.1] tracking-[-0.06em] text-zinc-900 [font-family:var(--font-family-sans)] md:text-[48px]">
+                      <span className="font-[200]">{getGreeting()}</span>,{' '}
+                      <span className="font-[400]">{greetingName}</span>
+                    </h1>
 
-                <div
-                  ref={handleEmptyComposerRef}
-                  className="absolute inset-x-0 z-[1] flex -translate-y-1/2 justify-center"
-                  style={{ top: 'calc(50% - var(--empty-center-lift))' }}
-                >
-                  {renderComposerStack({ composerPlaceholderVariant: 'welcome' })}
-                </div>
-
-                {pendingAskQuestions.length === 0 ? (
-                  <div
-                    className="absolute inset-x-0"
-                    style={{
-                      top: `calc(50% - var(--empty-center-lift) + ${emptyComposerHalfHeightPx + 16}px)`,
-                    }}
-                  >
-                    <div className="flex w-full flex-col gap-2 px-[22px]">
-                      {suggestedTasks.map((task) => (
+                    {pendingAskQuestions.length === 0 ? (
+                      <div className="mt-11 w-full">
+                        <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                          {suggestedTasks.map((task, index) => (
+                            <button
+                              key={task.id}
+                              type="button"
+                              className="group flex min-h-[132px] flex-col justify-between rounded-2xl border border-zinc-200 bg-white px-5 py-5 text-left transition-[border-color,background-color,transform] hover:-translate-y-0.5 hover:border-zinc-300 hover:bg-zinc-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
+                              onClick={() => setInput(task.prompt)}
+                            >
+                              <HugeiconsIcon
+                                icon={ArrowMoveDownRightIcon}
+                                size={18}
+                                strokeWidth={1.8}
+                                className={cn(
+                                  'shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:translate-y-0.5',
+                                  SUGGESTION_ACCENT_CLASSES[
+                                    index % SUGGESTION_ACCENT_CLASSES.length
+                                  ]
+                                )}
+                                aria-hidden
+                              />
+                              <span className="mt-7 line-clamp-3 text-[15px] font-medium leading-5 tracking-[-0.015em] text-zinc-900 [text-wrap:pretty]">
+                                {task.title}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                         <button
-                          key={task.id}
                           type="button"
-                          className="group flex w-full items-start gap-2 rounded-lg px-0 py-0.5 text-left text-[15px] leading-[1.5] tracking-normal text-zinc-400 transition-colors hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
-                          onClick={() => setInput(task.prompt)}
+                          className="mx-auto mt-5 flex items-center gap-2 rounded-full px-3 py-2 text-[14px] font-medium tracking-normal text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
+                          onClick={showNextSuggestedGroup}
                         >
                           <HugeiconsIcon
-                            icon={ArrowMoveDownRightIcon}
-                            size={15}
-                            strokeWidth={1.6}
-                            className="mt-[3px] shrink-0 text-zinc-300 transition-colors group-hover:text-zinc-500"
+                            icon={ShuffleIcon}
+                            size={16}
+                            strokeWidth={1.7}
                             aria-hidden
                           />
-                          <span className="[text-wrap:pretty]">{task.title}</span>
+                          <span>Shuffle</span>
                         </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      className="mx-auto mt-6 flex items-center gap-2 rounded-full px-3 py-2 text-[14px] font-medium tracking-normal text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
-                      onClick={showNextSuggestedGroup}
-                    >
-                      <Shuffle className="size-4" strokeWidth={1.7} aria-hidden />
-                      <span>Shuffle</span>
-                    </button>
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
+                </div>
+
+                <div className="relative z-[1] flex shrink-0 justify-center pb-6 pt-3">
+                  {renderComposerStack({ composerPlaceholderVariant: 'welcome' })}
+                </div>
               </motion.div>
             </div>
           ) : (

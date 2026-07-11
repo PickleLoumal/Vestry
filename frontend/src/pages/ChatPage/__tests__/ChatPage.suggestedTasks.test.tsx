@@ -163,14 +163,16 @@ describe('ChatPage empty state composer', () => {
     expect(input).toHaveAttribute('data-placeholder-variant', 'welcome')
   })
 
-  it('renders suggested questions below the centered composer', () => {
+  it('renders the muted Vestry logo and shuffled launch cards above the composer', () => {
     render(<ChatPage />)
 
     expect(screen.queryByText('Try asking something like…')).not.toBeInTheDocument()
+    expect(screen.getByTestId('new-chat-logo')).toBeInTheDocument()
     expect(screen.getByText('Generate a market brief for tomorrow morning.')).toBeInTheDocument()
     expect(screen.getByText('Build a reusable technical indicator calculator.')).toBeInTheDocument()
     expect(screen.getByText('Organize my trading journal fields.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Shuffle' })).toBeInTheDocument()
+    expect(suggestedTaskMocks.pickRandomSuggestedTasks).toHaveBeenCalledWith(4)
   })
 
   it('injects the full analyst prompt when a suggested question is clicked', () => {
