@@ -121,6 +121,15 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             account = await self._load_credit_card_account(session, account_id)
             if account is None:
                 raise ValueError("Credit card account not found")
+            normalized_statement_balance = self._q2(statement_balance)
+            normalized_minimum_due = self._q2(minimum_payment_due)
+            normalized_previous_balance = self._q2(previous_balance or Decimal("0"))
+            self._validate_confirmed_statement_input(
+                statement_balance=normalized_statement_balance,
+                due_date=due_date,
+                closing_date=closing_date,
+                minimum_payment_due=normalized_minimum_due,
+            )
             cycle_start = self._previous_statement_date(
                 closing_date,
                 account.credit_card_profile.statement_day
@@ -134,11 +143,11 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 cycle_start_date=cycle_start,
                 closing_date=closing_date,
                 due_date=due_date,
-                previous_balance=self._q2(previous_balance or Decimal("0")),
-                new_charges=self._q2(statement_balance),
+                previous_balance=normalized_previous_balance,
+                new_charges=normalized_statement_balance,
                 payments_credits=Decimal("0.00"),
-                statement_balance=self._q2(statement_balance),
-                minimum_payment_due=self._q2(minimum_payment_due),
+                statement_balance=normalized_statement_balance,
+                minimum_payment_due=normalized_minimum_due,
                 status="closed",
                 source="confirmed",
                 is_confirmed=True,
@@ -242,6 +251,21 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             raise ValueError("Manual close date cannot precede cycle start")
         if close_date > row.due_date:
             raise ValueError("Manual close date cannot be later than due date")
+
+    @staticmethod
+    def _validate_confirmed_statement_input(
+        *,
+        statement_balance: Decimal,
+        due_date: date,
+        closing_date: date,
+        minimum_payment_due: Decimal,
+    ) -> None:
+        if statement_balance < Decimal("0.00"):
+            raise ValueError("Statement balance cannot be negative")
+        if minimum_payment_due < Decimal("0.00"):
+            raise ValueError("Minimum payment due cannot be negative")
+        if due_date < closing_date:
+            raise ValueError("Statement due date cannot precede closing date")
 
     async def _load_credit_card_account(
         self,

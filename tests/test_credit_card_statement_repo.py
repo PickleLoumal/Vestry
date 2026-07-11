@@ -129,6 +129,34 @@ def test_validate_manual_close_date_rejects_after_due_date() -> None:
         )
 
 
+def test_validate_confirmed_statement_input_rejects_negative_amounts() -> None:
+    with pytest.raises(ValueError, match="Statement balance cannot be negative"):
+        CreditCardStatementRepository._validate_confirmed_statement_input(
+            statement_balance=Decimal("-0.01"),
+            closing_date=date(2026, 7, 14),
+            due_date=date(2026, 8, 8),
+            minimum_payment_due=Decimal("0.00"),
+        )
+
+    with pytest.raises(ValueError, match="Minimum payment due cannot be negative"):
+        CreditCardStatementRepository._validate_confirmed_statement_input(
+            statement_balance=Decimal("100.00"),
+            closing_date=date(2026, 7, 14),
+            due_date=date(2026, 8, 8),
+            minimum_payment_due=Decimal("-0.01"),
+        )
+
+
+def test_validate_confirmed_statement_input_rejects_due_before_closing() -> None:
+    with pytest.raises(ValueError, match="due date cannot precede closing date"):
+        CreditCardStatementRepository._validate_confirmed_statement_input(
+            statement_balance=Decimal("100.00"),
+            closing_date=date(2026, 7, 14),
+            due_date=date(2026, 7, 13),
+            minimum_payment_due=Decimal("10.00"),
+        )
+
+
 def test_timeline_state_marks_latest_closed_statement_active() -> None:
     rows = [
         _persisted_statement_row(date(2026, 6, 14), due_date=date(2026, 7, 8)),
