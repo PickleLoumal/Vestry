@@ -10,6 +10,7 @@ import pytest
 from vestry.automation.models import AutomationRunStatus, AutomationRunTrigger
 from vestry.automation.scheduler import AutomationDispatchRequest, AutomationScheduler
 from vestry.automation.service import AutomationService
+from vestry.automation.session_identity import automation_attempt_session_id
 from vestry.automation.triggers import schedule_trigger
 from vestry.ledger.tenancy import get_ledger_owner_user_id, ledger_owner_scope
 
@@ -50,6 +51,48 @@ async def test_scheduler_loop_survives_a_transient_tick_failure() -> None:
 
     await asyncio.wait_for(scheduler.run_forever(stop=stop), timeout=1)
 
+    assert service.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_scheduler_wake_interrupts_the_idle_poll_wait() -> None:
+    stop = asyncio.Event()
+
+    class WakeableService:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def materialize_due_runs(self, **_kwargs):
+            return []
+
+        async def recover_expired_leases(self, **_kwargs):
+            return []
+
+        async def claim_next_run(self, **_kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return None
+            stop.set()
+            return None
+
+    service = WakeableService()
+
+    async def dispatch(_request: AutomationDispatchRequest) -> bool:
+        raise AssertionError("no run should be dispatched")
+
+    scheduler = AutomationScheduler(
+        service=service,  # type: ignore[arg-type]
+        dispatcher=dispatch,
+        worker_id="worker-1",
+        user_id="user-1",
+        poll_interval_seconds=60,
+    )
+    task = asyncio.create_task(scheduler.run_forever(stop=stop))
+    await asyncio.sleep(0)
+
+    scheduler.wake()
+
+    await asyncio.wait_for(task, timeout=1)
     assert service.calls == 2
 
 
@@ -99,7 +142,16 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
 ) -> None:
     _memory, store, user_id = automation_db
     now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
-    service = AutomationService(store=store, clock=lambda: now)
+    registered_sessions: list[dict[str, object]] = []
+
+    async def register_session(session_id: str, **metadata: object) -> None:
+        registered_sessions.append({"session_id": session_id, **metadata})
+
+    service = AutomationService(
+        store=store,
+        clock=lambda: now,
+        session_registrar=register_session,
+    )
     with ledger_owner_scope(user_id):
         automation = await service.create_automation(
             user_id=user_id,
@@ -127,6 +179,23 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
             automation_id=automation.id,
         )
 
+    expected_session_id = automation_attempt_session_id(
+        automation_id=automation.id,
+        run_id=queued.id,
+        attempt_no=1,
+    )
+    assert registered_sessions == [
+        {
+            "session_id": expected_session_id,
+            "user_id": user_id,
+            "title": "Daily review · 2026-07-10 08:00 HKT · Attempt 1",
+            "source_kind": "automation",
+            "automation_id": str(automation.id),
+            "automation_name": "Daily review",
+            "automation_run_id": str(queued.id),
+        }
+    ]
+
     dispatched: list[AutomationDispatchRequest] = []
 
     async def dispatch(request: AutomationDispatchRequest) -> bool:
@@ -147,7 +216,7 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
     assert request.automation_id == automation.id
     assert request.automation_run_id == queued.id
     assert request.chat_run_id == f"automation-attempt:{request.attempt_id}"
-    assert request.session_id.startswith(f"automation:{automation.id}:attempt:")
+    assert request.session_id == expected_session_id
     assert not hasattr(automation, "session_id")
     assert request.instruction == "Review my finances."
     assert request.provider == "google"

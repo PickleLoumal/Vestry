@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from vestry.automation.models import Automation, AutomationStatus
+from vestry.automation.models import (
+    Automation,
+    AutomationRun,
+    AutomationRunStatus,
+    AutomationRunTrigger,
+    AutomationStatus,
+)
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
     ToolDef,
@@ -112,6 +118,45 @@ def test_automation_router_exposes_crud_actions_and_review_contract() -> None:
     assert "get" in paths["/automations/{automation_id}/runs"]
     assert "get" in paths["/automation-runs"]
     assert "post" in paths["/automation-runs/{run_id}/mark-reviewed"]
+
+
+def test_run_now_wakes_the_resident_scheduler_after_enqueue() -> None:
+    user_id = UUID("00000000-0000-0000-0000-000000000321")
+    automation_id = UUID("00000000-0000-0000-0000-000000000654")
+    run_id = UUID("00000000-0000-0000-0000-000000000987")
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    queued = AutomationRun(
+        id=run_id,
+        automation_id=automation_id,
+        user_id=str(user_id),
+        trigger=AutomationRunTrigger.MANUAL,
+        status=AutomationRunStatus.QUEUED,
+        occurrence_key=f"manual:{run_id}",
+        scheduled_for=None,
+        available_at=now,
+        instruction_snapshot="Review my finances.",
+        created_at=now,
+        updated_at=now,
+    )
+    service = AsyncMock()
+    service.run_now.return_value = queued
+    scheduler = Mock()
+    app = FastAPI()
+    app.state.automation_scheduler = scheduler
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=user_id,
+        username="owner",
+        display_name=None,
+        avatar_url=None,
+        is_admin=False,
+    )
+    app.dependency_overrides[get_automation_service] = lambda: service
+
+    response = TestClient(app).post(f"/automations/{automation_id}/run-now")
+
+    assert response.status_code == 202
+    scheduler.wake.assert_called_once_with()
 
 def test_main_app_includes_automation_router() -> None:
     paths = app_module.create_app().openapi()["paths"]

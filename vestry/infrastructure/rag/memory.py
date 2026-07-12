@@ -3171,6 +3171,18 @@ class MemoryService:
                     m.automation_attempt_id,
                     CASE
                         WHEN m.source_kind = 'automation'
+                         AND m.automation_run_id IS NOT NULL
+                        THEN EXISTS (
+                            SELECT 1
+                            FROM memory.automation_runs run
+                            WHERE run.id::text = m.automation_run_id
+                              AND run.user_id = $2
+                              AND run.status IN ('queued', 'running', 'needs_approval')
+                        )
+                        ELSE FALSE
+                    END AS is_processing,
+                    CASE
+                        WHEN m.source_kind = 'automation'
                          AND m.automation_id IS NOT NULL
                         THEN NOT EXISTS (
                             SELECT 1
@@ -3221,6 +3233,7 @@ class MemoryService:
                     "automation_name": row.get("automation_name"),
                     "automation_run_id": row.get("automation_run_id"),
                     "automation_attempt_id": row.get("automation_attempt_id"),
+                    "is_processing": bool(row.get("is_processing", False)),
                     "automation_deleted": bool(
                         row.get("automation_deleted", False)
                     ),

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -9,6 +9,7 @@ import pytest
 from vestry.automation.events import AutomationDomainEvent
 from vestry.automation.models import AutomationRunStatus
 from vestry.automation.service import AutomationService
+from vestry.automation.session_identity import automation_attempt_session_id
 from vestry.automation.triggers import schedule_trigger
 from vestry.ledger.tenancy import ledger_owner_scope
 
@@ -77,6 +78,93 @@ async def test_manual_runs_coalesce_into_one_pending_snapshot(automation_db) -> 
     assert second.instruction_snapshot == "Review my finances."
     assert second.config_snapshot["model"] == "gemini-3.5-flash"
     assert second.grants_snapshot[0]["tool_name"] == "get_net_worth"
+
+
+@pytest.mark.asyncio
+async def test_manual_run_registers_chat_history_before_scheduler_claim(
+    automation_db,
+) -> None:
+    memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(
+        store=store,
+        clock=lambda: now,
+        session_registrar=memory.register_session,
+    )
+
+    with ledger_owner_scope(user_id):
+        automation = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+        )
+        queued = await service.run_now(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+        summaries = await memory.get_session_summaries(limit=10, user_id=user_id)
+
+    assert summaries[0]["automation_run_id"] == str(queued.id)
+    assert summaries[0]["automation_id"] == str(automation.id)
+    assert summaries[0]["is_processing"] is True
+    assert summaries[0]["title"] == "Daily review · 2026-07-10 08:00 HKT · Attempt 1"
+
+    with ledger_owner_scope(user_id):
+        first_attempt = await service.claim_next_run(
+            worker_id="worker-1",
+            user_id=user_id,
+            now=now,
+            lease_expires_at=now + timedelta(minutes=5),
+        )
+        assert first_attempt is not None
+        await service.fail_attempt(
+            chat_run_id=first_attempt.attempt.chat_run_id,
+            error="upstream timeout",
+            now=now,
+        )
+        retried = await service.run_now(
+            user_id=user_id,
+            automation_id=automation.id,
+        )
+        retry_summaries = await memory.get_session_summaries(limit=10, user_id=user_id)
+
+    assert retried.id == queued.id
+    assert retried.attempt_count == 1
+    assert retried.available_at == now
+    assert retry_summaries[0]["session_id"] == automation_attempt_session_id(
+        automation_id=automation.id,
+        run_id=queued.id,
+        attempt_no=2,
+    )
+    assert retry_summaries[0]["title"] == (
+        "Daily review · 2026-07-10 08:00 HKT · Attempt 2"
+    )
+
+    with ledger_owner_scope(user_id):
+        second_attempt = await service.claim_next_run(
+            worker_id="worker-2",
+            user_id=user_id,
+            now=retried.available_at,
+            lease_expires_at=retried.available_at + timedelta(minutes=5),
+        )
+        assert second_attempt is not None
+        await service.complete_attempt(
+            chat_run_id=second_attempt.attempt.chat_run_id,
+            now=retried.available_at,
+        )
+        completed_summaries = await memory.get_session_summaries(
+            limit=10,
+            user_id=user_id,
+        )
+
+    assert completed_summaries[0]["is_processing"] is False
 
 
 @pytest.mark.asyncio

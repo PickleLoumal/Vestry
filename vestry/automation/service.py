@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -21,6 +22,10 @@ from vestry.automation.models import (
     AutomationRunTrigger,
     AutomationStatus,
     ClaimedAutomationRun,
+)
+from vestry.automation.session_identity import (
+    automation_attempt_session_id,
+    automation_attempt_title,
 )
 from vestry.automation.triggers import (
     compute_next_schedule_match,
@@ -453,7 +458,7 @@ class AutomationService:
             )
         now = self._clock().astimezone(timezone.utc)
         run_id = self._id_factory()
-        return await self._store.enqueue_run(
+        queued = await self._store.enqueue_run(
             AutomationRun(
                 id=run_id,
                 automation_id=automation.id,
@@ -471,6 +476,44 @@ class AutomationService:
                 updated_at=now,
             )
         )
+        if (
+            self._session_registrar is not None
+            and queued.status == AutomationRunStatus.QUEUED
+        ):
+            next_attempt_no = queued.attempt_count + 1
+            session_id = automation_attempt_session_id(
+                automation_id=automation.id,
+                run_id=queued.id,
+                attempt_no=next_attempt_no,
+            )
+            try:
+                registration = self._session_registrar(
+                    session_id,
+                    user_id=automation.user_id,
+                    title=automation_attempt_title(
+                        automation_name=automation.name,
+                        started_at=now,
+                        attempt_no=next_attempt_no,
+                    ),
+                    source_kind="automation",
+                    automation_id=str(automation.id),
+                    automation_name=automation.name,
+                    automation_run_id=str(queued.id),
+                )
+                if inspect.isawaitable(registration):
+                    await registration
+            except Exception as exc:
+                logger.warning(
+                    "automation_session_registration_failed",
+                    automation_id=str(automation.id),
+                    run_id=str(queued.id),
+                    error=str(exc),
+                )
+                raise AutomationConflictError(
+                    "Automation run was queued but its Chat session could not "
+                    "be registered"
+                ) from exc
+        return queued
 
     async def ingest_event(self, event: AutomationDomainEvent) -> list[AutomationRun]:
         """Persist and deterministically match one domain event."""

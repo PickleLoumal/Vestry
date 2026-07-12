@@ -352,6 +352,7 @@ def create_app() -> FastAPI:
                                 service=automation_service
                             ).run_once,
                         )
+                        app.state.automation_scheduler = automation_scheduler
                         app.state.automation_scheduler_task = asyncio.create_task(
                             automation_scheduler.run_forever(
                                 stop=app.state.automation_stop_event

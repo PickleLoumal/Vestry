@@ -9,9 +9,9 @@ from contextlib import suppress
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
-from zoneinfo import ZoneInfo
 
 from vestry.application.services.session_titles import SessionTitleService
+from vestry.automation.session_identity import automation_attempt_title
 from vestry.infrastructure.rag import Interaction, MemoryService
 from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import (
@@ -119,11 +119,14 @@ def _automation_session_registration(
             started_at = None
     if started_at is None:
         started_at = datetime.now(timezone.utc)
-    local = started_at.astimezone(ZoneInfo("Asia/Hong_Kong"))
     raw_attempt_no = metadata.get("automation_attempt_no")
     attempt_no = raw_attempt_no if isinstance(raw_attempt_no, int) else 1
     return {
-        "title": f"{name} · {local:%Y-%m-%d %H:%M} HKT · Attempt {attempt_no}",
+        "title": automation_attempt_title(
+            automation_name=name,
+            started_at=started_at,
+            attempt_no=attempt_no,
+        ),
         "source_kind": "automation",
         "automation_id": automation_id,
         "automation_name": name,

@@ -6,6 +6,7 @@ import pytest
 
 from vestry.automation.memory_store import AutomationMemoryStore
 from vestry.automation.service import AutomationService
+from vestry.automation.session_identity import automation_attempt_session_id
 from vestry.automation.triggers import schedule_trigger
 
 
@@ -41,7 +42,11 @@ async def test_successful_attempt_requires_and_appends_staged_memory(
         lease_expires_at=now + timedelta(minutes=5),
     )
     assert claimed is not None
-    assert claimed.attempt.session_id.startswith(f"automation:{automation.id}:attempt:")
+    assert claimed.attempt.session_id == automation_attempt_session_id(
+        automation_id=automation.id,
+        run_id=claimed.run.id,
+        attempt_no=1,
+    )
 
     await service.stage_memory_update(
         chat_run_id=claimed.attempt.chat_run_id,

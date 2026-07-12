@@ -27,6 +27,7 @@ from vestry.automation.models import (
     AutomationStatus,
     ClaimedAutomationRun,
 )
+from vestry.automation.session_identity import automation_attempt_session_id
 from vestry.automation.triggers import (
     DEFAULT_COALESCE_SECONDS,
     compute_next_schedule_match,
@@ -590,6 +591,11 @@ class PostgresAutomationStore:
             """
             UPDATE memory.automation_runs
             SET coalesced_count = coalesced_count + 1,
+                available_at = CASE
+                    WHEN $5::text = 'manual'
+                    THEN LEAST(available_at, $6)
+                    ELSE available_at
+                END,
                 trigger_facts_snapshot = (
                     SELECT COALESCE(
                         jsonb_agg(value ORDER BY first_position),
@@ -624,6 +630,8 @@ class PostgresAutomationStore:
             incoming.updated_at,
             json.dumps(list(incoming.trigger_facts_snapshot)),
             json.dumps(list(incoming.contributing_event_ids)),
+            str(incoming.trigger),
+            incoming.available_at,
         )
         return _run_from_row(row) if row is not None else None
 
@@ -876,8 +884,10 @@ class PostgresAutomationStore:
                 return None
 
             attempt_id = uuid4()
-            attempt_session_id = (
-                f"automation:{run_row['automation_id']}:attempt:{attempt_id}"
+            attempt_session_id = automation_attempt_session_id(
+                automation_id=run_row["automation_id"],
+                run_id=run_row["id"],
+                attempt_no=run_row["attempt_count"],
             )
             attempt_row = await conn.fetchrow(
                 """

@@ -550,6 +550,7 @@ class SessionSummary(BaseModel):
     automation_name: str | None = None
     automation_run_id: str | None = None
     automation_attempt_id: str | None = None
+    is_processing: bool = False
     automation_deleted: bool = False
 
 

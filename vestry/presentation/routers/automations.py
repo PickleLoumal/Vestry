@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from vestry.automation.service import (
     AutomationConflictError,
@@ -322,6 +322,7 @@ async def delete_automation(
 )
 async def run_automation_now(
     automation_id: UUID,
+    request: Request,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[AutomationService, Depends(_require_automation_service)],
 ) -> AutomationRunResponse:
@@ -331,6 +332,9 @@ async def run_automation_now(
                 user_id=current_user.actor,
                 automation_id=automation_id,
             )
+        scheduler = getattr(request.app.state, "automation_scheduler", None)
+        if scheduler is not None:
+            scheduler.wake()
         return AutomationRunResponse.model_validate(run)
     except AutomationNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Automation not found") from exc
