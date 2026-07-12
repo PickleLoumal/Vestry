@@ -48,7 +48,7 @@ vi.mock('@/components/layout/AppLayoutSpendToolbar', () => ({
 }))
 
 describe('AppLayout desktop sidebar peek', () => {
-  it('keeps the backdrop outside the left-edge activation strip', () => {
+  it('dims behind the left-edge activation strip without blocking it', () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/chat']}>
         <Routes>
@@ -64,8 +64,17 @@ describe('AppLayout desktop sidebar peek', () => {
     const backdrop = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Dismiss navigation"]'
     )
+    const activationStrip = container.querySelector<HTMLElement>('[data-app-sidebar-peek-trigger]')
+
     expect(backdrop).not.toBeNull()
-    expect(backdrop?.style.left).toBe('12px')
-    expect(backdrop).not.toHaveClass('inset-0')
+    expect(activationStrip).not.toBeNull()
+    if (!activationStrip) throw new Error('Expected the sidebar peek activation strip')
+
+    fireEvent.pointerEnter(activationStrip)
+
+    expect(backdrop).toHaveClass('opacity-100')
+    expect(backdrop).toHaveClass('inset-0', 'z-[245]')
+    expect(activationStrip?.style.width).toBe('12px')
+    expect(activationStrip).toHaveClass('z-[246]')
   })
 })

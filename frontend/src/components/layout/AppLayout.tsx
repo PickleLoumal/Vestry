@@ -929,7 +929,8 @@ function DesktopSidebarPeek({
     <>
       <div
         aria-hidden
-        className="electron-no-drag pointer-events-auto fixed bottom-0 left-0 z-[240] hidden md:block"
+        data-app-sidebar-peek-trigger
+        className="electron-no-drag pointer-events-auto fixed bottom-0 left-0 z-[246] hidden md:block"
         style={{
           top: 'max(env(titlebar-area-height, 40px), 40px)',
           width: SIDEBAR_PEEK_EDGE_PX,
@@ -942,9 +943,8 @@ function DesktopSidebarPeek({
         tabIndex={-1}
         aria-label="Dismiss navigation"
         aria-hidden={!open}
-        style={{ left: SIDEBAR_PEEK_EDGE_PX }}
         className={cn(
-          'electron-no-drag fixed inset-y-0 right-0 z-[245] hidden bg-black/20 md:block',
+          'electron-no-drag fixed inset-0 z-[245] hidden bg-black/20 md:block',
           'transition-opacity duration-150 ease-out',
           open ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
         )}
@@ -1411,7 +1411,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 />
                 {!(sidebarCollapsed && !isDesktopShell) ? (
                   <div className="flex min-h-0 flex-1 flex-col px-2 pt-3">
-                    <div className="mb-2.5 flex h-[13px] shrink-0 items-center px-2">
+                    <div className="mb-1 flex h-[13px] shrink-0 items-center px-2.5">
                       <h3 className="globalnav-sidebar-section-title !mb-0 overflow-hidden whitespace-nowrap">
                         Chats
                       </h3>

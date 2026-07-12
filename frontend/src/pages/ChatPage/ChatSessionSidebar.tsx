@@ -796,9 +796,9 @@ export function ChatSessionSidebar({
                   {group.label ? (
                     <div
                       className={cn(
-                        'pb-1 text-[10px] font-medium tracking-[-0.01em] text-zinc-400',
+                        'pb-1 text-[11px] font-medium tracking-[-0.01em] text-zinc-400',
                         embedded ? 'px-2.5' : 'px-6',
-                        index > 0 ? 'pt-4' : 'pt-2.5'
+                        index > 0 ? 'pt-4' : embedded ? 'pt-1' : 'pt-2.5'
                       )}
                     >
                       {group.label}
