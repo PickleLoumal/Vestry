@@ -14,6 +14,16 @@ const SCOPE_LABELS: Record<string, string> = {
   derived: 'Derived',
 }
 
+const FACT_FOCUS_RELEASE_KEYS = new Set([
+  'ArrowDown',
+  'ArrowUp',
+  'End',
+  'Home',
+  'PageDown',
+  'PageUp',
+  ' ',
+])
+
 type ScopeGroup = { scope: string; label: string; rows: FactRow[] }
 
 /** Group facts by `fact_scope` in a fixed order; sort each group by `display_order`. */
@@ -49,6 +59,7 @@ interface ReferenceListProps {
   verifiedClaims?: VerifiedClaim[]
   references?: DataReference[]
   selectedFactId?: string | null
+  onFocusRelease?: () => void
   scopeId?: string
   /** When false, list body is expanded on mount (e.g. tests). Default: collapsed. */
   defaultOpen?: boolean
@@ -123,6 +134,7 @@ export const ReferenceList = ({
   verifiedClaims = [],
   references = [],
   selectedFactId = null,
+  onFocusRelease,
   scopeId,
   defaultOpen = false,
   layout = 'default',
@@ -145,13 +157,32 @@ export const ReferenceList = ({
 
   useEffect(() => {
     setFocusedFactId(selectedFactId)
-    if (!selectedFactId) {
+  }, [selectedFactId])
+
+  useEffect(() => {
+    if (!focusedFactId) {
       return
     }
 
-    const focusTimeout = window.setTimeout(() => setFocusedFactId(null), 2000)
-    return () => window.clearTimeout(focusTimeout)
-  }, [selectedFactId])
+    const releaseFocus = () => {
+      setFocusedFactId(null)
+      onFocusRelease?.()
+    }
+    const releaseFocusForScrollKey = (event: globalThis.KeyboardEvent) => {
+      if (FACT_FOCUS_RELEASE_KEYS.has(event.key)) {
+        releaseFocus()
+      }
+    }
+
+    document.addEventListener('wheel', releaseFocus, { capture: true, passive: true })
+    document.addEventListener('touchmove', releaseFocus, { capture: true, passive: true })
+    document.addEventListener('keydown', releaseFocusForScrollKey, true)
+    return () => {
+      document.removeEventListener('wheel', releaseFocus, true)
+      document.removeEventListener('touchmove', releaseFocus, true)
+      document.removeEventListener('keydown', releaseFocusForScrollKey, true)
+    }
+  }, [focusedFactId, onFocusRelease])
 
   useEffect(() => {
     if (!selectedFactId) {

@@ -432,7 +432,7 @@ export function useChatPageController({
   }, [interruptActiveRun])
 
   const handleFactSelect = useCallback(
-    (messageId: number, factId: string) => {
+    (messageId: number, factId: string | null) => {
       dispatchChatHistory(chatPageActions.selectFact(messageId, factId))
     },
     [dispatchChatHistory]

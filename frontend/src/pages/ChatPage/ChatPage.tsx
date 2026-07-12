@@ -850,6 +850,9 @@ export default function ChatPage({
                                   verifiedClaims={factsStrategistMessage.verifiedClaims ?? []}
                                   references={factsStrategistMessage.references ?? []}
                                   selectedFactId={factsStrategistMessage.selectedFactId ?? null}
+                                  onFocusRelease={() =>
+                                    handleFactSelect(factsStrategistMessage.id, null)
+                                  }
                                 />
                               ) : (
                                 <p className="text-[13px] leading-normal text-zinc-500">
