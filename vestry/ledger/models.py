@@ -420,6 +420,13 @@ class CategoryModel(Base):
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     icon_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    sort_order: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
