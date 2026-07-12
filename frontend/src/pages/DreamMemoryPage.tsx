@@ -7,7 +7,7 @@ import {
   useDreamProfileWrite,
 } from '@/hooks/useCuratedMemory'
 import { UserApiError } from '@/lib/userClient'
-import { ArrowRight01Icon, WorkflowCircle06Icon } from '@hugeicons/core-free-icons'
+import { WorkflowCircle06Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -248,8 +248,8 @@ export function DreamMemoryPage() {
           </Button>
         }
       />
-      <div className="grid min-h-0 flex-1 overflow-hidden lg:grid-cols-[minmax(0,1fr)_380px]">
-        <main className="min-h-0 overflow-y-auto border-r border-zinc-200/80 px-6">
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <main className="h-full overflow-y-auto px-6">
           {!userId ? (
             <section className="mx-auto max-w-3xl py-12 text-sm text-zinc-500">
               Sign in to view your Dream profile.
@@ -262,27 +262,6 @@ export function DreamMemoryPage() {
             />
           )}
         </main>
-        <aside className="min-h-0 overflow-y-auto bg-white px-6 py-8">
-          <div className="rounded-[16px] bg-stone-100 px-5 py-5">
-            <span className="flex size-8 items-center justify-center rounded-full bg-white text-stone-600">
-              <HugeiconsIcon icon={WorkflowCircle06Icon} size={16} strokeWidth={1.6} />
-            </span>
-            <h2 className="mt-4 text-[13px] font-semibold text-zinc-900">
-              Dream now runs through Automations
-            </h2>
-            <p className="mt-2 text-[11px] leading-5 text-zinc-500">
-              This page contains the current profile document. Its structure and template come only
-              from the Instruction on the Automation page.
-            </p>
-            <Link
-              to="/automations"
-              className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-700 hover:text-zinc-950"
-            >
-              Open Automations
-              <HugeiconsIcon icon={ArrowRight01Icon} size={12} strokeWidth={1.7} />
-            </Link>
-          </div>
-        </aside>
       </div>
     </div>
   )

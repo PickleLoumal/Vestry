@@ -75,7 +75,7 @@ describe('DreamMemoryPage', () => {
         'Prefers conservative cash buffers.'
       )
     )
-    expect(await screen.findByText('Dream now runs through Automations')).toBeInTheDocument()
+    expect(screen.queryByText('Dream now runs through Automations')).not.toBeInTheDocument()
     expect(screen.getByTestId('dream-automation-link')).toHaveAttribute('href', '/automations')
     expect(screen.queryByText('Memory manager')).not.toBeInTheDocument()
     expect(screen.queryByTestId('dream-profile-save')).not.toBeInTheDocument()
