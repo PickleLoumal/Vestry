@@ -1,9 +1,28 @@
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { Markdown } from './Markdown'
 
 describe('Markdown', () => {
+  it('links Dream profile revision IDs to the Dream profile', () => {
+    const revisionId = '33ac380f-30a3-4c45-bde4-39f205429a9a'
+
+    render(<Markdown content={`Profile revision: updated (Revision ID: ${revisionId})`} />)
+
+    expect(screen.getByRole('link', { name: revisionId })).toHaveAttribute(
+      'href',
+      '/settings/memory/dream'
+    )
+  })
+
+  it('does not send unrelated revision IDs to the Dream profile', () => {
+    render(
+      <Markdown content="Proposal revision (Revision ID: 33ac380f-30a3-4c45-bde4-39f205429a9a)" />
+    )
+
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
   it('renders lists with compact hanging indents and controlled loose-list spacing', () => {
     const { container } = render(
       <Markdown
