@@ -71,6 +71,25 @@ describe('ChatSessionSidebar', () => {
     vi.useRealTimers()
   })
 
+  it('shows a progress ring only for running sessions', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({ id: 'running-session', title: 'Active analysis' }),
+      sessionSummary({ id: 'idle-session', title: 'Finished analysis' }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        currentSessionId="idle-session"
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+        runningSessionIds={new Set(['running-session'])}
+      />
+    )
+
+    await waitFor(() => expect(screen.getByText('Active analysis')).toBeInTheDocument())
+    expect(screen.getAllByRole('status', { name: 'Session running' })).toHaveLength(1)
+  })
+
   it('loads the session list without fan-out history preview requests', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {

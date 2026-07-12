@@ -1,3 +1,4 @@
+import { useOptionalChatStream } from '@/components/chat/ChatStreamProvider'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/badge'
@@ -147,16 +148,16 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
       side="right"
       align="start"
       sideOffset={8}
-      className="pointer-events-none w-64 rounded-[14px] border-zinc-200 bg-white p-3 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_rgba(0,0,0,0.10)]"
+      className="pointer-events-none w-64 rounded-[12px] border-transparent bg-white p-3 text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_8px_24px_rgba(0,0,0,0.08)] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
       onOpenAutoFocus={(event) => event.preventDefault()}
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 flex-1 truncate text-[14px] font-semibold leading-5 tracking-[-0.015em]">
+        <p className="min-w-0 flex-1 truncate text-[13px] font-medium leading-snug tracking-[-0.01em]">
           {displayLabel(session)}
         </p>
         {relativeTime ? (
-          <span className="shrink-0 text-[12px] leading-5 tabular-nums text-zinc-400">
+          <span className="shrink-0 text-[11px] leading-snug tabular-nums text-zinc-400">
             {relativeTime}
           </span>
         ) : null}
@@ -287,6 +288,18 @@ interface ChatSessionSidebarProps {
   variant?: 'panel' | 'embedded'
   header?: ReactNode
   headerClassName?: string
+  /** Test/story override; production derives running sessions from the resident transcript store. */
+  runningSessionIds?: ReadonlySet<string>
+}
+
+const EMPTY_RUNNING_SESSION_IDS: ReadonlySet<string> = new Set()
+
+function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  if (left.size !== right.size) return false
+  for (const value of left) {
+    if (!right.has(value)) return false
+  }
+  return true
 }
 
 export function ChatSessionSidebar({
@@ -303,12 +316,38 @@ export function ChatSessionSidebar({
   variant = 'panel',
   header,
   headerClassName,
+  runningSessionIds: runningSessionIdsOverride,
 }: ChatSessionSidebarProps) {
+  const chatStream = useOptionalChatStream()
+  const transcriptStore = chatStream?.store
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [hoveredSessionId, setHoveredSessionId] = useState<string | null>(null)
+  const [storeRunningSessionIds, setStoreRunningSessionIds] =
+    useState<ReadonlySet<string>>(EMPTY_RUNNING_SESSION_IDS)
+
+  useEffect(() => {
+    if (!transcriptStore) {
+      setStoreRunningSessionIds(EMPTY_RUNNING_SESSION_IDS)
+      return
+    }
+
+    const syncRunningSessions = () => {
+      const next = new Set(
+        sessions
+          .filter((session) => transcriptStore.getSnapshot(session.id).isProcessing)
+          .map((session) => session.id)
+      )
+      setStoreRunningSessionIds((current) => (sameStringSet(current, next) ? current : next))
+    }
+
+    syncRunningSessions()
+    return transcriptStore.subscribe(syncRunningSessions)
+  }, [sessions, transcriptStore])
+
+  const runningSessionIds = runningSessionIdsOverride ?? storeRunningSessionIds
 
   useEffect(() => {
     const controller = new AbortController()
@@ -506,6 +545,7 @@ export function ChatSessionSidebar({
     const isEditing = editingSessionId === session.id
     const isActive = session.id === currentSessionId
     const pendingTitle = isPendingTitle(session)
+    const isRunning = runningSessionIds.has(session.id)
 
     const row = (
       <div
@@ -569,7 +609,7 @@ export function ChatSessionSidebar({
                 <span className="h-3 w-11 shrink-0 rounded-sm bg-zinc-200/70" />
               </div>
             ) : (
-              <div className="flex w-full items-baseline justify-between gap-2">
+              <div className="flex w-full items-center justify-between gap-2">
                 <p
                   className={cn(
                     'min-w-0 flex-1 truncate text-[13px] font-medium leading-snug tracking-[-0.01em] transition-colors',
@@ -578,6 +618,14 @@ export function ChatSessionSidebar({
                 >
                   {displayLabel(session)}
                 </p>
+
+                {isRunning ? (
+                  <span
+                    role="status"
+                    aria-label="Session running"
+                    className="size-4 shrink-0 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-600 motion-reduce:animate-none"
+                  />
+                ) : null}
 
                 {session.needsInput ? (
                   <Badge variant="info" size="sm" className="shrink-0">
@@ -632,7 +680,7 @@ export function ChatSessionSidebar({
             )}
           </button>
         )}
-        {!isEditing ? (
+        {!isEditing && !isRunning ? (
           <div
             className={cn(
               'absolute inset-y-0 z-20 flex items-center gap-0.5 rounded-r-[10px] pl-12 pr-1',
@@ -645,7 +693,7 @@ export function ChatSessionSidebar({
               type="button"
               variant="ghost"
               size="icon-xs"
-              className="text-muted-foreground hover:text-foreground"
+              className="text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent dark:hover:bg-transparent"
               aria-label="Rename session"
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
@@ -654,13 +702,19 @@ export function ChatSessionSidebar({
                 beginRename(session)
               }}
             >
-              <HugeiconsIcon icon={PencilEdit01Icon} size={12} strokeWidth={1.5} aria-hidden />
+              <HugeiconsIcon
+                icon={PencilEdit01Icon}
+                size={15}
+                strokeWidth={1.5}
+                className="size-[15px]"
+                aria-hidden
+              />
             </Button>
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              className="text-muted-foreground hover:text-destructive"
+              className="text-muted-foreground hover:bg-transparent hover:text-destructive active:bg-transparent dark:hover:bg-transparent"
               aria-label="Delete session"
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
@@ -669,7 +723,13 @@ export function ChatSessionSidebar({
                 void removeSession(session.id)
               }}
             >
-              <HugeiconsIcon icon={Delete02Icon} size={12} strokeWidth={1.5} aria-hidden />
+              <HugeiconsIcon
+                icon={Delete02Icon}
+                size={15}
+                strokeWidth={1.5}
+                className="size-[15px]"
+                aria-hidden
+              />
             </Button>
           </div>
         ) : null}

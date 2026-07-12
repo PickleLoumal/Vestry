@@ -176,9 +176,13 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
 }
 
 export function useChatStream(): ChatStreamContextValue {
-  const ctx = useContext(ChatStreamContext)
+  const ctx = useOptionalChatStream()
   if (ctx === null) {
     throw new Error('useChatStream must be used within a ChatStreamProvider')
   }
   return ctx
+}
+
+export function useOptionalChatStream(): ChatStreamContextValue | null {
+  return useContext(ChatStreamContext)
 }
