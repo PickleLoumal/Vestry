@@ -25,6 +25,7 @@ import type {
   CategoryCreateRequest,
   CategoryDeleteResponse,
   CategoryListResponse,
+  CategoryReorderRequest,
   CategoryResponse,
   CategoryUpdateRequest,
   HTTPValidationError,
@@ -283,6 +284,119 @@ export const useCreateCategoryCategoriesPost = <TError = HTTPValidationError, TC
   TContext
 > => {
   const mutationOptions = getCreateCategoryCategoriesPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Batch reorder / reparent categories (max depth 1, same type only).
+ * @summary Reorder Categories
+ */
+export type reorderCategoriesCategoriesReorderPatchResponse200 = {
+  data: CategoryListResponse
+  status: 200
+}
+
+export type reorderCategoriesCategoriesReorderPatchResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type reorderCategoriesCategoriesReorderPatchResponseSuccess =
+  reorderCategoriesCategoriesReorderPatchResponse200 & {
+    headers: Headers
+  }
+export type reorderCategoriesCategoriesReorderPatchResponseError =
+  reorderCategoriesCategoriesReorderPatchResponse422 & {
+    headers: Headers
+  }
+
+export type reorderCategoriesCategoriesReorderPatchResponse =
+  | reorderCategoriesCategoriesReorderPatchResponseSuccess
+  | reorderCategoriesCategoriesReorderPatchResponseError
+
+export const getReorderCategoriesCategoriesReorderPatchUrl = () => {
+  return `/categories/reorder`
+}
+
+export const reorderCategoriesCategoriesReorderPatch = async (
+  categoryReorderRequest: CategoryReorderRequest,
+  options?: RequestInit
+): Promise<reorderCategoriesCategoriesReorderPatchResponse> => {
+  return customFetch<reorderCategoriesCategoriesReorderPatchResponse>(
+    getReorderCategoriesCategoriesReorderPatchUrl(),
+    {
+      ...options,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(categoryReorderRequest),
+    }
+  )
+}
+
+export const getReorderCategoriesCategoriesReorderPatchMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reorderCategoriesCategoriesReorderPatch>>,
+    TError,
+    { data: CategoryReorderRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reorderCategoriesCategoriesReorderPatch>>,
+  TError,
+  { data: CategoryReorderRequest },
+  TContext
+> => {
+  const mutationKey = ['reorderCategoriesCategoriesReorderPatch']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reorderCategoriesCategoriesReorderPatch>>,
+    { data: CategoryReorderRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return reorderCategoriesCategoriesReorderPatch(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ReorderCategoriesCategoriesReorderPatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof reorderCategoriesCategoriesReorderPatch>>
+>
+export type ReorderCategoriesCategoriesReorderPatchMutationBody = CategoryReorderRequest
+export type ReorderCategoriesCategoriesReorderPatchMutationError = HTTPValidationError
+
+/**
+ * @summary Reorder Categories
+ */
+export const useReorderCategoriesCategoriesReorderPatch = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof reorderCategoriesCategoriesReorderPatch>>,
+      TError,
+      { data: CategoryReorderRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof reorderCategoriesCategoriesReorderPatch>>,
+  TError,
+  { data: CategoryReorderRequest },
+  TContext
+> => {
+  const mutationOptions = getReorderCategoriesCategoriesReorderPatchMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

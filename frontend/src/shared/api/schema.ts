@@ -913,6 +913,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/categories/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Reorder Categories
+         * @description Batch reorder / reparent categories (max depth 1, same type only).
+         */
+        patch: operations["reorder_categories_categories_reorder_patch"];
+        trace?: never;
+    };
     "/categories/{category_id}": {
         parameters: {
             query?: never;
@@ -3777,6 +3797,10 @@ export interface components {
             notes?: string | null;
             /** Icon Key */
             icon_key?: string | null;
+            /** Color */
+            color?: string | null;
+            /** Sort Order */
+            sort_order?: number | null;
         };
         /**
          * CategoryDeleteResponse
@@ -3930,6 +3954,26 @@ export interface components {
             monthly?: components["schemas"]["CategoryMatrixCell"][];
         };
         /**
+         * CategoryReorderItem
+         * @description One row in a sibling reorder / reparent batch.
+         */
+        CategoryReorderItem: {
+            /** Id */
+            id: string;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Sort Order */
+            sort_order: number;
+        };
+        /**
+         * CategoryReorderRequest
+         * @description Batch reorder / reparent categories (max depth 1).
+         */
+        CategoryReorderRequest: {
+            /** Items */
+            items: components["schemas"]["CategoryReorderItem"][];
+        };
+        /**
          * CategoryResponse
          * @description Category response payload.
          */
@@ -3957,6 +4001,22 @@ export interface components {
             notes?: string | null;
             /** Icon Key */
             icon_key?: string | null;
+            /** Color */
+            color?: string | null;
+            /**
+             * Sort Order
+             * @default 0
+             */
+            sort_order: number;
+            /** Created At */
+            created_at?: string | null;
+            /**
+             * Transaction Count
+             * @default 0
+             */
+            transaction_count: number;
+            /** Last Applied At */
+            last_applied_at?: string | null;
         };
         /**
          * CategoryUpdateRequest
@@ -3973,6 +4033,10 @@ export interface components {
             notes?: string | null;
             /** Icon Key */
             icon_key?: string | null;
+            /** Color */
+            color?: string | null;
+            /** Sort Order */
+            sort_order?: number | null;
         };
         /**
          * CreateCuratedRequest
@@ -7109,6 +7173,11 @@ export interface components {
             last_activity_at?: string | null;
             /** Proposal Kinds */
             proposal_kinds?: string[];
+            /**
+             * Needs Input
+             * @default false
+             */
+            needs_input: boolean;
             /** Source Kind */
             source_kind?: "automation" | null;
             /** Automation Id */
@@ -11182,6 +11251,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CategoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_categories_categories_reorder_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Auth-Mode"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryReorderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryListResponse"];
                 };
             };
             /** @description Validation Error */

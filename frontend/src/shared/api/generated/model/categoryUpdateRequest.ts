@@ -10,6 +10,8 @@ import type { CategoryUpdateRequestCategoryType } from './categoryUpdateRequestC
 import type { CategoryUpdateRequestParentId } from './categoryUpdateRequestParentId'
 import type { CategoryUpdateRequestNotes } from './categoryUpdateRequestNotes'
 import type { CategoryUpdateRequestIconKey } from './categoryUpdateRequestIconKey'
+import type { CategoryUpdateRequestColor } from './categoryUpdateRequestColor'
+import type { CategoryUpdateRequestSortOrder } from './categoryUpdateRequestSortOrder'
 
 /**
  * Request payload for updating a category.
@@ -20,4 +22,6 @@ export interface CategoryUpdateRequest {
   parent_id?: CategoryUpdateRequestParentId
   notes?: CategoryUpdateRequestNotes
   icon_key?: CategoryUpdateRequestIconKey
+  color?: CategoryUpdateRequestColor
+  sort_order?: CategoryUpdateRequestSortOrder
 }

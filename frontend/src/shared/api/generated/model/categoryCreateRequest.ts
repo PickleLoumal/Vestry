@@ -9,6 +9,8 @@ import type { CategoryCreateRequestCategoryType } from './categoryCreateRequestC
 import type { CategoryCreateRequestParentId } from './categoryCreateRequestParentId'
 import type { CategoryCreateRequestNotes } from './categoryCreateRequestNotes'
 import type { CategoryCreateRequestIconKey } from './categoryCreateRequestIconKey'
+import type { CategoryCreateRequestColor } from './categoryCreateRequestColor'
+import type { CategoryCreateRequestSortOrder } from './categoryCreateRequestSortOrder'
 
 /**
  * Request payload for creating a category.
@@ -23,4 +25,6 @@ export interface CategoryCreateRequest {
   parent_id?: CategoryCreateRequestParentId
   notes?: CategoryCreateRequestNotes
   icon_key?: CategoryCreateRequestIconKey
+  color?: CategoryCreateRequestColor
+  sort_order?: CategoryCreateRequestSortOrder
 }

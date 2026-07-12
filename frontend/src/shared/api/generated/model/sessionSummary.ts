@@ -29,6 +29,7 @@ export interface SessionSummary {
   title_updated_at?: SessionSummaryTitleUpdatedAt
   last_activity_at?: SessionSummaryLastActivityAt
   proposal_kinds?: string[]
+  needs_input?: boolean
   source_kind?: SessionSummarySourceKind
   automation_id?: SessionSummaryAutomationId
   automation_name?: SessionSummaryAutomationName

@@ -3515,6 +3515,8 @@ export const listCategoriesCategoriesGetHeader = zod.object({
 })
 
 export const listCategoriesCategoriesGetResponseItemsItemIsBudgetableDefault = true
+export const listCategoriesCategoriesGetResponseItemsItemSortOrderDefault = 0
+export const listCategoriesCategoriesGetResponseItemsItemTransactionCountDefault = 0
 
 export const listCategoriesCategoriesGetResponse = zod
   .object({
@@ -3533,6 +3535,11 @@ export const listCategoriesCategoriesGetResponse = zod
             .default(listCategoriesCategoriesGetResponseItemsItemIsBudgetableDefault),
           notes: zod.union([zod.string(), zod.null()]).optional(),
           icon_key: zod.union([zod.string(), zod.null()]).optional(),
+          color: zod.union([zod.string(), zod.null()]).optional(),
+          sort_order: zod.number().optional(),
+          created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          transaction_count: zod.number().optional(),
+          last_applied_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
         })
         .describe('Category response payload.')
     ),
@@ -3554,6 +3561,10 @@ export const createCategoryCategoriesPostBodyNameMax = 255
 export const createCategoryCategoriesPostBodyCategoryTypeDefault = 'expense'
 export const createCategoryCategoriesPostBodyIconKeyMaxOne = 64
 
+export const createCategoryCategoriesPostBodyColorMaxOne = 7
+
+export const createCategoryCategoriesPostBodySortOrderMinOne = 0
+
 export const createCategoryCategoriesPostBody = zod
   .object({
     name: zod.string().min(1).max(createCategoryCategoriesPostBodyNameMax),
@@ -3565,10 +3576,18 @@ export const createCategoryCategoriesPostBody = zod
     icon_key: zod
       .union([zod.string().max(createCategoryCategoriesPostBodyIconKeyMaxOne), zod.null()])
       .optional(),
+    color: zod
+      .union([zod.string().max(createCategoryCategoriesPostBodyColorMaxOne), zod.null()])
+      .optional(),
+    sort_order: zod
+      .union([zod.number().min(createCategoryCategoriesPostBodySortOrderMinOne), zod.null()])
+      .optional(),
   })
   .describe('Request payload for creating a category.')
 
 export const createCategoryCategoriesPostResponseIsBudgetableDefault = true
+export const createCategoryCategoriesPostResponseSortOrderDefault = 0
+export const createCategoryCategoriesPostResponseTransactionCountDefault = 0
 
 export const createCategoryCategoriesPostResponse = zod
   .object({
@@ -3582,8 +3601,75 @@ export const createCategoryCategoriesPostResponse = zod
     is_budgetable: zod.boolean().default(createCategoryCategoriesPostResponseIsBudgetableDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
     icon_key: zod.union([zod.string(), zod.null()]).optional(),
+    color: zod.union([zod.string(), zod.null()]).optional(),
+    sort_order: zod.number().optional(),
+    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    transaction_count: zod.number().optional(),
+    last_applied_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   })
   .describe('Category response payload.')
+
+/**
+ * Batch reorder / reparent categories (max depth 1, same type only).
+ * @summary Reorder Categories
+ */
+export const reorderCategoriesCategoriesReorderPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Auth-Mode': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const reorderCategoriesCategoriesReorderPatchBodyItemsItemSortOrderMin = 0
+
+export const reorderCategoriesCategoriesReorderPatchBody = zod
+  .object({
+    items: zod
+      .array(
+        zod
+          .object({
+            id: zod.string(),
+            parent_id: zod.union([zod.string(), zod.null()]).optional(),
+            sort_order: zod
+              .number()
+              .min(reorderCategoriesCategoriesReorderPatchBodyItemsItemSortOrderMin),
+          })
+          .describe('One row in a sibling reorder / reparent batch.')
+      )
+      .min(1),
+  })
+  .describe('Batch reorder / reparent categories (max depth 1).')
+
+export const reorderCategoriesCategoriesReorderPatchResponseItemsItemIsBudgetableDefault = true
+export const reorderCategoriesCategoriesReorderPatchResponseItemsItemSortOrderDefault = 0
+export const reorderCategoriesCategoriesReorderPatchResponseItemsItemTransactionCountDefault = 0
+
+export const reorderCategoriesCategoriesReorderPatchResponse = zod
+  .object({
+    items: zod.array(
+      zod
+        .object({
+          id: zod.string(),
+          name: zod.string(),
+          type: zod.string(),
+          parent_id: zod.union([zod.string(), zod.null()]).optional(),
+          full_path: zod.string(),
+          depth: zod.number(),
+          is_leaf: zod.boolean(),
+          is_budgetable: zod
+            .boolean()
+            .default(reorderCategoriesCategoriesReorderPatchResponseItemsItemIsBudgetableDefault),
+          notes: zod.union([zod.string(), zod.null()]).optional(),
+          icon_key: zod.union([zod.string(), zod.null()]).optional(),
+          color: zod.union([zod.string(), zod.null()]).optional(),
+          sort_order: zod.number().optional(),
+          created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          transaction_count: zod.number().optional(),
+          last_applied_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        })
+        .describe('Category response payload.')
+    ),
+    total: zod.number(),
+  })
+  .describe('List response for categories.')
 
 /**
  * Get one category by ID.
@@ -3599,6 +3685,8 @@ export const getCategoryCategoriesCategoryIdGetHeader = zod.object({
 })
 
 export const getCategoryCategoriesCategoryIdGetResponseIsBudgetableDefault = true
+export const getCategoryCategoriesCategoryIdGetResponseSortOrderDefault = 0
+export const getCategoryCategoriesCategoryIdGetResponseTransactionCountDefault = 0
 
 export const getCategoryCategoriesCategoryIdGetResponse = zod
   .object({
@@ -3614,6 +3702,11 @@ export const getCategoryCategoriesCategoryIdGetResponse = zod
       .default(getCategoryCategoriesCategoryIdGetResponseIsBudgetableDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
     icon_key: zod.union([zod.string(), zod.null()]).optional(),
+    color: zod.union([zod.string(), zod.null()]).optional(),
+    sort_order: zod.number().optional(),
+    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    transaction_count: zod.number().optional(),
+    last_applied_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   })
   .describe('Category response payload.')
 
@@ -3634,6 +3727,10 @@ export const updateCategoryCategoriesCategoryIdPatchBodyNameMaxOne = 255
 
 export const updateCategoryCategoriesCategoryIdPatchBodyIconKeyMaxOne = 64
 
+export const updateCategoryCategoriesCategoryIdPatchBodyColorMaxOne = 7
+
+export const updateCategoryCategoriesCategoryIdPatchBodySortOrderMinOne = 0
+
 export const updateCategoryCategoriesCategoryIdPatchBody = zod
   .object({
     name: zod
@@ -3651,10 +3748,21 @@ export const updateCategoryCategoriesCategoryIdPatchBody = zod
         zod.null(),
       ])
       .optional(),
+    color: zod
+      .union([zod.string().max(updateCategoryCategoriesCategoryIdPatchBodyColorMaxOne), zod.null()])
+      .optional(),
+    sort_order: zod
+      .union([
+        zod.number().min(updateCategoryCategoriesCategoryIdPatchBodySortOrderMinOne),
+        zod.null(),
+      ])
+      .optional(),
   })
   .describe('Request payload for updating a category.')
 
 export const updateCategoryCategoriesCategoryIdPatchResponseIsBudgetableDefault = true
+export const updateCategoryCategoriesCategoryIdPatchResponseSortOrderDefault = 0
+export const updateCategoryCategoriesCategoryIdPatchResponseTransactionCountDefault = 0
 
 export const updateCategoryCategoriesCategoryIdPatchResponse = zod
   .object({
@@ -3670,6 +3778,11 @@ export const updateCategoryCategoriesCategoryIdPatchResponse = zod
       .default(updateCategoryCategoriesCategoryIdPatchResponseIsBudgetableDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
     icon_key: zod.union([zod.string(), zod.null()]).optional(),
+    color: zod.union([zod.string(), zod.null()]).optional(),
+    sort_order: zod.number().optional(),
+    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    transaction_count: zod.number().optional(),
+    last_applied_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   })
   .describe('Category response payload.')
 
@@ -8078,6 +8191,7 @@ export const getSessionsAgentsSessionsGetHeader = zod.object({
 
 export const getSessionsAgentsSessionsGetResponseTitleStatusDefault = 'ready'
 export const getSessionsAgentsSessionsGetResponseTitleSourceDefault = 'fallback'
+export const getSessionsAgentsSessionsGetResponseNeedsInputDefault = false
 export const getSessionsAgentsSessionsGetResponseAutomationDeletedDefault = false
 
 export const getSessionsAgentsSessionsGetResponseItem = zod
@@ -8094,6 +8208,7 @@ export const getSessionsAgentsSessionsGetResponseItem = zod
     title_updated_at: zod.union([zod.string(), zod.null()]).optional(),
     last_activity_at: zod.union([zod.string(), zod.null()]).optional(),
     proposal_kinds: zod.array(zod.string()).optional(),
+    needs_input: zod.boolean().optional(),
     source_kind: zod.union([zod.literal('automation'), zod.null()]).optional(),
     automation_id: zod.union([zod.string(), zod.null()]).optional(),
     automation_name: zod.union([zod.string(), zod.null()]).optional(),
