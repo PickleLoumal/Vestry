@@ -11,7 +11,6 @@ import {
   ChatSessionSidebar,
 } from '@/pages/ChatPage/ChatSessionSidebar'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
-import { SESSION_STORAGE_KEY, setStorageItem } from '@/pages/ChatPage/chatStreamUtils'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
@@ -1004,13 +1003,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const sidebarElRef = useRef<HTMLElement | null>(null)
   const sidebarResizeRafRef = useRef(0)
   const sidebarPeekApiRef = useRef<DesktopSidebarPeekApi | null>(null)
-  const [fallbackChatSessionId] = useState(() => {
-    try {
-      return localStorage.getItem(SESSION_STORAGE_KEY) ?? ''
-    } catch {
-      return ''
-    }
-  })
   const location = useLocation()
   const navigate = useNavigate()
   const currentDateKey = useLocalDateKey()
@@ -1061,25 +1053,24 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     async (sessionId: string) => {
       setMobileMenuOpen(false)
       sidebarPeekApiRef.current?.close()
-      if (chatSessionApi) {
+      if (location.pathname === '/chat' && chatSessionApi) {
         await chatSessionApi.onSessionSelect(sessionId)
         return
       }
-      setStorageItem(SESSION_STORAGE_KEY, sessionId)
-      navigate('/chat')
+      navigate(`/chat?session=${encodeURIComponent(sessionId)}`)
     },
-    [chatSessionApi, navigate]
+    [chatSessionApi, location.pathname, navigate]
   )
 
   const handleSidebarNewSession = useCallback(() => {
     setMobileMenuOpen(false)
     sidebarPeekApiRef.current?.close()
-    if (chatSessionApi) {
+    if (location.pathname === '/chat' && chatSessionApi) {
       chatSessionApi.onNewSession()
       return
     }
     navigate('/chat?new=1')
-  }, [chatSessionApi, navigate])
+  }, [chatSessionApi, location.pathname, navigate])
 
   const handleSidebarSessionDeleted = useCallback(
     (sessionId: string) => {
@@ -1102,6 +1093,9 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     }),
     [marketData, marketLoading]
   )
+
+  const activeSidebarSessionId =
+    location.pathname === '/chat' ? (chatSessionApi?.sessionId ?? '') : ''
 
   const toggleSidebarCollapsed = useCallback(() => {
     sidebarPeekApiRef.current?.close()
@@ -1407,7 +1401,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                   onNavigate={handlePrimaryNavigate}
                   sections={sidebarSections}
                   collapsed={sidebarCollapsed && !isDesktopShell}
-                  currentSessionId={chatSessionApi?.sessionId ?? fallbackChatSessionId}
+                  currentSessionId={activeSidebarSessionId}
                 />
                 {!(sidebarCollapsed && !isDesktopShell) ? (
                   <div className="flex min-h-0 flex-1 flex-col px-2 pt-3">
@@ -1421,7 +1415,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                       groupMode={chatGroupMode}
                       dateFilter={chatDateFilter}
                       tagFilter={chatTagFilter}
-                      currentSessionId={chatSessionApi?.sessionId ?? fallbackChatSessionId}
+                      currentSessionId={activeSidebarSessionId}
                       refreshTrigger={chatSessionApi?.sessionRefreshTrigger ?? 0}
                       onSessionSelect={handleSidebarSessionSelect}
                       onNewSession={handleSidebarNewSession}
