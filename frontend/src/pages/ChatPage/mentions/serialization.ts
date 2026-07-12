@@ -1,4 +1,4 @@
-import { $getRoot, $isElementNode, $isTextNode, type LexicalNode } from 'lexical'
+import { $getRoot, $isElementNode, $isLineBreakNode, $isTextNode, type LexicalNode } from 'lexical'
 import { $isAccountMentionNode } from './AccountMentionNode'
 import type { ChatMention } from './types'
 
@@ -10,6 +10,10 @@ export interface SerializedChatComposer {
 function walkNode(node: LexicalNode, out: SerializedChatComposer) {
   if ($isTextNode(node)) {
     out.query += node.getTextContent()
+    return
+  }
+  if ($isLineBreakNode(node)) {
+    out.query += '\n'
     return
   }
   if ($isAccountMentionNode(node)) {

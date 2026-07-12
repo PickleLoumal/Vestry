@@ -38,4 +38,18 @@ describe('TranscriptRow sidebar resize measurements', () => {
     setAppSidebarResizing(false)
     expect(scrollHeight).toHaveBeenCalledTimes(2)
   })
+
+  it('renders preserved user-message line breaks with pre-wrapped whitespace', () => {
+    const { container } = render(
+      <TranscriptRow
+        msg={{ id: 1, role: 'user', content: 'First section\n\nSecond section' } as ChatMessage}
+      />
+    )
+
+    const messageBody = container.querySelector('.whitespace-pre-wrap')
+    expect(messageBody).not.toBeNull()
+    expect(messageBody).toHaveTextContent('First section\n\nSecond section', {
+      normalizeWhitespace: false,
+    })
+  })
 })
