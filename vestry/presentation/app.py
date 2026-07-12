@@ -481,6 +481,12 @@ def _requires_user_write_header(request: Request) -> bool:
 
 
 def _refresh_user_session_cookie(request: Request, response: Response) -> None:
+    session_cookie_prefix = f"{USER_SESSION_COOKIE_NAME}=".lower()
+    if any(
+        value.lstrip().lower().startswith(session_cookie_prefix)
+        for value in response.headers.getlist("set-cookie")
+    ):
+        return
     user_id = _verify_user_session_cookie(request.cookies.get(USER_SESSION_COOKIE_NAME))
     if user_id is None:
         return
