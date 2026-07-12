@@ -8113,6 +8113,7 @@ export const getSessionsAgentsSessionsGetHeader = zod.object({
 export const getSessionsAgentsSessionsGetResponseTitleStatusDefault = 'ready'
 export const getSessionsAgentsSessionsGetResponseTitleSourceDefault = 'fallback'
 export const getSessionsAgentsSessionsGetResponseNeedsInputDefault = false
+export const getSessionsAgentsSessionsGetResponseIsProcessingDefault = false
 export const getSessionsAgentsSessionsGetResponseAutomationDeletedDefault = false
 
 export const getSessionsAgentsSessionsGetResponseItem = zod
@@ -8135,6 +8136,7 @@ export const getSessionsAgentsSessionsGetResponseItem = zod
     automation_name: zod.union([zod.string(), zod.null()]).optional(),
     automation_run_id: zod.union([zod.string(), zod.null()]).optional(),
     automation_attempt_id: zod.union([zod.string(), zod.null()]).optional(),
+    is_processing: zod.boolean().optional(),
     automation_deleted: zod.boolean().optional(),
   })
   .describe('One row for the chat history session list.')

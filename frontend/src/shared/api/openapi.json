@@ -24713,6 +24713,11 @@
             ],
             "title": "Automation Attempt Id"
           },
+          "is_processing": {
+            "type": "boolean",
+            "title": "Is Processing",
+            "default": false
+          },
           "automation_deleted": {
             "type": "boolean",
             "title": "Automation Deleted",

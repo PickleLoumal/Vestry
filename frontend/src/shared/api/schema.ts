@@ -7212,6 +7212,11 @@ export interface components {
             /** Automation Attempt Id */
             automation_attempt_id?: string | null;
             /**
+             * Is Processing
+             * @default false
+             */
+            is_processing: boolean;
+            /**
              * Automation Deleted
              * @default false
              */

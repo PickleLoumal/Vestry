@@ -35,5 +35,6 @@ export interface SessionSummary {
   automation_name?: SessionSummaryAutomationName
   automation_run_id?: SessionSummaryAutomationRunId
   automation_attempt_id?: SessionSummaryAutomationAttemptId
+  is_processing?: boolean
   automation_deleted?: boolean
 }
