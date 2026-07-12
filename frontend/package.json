@@ -41,6 +41,7 @@
     "@gsap/react": "^2.1.2",
     "@hugeicons/core-free-icons": "^4.1.1",
     "@hugeicons/react": "^1.1.6",
+    "@lexical/markdown": "^0.44.0",
     "@lexical/react": "^0.44.0",
     "@lexical/utils": "^0.44.0",
     "@number-flow/react": "^0.5.14",

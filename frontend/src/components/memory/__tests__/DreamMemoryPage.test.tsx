@@ -75,6 +75,8 @@ describe('DreamMemoryPage', () => {
         'Prefers conservative cash buffers.'
       )
     )
+    expect(screen.getByRole('heading', { name: 'Cashflow Profile' })).toBeInTheDocument()
+    expect(screen.getByTestId('dream-profile-body')).not.toHaveTextContent('## Cashflow Profile')
     expect(screen.queryByText('Dream now runs through Automations')).not.toBeInTheDocument()
     expect(screen.getByTestId('dream-automation-link')).toHaveAttribute('href', '/automations')
     expect(screen.queryByText('Memory manager')).not.toBeInTheDocument()
@@ -119,7 +121,7 @@ describe('DreamMemoryPage', () => {
     expect(screen.queryByText('Saved')).not.toBeInTheDocument()
   })
 
-  it('saves the complete Markdown document without a fixed section schema', async () => {
+  it('preserves the complete Markdown document when profile metadata changes', async () => {
     let patchBody: unknown = null
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
@@ -145,16 +147,13 @@ describe('DreamMemoryPage', () => {
 
     const title = await screen.findByTestId('dream-profile-title')
     fireEvent.change(title, { target: { value: 'Alice Dream profile' } })
-    const body = screen.getByTestId('dream-profile-body')
-    body.textContent = '# My own template\nA flexible profile.'
-    fireEvent.input(body)
 
     await waitFor(
       () => {
         expect(patchBody).toMatchObject({
           base_revision_id: DREAM_PROFILE.current_revision_id,
           title: 'Alice Dream profile',
-          content_markdown: '# My own template\nA flexible profile.',
+          content_markdown: DREAM_PROFILE.content_markdown.trim(),
         })
       },
       { timeout: 3500 }
@@ -189,16 +188,14 @@ describe('DreamMemoryPage', () => {
 
     renderPage()
 
-    const body = await screen.findByTestId('dream-profile-body')
-    body.textContent = 'Birthday: June 1\n\n## Whatever the Instruction defines\nInitial profile.'
-    fireEvent.input(body)
+    const title = await screen.findByTestId('dream-profile-title')
+    fireEvent.change(title, { target: { value: 'My first Dream profile' } })
 
     await waitFor(
       () => {
         expect(postBody).toMatchObject({
           base_revision_id: null,
-          content_markdown:
-            'Birthday: June 1\n\n## Whatever the Instruction defines\nInitial profile.',
+          content_markdown: '',
         })
       },
       { timeout: 3500 }
@@ -207,12 +204,16 @@ describe('DreamMemoryPage', () => {
 
   it('accepts a document without any predefined headings', async () => {
     let patchCalled = false
+    const headinglessProfile = {
+      ...DREAM_PROFILE,
+      content_markdown: 'Birthday: June 1',
+    }
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
       {
         match: (url, init) =>
           url.includes('/memory/dream/profile') && (init?.method ?? 'GET') === 'GET',
-        handler: () => jsonResponse(200, DREAM_PROFILE),
+        handler: () => jsonResponse(200, headinglessProfile),
       },
       {
         match: (url, init) => url.includes('/memory/dream/profile') && init?.method === 'PATCH',
@@ -225,9 +226,11 @@ describe('DreamMemoryPage', () => {
 
     renderPage()
 
-    const body = await screen.findByTestId('dream-profile-body')
-    body.textContent = 'Birthday: June 1'
-    fireEvent.input(body)
+    await screen.findByDisplayValue('Alice financial profile')
+    expect(screen.getByTestId('dream-profile-body')).toHaveTextContent('Birthday: June 1')
+    fireEvent.change(screen.getByTestId('dream-profile-title'), {
+      target: { value: 'Headingless profile' },
+    })
 
     await waitFor(() => expect(patchCalled).toBe(true), { timeout: 3500 })
   })

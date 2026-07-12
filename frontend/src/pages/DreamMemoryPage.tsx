@@ -1,4 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { DreamMarkdownEditor } from '@/components/memory/DreamMarkdownEditor'
 import { Button } from '@/components/ui/Button'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
@@ -25,47 +26,6 @@ function relativeTime(value?: string | null): string {
   const parsed = parseDate(value)
   if (!parsed) return 'Never'
   return formatDistanceToNow(parsed, { addSuffix: true })
-}
-
-function PlainTextPlaceholder() {
-  return (
-    <div className="pointer-events-none absolute left-0 top-0 text-[15px] leading-7 text-zinc-300">
-      Start writing the Dream-maintained profile...
-    </div>
-  )
-}
-
-function PlainTextProfileBodyEditor({
-  text,
-  onTextChange,
-}: {
-  text: string
-  onTextChange: (text: string) => void
-}) {
-  const editorRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (editorRef.current && editorRef.current.textContent !== text) {
-      editorRef.current.textContent = text
-    }
-  }, [text])
-
-  return (
-    <div className="relative min-h-[520px]" data-testid="dream-profile-body-editor">
-      {!text.trim() ? <PlainTextPlaceholder /> : null}
-      <div
-        ref={editorRef}
-        className="min-h-[520px] max-w-none whitespace-pre-wrap text-[15px] leading-7 text-zinc-800 outline-none focus:outline-none focus-visible:outline-none"
-        data-testid="dream-profile-body"
-        contentEditable
-        suppressContentEditableWarning
-        spellCheck
-        onInput={(event) => {
-          onTextChange(event.currentTarget.textContent ?? '')
-        }}
-      />
-    </div>
-  )
 }
 
 interface ProfileBaseline {
@@ -213,12 +173,12 @@ function ProfileEditor({
             </div>
           ) : null}
         </div>
-        <div className="w-24 shrink-0 text-right text-xs text-zinc-400">
+        <div className="shrink-0 text-right text-xs text-zinc-400">
           {saveState === 'saving' ? 'Saving...' : saveState === 'error' ? 'Not saved' : null}
         </div>
       </div>
 
-      <PlainTextProfileBodyEditor text={body} onTextChange={setBody} />
+      <DreamMarkdownEditor markdown={body} onMarkdownChange={setBody} />
     </section>
   )
 }
