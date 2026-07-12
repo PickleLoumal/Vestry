@@ -88,4 +88,33 @@ describe('buildExpenseKpiBlock', () => {
       })
     ).toBeInTheDocument()
   })
+
+  it('colors spending beyond the monthly pace marker red when the plan is in deficit', () => {
+    const deficitPlan: BudgetPlanResponse = {
+      ...BUDGET_PLAN,
+      total_amount: 33_750,
+      allocated_amount: 33_750,
+      spent: 25_769.53,
+      remaining: 7_980.47,
+      utilization_pct: 76.35,
+      pace: {
+        ...BUDGET_PLAN.pace,
+        status: 'deficit',
+        expected_pct: 70.48,
+        actual_pct: 76.35,
+        delta_pct: 5.87,
+        reserve_amount: 0,
+        deficit_amount: 1_981.71,
+        historical_risk_pct: 61.81,
+        historical_risk_band: 'high',
+      },
+    }
+    const block = buildExpenseKpiBlock(null, deficitPlan)
+
+    const { container } = render(
+      <ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />
+    )
+
+    expect(container.querySelectorAll('rect[fill="#dc2626"]')).toHaveLength(3)
+  })
 })
