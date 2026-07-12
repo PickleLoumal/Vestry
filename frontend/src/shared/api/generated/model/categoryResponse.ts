@@ -8,6 +8,9 @@
 import type { CategoryResponseParentId } from './categoryResponseParentId'
 import type { CategoryResponseNotes } from './categoryResponseNotes'
 import type { CategoryResponseIconKey } from './categoryResponseIconKey'
+import type { CategoryResponseColor } from './categoryResponseColor'
+import type { CategoryResponseCreatedAt } from './categoryResponseCreatedAt'
+import type { CategoryResponseLastAppliedAt } from './categoryResponseLastAppliedAt'
 
 /**
  * Category response payload.
@@ -23,4 +26,9 @@ export interface CategoryResponse {
   is_budgetable?: boolean
   notes?: CategoryResponseNotes
   icon_key?: CategoryResponseIconKey
+  color?: CategoryResponseColor
+  sort_order?: number
+  created_at?: CategoryResponseCreatedAt
+  transaction_count?: number
+  last_applied_at?: CategoryResponseLastAppliedAt
 }

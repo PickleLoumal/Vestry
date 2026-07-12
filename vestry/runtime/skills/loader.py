@@ -8,7 +8,7 @@ longer supported; if one is present we log a warning so authors notice.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any
 
@@ -326,14 +326,27 @@ def load_skill_preview_markdown(skill_dir: Path) -> str | None:
     return preview
 
 
-def load_skill_source_file_markdown(skill_dir: Path, file_name: str) -> str | None:
-    """Return markdown for a same-directory source file shown in the preview UI."""
-    if not file_name or "/" in file_name or "\\" in file_name:
+def _normalize_source_file_name(file_name: str) -> str | None:
+    if not file_name or "\\" in file_name:
         return None
-    md = skill_dir / file_name
+    path = PurePosixPath(file_name)
+    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
+        return None
+    return path.as_posix()
+
+
+def load_skill_source_file_markdown(skill_dir: Path, file_name: str) -> str | None:
+    """Return markdown for a source file inside the skill directory tree."""
+    normalized = _normalize_source_file_name(file_name)
+    if normalized is None:
+        return None
+    md = (skill_dir / normalized).resolve()
+    root = skill_dir.resolve()
+    if not md.is_relative_to(root):
+        return None
     if not md.is_file() or md.suffix.lower() != ".md":
         return None
-    if md.name == "SKILL.md":
+    if normalized == "SKILL.md":
         return load_skill_preview_markdown(skill_dir)
     try:
         raw = md.read_bytes()

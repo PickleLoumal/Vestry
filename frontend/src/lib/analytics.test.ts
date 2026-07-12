@@ -8,9 +8,6 @@ describe('analytics redaction', () => {
       'https://vestry.app/accounts/[id]'
     )
     expect(redactAnalyticsUrl('/subscriptions/sub_123#history')).toBe('/subscriptions/[id]')
-    expect(redactAnalyticsUrl('/memory/dream/runs/run_abc?debug=true')).toBe(
-      '/memory/dream/runs/[runId]'
-    )
   })
 
   it('removes query strings and hashes from static routes', () => {

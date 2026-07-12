@@ -40,8 +40,12 @@ export const transactionKeys = {
     categoryId?: string
     includeDescendants?: boolean
   }) => [...transactionKeys.all, 'list', params] as const,
-  summary: (params: { startDate?: string; endDate?: string; tag?: string }) =>
-    [...transactionKeys.all, 'summary', params] as const,
+  summary: (params: {
+    startDate?: string
+    endDate?: string
+    tag?: string
+    categoryId?: string
+  }) => [...transactionKeys.all, 'summary', params] as const,
   categoryBreakdown: (params: { startDate?: string; endDate?: string; tag?: string }) =>
     [...transactionKeys.all, 'categoryBreakdown', params] as const,
   accounts: (type: TransactionType) => ['accounts', 'forType', type] as const,
@@ -184,19 +188,21 @@ export function useTransactionSummary(
     startDate?: string
     endDate?: string
     tag?: string
+    categoryId?: string
     enabled?: boolean
   } = {}
 ) {
-  const { startDate, endDate, tag, enabled = true } = params
+  const { startDate, endDate, tag, categoryId, enabled = true } = params
 
   return useQuery({
-    queryKey: transactionKeys.summary({ startDate, endDate, tag }),
+    queryKey: transactionKeys.summary({ startDate, endDate, tag, categoryId }),
     enabled,
     queryFn: async () => {
       const searchParams = new URLSearchParams()
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)
       if (tag && tag !== 'all') searchParams.set('tag', tag)
+      if (categoryId) searchParams.set('category_id', categoryId)
 
       const query = searchParams.toString()
       return customFetch<TransactionSummaryResponse>(

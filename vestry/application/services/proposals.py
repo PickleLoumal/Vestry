@@ -98,6 +98,15 @@ class ProposalService:
         self._editable_fields = merged_editable_fields
         self._ttl = ttl
 
+    async def get_pending_session_ids(
+        self,
+        session_ids: list[str],
+        *,
+        actor: str,
+    ) -> set[str]:
+        """Return sessions with a currently actionable proposal group."""
+        return await self._store.get_pending_session_ids(session_ids, actor=actor)
+
     def _expiry_boundary(self, *, now: datetime | None) -> datetime:
         return now or datetime.now(timezone.utc)
 

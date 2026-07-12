@@ -19,6 +19,23 @@ services:
       timeout: 5s
       retries: 3
 
+  redis:
+    image: redis:7-alpine
+    container_name: vestry-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - vestry_internal_net
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   vestry_brain:
     build:
       context: .
@@ -30,6 +47,8 @@ services:
         condition: service_healthy
       pgvector_db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       jaeger:
         condition: service_started
     env_file:
@@ -40,6 +59,8 @@ services:
       RAG_DB_MODE: local
       RAG_DB_LOCAL_DSN: postgresql://vestry:vestry_password@pgvector_db:5432/vestry_rag
       RAG_DB_LOCAL_SCHEMA_BOOTSTRAP: "true"
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
       # OpenTelemetry Configuration (for Docker network)
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
@@ -52,6 +73,64 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     command: uvicorn vestry.presentation.app:app --host 0.0.0.0 --port 8000
+
+  csv_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.brain
+    container_name: vestry-csv-worker
+    restart: unless-stopped
+    depends_on:
+      ledger_db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - ./config/.env.local
+    environment:
+      LEDGER_DB_MODE: local
+      LEDGER_DB_LOCAL_DSN: postgresql://vestry:vestry_password@ledger_db:5432/vestry_ledger
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - ./vestry:/app/vestry
+    networks:
+      - vestry_internal_net
+    command:
+      - celery
+      - --app=vestry.imports.celery_app:celery_app
+      - worker
+      - --loglevel=INFO
+      - --queues=csv_import
+      - --concurrency=${CSV_IMPORT_WORKER_CONCURRENCY:-2}
+
+  celery_beat:
+    build:
+      context: .
+      dockerfile: Dockerfile.brain
+    container_name: vestry-celery-beat
+    restart: unless-stopped
+    depends_on:
+      ledger_db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - ./config/.env.local
+    environment:
+      LEDGER_DB_MODE: local
+      LEDGER_DB_LOCAL_DSN: postgresql://vestry:vestry_password@ledger_db:5432/vestry_ledger
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - ./vestry:/app/vestry
+    networks:
+      - vestry_internal_net
+    command:
+      - celery
+      - --app=vestry.imports.celery_app:celery_app
+      - beat
+      - --loglevel=INFO
 
   pgvector_db:
     image: pgvector/pgvector:pg16
@@ -96,3 +175,4 @@ networks:
 volumes:
   ledger_pg_data:
   pgvector_data:
+  redis_data:

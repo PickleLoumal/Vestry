@@ -21,6 +21,10 @@ _CJK_RANGE = (
 )
 
 
+class ContextCompactionLimitError(RuntimeError):
+    """History could not be compacted safely before the provider hard limit."""
+
+
 @dataclass(frozen=True, slots=True)
 class ContextCompactionPolicy:
     enabled: bool
@@ -137,6 +141,10 @@ class ContextCompactor:
                 run_id=run_id,
                 error=str(exc),
             )
+            if estimated_tokens >= int(self._policy.max_prompt_tokens):
+                raise ContextCompactionLimitError(
+                    "Context compaction failed after the hard prompt limit was reached"
+                ) from exc
             return ContextCompactionResult(messages=list(messages))
 
         replacement_history = build_compacted_history(
@@ -179,6 +187,7 @@ def policy_from_settings(settings: Any) -> ContextCompactionPolicy:
 
 __all__ = [
     "ContextCompactionPolicy",
+    "ContextCompactionLimitError",
     "ContextCompactionResult",
     "ContextCompactor",
     "approx_token_count",

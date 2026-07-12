@@ -58,6 +58,16 @@ function chatLocationWantsFreshSession(search: string) {
   return q.get('new') === '1' || q.get('new') === 'true'
 }
 
+function chatLocationPrefill(search: string) {
+  const value = new URLSearchParams(search).get('prefill')?.trim()
+  return value ? value.slice(0, 50_000) : ''
+}
+
+export function chatLocationSessionId(search: string) {
+  const value = new URLSearchParams(search).get('session')?.trim()
+  return value ? value.slice(0, 256) : null
+}
+
 function draftStorageKey(sessionId: string, userId: string | null | undefined) {
   return scopedChatStorageKey(`${CHAT_DRAFT_PREFIX}${sessionId}`, userId)
 }
@@ -67,7 +77,17 @@ type EditingMessageDraft = {
   originalContent: string
 }
 
-export function useChatPageController() {
+export interface UseChatPageControllerOptions {
+  /** A server-owned session that guided flows may not replace or expose in history. */
+  fixedSessionId?: string | null
+  /** Called after a runtime turn completes so guided flows can refresh their side data. */
+  onSessionSettled?: () => void
+}
+
+export function useChatPageController({
+  fixedSessionId = null,
+  onSessionSettled,
+}: UseChatPageControllerOptions = {}) {
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
@@ -93,14 +113,18 @@ export function useChatPageController() {
   })
   const [webSearchEnabled, setWebSearchEnabled] = useState(false)
 
-  const initialSessionId = useMemo(
-    () => getStorageItem(activeSessionStorageKey),
-    [activeSessionStorageKey]
-  )
+  const initialSessionId = useMemo(() => {
+    return (
+      fixedSessionId ??
+      chatLocationSessionId(location.search) ??
+      getStorageItem(activeSessionStorageKey)
+    )
+  }, [activeSessionStorageKey, fixedSessionId, location.search])
   const [sessionId, setSessionId] = useState<string>(() => initialSessionId ?? crypto.randomUUID())
   const activeSessionIdRef = useRef(sessionId)
   const historyLoadVersionRef = useRef(0)
   const didBindInitialRef = useRef(false)
+  const handledSessionLinkRef = useRef<string | null>(null)
   const userIdRef = useRef(userId)
 
   // ── Resident transcript store subscription (single source of truth) ──────
@@ -120,9 +144,9 @@ export function useChatPageController() {
     (id: string) => {
       activeSessionIdRef.current = id
       setSessionId(id)
-      setStorageItem(activeSessionStorageKey, id)
+      if (!fixedSessionId) setStorageItem(activeSessionStorageKey, id)
     },
-    [activeSessionStorageKey]
+    [activeSessionStorageKey, fixedSessionId]
   )
 
   const invalidateHistoryLoads = useCallback(() => {
@@ -211,7 +235,7 @@ export function useChatPageController() {
       return
     }
     userIdRef.current = userId
-    const stored = getStorageItem(activeSessionStorageKey)
+    const stored = fixedSessionId ?? getStorageItem(activeSessionStorageKey)
     const nextSessionId = stored ?? crypto.randomUUID()
     invalidateHistoryLoads()
     setInput('')
@@ -219,7 +243,14 @@ export function useChatPageController() {
     setEditingMessageDraft(null)
     setActiveSession(nextSessionId)
     bindSession(nextSessionId, { fresh: !stored })
-  }, [activeSessionStorageKey, bindSession, invalidateHistoryLoads, setActiveSession, userId])
+  }, [
+    activeSessionStorageKey,
+    bindSession,
+    fixedSessionId,
+    invalidateHistoryLoads,
+    setActiveSession,
+    userId,
+  ])
 
   // Initial bind (once). Restore an existing session (cold replay) or start a
   // fresh one (?new=1 or no stored session).
@@ -230,29 +261,36 @@ export function useChatPageController() {
     didBindInitialRef.current = true
     // A ?new=1 deep-link is owned by the dedicated effect below (it also fires
     // when the query changes while the page stays mounted), so skip it here.
-    if (chatLocationWantsFreshSession(location.search)) {
+    if (chatLocationWantsFreshSession(location.search) || chatLocationSessionId(location.search)) {
       return
     }
     bindSession(sessionId, { fresh: !initialSessionId })
   }, [location.search, initialSessionId, sessionId, bindSession])
 
-  // "New session" deep-link (?new=1). The sidebar button navigates here while
-  // ChatPage is ALREADY mounted, so this must react to live `location.search`
-  // changes — a once-only initial-bind guard would swallow it (the reported
-  // "New session 无效" bug). Allocate a fresh id, reset the composer, and strip
-  // the query so a refresh doesn't re-trigger a brand-new session.
+  // Automation results and other product surfaces deep-link into the standard
+  // Chat runtime with `?session=<id>`. This works both on a cold mount and when
+  // Chat is already mounted, then strips the query so refreshes remain clean.
   useEffect(() => {
-    if (!chatLocationWantsFreshSession(location.search)) {
+    if (fixedSessionId) return
+    const requestedSessionId = chatLocationSessionId(location.search)
+    if (!requestedSessionId) {
+      handledSessionLinkRef.current = null
+      return
+    }
+    if (
+      chatLocationWantsFreshSession(location.search) ||
+      handledSessionLinkRef.current === requestedSessionId
+    ) {
       return
     }
     didBindInitialRef.current = true
-    const newId = crypto.randomUUID()
+    handledSessionLinkRef.current = requestedSessionId
     invalidateHistoryLoads()
-    setActiveSession(newId)
-    bindSession(newId, { fresh: true })
     setInput('')
     setComposerMentions([])
     setEditingMessageDraft(null)
+    setActiveSession(requestedSessionId)
+    bindSession(requestedSessionId)
     navigate('/chat', { replace: true })
   }, [
     location.search,
@@ -261,6 +299,38 @@ export function useChatPageController() {
     navigate,
     setActiveSession,
     setComposerMentions,
+    fixedSessionId,
+  ])
+
+  // "New session" deep-link (?new=1). The sidebar button navigates here while
+  // ChatPage is ALREADY mounted, so this must react to live `location.search`
+  // changes — a once-only initial-bind guard would swallow it (the reported
+  // "New session 无效" bug). Allocate a fresh id, reset the composer, and strip
+  // the query so a refresh doesn't re-trigger a brand-new session.
+  useEffect(() => {
+    if (fixedSessionId) return
+    if (!chatLocationWantsFreshSession(location.search)) {
+      return
+    }
+    const prefill = chatLocationPrefill(location.search)
+    didBindInitialRef.current = true
+    const newId = crypto.randomUUID()
+    invalidateHistoryLoads()
+    setActiveSession(newId)
+    bindSession(newId, { fresh: true })
+    setInput(prefill)
+    setComposerMentions([])
+    setEditingMessageDraft(null)
+    if (prefill) setComposerFocusKey((previous) => previous + 1)
+    navigate('/chat', { replace: true })
+  }, [
+    location.search,
+    bindSession,
+    invalidateHistoryLoads,
+    navigate,
+    setActiveSession,
+    setComposerMentions,
+    fixedSessionId,
   ])
 
   // Legacy fallback: a pre-event-sourcing session has no `chat_run_events`, so
@@ -310,8 +380,9 @@ export function useChatPageController() {
       setSessionRefreshTrigger((p) => p + 1)
     } else if (prev && !isProcessing) {
       setSessionRefreshTrigger((p) => p + 1)
+      onSessionSettled?.()
     }
-  }, [isProcessing, invalidateHistoryLoads, requestScrollToActiveMessage])
+  }, [isProcessing, invalidateHistoryLoads, onSessionSettled, requestScrollToActiveMessage])
 
   const handleEditMessage = useCallback(
     (messageId: number) => {
@@ -361,7 +432,7 @@ export function useChatPageController() {
   }, [interruptActiveRun])
 
   const handleFactSelect = useCallback(
-    (messageId: number, factId: string) => {
+    (messageId: number, factId: string | null) => {
       dispatchChatHistory(chatPageActions.selectFact(messageId, factId))
     },
     [dispatchChatHistory]
@@ -492,6 +563,7 @@ export function useChatPageController() {
             }
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
+          setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
           toast.success('Approved', { description: 'The proposal has been posted to the ledger.' })
           return
@@ -563,6 +635,7 @@ export function useChatPageController() {
             }
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
+          setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
           toast.success('Approved', { description: 'The budget plan has been posted.' })
           return
@@ -623,6 +696,7 @@ export function useChatPageController() {
             }
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
+          setSessionRefreshTrigger((prev) => prev + 1)
           toast.info('Rejected', { description: 'Nothing was posted to the ledger.' })
           return
         } catch (error) {
@@ -679,6 +753,7 @@ export function useChatPageController() {
             }
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
+          setSessionRefreshTrigger((prev) => prev + 1)
           toast.info('Rejected', { description: 'That scenario was not posted to the ledger.' })
           return
         } catch (error) {
@@ -807,6 +882,7 @@ export function useChatPageController() {
     sessionRefreshTrigger,
     chatHistory,
     isProcessing,
+    isSessionHistoryLoading,
     isEmptySession,
     abortActiveStream: handleStopGeneration,
     handleSend,

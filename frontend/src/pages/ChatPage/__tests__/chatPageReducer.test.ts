@@ -15,7 +15,7 @@ type ReducerModule = {
     appendUserMessage: (message: ChatMessage) => unknown
     appendLoadingMessage: (message: ChatMessage) => unknown
     removeLoadingMessage: (messageId: number) => unknown
-    selectFact: (messageId: number, factId: string) => unknown
+    selectFact: (messageId: number, factId: string | null) => unknown
     appendThinkingChunks: (messageId: number, chunks: ThinkingTimelineEvent[]) => unknown
     appendReasoningText: (messageId: number, text: string) => unknown
     upsertFact: (messageId: number, fact: FactRow) => unknown
@@ -412,6 +412,9 @@ describe('chatPageReducer', () => {
     )
 
     expect(state[0]).toMatchObject({ selectedFactId: fact.id })
+
+    const cleared = chatPageReducer(state, chatPageActions.selectFact(2, null))
+    expect(cleared[0]).toMatchObject({ selectedFactId: null })
     expect(chatPageActions).not.toHaveProperty('upsertApproval')
     expect(chatPageActions).not.toHaveProperty('applyApprovalDecision')
   })

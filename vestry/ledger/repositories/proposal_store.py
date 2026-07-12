@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import cast
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
@@ -298,3 +298,29 @@ class PostgresProposalStore:
             if row is None:
                 return None
             return (row.group_id, row.item_id)
+
+    async def get_pending_session_ids(
+        self,
+        session_ids: list[str],
+        *,
+        actor: str,
+    ) -> set[str]:
+        if not session_ids:
+            return set()
+        now = datetime.now(timezone.utc)
+        async with session_scope() as session:
+            stmt = (
+                select(ProposalGroupORM.session_id)
+                .where(
+                    ProposalGroupORM.session_id.in_(session_ids),
+                    ProposalGroupORM.actor == actor,
+                    ProposalGroupORM.status == "pending",
+                    or_(
+                        ProposalGroupORM.expires_at.is_(None),
+                        ProposalGroupORM.expires_at > now,
+                    ),
+                )
+                .distinct()
+            )
+            rows = (await session.execute(stmt)).scalars().all()
+        return {str(session_id) for session_id in rows}

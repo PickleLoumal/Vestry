@@ -267,7 +267,7 @@ export function LineChart({
         ...style,
       }}
     >
-      <ParentSize debounceTime={10}>
+      <ParentSize debounceTime={80}>
         {({ width, height }) => (
           <ChartInner
             animationDuration={animationDuration}

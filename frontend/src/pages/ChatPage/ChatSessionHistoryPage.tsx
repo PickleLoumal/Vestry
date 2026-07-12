@@ -78,6 +78,7 @@ export function ChatSessionHistoryPage() {
             onNewSession={handleNewSession}
             onSessionDeleted={handleSessionDeleted}
             onSessionSelect={handleSessionSelect}
+            onAutomationSelect={(automationId) => navigate(`/automations/${automationId}`)}
             headerClassName="px-0 pb-4 pt-0"
             header={
               <div className="relative">

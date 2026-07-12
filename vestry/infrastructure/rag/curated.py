@@ -15,8 +15,7 @@ intentionally storage-only:
 The shape mirrors Claude Code's `memdir` semantics where useful:
 - ``title`` plays the role of CC frontmatter ``description`` (a one-line
   selector for LLM-driven manifest pickers in PR3).
-- ``last_referenced_at`` plays the role of CC ``mtime`` (driving freshness
-  notes and PR4 dream-consolidation pruning).
+- ``last_referenced_at`` plays the role of CC ``mtime`` for freshness notes.
 - ``superseded_by`` reuses the chain pattern already established by
   ``rag_memory_entity`` so old conclusions stay auditable rather than
   being silently overwritten.
@@ -101,7 +100,7 @@ class CuratedMemoryService:
     ) -> AsyncIterator[asyncpg.Connection]:
         """Yield ``conn`` if non-None, else acquire a fresh pooled one.
 
-        Lets PR4's ``DreamRunner`` compose ``write`` / ``supersede`` /
+        Lets revision-aware profile tools compose ``write`` / ``supersede`` /
         ``delete`` inside an outer transaction — the apply phase needs
         every op to land on the same connection so its
         ``BEGIN/COMMIT`` envelope is honored. Backward compatible:
@@ -182,8 +181,8 @@ class CuratedMemoryService:
         The row's id is server-generated (``gen_random_uuid()``). The
         embedding combines title + body so retrieval can match on either.
 
-        ``conn``: when supplied, reuse that connection (PR4 dream apply
-        path). Default ``None`` preserves the original "borrow from the
+        ``conn``: when supplied, reuse that connection for an outer atomic
+        write. Default ``None`` preserves the original "borrow from the
         pool" behavior so existing callers are unaffected.
         """
         self._validate_memory_type(memory_type)
@@ -339,7 +338,7 @@ class CuratedMemoryService:
         confidence: float,
     ) -> CuratedMemory:
         """Same body as ``supersede`` but assumes the caller already
-        opened a transaction on ``conn``. Used by PR4 dream apply.
+        opened a transaction on ``conn``.
         """
         old_row = await conn.fetchrow(
             """
@@ -587,8 +586,8 @@ class CuratedMemoryService:
         """Bump ``last_referenced_at = NOW()`` for the given ids.
 
         Called by the retrieval layer after a memory has been surfaced into
-        a ``MemoryContext``. Used by PR4's dream-consolidation to identify
-        memories that are *retrieved but never used* vs. *fully forgotten*.
+        a ``MemoryContext``. This identifies memories that are retrieved but
+        never used versus fully forgotten.
         This intentionally leaves ``updated_at`` untouched; ``updated_at`` is
         a content/version timestamp, not a read-receipt timestamp.
         Silent no-op for empty input.

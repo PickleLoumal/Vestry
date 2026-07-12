@@ -42,7 +42,7 @@ DEMO_USERNAME = "demo"
 DEMO_PASSWORD = "Demo123456!"
 DEMO_LEDGER_NAME = "Demo Ledger"
 START_DATE = date(2025, 11, 1)
-END_DATE = date(2026, 5, 4)
+END_DATE = date(2026, 7, 12)
 SEED = 20260504
 REF_PREFIX = "demo-daily"
 
@@ -366,12 +366,25 @@ MERCHANTS = {
     ],
     "Groceries": ["Marks & Spencer", "Market Place", "Don Don Donki", "M&S Food"],
     "Transport": ["MTR ride", "Minibus", "Taxi after dinner", "Airport Express"],
-    "Entertainment": ["Movie night", "Cocktails with friends", "Exhibition ticket"],
+    "Entertainment": [
+        "Movie with Michelle",
+        "Drinks with Chloe",
+        "Cocktails with Jason and Alex",
+        "Exhibition with Natalie",
+    ],
     "Shopping": ["Muji household items", "Uniqlo basics", "Bookstore purchase"],
     "Personal Care": ["Haircut", "Skincare refill", "Laundry"],
     "Healthcare": ["Clinic visit", "Pharmacy", "Dental cleaning"],
     "Travel": ["Shenzhen day trip", "Weekend ferry", "Japan trip deposit"],
 }
+
+SOCIAL_DINING_DESCRIPTIONS = (
+    "Dinner with Jason",
+    "Lunch with Michelle",
+    "Dim sum with Alex and Natalie",
+    "Sushi with Chloe",
+    "Dinner with Marcus after work",
+)
 
 MONTHS = tuple(
     (year, month)
@@ -985,6 +998,7 @@ def build_rows() -> list[dict[str, object]]:
                 tags=["daily", "demo-daily"],
             )
             if weekday in (1, 3) and rng.random() < 0.55:
+                is_social_dinner = rng.random() < 0.28
                 add_row(
                     rows,
                     ref=f"{REF_PREFIX}:{day_key}:dinner",
@@ -993,12 +1007,21 @@ def build_rows() -> list[dict[str, object]]:
                     type="expense",
                     date=current,
                     category="Dining",
-                    description=rng.choice(
-                        ["Simple dinner", "Dinner after work", "Takeaway"]
+                    description=(
+                        rng.choice(SOCIAL_DINING_DESCRIPTIONS)
+                        if is_social_dinner
+                        else rng.choice(
+                            ["Simple dinner", "Dinner after work", "Takeaway"]
+                        )
                     ),
-                    tags=["daily", "demo-daily"],
+                    tags=[
+                        "daily",
+                        "demo-daily",
+                        *(["social"] if is_social_dinner else []),
+                    ],
                 )
         else:
+            is_social_brunch = rng.random() < 0.22 or current == END_DATE
             add_row(
                 rows,
                 ref=f"{REF_PREFIX}:{day_key}:brunch",
@@ -1007,10 +1030,18 @@ def build_rows() -> list[dict[str, object]]:
                 type="expense",
                 date=current,
                 category="Dining",
-                description=rng.choice(
-                    ["Weekend brunch", "Cafe brunch", "Dim sum brunch"]
+                description=(
+                    rng.choice(SOCIAL_DINING_DESCRIPTIONS)
+                    if is_social_brunch
+                    else rng.choice(
+                        ["Weekend brunch", "Cafe brunch", "Dim sum brunch"]
+                    )
                 ),
-                tags=["daily", "demo-daily"],
+                tags=[
+                    "daily",
+                    "demo-daily",
+                    *(["social"] if is_social_brunch else []),
+                ],
             )
             if rng.random() < 0.65:
                 add_row(
@@ -1034,7 +1065,7 @@ def build_rows() -> list[dict[str, object]]:
                     date=current,
                     category="Entertainment",
                     description=rng.choice(MERCHANTS["Entertainment"]),
-                    tags=["exceptional", "demo-daily"],
+                    tags=["exceptional", "demo-daily", "social"],
                 )
 
         if current.weekday() == 0:
@@ -1149,8 +1180,7 @@ async def insert_rows(
         )
         writer = TransactionWriteService(
             ledger_id=str(ledger.id),
-            profile_signals=None,
-            profile_user_id=user_id,
+            owner_user_id=user_id,
         )
         existing_refs = set(
             (

@@ -142,16 +142,15 @@ def _rollout_turns(records: Sequence[Any]) -> list[ConversationTurn]:
 
     Mirrors Codex rollout replay: **reverse-scan** for the newest
     ``context_checkpoint`` (Codex ``Compacted``) record, then **forward-replay
-    the suffix** after it. Phase 1.5 reserves but never writes checkpoints, so
-    the scan finds none and this degrades to a full forward replay; the seam is
-    kept ready for ③ compaction without changing this code path.
+    the suffix** after it. Sessions below the compaction threshold simply have
+    no checkpoint and therefore use full forward replay.
 
     Within the replayed suffix, each chat run contributes one
     ``ConversationTurn``: the ``run_started`` event carries the user input and
     the matching ``run_completed`` event carries the user-visible assistant
     answer. Runs are emitted in ``run_started`` (chronological ``global_seq``)
-    order. ``response_item`` rows (Codex ``ResponseItem``) are reserved for ③
-    and intentionally not projected here.
+    order. ``response_item`` rows are handled by the response-item rollout
+    reconstruction path below.
     """
     start = 0
     for index in range(len(records) - 1, -1, -1):

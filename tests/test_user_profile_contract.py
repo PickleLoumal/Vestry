@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from http.cookies import SimpleCookie
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.testclient import TestClient
 
 from vestry.application.services import product_auth
 from vestry.application.services import profiles as profile_service_module
@@ -86,6 +88,16 @@ def test_normalize_avatar_rejects_path_traversal_upload_path() -> None:
     uid = uuid4()
     with pytest.raises(ValueError):
         UserService._normalize_avatar_url(f"/uploads/avatars/../{uid}.jpg")
+
+
+def test_normalize_avatar_rejects_insecure_external_url() -> None:
+    with pytest.raises(ValueError, match="https://"):
+        UserService._normalize_avatar_url("http://example.test/avatar.png")
+
+
+def test_supabase_profile_avatar_rejects_insecure_external_url() -> None:
+    with pytest.raises(ValueError, match="https://"):
+        profile_service_module._normalize_avatar_url("http://example.test/avatar.png")
 
 
 @pytest.mark.asyncio
@@ -206,7 +218,7 @@ async def test_legacy_product_login_is_disabled_with_supabase(monkeypatch) -> No
 
 
 @pytest.mark.asyncio
-async def test_auth_me_sets_rolling_local_session_after_supabase_bootstrap(
+async def test_explicit_auth_session_exchange_sets_local_session_cookie(
     monkeypatch,
 ) -> None:
     auth_user_id = uuid4()
@@ -214,8 +226,8 @@ async def test_auth_me_sets_rolling_local_session_after_supabase_bootstrap(
     request = Request(
         {
             "type": "http",
-            "method": "GET",
-            "path": "/auth/me",
+            "method": "POST",
+            "path": "/auth/session",
             "headers": [],
             "scheme": "http",
             "server": ("localhost", 8000),
@@ -223,7 +235,7 @@ async def test_auth_me_sets_rolling_local_session_after_supabase_bootstrap(
     )
     response = Response()
 
-    result = await auth_router.user_me(
+    result = await auth_router.sync_user_session(
         request=request,
         response=response,
         user=CurrentUser(
@@ -263,27 +275,104 @@ def test_user_session_middleware_requires_write_header_for_cookie_writes(
     assert app_module._requires_user_write_header(request) is True
 
 
-def test_user_session_middleware_rolls_valid_cookie(monkeypatch) -> None:
+def test_user_session_middleware_does_not_reissue_cookie_on_ordinary_response(
+    monkeypatch,
+) -> None:
     auth_user_id = uuid4()
     monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-session-secret")
     cookie = auth_dep.issue_user_session_cookie(user_id=auth_user_id)
-    request = Request(
-        {
-            "type": "http",
-            "method": "GET",
-            "path": "/transactions",
-            "headers": [(b"cookie", f"vestry_session={cookie}".encode())],
-            "scheme": "http",
-            "server": ("localhost", 8000),
-        }
-    )
-    response = Response()
+    app = FastAPI()
+    app.middleware("http")(app_module._user_session_middleware)
 
-    app_module._refresh_user_session_cookie(request, response)
+    @app.get("/transactions")
+    async def list_transactions() -> dict[str, bool]:
+        return {"ok": True}
 
-    set_cookie = response.headers["set-cookie"]
-    assert auth_dep.USER_SESSION_COOKIE_NAME in set_cookie
-    assert f"Max-Age={auth_dep.USER_SESSION_TTL_SECONDS}" in set_cookie
+    with TestClient(app) as client:
+        response = client.get(
+            "/transactions",
+            headers={"Cookie": f"{auth_dep.USER_SESSION_COOKIE_NAME}={cookie}"},
+        )
+
+    assert response.status_code == 200
+    assert "set-cookie" not in response.headers
+
+
+def test_user_session_middleware_preserves_explicit_account_switch_cookie(
+    monkeypatch,
+) -> None:
+    previous_user_id = uuid4()
+    next_user_id = uuid4()
+    monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-session-secret")
+    previous_cookie = auth_dep.issue_user_session_cookie(user_id=previous_user_id)
+    next_cookie = auth_dep.issue_user_session_cookie(user_id=next_user_id)
+
+    app = FastAPI()
+    app.middleware("http")(app_module._user_session_middleware)
+
+    @app.get("/auth/me")
+    async def switch_account(response: Response) -> dict[str, str]:
+        response.set_cookie(
+            key=auth_dep.USER_SESSION_COOKIE_NAME,
+            value=next_cookie,
+            path="/",
+            httponly=True,
+            samesite="strict",
+        )
+        return {"id": str(next_user_id)}
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/auth/me",
+            headers={
+                "Cookie": (
+                    f"{auth_dep.USER_SESSION_COOKIE_NAME}={previous_cookie}"
+                )
+            },
+        )
+
+        assert response.status_code == 200
+        set_cookie_headers = response.headers.get_list("set-cookie")
+        assert len(set_cookie_headers) == 1
+        parsed = SimpleCookie()
+        parsed.load(set_cookie_headers[0])
+        effective_cookie = parsed[auth_dep.USER_SESSION_COOKIE_NAME].value
+        assert auth_dep._verify_user_session_cookie(effective_cookie) == next_user_id
+
+
+def test_user_session_middleware_preserves_explicit_logout_cookie(monkeypatch) -> None:
+    auth_user_id = uuid4()
+    monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-session-secret")
+    cookie = auth_dep.issue_user_session_cookie(user_id=auth_user_id)
+
+    app = FastAPI()
+    app.middleware("http")(app_module._user_session_middleware)
+
+    @app.post("/auth/logout")
+    async def logout(response: Response) -> Response:
+        response.delete_cookie(
+            key=auth_dep.USER_SESSION_COOKIE_NAME,
+            path="/",
+            httponly=True,
+            samesite="strict",
+        )
+        response.status_code = 204
+        return response
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/auth/logout",
+            headers={"Cookie": f"{auth_dep.USER_SESSION_COOKIE_NAME}={cookie}"},
+        )
+
+        assert response.status_code == 204
+        set_cookie_headers = response.headers.get_list("set-cookie")
+        assert len(set_cookie_headers) == 1
+        parsed = SimpleCookie()
+        parsed.load(set_cookie_headers[0])
+        deleted_cookie = parsed[auth_dep.USER_SESSION_COOKIE_NAME]
+        assert deleted_cookie.value == ""
+        assert deleted_cookie["max-age"] == "0"
 
 
 @pytest.mark.asyncio

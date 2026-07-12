@@ -22,72 +22,11 @@ const DREAM_PROFILE = {
   title: 'Alice financial profile',
   current_revision_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
   exists: true,
-  sections: [
-    {
-      key: 'cashflow_profile',
-      title: 'Cashflow Profile',
-      content: 'Prefers conservative cash buffers.',
-      order: 0,
-    },
-    {
-      key: 'spending_pattern',
-      title: 'Spending Pattern',
-      content: '',
-      order: 1,
-    },
-    {
-      key: 'risk_constraint_profile',
-      title: 'Risk/Constraint Profile',
-      content: '',
-      order: 2,
-    },
-    {
-      key: 'goals_upcoming_events',
-      title: 'Goals & Upcoming Events',
-      content: '',
-      order: 3,
-    },
-    {
-      key: 'evidence_boundary',
-      title: 'Evidence Boundary',
-      content: '',
-      order: 4,
-    },
-  ],
-  rendered_markdown:
+  content_markdown:
     '## Cashflow Profile\nPrefers conservative cash buffers.\n\n## Spending Pattern\n\n## Risk/Constraint Profile\n\n## Goals & Upcoming Events\n\n## Evidence Boundary\n',
   source: 'dream_run',
   created_at: '2026-05-01T09:00:00Z',
   updated_at: '2026-05-05T09:00:00Z',
-}
-
-const RUN = {
-  id: '33333333-3333-3333-3333-333333333333',
-  user_id: USER.id,
-  trigger: 'loop',
-  force: false,
-  retry_of_run_id: null,
-  status: 'applied',
-  current_phase: 'complete',
-  gate_status: 'ok',
-  gate_detail: null,
-  sessions_since_last: 5,
-  inventory_size: 1,
-  profile_candidate_count: 2,
-  ops_proposed: 1,
-  ops_applied: 1,
-  deleted_ids: [],
-  superseded_ids: [],
-  rewritten_ids: [],
-  validated_ops: [],
-  usage: {},
-  error: null,
-  cancel_requested_at: null,
-  cancel_reason: null,
-  started_at: '2026-05-05T09:00:00Z',
-  completed_at: '2026-05-05T09:01:00Z',
-  created_at: '2026-05-05T09:00:00Z',
-  updated_at: '2026-05-05T09:01:00Z',
 }
 
 function renderPage() {
@@ -106,40 +45,6 @@ function baseRoutes(extra: Parameters<typeof makeFetchRouter>[0] = []) {
       match: (url: string) => url.endsWith('/auth/me'),
       handler: () => jsonResponse(200, USER),
     },
-    {
-      match: (url: string, init?: RequestInit) =>
-        url.includes('/memory/dream/status') && (init?.method ?? 'GET') === 'GET',
-      handler: () =>
-        jsonResponse(200, {
-          user_id: USER.id,
-          enabled: true,
-          mode: 'reasoning',
-          mode_options: ['fast', 'reasoning', 'gemini', 'gemini-thinking'],
-          provider: 'xai',
-          provider_model: 'grok-4.3-latest',
-          model: 'dream-model',
-          min_hours: 24,
-          min_sessions: 5,
-          loop_interval_seconds: 3600,
-          last_consolidated_at: '2026-05-05T09:00:00Z',
-          next_eligible_at: '2026-05-06T09:00:00Z',
-          gate_status: 'too_soon',
-          gate_detail: 'elapsed_hours=1.0 min=24.0',
-          sessions_since_last: 3,
-          inventory_size: 1,
-          profile_candidate_count: 2,
-          pending_signal_count: 7,
-          pending_candidate_count: 2,
-        }),
-    },
-    {
-      match: (url: string) => url.includes('/memory/dream/runs') && url.includes('status=active'),
-      handler: () => jsonResponse(200, { user_id: USER.id, count: 0, runs: [] }),
-    },
-    {
-      match: (url: string) => url.includes('/memory/dream/runs') && url.includes('limit=12'),
-      handler: () => jsonResponse(200, { user_id: USER.id, count: 1, runs: [RUN] }),
-    },
     ...extra,
   ]
 }
@@ -149,7 +54,7 @@ describe('DreamMemoryPage', () => {
     globalThis.fetch = ORIGINAL_FETCH
   })
 
-  it('renders the independent Dream profile and right-side Dream status', async () => {
+  it('keeps Dream profile editing and points runtime controls to Automations', async () => {
     const requestedUrls: string[] = []
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
@@ -170,15 +75,16 @@ describe('DreamMemoryPage', () => {
         'Prefers conservative cash buffers.'
       )
     )
-    expect(await screen.findByTestId('dream-status-panel')).toHaveTextContent('New evidence')
-    expect(screen.getByTestId('dream-run-history')).toHaveTextContent('Dream')
+    expect(screen.getByRole('heading', { name: 'Cashflow Profile' })).toBeInTheDocument()
+    expect(screen.getByTestId('dream-profile-body')).not.toHaveTextContent('## Cashflow Profile')
+    expect(screen.queryByText('Dream now runs through Automations')).not.toBeInTheDocument()
+    expect(screen.getByTestId('dream-automation-link')).toHaveAttribute('href', '/automations')
     expect(screen.queryByText('Memory manager')).not.toBeInTheDocument()
     expect(screen.queryByTestId('dream-profile-save')).not.toBeInTheDocument()
-    expect(screen.getByTestId(`dream-history-row-${RUN.id}`)).toHaveAttribute(
-      'href',
-      `/memory/dream/runs/${RUN.id}`
-    )
+    expect(screen.queryByTestId('dream-run-now')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dream-run-history')).not.toBeInTheDocument()
     expect(requestedUrls.some((url) => url.includes('/memory/curated'))).toBe(false)
+    expect(requestedUrls.some((url) => url.includes('/memory/dream/runs'))).toBe(false)
   })
 
   it('does not autosave an unchanged Dream profile after initial load', async () => {
@@ -215,7 +121,7 @@ describe('DreamMemoryPage', () => {
     expect(screen.queryByText('Saved')).not.toBeInTheDocument()
   })
 
-  it('saves inline edits through Dream profile section patches', async () => {
+  it('preserves the complete Markdown document when profile metadata changes', async () => {
     let patchBody: unknown = null
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
@@ -225,8 +131,7 @@ describe('DreamMemoryPage', () => {
         handler: () => jsonResponse(200, DREAM_PROFILE),
       },
       {
-        match: (url, init) =>
-          url.includes('/memory/dream/profile') && init?.method === 'PATCH',
+        match: (url, init) => url.includes('/memory/dream/profile') && init?.method === 'PATCH',
         handler: async (_url, init) => {
           patchBody = JSON.parse(String(init?.body))
           return jsonResponse(200, {
@@ -248,8 +153,8 @@ describe('DreamMemoryPage', () => {
         expect(patchBody).toMatchObject({
           base_revision_id: DREAM_PROFILE.current_revision_id,
           title: 'Alice Dream profile',
+          content_markdown: DREAM_PROFILE.content_markdown.trim(),
         })
-        expect((patchBody as { patches?: Array<{ key: string }> } | null)?.patches).toEqual([])
       },
       { timeout: 3500 }
     )
@@ -263,9 +168,7 @@ describe('DreamMemoryPage', () => {
       exists: false,
       current_revision_id: null,
       title: 'Dream financial profile',
-      sections: DREAM_PROFILE.sections.map((section) => ({ ...section, content: '' })),
-      rendered_markdown:
-        '## Cashflow Profile\n\n## Spending Pattern\n\n## Risk/Constraint Profile\n\n## Goals & Upcoming Events\n\n## Evidence Boundary\n',
+      content_markdown: '',
     }
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
@@ -285,37 +188,32 @@ describe('DreamMemoryPage', () => {
 
     renderPage()
 
-    const body = await screen.findByTestId('dream-profile-body')
-    body.textContent =
-      '## Cashflow Profile\nInitial profile.\n\n## Spending Pattern\n\n## Risk/Constraint Profile\n\n## Goals & Upcoming Events\n\n## Evidence Boundary\n'
-    fireEvent.input(body)
+    const title = await screen.findByTestId('dream-profile-title')
+    fireEvent.change(title, { target: { value: 'My first Dream profile' } })
 
     await waitFor(
       () => {
         expect(postBody).toMatchObject({
           base_revision_id: null,
+          content_markdown: '',
         })
-        expect((postBody as { patches?: Array<{ key: string; content: string }> } | null)?.patches)
-          .toContainEqual(
-            expect.objectContaining({
-              key: 'cashflow_profile',
-              action: 'replace',
-              content: 'Initial profile.',
-            })
-          )
       },
       { timeout: 3500 }
     )
   })
 
-  it('blocks autosave when the edited document cannot be parsed into Dream sections', async () => {
+  it('accepts a document without any predefined headings', async () => {
     let patchCalled = false
+    const headinglessProfile = {
+      ...DREAM_PROFILE,
+      content_markdown: 'Birthday: June 1',
+    }
     globalThis.fetch = makeFetchRouter([
       ...baseRoutes(),
       {
         match: (url, init) =>
           url.includes('/memory/dream/profile') && (init?.method ?? 'GET') === 'GET',
-        handler: () => jsonResponse(200, DREAM_PROFILE),
+        handler: () => jsonResponse(200, headinglessProfile),
       },
       {
         match: (url, init) => url.includes('/memory/dream/profile') && init?.method === 'PATCH',
@@ -328,76 +226,12 @@ describe('DreamMemoryPage', () => {
 
     renderPage()
 
-    const body = await screen.findByTestId('dream-profile-body')
-    body.textContent = 'Birthday: June 1'
-    fireEvent.input(body)
+    await screen.findByDisplayValue('Alice financial profile')
+    expect(screen.getByTestId('dream-profile-body')).toHaveTextContent('Birthday: June 1')
+    fireEvent.change(screen.getByTestId('dream-profile-title'), {
+      target: { value: 'Headingless profile' },
+    })
 
-    await waitFor(
-      () => {
-        expect(screen.getByText('Not saved')).toBeInTheDocument()
-      },
-      { timeout: 3500 }
-    )
-    expect(patchCalled).toBe(false)
-  })
-
-  it('starts a forced Dream run from Run now', async () => {
-    let runUrl = ''
-    globalThis.fetch = makeFetchRouter([
-      ...baseRoutes([
-        {
-          match: (url, init) => url.includes('/memory/dream/runs') && init?.method === 'POST',
-          handler: (url) => {
-            runUrl = url
-            return jsonResponse(200, {
-              run: { ...RUN, id: '55555555-5555-5555-5555-555555555555' },
-            })
-          },
-        },
-      ]),
-      {
-        match: (url) => url.includes('/memory/dream/profile'),
-        handler: () => jsonResponse(200, DREAM_PROFILE),
-      },
-    ])
-
-    renderPage()
-
-    fireEvent.click(await screen.findByTestId('dream-run-now'))
-
-    await waitFor(() => expect(runUrl).toContain('force=true'))
-  })
-
-  it('updates Dream model preference with chat model mode ids', async () => {
-    let patchBody: unknown = null
-    globalThis.fetch = makeFetchRouter([
-      ...baseRoutes([
-        {
-          match: (url, init) => url.includes('/memory/dream/status') && init?.method === 'PATCH',
-          handler: async (_url, init) => {
-            patchBody = JSON.parse(String(init?.body))
-            return jsonResponse(200, {
-              user_id: USER.id,
-              mode: 'gemini',
-              mode_options: ['fast', 'reasoning', 'gemini', 'gemini-thinking'],
-              provider: 'gemini',
-              provider_model: 'gemini-3-flash-preview',
-              model: 'gemini-3-flash-preview',
-            })
-          },
-        },
-      ]),
-      {
-        match: (url) => url.includes('/memory/dream/profile'),
-        handler: () => jsonResponse(200, DREAM_PROFILE),
-      },
-    ])
-
-    renderPage()
-
-    fireEvent.click(await screen.findByLabelText('Dream model'))
-    fireEvent.click(await screen.findByText('Gemini 3 Flash'))
-
-    await waitFor(() => expect(patchBody).toMatchObject({ mode: 'gemini' }))
+    await waitFor(() => expect(patchCalled).toBe(true), { timeout: 3500 })
   })
 })

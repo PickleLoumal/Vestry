@@ -13,7 +13,12 @@ from vestry.application.services.transaction_write import (
     TransactionWriteService,
     _source_identity_from_payload,
 )
-from vestry.ledger.models import CategoryModel, JournalEntryModel, TransactionModel
+from vestry.ledger.models import (
+    AutomationEventOutboxModel,
+    CategoryModel,
+    JournalEntryModel,
+    TransactionModel,
+)
 from vestry.presentation.schemas.transactions import TransactionCreateResponse
 
 
@@ -50,6 +55,44 @@ def test_source_identity_falls_back_to_subscription_external_ref() -> None:
     assert _source_identity_from_payload(
         {"external_ref": "subscription:sub-1:2026-06-01"}
     ) == ("subscription", "sub-1")
+
+
+@pytest.mark.asyncio
+async def test_transaction_event_is_staged_in_the_same_write_session() -> None:
+    ledger_id = uuid4()
+
+    class _Session:
+        def __init__(self) -> None:
+            self.added: list[object] = []
+
+        def add(self, row: object) -> None:
+            self.added.append(row)
+
+        async def flush(self) -> None:
+            return None
+
+    session = _Session()
+    service = TransactionWriteService(
+        ledger_id=str(ledger_id),
+        owner_user_id="user-1",
+    )
+    await service._record_automation_event(
+        session,
+        event_type="ledger.transaction.created",
+        transaction={
+            "id": str(uuid4()),
+            "ledger_id": str(ledger_id),
+            "amount_base": 128.21,
+            "reporting_currency": "HKD",
+            "description": "Lunch",
+        },
+    )
+
+    assert len(session.added) == 1
+    row = session.added[0]
+    assert isinstance(row, AutomationEventOutboxModel)
+    assert row.user_id == "user-1"
+    assert row.payload["reporting_amount"] == 128.21
 
 
 @pytest.mark.asyncio

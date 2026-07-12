@@ -91,6 +91,7 @@ export class SidecarManager {
       ...secretsEnv,
       PYTHONPATH: this.paths.backendRoot,
       PYTHONUNBUFFERED: '1',
+      VESTRY_AUTOMATION_ROOT: path.join(this.dataHome, 'automations'),
     }
     if (this.paths.pgBinDir && fs.existsSync(this.paths.pgBinDir)) {
       env.VESTRY_PG_BIN = this.paths.pgBinDir

@@ -68,6 +68,16 @@ def test_login_wrong_token_returns_401(monkeypatch) -> None:
     assert response.cookies.get(SESSION_COOKIE_NAME) is None
 
 
+def test_login_rejects_oversized_token_before_auth(monkeypatch) -> None:
+    monkeypatch.setenv("VESTRY_API_TOKEN", "secret-admin")
+    client = TestClient(_app())
+
+    response = client.post("/admin/auth/login", json={"token": "x" * 4097})
+
+    assert response.status_code == 422
+    assert response.cookies.get(SESSION_COOKIE_NAME) is None
+
+
 def test_login_503_when_token_not_configured(monkeypatch) -> None:
     monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
     monkeypatch.delenv("VESTRY_SESSION_SECRET", raising=False)

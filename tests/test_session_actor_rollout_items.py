@@ -12,6 +12,8 @@ from vestry.runtime.contracts import (
     RunCompletedEvent,
     RunOutput,
     RunStartedEvent,
+    ToolPermissionRequestEvent,
+    ToolPermissionResolvedEvent,
 )
 from vestry.runtime.session_actor import SessionActor, ToolPermissionOp, UserTurnOp
 
@@ -21,6 +23,7 @@ class _FakeStore:
         self.batches: list[tuple[str, str, tuple[Any, ...]]] = []
         self.response_items: list[dict[str, Any]] = []
         self._global_seq = 0
+        self.running_ids: list[str] = []
 
     async def append_batch(
         self,
@@ -61,6 +64,31 @@ class _FakeStore:
             item.model_dump(mode="json", exclude_none=True) for item in items
         )
         return []
+
+    async def list_events(self, *, run_id: str, **_kwargs: Any) -> list[ChatRunEventRecord]:
+        records: list[ChatRunEventRecord] = []
+        global_seq = 0
+        for stored_run_id, session_id, batch in self.batches:
+            if stored_run_id != run_id:
+                continue
+            for event in batch:
+                global_seq += 1
+                records.append(
+                    ChatRunEventRecord(
+                        global_seq=global_seq,
+                        run_id=run_id,
+                        session_id=session_id,
+                        user_id="dev-token",
+                        seq=int(event.sequence),
+                        item_kind="emitted_event",
+                        event=event.model_dump(mode="json", exclude_none=True),
+                        created_at=datetime(2026, 5, 30, tzinfo=UTC),
+                    )
+                )
+        return records
+
+    async def running_run_ids(self, *_args: Any, **_kwargs: Any) -> list[str]:
+        return list(self.running_ids)
 
 
 class _FakeChatService:
@@ -122,6 +150,31 @@ class _FakeContinuationChatService:
                 duration_ms=10,
             ),
         )
+
+
+class _PendingPermissionChatService:
+    def __init__(self) -> None:
+        self.permission_persisted = asyncio.Event()
+        self._wait_forever = asyncio.Event()
+
+    async def stream(self, **kwargs: Any):
+        run_id = str(kwargs.get("_run_id") or "run-pending-permission")
+        yield RunStartedEvent(
+            run_id=run_id,
+            sequence=0,
+            input=str(kwargs["query"]),
+            thread_id=str(kwargs["session_id"]),
+        )
+        yield ToolPermissionRequestEvent(
+            run_id=run_id,
+            sequence=1,
+            call_id="call-dream-pending",
+            tool_name="dream_profile_write",
+            arguments={},
+            reason="Approval required.",
+        )
+        self.permission_persisted.set()
+        await self._wait_forever.wait()
 
 
 @pytest.mark.asyncio
@@ -224,6 +277,50 @@ async def test_session_actor_forwards_glm_provider_options_to_chat_service() -> 
 
 
 @pytest.mark.asyncio
+async def test_session_actor_forwards_automation_identity_and_runtime_metadata() -> None:
+    store = _FakeStore()
+    chat_service = _FakeChatService()
+    actor = SessionActor(
+        "automation-session-1",
+        owner_user_id="tenant-1",
+        chat_service=chat_service,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._run_turn(
+        UserTurnOp(
+            kind="user_turn",
+            query="Run the Dream consolidation.",
+            actor="tenant-1",
+            user_id="tenant-1",
+            provider="gemini",
+            provider_model="gemini-test",
+            run_id="automation-attempt-1",
+            surface="automation.scheduled",
+            runtime_metadata={
+                "automation_id": "automation-1",
+                "automation_run_id": "occurrence-1",
+                "automation_enabled_tool_names": ["dream_profile_write"],
+                "automation_grants": [
+                    {"tool_name": "dream_profile_write", "resource_scope": {}}
+                ],
+            },
+        )
+    )
+
+    assert chat_service.calls[0]["_run_id"] == "automation-attempt-1"
+    assert chat_service.calls[0]["_surface"] == "automation.scheduled"
+    assert chat_service.calls[0]["_runtime_metadata"] == {
+        "automation_id": "automation-1",
+        "automation_run_id": "occurrence-1",
+        "automation_enabled_tool_names": ["dream_profile_write"],
+        "automation_grants": [
+            {"tool_name": "dream_profile_write", "resource_scope": {}}
+        ],
+    }
+
+
+@pytest.mark.asyncio
 async def test_session_actor_runs_detached_tool_permission_continuation() -> None:
     store = _FakeStore()
     chat_service = _FakeContinuationChatService()
@@ -265,4 +362,144 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
     assert [event.event for event in persisted_events] == [
         "run_started",
         "run_completed",
+    ]
+    assert store.response_items == [
+        {
+            "type": "message",
+            "role": "user",
+            "content": "Approved tool permission for remember.",
+            "run_id": "run-permission-1",
+        },
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": "已保存记忆。",
+            "run_id": "run-permission-1",
+        },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_reconcile_preserves_run_with_unresolved_tool_permission() -> None:
+    store = _FakeStore()
+    run_id = "automation-attempt:pending-1"
+    store.running_ids = [run_id]
+    await store.append_batch(
+        run_id=run_id,
+        session_id="automation:automation-1",
+        user_id="tenant-1",
+        events=[
+            RunStartedEvent(
+                run_id=run_id,
+                sequence=0,
+                input="Run Dream.",
+                thread_id="automation:automation-1",
+            ),
+            ToolPermissionRequestEvent(
+                run_id=run_id,
+                sequence=1,
+                call_id="call-dream-1",
+                tool_name="dream_profile_write",
+                arguments={},
+                reason="Approval required.",
+            ),
+        ],
+    )
+    actor = SessionActor(
+        "automation:automation-1",
+        owner_user_id="tenant-1",
+        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._reconcile_running_turns()
+
+    persisted_events = [
+        event for _run_id, _session_id, batch in store.batches for event in batch
+    ]
+    assert not any(event.event == "run_failed" for event in persisted_events)
+
+
+@pytest.mark.asyncio
+async def test_reconcile_aborts_run_after_permission_was_resolved() -> None:
+    store = _FakeStore()
+    run_id = "run-resolved-before-restart"
+    store.running_ids = [run_id]
+    await store.append_batch(
+        run_id=run_id,
+        session_id="session-1",
+        user_id="dev-token",
+        events=[
+            RunStartedEvent(
+                run_id=run_id,
+                sequence=0,
+                input="Remember this.",
+                thread_id="session-1",
+            ),
+            ToolPermissionRequestEvent(
+                run_id=run_id,
+                sequence=1,
+                call_id="call-remember-1",
+                tool_name="remember",
+                arguments={},
+                reason="Approval required.",
+            ),
+            ToolPermissionResolvedEvent(
+                run_id=run_id,
+                sequence=2,
+                call_id="call-remember-1",
+                tool_name="remember",
+                decision="allow",
+            ),
+        ],
+    )
+    actor = SessionActor(
+        "session-1",
+        owner_user_id="dev-token",
+        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._reconcile_running_turns()
+
+    persisted_events = [
+        event for _run_id, _session_id, batch in store.batches for event in batch
+    ]
+    assert persisted_events[-1].event == "run_failed"
+
+
+@pytest.mark.asyncio
+async def test_shutdown_preserves_an_unresolved_permission_turn() -> None:
+    store = _FakeStore()
+    chat_service = _PendingPermissionChatService()
+    actor = SessionActor(
+        "automation:automation-1",
+        owner_user_id="tenant-1",
+        chat_service=chat_service,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    op = UserTurnOp(
+        kind="user_turn",
+        query="Run Dream.",
+        actor="tenant-1",
+        user_id="tenant-1",
+        provider="xai",
+        provider_model="grok-test",
+        run_id="automation-attempt:pending-shutdown",
+        surface="automation.scheduled",
+    )
+    task = asyncio.create_task(actor._run_turn(op))
+    actor._active_turn = task
+    await asyncio.wait_for(chat_service.permission_persisted.wait(), timeout=1)
+
+    await actor.close()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    persisted_events = [
+        event for _run_id, _session_id, batch in store.batches for event in batch
+    ]
+    assert [event.event for event in persisted_events] == [
+        "run_started",
+        "tool_permission_request",
     ]

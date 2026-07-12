@@ -57,8 +57,6 @@ CSRF_HEADER_VALUE = "1"
 USER_SESSION_COOKIE_NAME = "vestry_session"
 USER_SESSION_TTL_SECONDS = 30 * 24 * 3600
 USER_SESSION_SALT = "vestry.user.session.v1"
-USER_AUTH_MODE_HEADER_NAME = "X-Vestry-Auth-Mode"
-USER_AUTH_MODE_SUPABASE_BOOTSTRAP = "supabase-bootstrap"
 USER_WRITE_HEADER_NAME = "x-vestry-user"
 USER_WRITE_HEADER_VALUE = "1"
 
@@ -352,14 +350,24 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
     )
 
 
+async def get_supabase_current_user(
+    authorization: str | None = Header(default=None),
+) -> CurrentUser:
+    """Authenticate explicitly with Supabase, ignoring any local session cookie.
+
+    The Electron renderer uses this dependency only at the session-exchange
+    boundary. Ordinary local API requests continue to use the signed local
+    cookie so the desktop app remains usable offline.
+    """
+    if not _supabase_auth_enabled():
+        raise HTTPException(status_code=503, detail="Supabase auth is not configured")
+    return await _get_current_user_from_supabase(authorization)
+
+
 async def get_current_user(
     authorization: str | None = Header(default=None),
     session_cookie: str | None = Cookie(default=None, alias=USER_SESSION_COOKIE_NAME),
-    user_auth_mode: str | None = Header(default=None, alias=USER_AUTH_MODE_HEADER_NAME),
 ) -> CurrentUser:
-    if _supabase_auth_enabled() and user_auth_mode == USER_AUTH_MODE_SUPABASE_BOOTSTRAP:
-        return await _get_current_user_from_supabase(authorization)
-
     user_id = _verify_user_session_cookie(session_cookie)
     if user_id is not None:
         from vestry.ledger.tenancy import set_ledger_owner_user_id

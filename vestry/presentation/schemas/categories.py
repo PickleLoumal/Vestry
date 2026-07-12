@@ -4,9 +4,25 @@ Schemas for category and subcategory management.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _normalize_color(value: str | None) -> str | None:
+    if value is None:
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    if not raw.startswith("#"):
+        raw = f"#{raw}"
+    body = raw[1:]
+    if len(body) != 6 or any(ch not in "0123456789abcdefABCDEF" for ch in body):
+        msg = "color must be a #RRGGBB hex value"
+        raise ValueError(msg)
+    return f"#{body.upper()}"
 
 
 class CategoryCreateRequest(BaseModel):
@@ -19,6 +35,13 @@ class CategoryCreateRequest(BaseModel):
     parent_id: str | None = None
     notes: str | None = None
     icon_key: str | None = Field(default=None, max_length=64)
+    color: str | None = Field(default=None, max_length=7)
+    sort_order: int | None = Field(default=None, ge=0)
+
+    @field_validator("color")
+    @classmethod
+    def validate_color(cls, value: str | None) -> str | None:
+        return _normalize_color(value)
 
 
 class CategoryUpdateRequest(BaseModel):
@@ -31,6 +54,31 @@ class CategoryUpdateRequest(BaseModel):
     parent_id: str | None = None
     notes: str | None = None
     icon_key: str | None = Field(default=None, max_length=64)
+    color: str | None = Field(default=None, max_length=7)
+    sort_order: int | None = Field(default=None, ge=0)
+
+    @field_validator("color")
+    @classmethod
+    def validate_color(cls, value: str | None) -> str | None:
+        return _normalize_color(value)
+
+
+class CategoryReorderItem(BaseModel):
+    """One row in a sibling reorder / reparent batch."""
+
+    model_config = ConfigDict(strict=False)
+
+    id: str
+    parent_id: str | None = None
+    sort_order: int = Field(..., ge=0)
+
+
+class CategoryReorderRequest(BaseModel):
+    """Batch reorder / reparent categories (max depth 1)."""
+
+    model_config = ConfigDict(strict=False)
+
+    items: list[CategoryReorderItem] = Field(..., min_length=1)
 
 
 class CategoryResponse(BaseModel):
@@ -48,6 +96,11 @@ class CategoryResponse(BaseModel):
     is_budgetable: bool = True
     notes: str | None = None
     icon_key: str | None = None
+    color: str | None = None
+    sort_order: int = 0
+    created_at: datetime | None = None
+    transaction_count: int = 0
+    last_applied_at: datetime | None = None
 
 
 class CategoryListResponse(BaseModel):

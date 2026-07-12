@@ -78,9 +78,7 @@ function SendCommandPlugin({
         const nativeKeyboardEvent = (event as KeyboardEvent & { nativeEvent?: KeyboardEvent })
           .nativeEvent
         const isImeComposing =
-          event.isComposing ||
-          (nativeKeyboardEvent?.isComposing ?? false) ||
-          event.keyCode === 229
+          event.isComposing || (nativeKeyboardEvent?.isComposing ?? false) || event.keyCode === 229
         const shouldSend = event.key === 'Enter' && !event.shiftKey && !isImeComposing
 
         if (!shouldSend) {
@@ -194,6 +192,7 @@ function ExternalTextSyncPlugin({ input, mentions }: { input: string; mentions: 
           paragraph.append($createTextNode(input.slice(cursor)))
         }
         root.append(paragraph)
+        paragraph.selectEnd()
       })
     })
   }, [editor, input, mentions])

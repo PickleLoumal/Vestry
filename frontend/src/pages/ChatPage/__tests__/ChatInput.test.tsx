@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { COMMAND_PRIORITY_CRITICAL } from 'lexical'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ChatInput } from '../ChatInput'
 import { ACCOUNT_MENTION_KEY_COMMAND_PRIORITY } from '../mentions/AccountMentionPlugin'
@@ -9,6 +9,26 @@ import { ACCOUNT_MENTION_KEY_COMMAND_PRIORITY } from '../mentions/AccountMention
 vi.mock('@/shared/api', () => ({
   useListAccountsAccountsGet: () => ({ data: { data: [] } }),
 }))
+
+const rangeRectDescriptor = Object.getOwnPropertyDescriptor(
+  Range.prototype,
+  'getBoundingClientRect'
+)
+
+beforeAll(() => {
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => new DOMRect(),
+  })
+})
+
+afterAll(() => {
+  if (rangeRectDescriptor) {
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', rangeRectDescriptor)
+  } else {
+    Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect')
+  }
+})
 
 function renderChatInput(overrides: Partial<React.ComponentProps<typeof ChatInput>> = {}) {
   const props: React.ComponentProps<typeof ChatInput> = {
@@ -33,9 +53,53 @@ function renderChatInput(overrides: Partial<React.ComponentProps<typeof ChatInpu
 }
 
 describe('ChatInput', () => {
+  it('places the caret at the end when external text is applied', async () => {
+    const queryClient = new QueryClient()
+    const baseProps: React.ComponentProps<typeof ChatInput> = {
+      input: '',
+      setInput: vi.fn(),
+      mentions: [],
+      setMentions: vi.fn(),
+      isProcessing: false,
+      handleSend: vi.fn(),
+      model: 'reasoning',
+      onModelChange: vi.fn(),
+    }
+    const appliedText = 'Review my subscriptions and identify the easiest savings.'
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <ChatInput {...baseProps} />
+      </QueryClientProvider>
+    )
+    const textbox = screen
+      .getByText('Ask a follow-up')
+      .parentElement?.querySelector('[contenteditable]') as HTMLElement
+
+    textbox.focus()
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <ChatInput {...baseProps} input={appliedText} />
+      </QueryClientProvider>
+    )
+
+    await waitFor(() => expect(textbox).toHaveTextContent(appliedText))
+    await waitFor(() => {
+      const selection = window.getSelection()
+      const anchorNode = selection?.anchorNode
+      expect(anchorNode).not.toBeNull()
+      if (!selection || !anchorNode) throw new Error('Expected an active composer selection')
+      const caretRange = document.createRange()
+      caretRange.selectNodeContents(textbox)
+      caretRange.setEnd(anchorNode, selection.anchorOffset)
+      expect(caretRange.toString().length).toBe(appliedText.length)
+    })
+  })
+
   it('sends with plain Enter and keeps Shift+Enter for newline input', () => {
     const props = renderChatInput()
-    const textbox = screen.getByText('Ask a follow-up').parentElement?.querySelector('[contenteditable]')
+    const textbox = screen
+      .getByText('Ask a follow-up')
+      .parentElement?.querySelector('[contenteditable]')
     expect(textbox).toBeTruthy()
 
     fireEvent.keyDown(textbox as Element, { key: 'Enter' })
@@ -47,7 +111,9 @@ describe('ChatInput', () => {
 
   it('does not send while an IME composition is confirming text', () => {
     const props = renderChatInput()
-    const textbox = screen.getByText('Ask a follow-up').parentElement?.querySelector('[contenteditable]')
+    const textbox = screen
+      .getByText('Ask a follow-up')
+      .parentElement?.querySelector('[contenteditable]')
     expect(textbox).toBeTruthy()
 
     fireEvent.keyDown(textbox as Element, { key: 'Enter', isComposing: true })
@@ -66,7 +132,9 @@ describe('ChatInput', () => {
       isProcessing: true,
       onStopGeneration,
     })
-    const textbox = screen.getByText('Ask a follow-up').parentElement?.querySelector('[contenteditable]')
+    const textbox = screen
+      .getByText('Ask a follow-up')
+      .parentElement?.querySelector('[contenteditable]')
     expect(textbox).toHaveAttribute('contenteditable', 'true')
     expect(screen.queryByLabelText('Stop generation')).toBeNull()
     fireEvent.keyDown(textbox as Element, { key: 'Enter' })
@@ -88,5 +156,29 @@ describe('ChatInput', () => {
     expect(screen.queryByLabelText('Send message')).toBeNull()
     fireEvent.click(screen.getByLabelText('Stop generation'))
     expect(onStopGeneration).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the composer available while hiding model and web controls in focus mode', () => {
+    renderChatInput({ focusMode: true })
+
+    expect(screen.getByLabelText('Send message')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Select model' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enable web search' })).not.toBeInTheDocument()
+  })
+
+  it('passes a selected CSV file to the conversational import flow', () => {
+    const onAddFiles = vi.fn()
+    renderChatInput({ onAddFiles })
+    const file = new File(['Date,Amount\n2026-07-01,-42'], 'statement.csv', {
+      type: 'text/csv',
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add files' }))
+    fireEvent.change(screen.getByLabelText('Select a CSV file'), {
+      target: { files: [file] },
+    })
+
+    expect(onAddFiles).toHaveBeenCalledOnce()
+    expect(onAddFiles.mock.calls[0][0][0]).toBe(file)
   })
 })

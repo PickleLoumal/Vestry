@@ -8,7 +8,7 @@
  *     explicit that financial numbers should come from tools, not from
  *     hand-edited narrative; we surface that rule in-place here)
  *   - All operator-created rows are tagged `source = 'user_edit'`
- *     server-side so the dream runner can distinguish them later.
+ *     server-side so their provenance remains explicit.
  */
 
 import { Button } from '@/components/ui/Button'

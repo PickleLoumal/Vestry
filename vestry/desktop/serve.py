@@ -112,6 +112,7 @@ def _export_environment(
         env["RAG_DB_LOCAL_DSN"] = rag_dsn
     env.setdefault("VESTRY_SESSION_SECRET", _ensure_session_secret(home))
     env.setdefault("VESTRY_USER_UPLOAD_ROOT", str(home / "uploads"))
+    env.setdefault("VESTRY_AUTOMATION_ROOT", str(home / "automations"))
     # Desktop runs without Jaeger; silence the OTLP exporter by default.
     env.setdefault("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 

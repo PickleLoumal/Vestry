@@ -26,7 +26,6 @@ from vestry.presentation.routers import admin
 def _bearer_token(monkeypatch) -> None:
     monkeypatch.setenv("VESTRY_API_TOKEN", "test-admin-token")
     monkeypatch.setattr(admin._settings, "use_curated_memory", True, raising=False)
-    monkeypatch.setattr(admin._settings, "dream_enabled", True, raising=False)
     reset_login_rate_limit()
 
 
@@ -38,8 +37,8 @@ def _app() -> FastAPI:
 
 def test_write_without_csrf_header_is_403_even_with_bearer() -> None:
     client = TestClient(_app())
-    response = client.post(
-        "/admin/memory/dream/runs",
+    response = client.delete(
+        f"/admin/memory/curated/{uuid4()}",
         headers={"Authorization": "Bearer test-admin-token"},
     )
     assert response.status_code == 403
@@ -50,8 +49,8 @@ def test_write_without_csrf_header_is_403_even_with_cookie() -> None:
     cookie = issue_session_cookie(sub="admin")
     client = TestClient(_app())
 
-    response = client.post(
-        f"/admin/memory/dream/runs/{uuid4()}/cancel",
+    response = client.delete(
+        f"/admin/memory/curated/{uuid4()}",
         cookies={SESSION_COOKIE_NAME: cookie},
     )
 

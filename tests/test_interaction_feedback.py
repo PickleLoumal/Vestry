@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from vestry.application.services.analysis import _normalize_session_history_item
 from vestry.infrastructure.rag.memory import apply_interaction_feedback_score
 from vestry.infrastructure.rag.models import Interaction
+from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import get_memory_service, get_rag_store
 from vestry.presentation.routers import agents
 
@@ -72,6 +73,7 @@ def test_agents_feedback_route_records_vote_and_writes_validated_success_case() 
             interaction_id: str,
             actor: str,
             vote: int | None,
+            user_id: str | None = None,
         ) -> Interaction:
             self.calls.append(
                 {
@@ -79,6 +81,7 @@ def test_agents_feedback_route_records_vote_and_writes_validated_success_case() 
                     "interaction_id": interaction_id,
                     "actor": actor,
                     "vote": vote,
+                    "user_id": user_id,
                 }
             )
             return Interaction(
@@ -94,14 +97,27 @@ def test_agents_feedback_route_records_vote_and_writes_validated_success_case() 
 
     class _RagStore:
         def __init__(self) -> None:
-            self.validated: list[Interaction] = []
+            self.validated: list[tuple[Interaction, str]] = []
 
-        async def upsert_validated_success_case(self, interaction: Interaction) -> None:
-            self.validated.append(interaction)
+        async def upsert_validated_success_case(
+            self,
+            interaction: Interaction,
+            *,
+            user_id: str,
+        ) -> None:
+            self.validated.append((interaction, user_id))
 
     memory = _MemoryService()
     rag = _RagStore()
     app = _agents_app()
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id="dev-token",  # type: ignore[arg-type]
+        username="dev-token",
+        display_name=None,
+        avatar_url=None,
+        is_admin=False,
+        via="bearer",
+    )
     app.dependency_overrides[get_memory_service] = lambda: memory
     app.dependency_overrides[get_rag_store] = lambda: rag
     client = TestClient(app)
@@ -119,9 +135,13 @@ def test_agents_feedback_route_records_vote_and_writes_validated_success_case() 
             "interaction_id": "run-1",
             "actor": "dev-token",
             "vote": 1,
+            "user_id": "dev-token",
         }
     ]
-    assert [interaction.interaction_id for interaction in rag.validated] == ["run-1"]
+    assert [
+        (interaction.interaction_id, user_id)
+        for interaction, user_id in rag.validated
+    ] == [("run-1", "dev-token")]
     assert response.json() == {
         "interaction_id": "run-1",
         "session_id": "sess-1",

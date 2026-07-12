@@ -29,18 +29,33 @@ export type BudgetPlanTagItem = {
 
 export type BudgetPlanPace = {
   status: 'on_pace' | 'reserve' | 'deficit' | 'past' | 'future' | 'no_budget'
+  expected_amount: number
   expected_pct: number
   actual_pct: number
   delta_pct: number
   reserve_amount: number
   deficit_amount: number
+  expected_basis: 'planned' | 'historical_blend'
+  historical_blend_weight: number
+  projected_month_end_amount: number | null
+  projected_remaining_spend: number
+  headroom_ratio: number | null
   eta_date: string | null
   eta_status: string
+  eta_basis: 'actual' | 'historical' | 'current_rate' | 'none'
+  projection_method: 'historical' | 'current_rate'
   historical_risk_pct: number | null
   historical_risk_band: 'low' | 'watch' | 'high' | 'critical' | null
   historical_sample_count: number
+  historical_expected_sample_count: number
+  historical_expected_required_sample_count: number
   historical_required_sample_count: number
+  historical_effective_sample_count: number
   historical_window_months: number
+  historical_projected_p25_amount: number | null
+  historical_projected_p50_amount: number | null
+  historical_projected_p75_amount: number | null
+  historical_eta_date: string | null
   historical_unavailable_reason: string | null
 }
 

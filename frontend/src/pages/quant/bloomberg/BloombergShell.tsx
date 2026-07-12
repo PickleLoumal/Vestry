@@ -33,8 +33,8 @@ const BLOOMBERG_NAV: BloombergNavItem[] = [
   { code: 'TXN', label: 'Transactions', href: '/transactions', keyLabel: 'F2' },
   { code: 'ACC', label: 'Accounts', href: '/accounts', keyLabel: 'F3' },
   { code: 'SUB', label: 'Subscriptions', href: '/subscriptions', keyLabel: 'F4' },
-  { code: 'BDG', label: 'Budgeting', href: '/budgeting', keyLabel: 'F5' },
-  { code: 'CAT', label: 'Categories', href: '/categories', keyLabel: 'F6' },
+  { code: 'BDG', label: 'Budgeting', href: '/settings/budgeting', keyLabel: 'F5' },
+  { code: 'CAT', label: 'Categories', href: '/settings/categories', keyLabel: 'F6' },
   { code: 'RISK', label: 'Risk Metrics', href: '/quant/risk', keyLabel: 'F7' },
   { code: 'OLD', label: 'Classic Overview', href: '/quant', keyLabel: 'F8' },
 ]

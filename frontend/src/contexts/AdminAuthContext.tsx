@@ -12,7 +12,7 @@
  *
  * Exposed API (`useAdminAuth`):
  *   status       — the union above
- *   me           — last known AuthMeResponse (includes curated_enabled / dream_enabled flags)
+ *   me           — last known AuthMeResponse (includes curated-memory flags)
  *   login(token) — POST /admin/auth/login → refresh me on success
  *   logout()     — POST /admin/auth/logout → clear cookie + reset state
  *   refresh()    — manual GET /admin/auth/me, useful for tests / debug

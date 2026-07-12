@@ -298,7 +298,12 @@ class RagStore:
             document_count=len(documents),
         )
 
-    async def upsert_validated_success_case(self, interaction: Any) -> None:
+    async def upsert_validated_success_case(
+        self,
+        interaction: Any,
+        *,
+        user_id: str,
+    ) -> None:
         """Materialize a thumbs-up assistant turn as a user-validated success case."""
         answer = (
             getattr(interaction, "markdown", None)
@@ -326,6 +331,8 @@ class RagStore:
                     "tools_used": tools_used,
                     "query_preview": interaction.query[:100],
                     "created_from": "user_feedback",
+                    "owner_user_id": user_id,
+                    "visibility_scope": "private",
                 }
             ],
             ids=[f"case:feedback:{interaction.interaction_id}"],
@@ -362,6 +369,7 @@ class RagStore:
         query_text: str,
         n_results: int = 6,
         filter_dict: dict[str, Any] | None = None,
+        owner_user_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """
         Query similar documents from a collection.
@@ -372,6 +380,7 @@ class RagStore:
             n_results: Maximum number of results to return
             filter_dict: Optional metadata filter (e.g., {"tool_type": "data"})
                          Filters on JSONB metadata column using @> containment.
+            owner_user_id: Current data tenant for private success-case filtering.
 
         Returns:
             List of dicts with 'id', 'document', 'metadata', 'similarity' keys
@@ -384,43 +393,57 @@ class RagStore:
         query_embedding = (await asyncio.to_thread(self._embedder, [query_text]))[0]
         emb_str = f"[{','.join(str(x) for x in query_embedding)}]"
 
+        filter_json = json.dumps(filter_dict) if filter_dict else None
         async with self._connection() as conn:
-            if filter_dict:
-                # Query with metadata filter using JSONB containment operator
-                filter_json = json.dumps(filter_dict)
-                rows = await conn.fetch("""
-                    SELECT
-                        id,
-                        document,
-                        metadata,
-                        1 - (embedding <=> $1::vector) AS similarity
-                    FROM rag_documents
-                    WHERE collection = $2
-                      AND metadata @> $4::jsonb
-                      AND NOT (
-                          $2 = 'success_cases'
-                          AND metadata @> '{"validated": false}'::jsonb
+            rows = await conn.fetch(
+                """
+                SELECT
+                    id,
+                    document,
+                    metadata,
+                    1 - (embedding <=> $1::vector) AS similarity
+                FROM rag_documents
+                WHERE collection = $2
+                  AND ($4::jsonb IS NULL OR metadata @> $4::jsonb)
+                  AND NOT (
+                      $2 = 'success_cases'
+                      AND metadata @> '{"validated": false}'::jsonb
+                  )
+                  AND (
+                      $2 <> 'success_cases'
+                      OR metadata->>'visibility_scope' = 'global'
+                      OR (
+                          $5::text IS NOT NULL
+                          AND metadata->>'owner_user_id' = $5::text
                       )
-                    ORDER BY embedding <=> $1::vector
-                    LIMIT $3
-                """, emb_str, collection_name, n_results, filter_json)
-            else:
-                # Query without filter
-                rows = await conn.fetch("""
-                    SELECT
-                        id,
-                        document,
-                        metadata,
-                        1 - (embedding <=> $1::vector) AS similarity
-                    FROM rag_documents
-                    WHERE collection = $2
-                      AND NOT (
-                          $2 = 'success_cases'
-                          AND metadata @> '{"validated": false}'::jsonb
+                      OR (
+                          $5::text IS NOT NULL
+                          AND metadata->>'created_from' = 'user_feedback'
+                          AND metadata->>'owner_user_id' IS NULL
+                          AND EXISTS (
+                              SELECT 1
+                              FROM rag_conversations AS source_interaction
+                              WHERE source_interaction.id =
+                                    metadata->>'source_interaction_id'
+                                AND source_interaction.user_id = $5::text
+                          )
                       )
-                    ORDER BY embedding <=> $1::vector
-                    LIMIT $3
-                """, emb_str, collection_name, n_results)
+                      OR (
+                          metadata->>'visibility_scope' IS NULL
+                          AND metadata->>'owner_user_id' IS NULL
+                          AND metadata->>'created_from'
+                              IS DISTINCT FROM 'user_feedback'
+                      )
+                  )
+                ORDER BY embedding <=> $1::vector
+                LIMIT $3
+                """,
+                emb_str,
+                collection_name,
+                n_results,
+                filter_json,
+                owner_user_id,
+            )
 
         results = []
         for row in rows:
@@ -438,6 +461,7 @@ class RagStore:
             query_preview=query_text[:50],
             result_count=len(results),
             filter_dict=filter_dict,
+            owner_scoped=collection_name == DEFAULT_COLLECTIONS.success_cases,
             top_similarity=round(results[0]["similarity"], 3) if results else None,
             bottom_similarity=round(results[-1]["similarity"], 3) if results else None,
         )

@@ -161,7 +161,7 @@ export const BudgetAllocationSankey = ({
 
   return (
     <div className="w-full select-none">
-      <ResponsiveContainer width="100%" height={232}>
+      <ResponsiveContainer width="100%" height={232} debounce={80}>
         <Sankey
           data={data}
           nodePadding={18}

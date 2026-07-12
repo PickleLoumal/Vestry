@@ -1,13 +1,18 @@
 from __future__ import annotations
 
-from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+from vestry.orchestrator.tool_contract import (
+    ToolDef,
+    ToolPermissionSpec,
+    ToolSemanticsSpec,
+)
 from vestry.orchestrator.tool_policy import (
+    AutomationToolPolicyEngine,
     PermissionDecision,
     ToolPermissionContext,
     ToolPermissionRule,
     build_default_tool_policy_engine,
 )
-from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
+from vestry.orchestrator.tool_pool import ToolPoolRequest, build_orchestrator_tool_pool_request
 
 
 async def _noop_handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -79,3 +84,176 @@ def test_policy_rules_can_deny_specific_tools() -> None:
         reason="Code execution is disabled for this session.",
         rule_id="deny-code-interpreter",
     )
+
+
+def _automation_context(
+    tool_def: ToolDef,
+    *,
+    arguments: dict[str, object] | None = None,
+    grants: tuple[dict[str, object], ...] = (),
+) -> ToolPermissionContext:
+    return ToolPermissionContext(
+        call_id="automation-call-1",
+        tool_name=tool_def.name,
+        arguments=arguments or {},
+        tool_def=tool_def,
+        request_ctx=ToolPoolRequest(
+            provider="xai",
+            model="grok-test",
+            route="langgraph",
+            mode="automation",
+            enabled_tool_names=frozenset({tool_def.name}),
+            automation_id="automation-1",
+            automation_user_id="tenant-1",
+            automation_grants=grants,
+        ),
+    )
+
+
+def test_automation_policy_allows_matching_mutating_grant() -> None:
+    tool = ToolDef(
+        name="dream_profile_write",
+        input_schema={"type": "object", "properties": {}},
+        handler=_noop_handler,
+        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+    )
+    engine = AutomationToolPolicyEngine()
+
+    decision = engine.evaluate(
+        _automation_context(
+            tool,
+            grants=(
+                {
+                    "tool_name": tool.name,
+                    "actions": ["invoke"],
+                    "resource_scope": {"user_id": "tenant-1"},
+                },
+            ),
+        )
+    )
+
+    assert decision.decision == "allow"
+    assert decision.rule_id == "automation-grant"
+
+
+def test_automation_policy_rejects_grant_without_invoke_action() -> None:
+    tool = ToolDef(
+        name="write_account_note",
+        input_schema={"type": "object", "properties": {}},
+        handler=_noop_handler,
+        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+    )
+
+    decision = AutomationToolPolicyEngine().evaluate(
+        _automation_context(
+            tool,
+            grants=(
+                {
+                    "tool_name": tool.name,
+                    "actions": [],
+                    "resource_scope": {},
+                },
+            ),
+        )
+    )
+
+    assert decision.decision == "ask"
+    assert decision.rule_id == "automation-grant-required"
+
+
+def test_automation_policy_denies_read_only_tool_outside_empty_allowlist() -> None:
+    tool = ToolDef(
+        name="quant_get_balance",
+        input_schema={"type": "object", "properties": {}},
+        handler=_noop_handler,
+    )
+    context = ToolPermissionContext(
+        call_id="automation-call-1",
+        tool_name=tool.name,
+        arguments={},
+        tool_def=tool,
+        request_ctx=ToolPoolRequest(
+            provider="xai",
+            model="grok-test",
+            route="langgraph",
+            mode="automation",
+            automation_id="automation-1",
+            automation_user_id="tenant-1",
+        ),
+    )
+
+    decision = AutomationToolPolicyEngine().evaluate(context)
+
+    assert decision.decision == "deny"
+    assert decision.rule_id == "automation-tool-not-enabled"
+
+
+def test_automation_policy_asks_when_resource_scope_does_not_match() -> None:
+    tool = ToolDef(
+        name="write_account_note",
+        input_schema={"type": "object", "properties": {}},
+        handler=_noop_handler,
+        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+    )
+    engine = AutomationToolPolicyEngine()
+
+    decision = engine.evaluate(
+        _automation_context(
+            tool,
+            arguments={"account_id": "account-2"},
+            grants=(
+                {
+                    "tool_name": tool.name,
+                    "resource_scope": {"account_id": ["account-1"]},
+                },
+            ),
+        )
+    )
+
+    assert decision.decision == "ask"
+    assert decision.rule_id == "automation-grant-required"
+
+
+def test_automation_grant_cannot_override_explicit_tool_denial() -> None:
+    tool = ToolDef(
+        name="dangerous_write",
+        input_schema={"type": "object", "properties": {}},
+        handler=_noop_handler,
+        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+        permissions=ToolPermissionSpec(
+            check_permissions=lambda _context: PermissionDecision.deny(
+                reason="Globally disabled",
+                rule_id="global-deny",
+            )
+        ),
+    )
+    engine = AutomationToolPolicyEngine()
+
+    decision = engine.evaluate(
+        _automation_context(
+            tool,
+            grants=(({"tool_name": tool.name, "resource_scope": {}}),),
+        )
+    )
+
+    assert decision.rule_id == "global-deny"
+
+
+def test_automation_passthrough_checker_cannot_bypass_grant_requirement() -> None:
+    tool = ToolDef(
+        name="future_mutating_tool",
+        input_schema={"type": "object", "properties": {}},
+        handler=_noop_handler,
+        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+        permissions=ToolPermissionSpec(
+            check_permissions=lambda _context: PermissionDecision.passthrough(
+                reason="No global decision",
+                rule_id="global-passthrough",
+            )
+        ),
+    )
+
+    decision = AutomationToolPolicyEngine().evaluate(_automation_context(tool))
+
+    assert decision.decision == "ask"
+    assert decision.rule_id == "automation-grant-required"

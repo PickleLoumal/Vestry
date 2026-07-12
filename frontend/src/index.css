@@ -90,31 +90,24 @@
   }
 
   /* Window Controls Overlay geometry (Electron titleBarOverlay in
-     desktop/src/main.ts). macOS reports where the traffic lights end
-     (titlebar-area-x) and the titlebar height (titlebar-area-height);
-     fallbacks mirror `titleBarOverlay.height` = 60. The max() keeps the
-     strip stable in fullscreen where the reported height drops to 0. */
+     desktop/src/main.ts). macOS owns the traffic-light inset; the renderer
+     only consumes the reported safe area. The fallback mirrors the native
+     40px desktop toolbar, while max() keeps it stable during fullscreen
+     transitions where Electron can briefly report a zero-height overlay. */
   .electron-titlebar-h {
-    height: max(env(titlebar-area-height, 60px), 60px);
+    height: max(env(titlebar-area-height, 40px), 40px);
   }
 
-  /* Sidebar toggle: 6px right of the traffic lights, centered on the
-     titlebar's horizontal midline (button is 32px tall). */
+  /* Sidebar toggle vertical alignment. AppLayout owns the horizontal inset so
+     fullscreen can remove the now-invisible traffic-light safe area. */
   .electron-titlebar-toggle-pos {
-    left: calc(env(titlebar-area-x, 72px) + 6px);
-    top: calc((max(env(titlebar-area-height, 60px), 60px) - 32px) / 2);
+    top: calc((max(env(titlebar-area-height, 40px), 40px) - 32px) / 2);
     -webkit-app-region: no-drag;
     pointer-events: auto;
   }
 
-  /* Toolbar-row clearance when the sidebar is fully collapsed: traffic
-     lights + 6px gap + 32px toggle + breathing room (the main column's
-     own 8px padding supplies the rest). */
-  .electron-titlebar-clear {
-    padding-left: calc(env(titlebar-area-x, 72px) + 40px);
-  }
-
   .electron-no-drag,
+  .electron-no-drag *,
   .electron-drag-region
     :is(
       a,
@@ -130,7 +123,7 @@
       [contenteditable="true"],
       [data-electron-no-drag]
     ) {
-    -webkit-app-region: no-drag;
+    -webkit-app-region: no-drag !important;
   }
 }
 

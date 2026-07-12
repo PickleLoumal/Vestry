@@ -1010,7 +1010,10 @@ async def set_interaction_feedback(
     if rag_store is not None:
         try:
             if body.vote == 1 and hasattr(rag_store, "upsert_validated_success_case"):
-                await rag_store.upsert_validated_success_case(interaction)
+                await rag_store.upsert_validated_success_case(
+                    interaction,
+                    user_id=current_user.actor,
+                )
             elif hasattr(rag_store, "mark_success_case_validation"):
                 await rag_store.mark_success_case_validation(
                     interaction_id=interaction_id,
@@ -1065,7 +1068,7 @@ async def get_skills_catalog(
 
 
 @router.get(
-    "/skills/{skill_id}/source-files/{file_name}",
+    "/skills/{skill_id}/source-files/{file_name:path}",
     response_model=SkillSourceFileResponse,
 )
 async def get_skill_source_file(

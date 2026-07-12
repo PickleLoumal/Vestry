@@ -16,6 +16,7 @@ interface TransactionListProps {
   onEdit?: (transaction: TransactionResponse) => void
   activeTag?: string
   onTagChange?: (tag: string) => void
+  categoryId?: string | null
   className?: string
 }
 
@@ -280,6 +281,7 @@ export function TransactionList({
   onEdit,
   activeTag,
   onTagChange,
+  categoryId = null,
   className,
 }: TransactionListProps) {
   const [internalTag, setInternalTag] = useState<string>('all')
@@ -323,6 +325,7 @@ export function TransactionList({
     startDate: startDate || undefined,
     endDate: endDate || undefined,
     tag: selectedTag,
+    categoryId: categoryId || undefined,
   })
   const showListSkeleton = isPending && data === undefined
 
@@ -330,6 +333,7 @@ export function TransactionList({
     startDate: startDate || undefined,
     endDate: endDate || undefined,
     tag: selectedTag,
+    categoryId: categoryId || undefined,
   }
 
   const { data: summaryData, isPending: summaryPending } = useTransactionSummary(summaryParams)
@@ -344,6 +348,7 @@ export function TransactionList({
   const { data: priorSummaryData, isPending: priorSummaryPending } = useTransactionSummary({
     ...(comparisonSummaryParams ?? {}),
     tag: selectedTag,
+    categoryId: categoryId || undefined,
     enabled: showComparison,
   })
   const priorLoading = showComparison && priorSummaryPending && priorSummaryData === undefined
@@ -351,10 +356,10 @@ export function TransactionList({
   const priorIncome = priorSummaryData?.income ?? 0
   const priorBalance = priorSummaryData?.balance ?? 0
 
-  // Reset page when period / month / tag changes
+  // Reset page when period / month / tag / category changes
   useEffect(() => {
     setPage(1)
-  }, [period, selectedTag, monthCursor.year, monthCursor.monthIndex])
+  }, [period, selectedTag, categoryId, monthCursor.year, monthCursor.monthIndex])
 
   const summary = summaryData ?? { income: 0, expense: 0, balance: 0, entries: 0 }
   const summaryCurrency =

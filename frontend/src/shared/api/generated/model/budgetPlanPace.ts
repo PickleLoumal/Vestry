@@ -6,9 +6,18 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { BudgetPlanPaceStatus } from './budgetPlanPaceStatus'
+import type { BudgetPlanPaceExpectedBasis } from './budgetPlanPaceExpectedBasis'
+import type { BudgetPlanPaceProjectedMonthEndAmount } from './budgetPlanPaceProjectedMonthEndAmount'
+import type { BudgetPlanPaceHeadroomRatio } from './budgetPlanPaceHeadroomRatio'
 import type { BudgetPlanPaceEtaDate } from './budgetPlanPaceEtaDate'
+import type { BudgetPlanPaceEtaBasis } from './budgetPlanPaceEtaBasis'
+import type { BudgetPlanPaceProjectionMethod } from './budgetPlanPaceProjectionMethod'
 import type { BudgetPlanPaceHistoricalRiskPct } from './budgetPlanPaceHistoricalRiskPct'
 import type { BudgetPlanPaceHistoricalRiskBand } from './budgetPlanPaceHistoricalRiskBand'
+import type { BudgetPlanPaceHistoricalProjectedP25Amount } from './budgetPlanPaceHistoricalProjectedP25Amount'
+import type { BudgetPlanPaceHistoricalProjectedP50Amount } from './budgetPlanPaceHistoricalProjectedP50Amount'
+import type { BudgetPlanPaceHistoricalProjectedP75Amount } from './budgetPlanPaceHistoricalProjectedP75Amount'
+import type { BudgetPlanPaceHistoricalEtaDate } from './budgetPlanPaceHistoricalEtaDate'
 import type { BudgetPlanPaceHistoricalUnavailableReason } from './budgetPlanPaceHistoricalUnavailableReason'
 
 /**
@@ -16,17 +25,32 @@ import type { BudgetPlanPaceHistoricalUnavailableReason } from './budgetPlanPace
  */
 export interface BudgetPlanPace {
   status: BudgetPlanPaceStatus
+  expected_amount: number
   expected_pct: number
   actual_pct: number
   delta_pct: number
   reserve_amount: number
   deficit_amount: number
+  expected_basis: BudgetPlanPaceExpectedBasis
+  historical_blend_weight: number
+  projected_month_end_amount?: BudgetPlanPaceProjectedMonthEndAmount
+  projected_remaining_spend: number
+  headroom_ratio?: BudgetPlanPaceHeadroomRatio
   eta_date?: BudgetPlanPaceEtaDate
   eta_status: string
+  eta_basis: BudgetPlanPaceEtaBasis
+  projection_method: BudgetPlanPaceProjectionMethod
   historical_risk_pct?: BudgetPlanPaceHistoricalRiskPct
   historical_risk_band?: BudgetPlanPaceHistoricalRiskBand
   historical_sample_count: number
+  historical_expected_sample_count: number
+  historical_expected_required_sample_count: number
   historical_required_sample_count: number
+  historical_effective_sample_count: number
   historical_window_months: number
+  historical_projected_p25_amount?: BudgetPlanPaceHistoricalProjectedP25Amount
+  historical_projected_p50_amount?: BudgetPlanPaceHistoricalProjectedP50Amount
+  historical_projected_p75_amount?: BudgetPlanPaceHistoricalProjectedP75Amount
+  historical_eta_date?: BudgetPlanPaceHistoricalEtaDate
   historical_unavailable_reason?: BudgetPlanPaceHistoricalUnavailableReason
 }

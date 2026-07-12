@@ -2,7 +2,6 @@ import { getApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
 import { getSupabaseAccessToken } from './supabaseClient'
 
 const USER_UNAUTHORIZED_EVENT = 'user:unauthorized' as const
-const USER_AUTH_MODE_HEADER = 'X-Vestry-Auth-Mode' as const
 
 export interface UserUnauthorizedDetail {
   url: string
@@ -50,10 +49,7 @@ export function dispatchUserUnauthorized(url: string) {
   window.dispatchEvent(new CustomEvent(USER_UNAUTHORIZED_EVENT, { detail: { url } }))
 }
 
-type UserFetchAuthMode = 'local-session' | 'supabase-bootstrap'
-
 type UserFetchOptions = Omit<RequestInit, 'body'> & {
-  authMode?: UserFetchAuthMode
   body?: unknown
   silentOn401?: boolean
 }
@@ -62,15 +58,10 @@ function resolveUserFetchUrl(url: string): string {
   return url.startsWith('http://') || url.startsWith('https://') ? url : `${getApiBaseUrl()}${url}`
 }
 
-function shouldUseSupabaseBearer(authMode: UserFetchAuthMode | undefined): boolean {
-  return !isLocalAppMode() || authMode === 'supabase-bootstrap'
-}
-
 async function buildUserFetchHeaders(
   body: unknown,
   customHeaders: HeadersInit | undefined,
-  method: string | undefined,
-  authMode: UserFetchAuthMode | undefined
+  method: string | undefined
 ): Promise<Headers> {
   const headers = new Headers(customHeaders)
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
@@ -78,12 +69,9 @@ async function buildUserFetchHeaders(
     headers.set('Content-Type', 'application/json')
   }
 
-  const accessToken = shouldUseSupabaseBearer(authMode) ? await getSupabaseAccessToken() : null
+  const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
   if (accessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${accessToken}`)
-  }
-  if (authMode === 'supabase-bootstrap' && !headers.has(USER_AUTH_MODE_HEADER)) {
-    headers.set(USER_AUTH_MODE_HEADER, 'supabase-bootstrap')
   }
   if (method && method !== 'GET' && !headers.has('X-Vestry-User')) {
     headers.set('X-Vestry-User', '1')
@@ -92,9 +80,9 @@ async function buildUserFetchHeaders(
 }
 
 export async function userFetch<T>(url: string, options: UserFetchOptions = {}) {
-  const { authMode, body, headers: customHeaders, silentOn401, ...rest } = options
+  const { body, headers: customHeaders, silentOn401, ...rest } = options
   const fullUrl = resolveUserFetchUrl(url)
-  const headers = await buildUserFetchHeaders(body, customHeaders, rest.method, authMode)
+  const headers = await buildUserFetchHeaders(body, customHeaders, rest.method)
   const resolvedBody = serializeUserFetchBody(body)
 
   const response = await fetch(fullUrl, {
@@ -112,6 +100,20 @@ export async function userFetch<T>(url: string, options: UserFetchOptions = {}) 
   return (await response.json()) as T
 }
 
+async function syncLocalSession<T>(): Promise<T> {
+  const accessToken = await getSupabaseAccessToken()
+  if (!accessToken) {
+    throw new UserApiError(401, 'Supabase session is unavailable', {
+      detail: 'Missing Supabase access token',
+    })
+  }
+  return userFetch<T>('/auth/session', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${accessToken}` },
+    silentOn401: true,
+  })
+}
+
 export const userClient = {
   get: <T>(url: string, options?: UserFetchOptions) =>
     userFetch<T>(url, { ...options, method: 'GET' }),
@@ -119,6 +121,9 @@ export const userClient = {
     userFetch<T>(url, { ...options, method: 'POST', body }),
   postForm: <T>(url: string, body: FormData, options?: UserFetchOptions) =>
     userFetch<T>(url, { ...options, method: 'POST', body }),
+  syncLocalSession,
+  put: <T>(url: string, body?: unknown, options?: UserFetchOptions) =>
+    userFetch<T>(url, { ...options, method: 'PUT', body }),
   patch: <T>(url: string, body?: unknown, options?: UserFetchOptions) =>
     userFetch<T>(url, { ...options, method: 'PATCH', body }),
 }

@@ -17,8 +17,9 @@ from vestry.orchestrator.langgraph.types import (
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
-    build_langgraph_tool_pool_request,
 )
+from vestry.orchestrator.tools_automation import AUTOMATION_MEMORY_APPEND_TOOL_NAME
+from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 from vestry.runtime.skills.context import skill_invocation_scope
 
 if TYPE_CHECKING:
@@ -31,6 +32,8 @@ _GRAPH_PROVIDER_METADATA_KEYS = frozenset(
         "provider_model",
     }
 )
+_AUTOMATION_NATIVE_WEB_TOOL_NAMES = ("web_search", "x_search")
+_ONBOARDING_INACTIVE_TOOL_SENTINEL = "__onboarding_inactive__"
 
 
 def _normalize_optional_str(value: object) -> str | None:
@@ -168,6 +171,7 @@ class RuntimeTurnContext:
         branch_id: str | None = None,
         branch_origin_id: str | None = None,
         tool_runtime_state: Mapping[str, Any] | None = None,
+        extra_metadata: Mapping[str, Any] | None = None,
     ) -> RuntimeTurnContext:
         sanitized_mentions = _sanitize_chat_mentions(mentions)
         return cls(
@@ -189,6 +193,7 @@ class RuntimeTurnContext:
             branch_origin_id=_normalize_optional_str(branch_origin_id),
             native_web_search_enabled=bool(enable_web_search),
             tool_runtime_state=_coerce_json_object(tool_runtime_state),
+            extra_metadata=_coerce_json_object(extra_metadata) or {},
             include_native_web_search_enabled=True,
         )
 
@@ -206,7 +211,12 @@ class RuntimeTurnContext:
         surface: str = "agents.ws.tool_permission",
         tool_runtime_state: Mapping[str, Any] | None = None,
         tool_permission_resume: Mapping[str, Any] | None = None,
+        extra_metadata: Mapping[str, Any] | None = None,
     ) -> RuntimeTurnContext:
+        normalized_extra = _coerce_json_object(extra_metadata) or {}
+        current_route = _normalize_optional_str(
+            normalized_extra.pop("current_route", None)
+        )
         return cls(
             run_id=run_id,
             query=query,
@@ -216,8 +226,10 @@ class RuntimeTurnContext:
             actor=actor,
             user_id=user_id or actor,
             surface=surface,
+            current_route=current_route,
             tool_runtime_state=_coerce_json_object(tool_runtime_state),
             tool_permission_resume=_coerce_json_object(tool_permission_resume),
+            extra_metadata=normalized_extra,
             include_provider_in_graph_metadata=True,
             graph_metadata_provider=_provider_to_str(provider)
             or ProviderName.XAI.value,
@@ -391,11 +403,60 @@ class RuntimeTurnContext:
         *,
         discovered_tool_names: frozenset[str] | None = None,
     ) -> ToolPoolRequest:
-        return build_langgraph_tool_pool_request(
+        automation_id = _normalize_optional_str(
+            self.extra_metadata.get("automation_id")
+        )
+        enabled_tool_names = _coerce_string_tuple(
+            self.extra_metadata.get("automation_enabled_tool_names")
+        )
+        if automation_id is not None:
+            system_tool_names: list[str] = list(enabled_tool_names)
+            system_tool_names.append(AUTOMATION_MEMORY_APPEND_TOOL_NAME)
+            if self.automation_skill_ids():
+                system_tool_names.append(SKILL_TOOL_NAME)
+            if self.native_web_search_enabled:
+                system_tool_names.extend(_AUTOMATION_NATIVE_WEB_TOOL_NAMES)
+            enabled_tool_names = tuple(dict.fromkeys(system_tool_names))
+        raw_grants = self.extra_metadata.get("automation_grants")
+        grants = (
+            tuple(dict(item) for item in raw_grants if isinstance(item, Mapping))
+            if isinstance(raw_grants, (list, tuple))
+            else ()
+        )
+        onboarding_active = self.extra_metadata.get("onboarding_active") is True
+        onboarding_enabled_tool_names = _coerce_string_tuple(
+            self.extra_metadata.get("onboarding_enabled_tool_names")
+        )
+        is_onboarding_route = (
+            isinstance(self.current_route, str)
+            and self.current_route.strip().rstrip("/") == "/onboarding"
+        )
+        if is_onboarding_route:
+            enabled_tool_names = (
+                onboarding_enabled_tool_names
+                if onboarding_active and onboarding_enabled_tool_names
+                else (_ONBOARDING_INACTIVE_TOOL_SENTINEL,)
+            )
+        return ToolPoolRequest(
             provider=self.provider,
             model=self.provider_model,
-            discovered_tool_names=discovered_tool_names,
+            route="langgraph",
+            mode="automation" if automation_id else "chat",
+            enabled_tool_names=frozenset(enabled_tool_names),
+            discovered_tool_names=discovered_tool_names or frozenset(),
+            automation_id=automation_id,
+            automation_user_id=self.user_id if automation_id else None,
+            automation_grants=grants,
         )
+
+    def automation_skill_ids(self) -> tuple[str, ...]:
+        return _coerce_string_tuple(self.extra_metadata.get("automation_skill_ids"))
+
+    def automation_trigger_facts(self) -> tuple[dict[str, JsonValue], ...]:
+        value = self.extra_metadata.get("automation_trigger_facts")
+        if not isinstance(value, (list, tuple)):
+            return ()
+        return tuple(dict(item) for item in value if isinstance(item, Mapping))
 
     def retrieval_session_id(self) -> str | None:
         return self.session_id
@@ -411,6 +472,16 @@ class RuntimeTurnContext:
             set_runtime_identity(
                 user_id=self.user_id,
                 session_id=self.session_id,
+                run_id=self.run_id,
+                automation_id=_normalize_optional_str(
+                    self.extra_metadata.get("automation_id")
+                ),
+                automation_attempt_id=_normalize_optional_str(
+                    self.extra_metadata.get("automation_attempt_id")
+                ),
+                provider=self.provider,
+                provider_model=self.provider_model,
+                current_route=self.current_route,
             ),
             skill_invocation_scope(
                 actor=self.actor or "anonymous",

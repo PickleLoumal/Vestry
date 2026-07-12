@@ -8,11 +8,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Path
 
+from vestry.ledger.repositories.category import (
+    CategoryHasChildrenError,
+    CategoryReorderError,
+)
 from vestry.presentation.dependencies.ledger import CategoryRepositoryDep
 from vestry.presentation.schemas.categories import (
     CategoryCreateRequest,
     CategoryDeleteResponse,
     CategoryListResponse,
+    CategoryReorderRequest,
     CategoryResponse,
     CategoryUpdateRequest,
 )
@@ -52,10 +57,39 @@ async def create_category(
             parent_id=request.parent_id,
             notes=request.notes,
             icon_key=request.icon_key,
+            color=request.color,
+            sort_order=request.sort_order,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return CategoryResponse.model_validate(row)
+
+
+@router.patch("/reorder", response_model=CategoryListResponse)
+async def reorder_categories(
+    request: CategoryReorderRequest,
+    repo: CategoryRepositoryDep,
+) -> CategoryListResponse:
+    """Batch reorder / reparent categories (max depth 1, same type only)."""
+    try:
+        items = await repo.reorder(
+            [
+                {
+                    "id": item.id,
+                    "parent_id": item.parent_id,
+                    "sort_order": item.sort_order,
+                }
+                for item in request.items
+            ]
+        )
+    except CategoryReorderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return CategoryListResponse(
+        items=[CategoryResponse.model_validate(item) for item in items],
+        total=len(items),
+    )
 
 
 @router.get(
@@ -92,7 +126,12 @@ async def update_category(
             notes=patch.get("notes"),
             category_type=patch.get("category_type"),
             icon_key=patch.get("icon_key"),
+            color=patch.get("color"),
+            sort_order=patch.get("sort_order"),
             patch_icon_key="icon_key" in patch,
+            patch_parent_id="parent_id" in patch,
+            patch_color="color" in patch,
+            patch_notes="notes" in patch,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -111,7 +150,12 @@ async def delete_category(
     category_id: str = Path(..., description="Category ID"),
 ) -> CategoryDeleteResponse:
     """Delete a category."""
-    deleted = await repo.delete(category_id)
+    try:
+        deleted = await repo.delete(category_id)
+    except CategoryHasChildrenError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not deleted:
         raise HTTPException(status_code=404, detail="Category not found")
     return CategoryDeleteResponse(success=True, message="Category deleted")

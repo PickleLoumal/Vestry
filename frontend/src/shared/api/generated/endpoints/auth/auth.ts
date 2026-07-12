@@ -225,6 +225,112 @@ export const useUserLogoutAuthLogoutPost = <TError = unknown, TContext = unknown
   return useMutation(mutationOptions, queryClient)
 }
 /**
+ * Exchange the renderer's Supabase identity for one local desktop session.
+ * @summary Sync User Session
+ */
+export type syncUserSessionAuthSessionPostResponse200 = {
+  data: UserMeResponse
+  status: 200
+}
+
+export type syncUserSessionAuthSessionPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type syncUserSessionAuthSessionPostResponseSuccess =
+  syncUserSessionAuthSessionPostResponse200 & {
+    headers: Headers
+  }
+export type syncUserSessionAuthSessionPostResponseError =
+  syncUserSessionAuthSessionPostResponse422 & {
+    headers: Headers
+  }
+
+export type syncUserSessionAuthSessionPostResponse =
+  | syncUserSessionAuthSessionPostResponseSuccess
+  | syncUserSessionAuthSessionPostResponseError
+
+export const getSyncUserSessionAuthSessionPostUrl = () => {
+  return `/auth/session`
+}
+
+export const syncUserSessionAuthSessionPost = async (
+  options?: RequestInit
+): Promise<syncUserSessionAuthSessionPostResponse> => {
+  return customFetch<syncUserSessionAuthSessionPostResponse>(
+    getSyncUserSessionAuthSessionPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+    }
+  )
+}
+
+export const getSyncUserSessionAuthSessionPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof syncUserSessionAuthSessionPost>>,
+    TError,
+    void,
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof syncUserSessionAuthSessionPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['syncUserSessionAuthSessionPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof syncUserSessionAuthSessionPost>>,
+    void
+  > = () => {
+    return syncUserSessionAuthSessionPost()
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type SyncUserSessionAuthSessionPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof syncUserSessionAuthSessionPost>>
+>
+
+export type SyncUserSessionAuthSessionPostMutationError = HTTPValidationError
+
+/**
+ * @summary Sync User Session
+ */
+export const useSyncUserSessionAuthSessionPost = <TError = HTTPValidationError, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof syncUserSessionAuthSessionPost>>,
+      TError,
+      void,
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof syncUserSessionAuthSessionPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationOptions = getSyncUserSessionAuthSessionPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Read the current identity without mutating the local session cookie.
  * @summary User Me
  */
 export type userMeAuthMeGetResponse200 = {

@@ -25,6 +25,26 @@ const buildFact = (
 })
 
 describe('StructuredDocumentRenderer', () => {
+  it('links Dream profile revision IDs to the Dream profile', () => {
+    const revisionId = '33ac380f-30a3-4c45-bde4-39f205429a9a'
+
+    render(
+      <StructuredDocumentRenderer
+        parts={[
+          {
+            type: 'text',
+            text: `Profile revision: updated (Revision ID: ${revisionId})`,
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByRole('link', { name: revisionId })).toHaveAttribute(
+      'href',
+      '/settings/memory/dream'
+    )
+  })
+
   it('renders one assembled markdown document with headings, lists, bold text, and fact spans', () => {
     const handleSelect = vi.fn()
 

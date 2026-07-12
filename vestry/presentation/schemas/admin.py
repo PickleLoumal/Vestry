@@ -5,15 +5,9 @@ Schemas for admin API endpoints.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-
-from vestry.application.services.dream_models import (
-    DreamRunEventItem,
-    DreamRunSummary,
-)
 
 
 class ReconcileOpeningResponse(BaseModel):
@@ -87,7 +81,11 @@ class LoginRequest(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    token: str = Field(min_length=1, description="The admin bearer token.")
+    token: str = Field(
+        min_length=1,
+        max_length=4096,
+        description="The admin bearer token.",
+    )
 
 
 class AuthMeResponse(BaseModel):
@@ -103,7 +101,6 @@ class AuthMeResponse(BaseModel):
     via: str | None = None
     expires_in_seconds: int | None = None
     curated_enabled: bool
-    dream_enabled: bool
     default_user_id: str = Field(
         default="default",
         description=(
@@ -213,7 +210,6 @@ class CuratedUserSummary(BaseModel):
 
     user_id: str
     count: int
-    last_consolidated_at: datetime | None = None
 
 
 class CuratedMemoryUsersResponse(BaseModel):
@@ -232,76 +228,9 @@ class SupersedeChainResponse(BaseModel):
     chain: list[CuratedMemoryItem]
 
 
-class ProfileSignalAuditItem(BaseModel):
-    """Auditable signal row that can feed Dream user_profile synthesis."""
-
-    model_config = ConfigDict(strict=False)
-
-    id: UUID | None = None
-    user_id: str
-    signal_key: str
-    signal_type: str
-    source_kind: str
-    source_id: str
-    observed_at: datetime
-    label: str
-    metadata: dict[str, Any] = Field(default_factory=dict)
-    confidence: float
-    consolidated_at: datetime | None = None
-    created_at: datetime | None = None
-
-
-class ProfileClaimCandidateItem(BaseModel):
-    """Thresholded evidence bundle Dream may fold into its financial profile."""
-
-    model_config = ConfigDict(strict=False)
-
-    signal_key: str
-    signal_type: str
-    label: str
-    wording: str
-    evidence_ids: list[str]
-    evidence_count: int
-    source_scope: str
-    confidence: float
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class ProfileSignalsAuditResponse(BaseModel):
-    """Response for ``GET /admin/memory/profile-signals``."""
-
-    model_config = ConfigDict(strict=False)
-
-    user_id: str
-    signals: list[ProfileSignalAuditItem]
-    candidates: list[ProfileClaimCandidateItem]
-
-
 # ---------------------------------------------------------------------------
 # Dream financial profile block
 # ---------------------------------------------------------------------------
-
-
-class DreamProfileSectionItem(BaseModel):
-    """One section in the independent Dream financial profile block."""
-
-    model_config = ConfigDict(strict=False)
-
-    key: str
-    title: str
-    content: str = ""
-    order: int = 0
-
-
-class DreamProfilePatchItem(BaseModel):
-    """Section-level patch for a Dream financial profile block."""
-
-    model_config = ConfigDict(strict=False)
-
-    key: str
-    action: str = Field(description="One of replace|clear|keep.")
-    content: str | None = None
-    reason: str | None = None
 
 
 class DreamProfileResponse(BaseModel):
@@ -314,148 +243,17 @@ class DreamProfileResponse(BaseModel):
     title: str
     current_revision_id: UUID | None = None
     exists: bool = False
-    sections: list[DreamProfileSectionItem] = Field(default_factory=list)
-    rendered_markdown: str
+    content_markdown: str
     source: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
 
-class DreamProfilePatchRequest(BaseModel):
-    """Current-user Dream profile update request."""
+class DreamProfileWriteRequest(BaseModel):
+    """Replace the current-user Dream profile Markdown document."""
 
     model_config = ConfigDict(strict=False)
 
     base_revision_id: UUID | None = None
     title: str = Field(min_length=1, max_length=200)
-    patches: list[DreamProfilePatchItem] = Field(default_factory=list)
-
-
-# ---------------------------------------------------------------------------
-# Dream run observability
-# ---------------------------------------------------------------------------
-
-
-class DreamStatusResponse(BaseModel):
-    """Current-user Dream scheduler and gate status."""
-
-    model_config = ConfigDict(strict=False)
-
-    user_id: str
-    enabled: bool
-    mode: str
-    mode_options: list[str] = Field(default_factory=list)
-    provider: str
-    provider_model: str
-    model: str | None = None
-    min_hours: int
-    min_sessions: int
-    loop_interval_seconds: int
-    last_consolidated_at: datetime | None = None
-    next_eligible_at: datetime | None = None
-    gate_status: str
-    gate_detail: str | None = None
-    sessions_since_last: int = 0
-    inventory_size: int = 0
-    profile_candidate_count: int = 0
-    pending_signal_count: int = 0
-    pending_candidate_count: int = 0
-
-
-class DreamPreferencesUpdateRequest(BaseModel):
-    """Current-user Dream preference update."""
-
-    model_config = ConfigDict(strict=False)
-
-    mode: str | None = None
-    model: str | None = None
-
-
-class DreamPreferencesUpdateResponse(BaseModel):
-    """Current-user Dream preference update response."""
-
-    model_config = ConfigDict(strict=False)
-
-    user_id: str
-    mode: str
-    mode_options: list[str] = Field(default_factory=list)
-    provider: str
-    provider_model: str
-    model: str
-
-
-class DreamRunCreateResponse(BaseModel):
-    """Response for creating or attaching to a Dream run."""
-
-    model_config = ConfigDict(strict=False)
-
-    run: DreamRunSummary
-
-
-class DreamRunListResponse(BaseModel):
-    """Response envelope for listing Dream runs."""
-
-    model_config = ConfigDict(strict=False)
-
-    user_id: str
-    count: int
-    runs: list[DreamRunSummary]
-
-
-class DreamRunStatusResponse(BaseModel):
-    """Response envelope for a single Dream run status."""
-
-    model_config = ConfigDict(strict=False)
-
-    run: DreamRunSummary
-
-
-class DreamRunEvidenceTransactionItem(BaseModel):
-    """Transaction evidence used by one Dream run."""
-
-    model_config = ConfigDict(strict=False)
-
-    id: str
-    description: str
-    amount: str | None = None
-    currency: str | None = None
-    type: str | None = None
-    date: datetime | str | None = None
-    account: str | None = None
-    category: str | None = None
-    tags: list[str] = Field(default_factory=list)
-    source_signal_ids: list[UUID] = Field(default_factory=list)
-
-
-class DreamRunEvidenceSessionItem(BaseModel):
-    """Session evidence used by one Dream run."""
-
-    model_config = ConfigDict(strict=False)
-
-    session_id: str
-    interaction_id: str | None = None
-    title: str | None = None
-    query: str | None = None
-    response_summary: str | None = None
-    created_at: datetime | str | None = None
-    source_signal_ids: list[UUID] = Field(default_factory=list)
-
-
-class DreamRunEvidenceResponse(BaseModel):
-    """Run detail with replay events and evidence rows."""
-
-    model_config = ConfigDict(strict=False)
-
-    run: DreamRunSummary
-    events: list[DreamRunEventItem] = Field(default_factory=list)
-    signals: list[ProfileSignalAuditItem] = Field(default_factory=list)
-    transactions: list[DreamRunEvidenceTransactionItem] = Field(default_factory=list)
-    sessions: list[DreamRunEvidenceSessionItem] = Field(default_factory=list)
-
-
-class DreamRunCancelResponse(BaseModel):
-    """Response envelope after requesting Dream run cancellation."""
-
-    model_config = ConfigDict(strict=False)
-
-    run: DreamRunSummary
+    content_markdown: str = Field(max_length=100_000)

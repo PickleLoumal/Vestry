@@ -160,7 +160,7 @@ describe('MemoryManagerPage', () => {
     renderPage()
 
     const dreamLink = await screen.findByTestId('dream-page-link')
-    expect(dreamLink).toHaveAttribute('href', '/memory/dream')
+    expect(dreamLink).toHaveAttribute('href', '/settings/memory/dream')
     expect(screen.queryByTestId('dream-inspector')).not.toBeInTheDocument()
   })
 

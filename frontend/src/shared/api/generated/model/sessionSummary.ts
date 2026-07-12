@@ -11,6 +11,11 @@ import type { SessionSummaryTitleSource } from './sessionSummaryTitleSource'
 import type { SessionSummaryTitleError } from './sessionSummaryTitleError'
 import type { SessionSummaryTitleUpdatedAt } from './sessionSummaryTitleUpdatedAt'
 import type { SessionSummaryLastActivityAt } from './sessionSummaryLastActivityAt'
+import type { SessionSummarySourceKind } from './sessionSummarySourceKind'
+import type { SessionSummaryAutomationId } from './sessionSummaryAutomationId'
+import type { SessionSummaryAutomationName } from './sessionSummaryAutomationName'
+import type { SessionSummaryAutomationRunId } from './sessionSummaryAutomationRunId'
+import type { SessionSummaryAutomationAttemptId } from './sessionSummaryAutomationAttemptId'
 
 /**
  * One row for the chat history session list.
@@ -24,4 +29,12 @@ export interface SessionSummary {
   title_updated_at?: SessionSummaryTitleUpdatedAt
   last_activity_at?: SessionSummaryLastActivityAt
   proposal_kinds?: string[]
+  needs_input?: boolean
+  source_kind?: SessionSummarySourceKind
+  automation_id?: SessionSummaryAutomationId
+  automation_name?: SessionSummaryAutomationName
+  automation_run_id?: SessionSummaryAutomationRunId
+  automation_attempt_id?: SessionSummaryAutomationAttemptId
+  is_processing?: boolean
+  automation_deleted?: boolean
 }

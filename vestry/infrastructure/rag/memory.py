@@ -190,7 +190,6 @@ class MemoryService:
             else getattr(settings, "use_curated_memory", False)
         )
         self._curated = curated
-        self._profile_signals = None
         self._default_user_id = default_user_id
         self._schema_bootstrap_enabled = settings.memory_schema_bootstrap_enabled
 
@@ -409,6 +408,26 @@ class MemoryService:
             ALTER TABLE rag_session_meta
             ADD COLUMN IF NOT EXISTS title_updated_at TIMESTAMPTZ
         """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS source_kind TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS automation_id TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS automation_name TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS automation_run_id TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS automation_attempt_id TEXT
+        """)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_user_skill_preferences (
@@ -418,13 +437,6 @@ class MemoryService:
             )
         """)
 
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS rag_user_dream_preferences (
-                actor TEXT PRIMARY KEY,
-                payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-                updated_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
         await conn.execute(_PGCRYPTO_IF_AVAILABLE_SQL)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_dream_profile_blocks (
@@ -432,10 +444,8 @@ class MemoryService:
                 user_id TEXT NOT NULL UNIQUE,
                 title TEXT NOT NULL,
                 current_revision_id UUID,
-                sections JSONB NOT NULL DEFAULT '[]'::jsonb,
-                rendered_markdown TEXT NOT NULL DEFAULT '',
+                content_markdown TEXT NOT NULL DEFAULT '',
                 source TEXT,
-                last_successful_run_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
@@ -447,16 +457,67 @@ class MemoryService:
                 source TEXT NOT NULL,
                 title TEXT NOT NULL,
                 base_revision_id UUID,
-                sections_before JSONB NOT NULL DEFAULT '[]'::jsonb,
-                sections_after JSONB NOT NULL DEFAULT '[]'::jsonb,
-                rendered_before TEXT NOT NULL DEFAULT '',
-                rendered_after TEXT NOT NULL DEFAULT '',
-                patches JSONB NOT NULL DEFAULT '[]'::jsonb,
-                evidence_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-                model TEXT,
-                run_id UUID,
+                content_before TEXT NOT NULL DEFAULT '',
+                content_after TEXT NOT NULL DEFAULT '',
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
+        """)
+        await conn.execute("""
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_blocks'
+                      AND column_name = 'rendered_markdown'
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_blocks'
+                      AND column_name = 'content_markdown'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_blocks
+                    RENAME COLUMN rendered_markdown TO content_markdown;
+                END IF;
+
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_revisions'
+                      AND column_name = 'rendered_before'
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_revisions'
+                      AND column_name = 'content_before'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_revisions
+                    RENAME COLUMN rendered_before TO content_before;
+                END IF;
+
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_revisions'
+                      AND column_name = 'rendered_after'
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'rag_dream_profile_revisions'
+                      AND column_name = 'content_after'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_revisions
+                    RENAME COLUMN rendered_after TO content_after;
+                END IF;
+            END
+            $$;
+
+            ALTER TABLE rag_dream_profile_blocks
+                DROP COLUMN IF EXISTS sections;
+            ALTER TABLE rag_dream_profile_revisions
+                DROP COLUMN IF EXISTS sections_before,
+                DROP COLUMN IF EXISTS sections_after,
+                DROP COLUMN IF EXISTS patches;
         """)
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_dream_profile_revisions_user_created
@@ -536,6 +597,13 @@ class MemoryService:
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_run
             ON chat_run_events (run_id, seq)
         """)
+
+        # Local/desktop MemoryService startup owns the dynamic memory schema.
+        # Cloud/Supabase deployments disable this path and use the checked-in
+        # migration instead, keeping both installation modes aligned.
+        from vestry.automation.schema import ensure_automation_schema
+
+        await ensure_automation_schema(conn)
 
         logger.debug("rag_conversations_table_ensured")
 
@@ -785,165 +853,6 @@ class MemoryService:
                 CREATE INDEX IF NOT EXISTS idx_curated_embedding
                 ON rag_memory_curated USING ivfflat (embedding vector_cosine_ops)
             """)
-        # PR4 — bookkeeping table for the dream consolidation loop.
-        # One row per user; the dream gate reads it to decide whether
-        # enough time/sessions have elapsed since the last consolidation.
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS rag_memory_consolidation_log (
-                user_id TEXT PRIMARY KEY,
-                last_consolidated_at TIMESTAMPTZ,
-                last_run_status TEXT,
-                last_run_ops_applied INTEGER NOT NULL DEFAULT 0,
-                last_run_failure_reason TEXT,
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS rag_memory_dream_runs (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                user_id TEXT NOT NULL,
-                trigger TEXT NOT NULL,
-                force BOOLEAN NOT NULL DEFAULT FALSE,
-                retry_of_run_id UUID REFERENCES rag_memory_dream_runs(id),
-                status TEXT NOT NULL,
-                current_phase TEXT,
-                gate_status TEXT,
-                gate_detail TEXT,
-                sessions_since_last INTEGER NOT NULL DEFAULT 0,
-                inventory_size INTEGER NOT NULL DEFAULT 0,
-                profile_candidate_count INTEGER NOT NULL DEFAULT 0,
-                ops_proposed INTEGER NOT NULL DEFAULT 0,
-                ops_applied INTEGER NOT NULL DEFAULT 0,
-                deleted_ids UUID[] NOT NULL DEFAULT '{}',
-                superseded_ids UUID[] NOT NULL DEFAULT '{}',
-                rewritten_ids UUID[] NOT NULL DEFAULT '{}',
-                validated_ops JSONB NOT NULL DEFAULT '[]'::jsonb,
-                usage JSONB NOT NULL DEFAULT '{}'::jsonb,
-                error TEXT,
-                cancel_requested_at TIMESTAMPTZ,
-                cancel_reason TEXT,
-                started_at TIMESTAMPTZ,
-                completed_at TIMESTAMPTZ,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS rag_memory_dream_run_events (
-                id BIGSERIAL PRIMARY KEY,
-                run_id UUID NOT NULL
-                    REFERENCES rag_memory_dream_runs(id) ON DELETE CASCADE,
-                seq INTEGER NOT NULL,
-                event TEXT NOT NULL,
-                phase TEXT,
-                message TEXT NOT NULL,
-                payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                UNIQUE (run_id, seq)
-            )
-        """)
-        await conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_dream_runs_user_created
-            ON rag_memory_dream_runs (user_id, created_at DESC)
-        """)
-        await conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_dream_runs_active
-            ON rag_memory_dream_runs (user_id, status)
-            WHERE status IN ('queued', 'running')
-        """)
-        await conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_dream_run_events_run_seq
-            ON rag_memory_dream_run_events (run_id, seq)
-        """)
-        await conn.execute("""
-            WITH ranked_legacy AS (
-                SELECT
-                    ctid,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY user_id
-                        ORDER BY created_at ASC, id ASC
-                    ) AS row_number
-                FROM rag_memory_dream_runs
-                WHERE trigger = 'legacy'
-            )
-            DELETE FROM rag_memory_dream_runs AS run
-            USING ranked_legacy AS ranked
-            WHERE run.ctid = ranked.ctid
-              AND ranked.row_number > 1
-        """)
-        await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_dream_runs_one_legacy_per_user
-            ON rag_memory_dream_runs (user_id)
-            WHERE trigger = 'legacy'
-        """)
-        async with conn.transaction():
-            await conn.execute("""
-                LOCK TABLE rag_memory_dream_runs IN SHARE ROW EXCLUSIVE MODE
-            """)
-            await conn.execute("""
-                INSERT INTO rag_memory_dream_runs (
-                    user_id,
-                    trigger,
-                    force,
-                    status,
-                    current_phase,
-                    ops_applied,
-                    error,
-                    started_at,
-                    completed_at,
-                    created_at,
-                    updated_at
-                )
-                SELECT
-                    log.user_id,
-                    'legacy',
-                    FALSE,
-                    COALESCE(NULLIF(log.last_run_status, ''), 'unknown'),
-                    'legacy',
-                    log.last_run_ops_applied,
-                    log.last_run_failure_reason,
-                    log.last_consolidated_at,
-                    log.last_consolidated_at,
-                    log.updated_at,
-                    log.updated_at
-                FROM rag_memory_consolidation_log AS log
-                WHERE NOT EXISTS (
-                    SELECT 1
-                    FROM rag_memory_dream_runs AS run
-                    WHERE run.user_id = log.user_id
-                )
-                ON CONFLICT (user_id) WHERE trigger = 'legacy' DO NOTHING
-            """)
-        # Evidence table for Dream's spending/lifestyle profile synthesis.
-        # Transaction and session hooks write deterministic observations here;
-        # Dream later batches them into auditable user_profile memories.
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS rag_profile_signals (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                user_id TEXT NOT NULL,
-                signal_key TEXT NOT NULL,
-                signal_type TEXT NOT NULL,
-                source_kind TEXT NOT NULL,
-                source_id TEXT NOT NULL,
-                observed_at TIMESTAMPTZ NOT NULL,
-                label TEXT NOT NULL,
-                metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-                confidence REAL NOT NULL DEFAULT 0.7,
-                consolidated_at TIMESTAMPTZ,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                CHECK (source_kind IN ('transaction', 'session')),
-                CHECK (confidence >= 0.0 AND confidence <= 1.0)
-            )
-        """)
-        await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_signals_unique_evidence
-            ON rag_profile_signals (user_id, signal_key, source_kind, source_id)
-        """)
-        await conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_profile_signals_pending
-            ON rag_profile_signals (user_id, consolidated_at, observed_at DESC)
-            WHERE consolidated_at IS NULL
-        """)
         logger.debug("rag_memory_curated_table_ensured")
 
     async def close(self) -> None:
@@ -1308,10 +1217,6 @@ class MemoryService:
         if self._use_tiered:
             await self.store_interaction_tiered(interaction, user_id=user_id)
         await self._store_to_conversations(interaction, user_id=user_id)
-        await self._record_session_profile_signals_best_effort(
-            interaction,
-            user_id=user_id,
-        )
 
     def _memory_owner_user_id(self, interaction: Interaction) -> str:
         return get_ledger_owner_user_id() or self._interaction_user_id(interaction)
@@ -1323,40 +1228,6 @@ class MemoryService:
             if isinstance(value, str) and value.strip():
                 return value.strip()
         return self._default_user_id
-
-    async def _record_session_profile_signals_best_effort(
-        self,
-        interaction: Interaction,
-        *,
-        user_id: str | None = None,
-    ) -> None:
-        recorder = self._resolve_profile_signal_service()
-        if recorder is None:
-            return
-        try:
-            await recorder.record_session_signal(
-                user_id=user_id or self._default_user_id,
-                session_id=interaction.session_id,
-                interaction_id=interaction.interaction_id,
-                query=interaction.query,
-                created_at=interaction.created_at,
-            )
-        except Exception as exc:  # noqa: BLE001 - memory persistence must remain primary
-            logger.warning(
-                "session_profile_signal_record_failed",
-                session_id=interaction.session_id,
-                interaction_id=interaction.interaction_id,
-                error=str(exc),
-            )
-
-    def _resolve_profile_signal_service(self):
-        if not self._use_curated:
-            return None
-        if self._profile_signals is None:
-            from vestry.infrastructure.rag.profile_signals import ProfileSignalService
-
-            self._profile_signals = ProfileSignalService(memory_service=self)
-        return self._profile_signals
 
     async def set_interaction_feedback(
         self,
@@ -2886,8 +2757,8 @@ class MemoryService:
         self,
         *,
         user_id: str,
-    ) -> list[dict[str, Any]]:
-        """Fetch current Dream profile sections for prompt context.
+    ) -> tuple[str | None, str | None]:
+        """Fetch the current Dream profile document for prompt context.
 
         Revisions and evidence payloads intentionally stay out of chat context.
         """
@@ -2899,14 +2770,12 @@ class MemoryService:
             )
         except Exception as exc:
             logger.warning("dream_profile_context_retrieval_failed", error=str(exc))
-            return []
+            return None, None
         if not profile.exists:
-            return []
-        return [
-            dict(section)
-            for section in profile.sections
-            if str(section.get("content") or "").strip()
-        ]
+            return None, None
+        if not profile.content_markdown.strip():
+            return profile.title, None
+        return profile.title, profile.content_markdown
 
     async def retrieve_context_tiered(
         self,
@@ -2972,8 +2841,8 @@ class MemoryService:
             user_id=owner,
             query=query,
         )
-        dream_profile_sections = await self._retrieve_dream_profile_for_context(
-            user_id=owner
+        dream_profile_title, dream_profile_markdown = (
+            await self._retrieve_dream_profile_for_context(user_id=owner)
         )
 
         context = MemoryContext(
@@ -2982,7 +2851,8 @@ class MemoryService:
             session_digests=digests,
             known_entities=entities,
             curated_memories=curated_memories,
-            dream_profile_sections=dream_profile_sections,
+            dream_profile_title=dream_profile_title,
+            dream_profile_markdown=dream_profile_markdown,
         )
 
         logger.info(
@@ -2993,7 +2863,7 @@ class MemoryService:
             entity_count=len(entities),
             similar_count=len(similar_filtered),
             curated_count=len(curated_memories),
-            dream_profile_section_count=len(dream_profile_sections),
+            dream_profile_present=bool(dream_profile_markdown),
             is_empty=context.is_empty,
         )
 
@@ -3031,47 +2901,6 @@ class MemoryService:
             await conn.execute(
                 """
                 INSERT INTO rag_user_skill_preferences (actor, payload, updated_at)
-                VALUES ($1, $2::jsonb, NOW())
-                ON CONFLICT (actor) DO UPDATE SET
-                    payload = EXCLUDED.payload,
-                    updated_at = NOW()
-                """,
-                actor_key,
-                json.dumps(payload),
-            )
-
-    async def get_user_dream_preferences(self, actor: str) -> dict[str, Any] | None:
-        """Return stored Dream preference payload for actor, or None if unset."""
-        actor_key = actor.strip()
-        if not actor_key:
-            return None
-        async with self._connection() as conn:
-            row = await conn.fetchrow(
-                """
-                SELECT payload
-                FROM rag_user_dream_preferences
-                WHERE actor = $1
-                """,
-                actor_key,
-            )
-        if row is None:
-            return None
-        raw = self._parse_jsonb(row["payload"])
-        return raw if isinstance(raw, dict) else None
-
-    async def upsert_user_dream_preferences(
-        self,
-        actor: str,
-        payload: dict[str, Any],
-    ) -> None:
-        """Persist Dream preferences JSON for actor."""
-        actor_key = actor.strip()
-        if not actor_key:
-            raise ValueError("actor is required for Dream preferences")
-        async with self._connection() as conn:
-            await conn.execute(
-                """
-                INSERT INTO rag_user_dream_preferences (actor, payload, updated_at)
                 VALUES ($1, $2::jsonb, NOW())
                 ON CONFLICT (actor) DO UPDATE SET
                     payload = EXCLUDED.payload,
@@ -3335,6 +3164,34 @@ class MemoryService:
                     COALESCE(m.title_source, 'fallback') AS title_source,
                     m.title_error,
                     m.title_updated_at,
+                    m.source_kind,
+                    m.automation_id,
+                    m.automation_name,
+                    m.automation_run_id,
+                    m.automation_attempt_id,
+                    CASE
+                        WHEN m.source_kind = 'automation'
+                         AND m.automation_run_id IS NOT NULL
+                        THEN EXISTS (
+                            SELECT 1
+                            FROM memory.automation_runs run
+                            WHERE run.id::text = m.automation_run_id
+                              AND run.user_id = $2
+                              AND run.status IN ('queued', 'running', 'needs_approval')
+                        )
+                        ELSE FALSE
+                    END AS is_processing,
+                    CASE
+                        WHEN m.source_kind = 'automation'
+                         AND m.automation_id IS NOT NULL
+                        THEN NOT EXISTS (
+                            SELECT 1
+                            FROM memory.automations definition
+                            WHERE definition.id::text = m.automation_id
+                              AND definition.user_id = $2
+                        )
+                        ELSE FALSE
+                    END AS automation_deleted,
                     COALESCE(pk.kinds, ARRAY[]::text[]) AS proposal_kinds
                 FROM activity a
                 LEFT JOIN rag_session_meta m
@@ -3370,6 +3227,15 @@ class MemoryService:
                     ),
                     "proposal_kinds": sorted(
                         kind for kind in (row["proposal_kinds"] or []) if kind
+                    ),
+                    "source_kind": row.get("source_kind"),
+                    "automation_id": row.get("automation_id"),
+                    "automation_name": row.get("automation_name"),
+                    "automation_run_id": row.get("automation_run_id"),
+                    "automation_attempt_id": row.get("automation_attempt_id"),
+                    "is_processing": bool(row.get("is_processing", False)),
+                    "automation_deleted": bool(
+                        row.get("automation_deleted", False)
                     ),
                 }
             )
@@ -3442,7 +3308,7 @@ class MemoryService:
                         updated_at = NOW()
                     WHERE session_id = $1
                       AND user_id = $2
-                      AND (SELECT cnt FROM completed_turns) = 1
+                      AND (SELECT cnt FROM completed_turns) = 0
                       AND COALESCE(title_source, '') <> 'manual'
                       AND (
                         COALESCE(title, '') = ''
@@ -3670,6 +3536,12 @@ class MemoryService:
         session_id: str,
         *,
         user_id: str | None = None,
+        title: str | None = None,
+        source_kind: str | None = None,
+        automation_id: str | None = None,
+        automation_name: str | None = None,
+        automation_run_id: str | None = None,
+        automation_attempt_id: str | None = None,
     ) -> None:
         """Register a session in ``rag_session_meta`` at turn start.
 
@@ -3686,13 +3558,51 @@ class MemoryService:
         async with self._connection() as conn:
             await conn.execute(
                 """
-                INSERT INTO rag_session_meta (session_id, user_id, title, updated_at)
-                VALUES ($1, $2, '', NOW())
+                INSERT INTO rag_session_meta (
+                    session_id, user_id, title, title_status, title_source,
+                    title_updated_at, source_kind, automation_id,
+                    automation_name, automation_run_id, automation_attempt_id,
+                    updated_at
+                )
+                VALUES (
+                    $1, $2, COALESCE($3, ''),
+                    CASE WHEN $3::text IS NULL THEN 'pending' ELSE 'ready' END,
+                    CASE WHEN $3::text IS NULL THEN 'fallback' ELSE 'auto' END,
+                    CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END,
+                    $4, $5, $6, $7, $8, NOW()
+                )
                 ON CONFLICT (session_id) DO UPDATE SET
                     user_id = EXCLUDED.user_id,
+                    title = CASE
+                        WHEN EXCLUDED.title <> '' THEN EXCLUDED.title
+                        ELSE rag_session_meta.title
+                    END,
+                    title_status = CASE
+                        WHEN EXCLUDED.title <> '' THEN 'ready'
+                        ELSE rag_session_meta.title_status
+                    END,
+                    title_source = CASE
+                        WHEN EXCLUDED.title <> '' THEN 'auto'
+                        ELSE rag_session_meta.title_source
+                    END,
+                    title_updated_at = CASE
+                        WHEN EXCLUDED.title <> '' THEN NOW()
+                        ELSE rag_session_meta.title_updated_at
+                    END,
+                    source_kind = COALESCE(EXCLUDED.source_kind, rag_session_meta.source_kind),
+                    automation_id = COALESCE(EXCLUDED.automation_id, rag_session_meta.automation_id),
+                    automation_name = COALESCE(EXCLUDED.automation_name, rag_session_meta.automation_name),
+                    automation_run_id = COALESCE(EXCLUDED.automation_run_id, rag_session_meta.automation_run_id),
+                    automation_attempt_id = COALESCE(EXCLUDED.automation_attempt_id, rag_session_meta.automation_attempt_id),
                     updated_at = NOW()
                 WHERE rag_session_meta.user_id = EXCLUDED.user_id
                 """,
                 session_id,
                 owner,
+                title,
+                source_kind,
+                automation_id,
+                automation_name,
+                automation_run_id,
+                automation_attempt_id,
             )

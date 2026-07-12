@@ -9,7 +9,11 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from vestry.infrastructure.auth import supabase as supabase_auth
-from vestry.infrastructure.auth.supabase import SupabaseJwtError, SupabaseJwtVerifier
+from vestry.infrastructure.auth.supabase import (
+    MAX_SUPABASE_JWT_LENGTH,
+    SupabaseJwtError,
+    SupabaseJwtVerifier,
+)
 
 _REAL_ASYNC_CLIENT = httpx.AsyncClient
 
@@ -67,6 +71,25 @@ async def test_supabase_jwt_verifier_accepts_valid_es256_access_token() -> None:
     assert claims.subject == user_id
     assert claims.role == "authenticated"
     assert claims.email == "j@example.test"
+
+
+@pytest.mark.asyncio
+async def test_supabase_jwt_verifier_rejects_oversized_token_before_parsing(
+    monkeypatch,
+) -> None:
+    verifier = SupabaseJwtVerifier(
+        supabase_url="https://project-ref.supabase.co",
+        jwks_fetcher=lambda: pytest.fail("JWKS should not be fetched"),
+    )
+
+    monkeypatch.setattr(
+        supabase_auth.jwt,
+        "get_unverified_header",
+        lambda _token: pytest.fail("JWT header should not be parsed"),
+    )
+
+    with pytest.raises(SupabaseJwtError, match="Supabase JWT is too large"):
+        await verifier.verify("x" * (MAX_SUPABASE_JWT_LENGTH + 1))
 
 
 @pytest.mark.asyncio

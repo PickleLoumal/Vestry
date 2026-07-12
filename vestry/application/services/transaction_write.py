@@ -5,9 +5,9 @@ Journal-backed transaction write service with TransactionModel compatibility pro
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
-from functools import lru_cache
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlalchemy import select
 
@@ -20,9 +20,11 @@ from vestry.ledger.category_visibility import is_internal_category_name
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
+    AutomationEventOutboxModel,
     CategoryModel,
     FxExecutionContextModel,
     JournalEntryModel,
+    LedgerModel,
     PostingModel,
     TransactionModel,
 )
@@ -32,35 +34,7 @@ from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 from vestry.logging import get_logger
 
-if TYPE_CHECKING:
-    from vestry.infrastructure.rag.profile_signals import ProfileSignalService
-
 logger = get_logger(__name__)
-
-_PROFILE_SIGNALS_UNSET = object()
-
-
-@lru_cache(maxsize=1)
-def _default_profile_signal_service():
-    """Runtime profile-signal recorder, disabled when curated memory is off."""
-    try:
-        from vestry.config import get_settings
-        from vestry.infrastructure.rag.memory import MemoryService
-        from vestry.infrastructure.rag.profile_signals import ProfileSignalService
-
-        settings = get_settings()
-        if not (settings.use_curated_memory and settings.use_tiered_memory):
-            return None
-        memory = MemoryService(
-            use_voyage_embeddings=False,
-            use_tiered_memory=True,
-            use_curated_memory=True,
-            default_user_id=settings.default_user_id,
-        )
-        return ProfileSignalService(memory_service=memory)
-    except Exception as exc:
-        logger.warning("profile_signal_service_init_failed", error=str(exc))
-        return None
 
 
 WRITABLE_SYSTEM_ACCOUNT_PURPOSES = {
@@ -95,14 +69,8 @@ class TransactionWriteService(LedgerRepositoryBase):
         ledger_id: str | None = None,
         *,
         owner_user_id: str | None = None,
-        profile_signals: ProfileSignalService | None | object = (
-            _PROFILE_SIGNALS_UNSET
-        ),
-        profile_user_id: str | None = None,
     ) -> None:
         super().__init__(ledger_id, owner_user_id=owner_user_id)
-        self._profile_signals = profile_signals
-        self._profile_user_id = profile_user_id
         self._fx_service = LedgerFxService(ledger_id=ledger_id)
 
     async def create_transaction(
@@ -228,12 +196,13 @@ class TransactionWriteService(LedgerRepositoryBase):
             tx_row.exclude_from_ei = normalized["exclude_from_ei"]
             await session.flush()
 
-            await self._record_transaction_profile_signals_best_effort(
-                tx_row,
-                category_label=await self._category_label(session, tx_row.category_id),
-                replace_existing=True,
+            response = await self._build_response(session, tx_row)
+            await self._record_automation_event(
+                session,
+                event_type="ledger.transaction.updated",
+                transaction=response["transaction"],
             )
-            return await self._build_response(session, tx_row)
+            return response
 
     async def delete_transaction(self, transaction_id: str) -> bool:
         async with session_scope() as session:
@@ -243,8 +212,13 @@ class TransactionWriteService(LedgerRepositoryBase):
             )
             if tx_row is None or tx_row.ledger_id != current_ledger_id:
                 return False
+            response = await self._build_response(session, tx_row)
             journal_entry_id = tx_row.journal_entry_id
-            await self._delete_transaction_profile_signals_best_effort(tx_row)
+            await self._record_automation_event(
+                session,
+                event_type="ledger.transaction.deleted",
+                transaction=response["transaction"],
+            )
             await session.delete(tx_row)
             if journal_entry_id is not None:
                 journal_row = await session.get(JournalEntryModel, journal_entry_id)
@@ -334,99 +308,46 @@ class TransactionWriteService(LedgerRepositoryBase):
         )
         await session.flush()
 
-        await self._record_transaction_profile_signals_best_effort(
-            transaction_row,
-            category_label=await self._category_label(
-                session, transaction_row.category_id
-            ),
+        response = await self._build_response(session, transaction_row)
+        await self._record_automation_event(
+            session,
+            event_type="ledger.transaction.created",
+            transaction=response["transaction"],
         )
-        return await self._build_response(session, transaction_row)
+        return response
 
-    async def _record_transaction_profile_signals_best_effort(
+    async def _record_automation_event(
         self,
-        tx_row: TransactionModel,
+        session,
         *,
-        category_label: str | None = None,
-        replace_existing: bool = False,
+        event_type: str,
+        transaction: dict[str, Any],
     ) -> None:
-        recorder = self._resolve_profile_signal_service()
-        if recorder is None:
-            return
-        try:
-            if replace_existing:
-                await recorder.delete_source_signals(
-                    user_id=self._resolved_profile_user_id(),
-                    source_kind="transaction",
-                    source_id=str(tx_row.id),
-                )
-
-            await recorder.record_transaction_signal(
-                user_id=self._resolved_profile_user_id(),
-                transaction_id=str(tx_row.id),
-                description=tx_row.description or "",
-                transaction_type=tx_row.type,
-                transaction_date=tx_row.date,
-                category_label=category_label or self._row_category_label(tx_row),
-                tags=list(tx_row.tags or []),
-                amount=tx_row.amount,
-                currency=tx_row.currency,
+        transaction_id = str(transaction.get("id") or "").strip()
+        if not transaction_id:
+            raise ValueError("transaction event requires an id")
+        payload = {
+            **transaction,
+            "reporting_amount": transaction.get("amount_base"),
+        }
+        ledger_id = self._coerce_uuid(transaction.get("ledger_id") or self._ledger_id)
+        if ledger_id is None:
+            raise ValueError("transaction event requires a ledger id")
+        owner_user_id = self._owner_user_id
+        if not owner_user_id:
+            ledger = await session.get(LedgerModel, ledger_id)
+            owner_user_id = getattr(ledger, "owner_user_id", None) or "default"
+        session.add(
+            AutomationEventOutboxModel(
+                user_id=owner_user_id,
+                ledger_id=ledger_id,
+                event_type=event_type,
+                source_ref=f"transaction:{transaction_id}",
+                payload=payload,
+                occurred_at=datetime.now(timezone.utc),
             )
-        except Exception as exc:
-            logger.warning(
-                "transaction_profile_signal_record_failed",
-                transaction_id=str(getattr(tx_row, "id", "")),
-                error=str(exc),
-            )
-
-    async def _delete_transaction_profile_signals_best_effort(
-        self,
-        tx_row: TransactionModel,
-    ) -> None:
-        recorder = self._resolve_profile_signal_service()
-        if recorder is None:
-            return
-        try:
-            await recorder.delete_source_signals(
-                user_id=self._resolved_profile_user_id(),
-                source_kind="transaction",
-                source_id=str(tx_row.id),
-            )
-
-        except Exception as exc:
-            logger.warning(
-                "transaction_profile_signal_delete_failed",
-                transaction_id=str(getattr(tx_row, "id", "")),
-                error=str(exc),
-            )
-
-    def _resolve_profile_signal_service(self):
-        if self._profile_signals is _PROFILE_SIGNALS_UNSET:
-            self._profile_signals = _default_profile_signal_service()
-        return self._profile_signals
-
-    def _resolved_profile_user_id(self) -> str:
-        if self._profile_user_id:
-            return self._profile_user_id
-        if self._owner_user_id:
-            return self._owner_user_id
-        try:
-            from vestry.config import get_settings
-
-            return get_settings().default_user_id
-        except Exception:
-            return "default"
-
-    @staticmethod
-    def _row_category_label(tx_row: TransactionModel) -> str | None:
-        category = getattr(tx_row, "category", None)
-        return getattr(category, "name", None) if category is not None else None
-
-    @staticmethod
-    async def _category_label(session, category_id) -> str | None:
-        if category_id is None:
-            return None
-        row = await session.get(CategoryModel, category_id)
-        return row.name if row is not None else None
+        )
+        await session.flush()
 
     async def _normalize_payload(
         self,
@@ -953,6 +874,7 @@ class TransactionWriteService(LedgerRepositoryBase):
 
         transaction_payload = {
             "id": self._uuid_str(tx_row.id),
+            "ledger_id": self._uuid_str(tx_row.ledger_id),
             "journal_entry_id": self._uuid_str(tx_row.journal_entry_id),
             "type": tx_row.type,
             "amount": float(tx_row.amount),

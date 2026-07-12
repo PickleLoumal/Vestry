@@ -1,6 +1,10 @@
 import Lenis from 'lenis'
 import 'lenis/dist/lenis.css'
 import {
+  APP_SIDEBAR_RESIZE_END_EVENT,
+  isAppSidebarResizing,
+} from '@/components/layout/appSidebarResizeLifecycle'
+import {
   type RefCallback,
   type RefObject,
   useCallback,
@@ -211,6 +215,7 @@ export function useChatScroll({
   const pendingFollowRaf = useRef<number | null>(null)
   const lastUserScrollIntent = useRef(0)
   const contentHeightRef = useRef<number | null>(null)
+  const pendingContentHeightRef = useRef<number | null>(null)
   const transcriptLayoutSignature = useMemo(
     () => chatHistory.map(messageLayoutSignature).join('|'),
     [chatHistory]
@@ -268,6 +273,7 @@ export function useChatScroll({
       syncTouch: false,
       lerp: 0.1,
       autoRaf: true,
+      autoResize: false,
       allowNestedScroll: true,
     })
     lenisWrapperRef.current = wrapper
@@ -527,7 +533,15 @@ export function useChatScroll({
     (height: number) => {
       const previousHeight = contentHeightRef.current
       contentHeightRef.current = height
-      if (previousHeight === null || previousHeight === height) {
+      if (previousHeight === null) {
+        return
+      }
+
+      if (previousHeight === height) {
+        // ResizeObserver also reports width-only changes. Lenis auto-resize is
+        // disabled so sidebar drags can be suspended; keep ordinary viewport
+        // and container resizes correct through this coalesced observer.
+        lenisRef.current?.resize()
         return
       }
 
@@ -571,6 +585,10 @@ export function useChatScroll({
         if (!entry) {
           return
         }
+        if (isAppSidebarResizing()) {
+          pendingContentHeightRef.current = entry.contentRect.height
+          return
+        }
         handleContentResize(entry.contentRect.height)
       })
       observer.observe(node)
@@ -579,6 +597,21 @@ export function useChatScroll({
     },
     [destroyChatLenis, handleContentResize, scheduleChatLenisSetup]
   )
+
+  useEffect(() => {
+    const reconcileAfterSidebarResize = () => {
+      const pendingHeight = pendingContentHeightRef.current
+      pendingContentHeightRef.current = null
+      if (pendingHeight == null) {
+        lenisRef.current?.resize()
+        return
+      }
+      handleContentResize(pendingHeight)
+    }
+    window.addEventListener(APP_SIDEBAR_RESIZE_END_EVENT, reconcileAfterSidebarResize)
+    return () =>
+      window.removeEventListener(APP_SIDEBAR_RESIZE_END_EVENT, reconcileAfterSidebarResize)
+  }, [handleContentResize])
 
   /**
    * Follow transcript updates while sticky mode is active; ResizeObserver covers

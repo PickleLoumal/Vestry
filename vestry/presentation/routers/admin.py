@@ -4,7 +4,6 @@ Admin router for destructive and maintenance operations.
 
 from __future__ import annotations
 
-import asyncio
 import os
 import tempfile
 from pathlib import Path
@@ -20,18 +19,14 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
-    Request,
     UploadFile,
 )
-from fastapi.responses import StreamingResponse
 
 from vestry.application.admin.diag import month_summary
 from vestry.application.admin.import_cookie import import_cookie_csv
 from vestry.application.admin.reset_ledger import reset_from_cookie_csv
 from vestry.config import settings as _settings
-from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import CuratedMemory
-from vestry.infrastructure.rag.profile_signals import ProfileSignalService
 from vestry.ledger.reconcile import reconcile_opening_balances
 from vestry.logging import get_logger
 from vestry.presentation.dependencies.auth import (
@@ -48,23 +43,13 @@ from vestry.presentation.schemas.admin import (
     CuratedMemoryUsersResponse,
     CuratedUserSummary,
     DiagMonthResponse,
-    DreamRunCancelResponse,
-    DreamRunCreateResponse,
-    DreamRunEventItem,
-    DreamRunListResponse,
-    DreamRunStatusResponse,
-    DreamRunSummary,
     EditCuratedRequest,
     EditCuratedResponse,
     ImportCookieResponse,
-    ProfileClaimCandidateItem,
-    ProfileSignalAuditItem,
-    ProfileSignalsAuditResponse,
     ReconcileOpeningResponse,
     ResetLedgerResponse,
     SupersedeChainResponse,
 )
-from vestry.runtime.dream_jobs import ACTIVE_DREAM_RUN_STATUSES
 
 logger = get_logger(__name__)
 
@@ -75,72 +60,6 @@ router = APIRouter(
 
 MAX_ADMIN_CSV_UPLOAD_BYTES = 5 * 1024 * 1024
 UPLOAD_CHUNK_BYTES = 64 * 1024
-
-
-def _dream_jsonb_dict(value: Any) -> dict[str, Any]:
-    parsed = MemoryService._parse_jsonb(value)
-    return parsed if isinstance(parsed, dict) else {}
-
-
-def _dream_jsonb_dict_list(value: Any) -> list[dict[str, Any]]:
-    parsed = MemoryService._parse_jsonb(value)
-    if not isinstance(parsed, list):
-        return []
-    return [item for item in parsed if isinstance(item, dict)]
-
-
-def _dream_run_summary_from_row(row: Any) -> DreamRunSummary:
-    data = dict(row)
-    return DreamRunSummary(
-        id=data["id"],
-        user_id=data["user_id"],
-        trigger=data["trigger"],
-        force=data["force"],
-        retry_of_run_id=data.get("retry_of_run_id"),
-        status=data["status"],
-        current_phase=data.get("current_phase"),
-        gate_status=data.get("gate_status"),
-        gate_detail=data.get("gate_detail"),
-        sessions_since_last=data.get("sessions_since_last") or 0,
-        inventory_size=data.get("inventory_size") or 0,
-        profile_candidate_count=data.get("profile_candidate_count") or 0,
-        ops_proposed=data.get("ops_proposed") or 0,
-        ops_applied=data.get("ops_applied") or 0,
-        deleted_ids=data.get("deleted_ids") or [],
-        superseded_ids=data.get("superseded_ids") or [],
-        rewritten_ids=data.get("rewritten_ids") or [],
-        validated_ops=_dream_jsonb_dict_list(data.get("validated_ops")),
-        usage=_dream_jsonb_dict(data.get("usage")),
-        error=data.get("error"),
-        cancel_requested_at=data.get("cancel_requested_at"),
-        cancel_reason=data.get("cancel_reason"),
-        started_at=data.get("started_at"),
-        completed_at=data.get("completed_at"),
-        created_at=data["created_at"],
-        updated_at=data["updated_at"],
-    )
-
-
-def _dream_run_event_item_from_row(row: Any) -> DreamRunEventItem:
-    data = dict(row)
-    return DreamRunEventItem(
-        run_id=data["run_id"],
-        seq=data["seq"],
-        event=data["event"],
-        phase=data.get("phase"),
-        message=data["message"],
-        payload=_dream_jsonb_dict(data.get("payload")),
-        created_at=data["created_at"],
-    )
-
-
-def _track_admin_background_task(request: Request, task: asyncio.Task[Any]) -> None:
-    background = getattr(request.app.state, "background_tasks", None)
-    if background is None:
-        background = set()
-        request.app.state.background_tasks = background
-    background.add(task)
-    task.add_done_callback(background.discard)
 
 
 def _persist_upload_to_temp(upload: UploadFile) -> Path:
@@ -306,37 +225,6 @@ def _curated_to_item(memory: CuratedMemory) -> CuratedMemoryItem:
     )
 
 
-def _profile_signal_to_item(signal) -> ProfileSignalAuditItem:
-    return ProfileSignalAuditItem(
-        id=signal.id,
-        user_id=signal.user_id,
-        signal_key=signal.signal_key,
-        signal_type=signal.signal_type,
-        source_kind=signal.source_kind,
-        source_id=signal.source_id,
-        observed_at=signal.observed_at,
-        label=signal.label,
-        metadata=signal.metadata,
-        confidence=signal.confidence,
-        consolidated_at=signal.consolidated_at,
-        created_at=signal.created_at,
-    )
-
-
-def _profile_candidate_to_item(candidate) -> ProfileClaimCandidateItem:
-    return ProfileClaimCandidateItem(
-        signal_key=candidate.signal_key,
-        signal_type=candidate.signal_type,
-        label=candidate.label,
-        wording=candidate.wording,
-        evidence_ids=list(candidate.evidence_ids),
-        evidence_count=candidate.evidence_count,
-        source_scope=candidate.source_scope,
-        confidence=candidate.confidence,
-        metadata=candidate.metadata,
-    )
-
-
 def _require_services():
     """Resolve curated + memory services or raise 503.
 
@@ -357,27 +245,6 @@ def _require_services():
             detail="curated memory or memory service unavailable",
         )
     return curated, memory
-
-
-def _require_dream_enabled() -> None:
-    _require_curated_enabled()
-    if not _settings.dream_enabled:
-        raise HTTPException(
-            status_code=409, detail="dream is disabled (dream_enabled=False)"
-        )
-
-
-def _require_dream_job_service():
-    """Resolve the persistent Dream job service or raise 503."""
-    from vestry.presentation.dependencies.providers import get_dream_job_service
-
-    service = get_dream_job_service()
-    if service is None:
-        raise HTTPException(
-            status_code=503,
-            detail="dream job service unavailable",
-        )
-    return service
 
 
 @router.get(
@@ -410,31 +277,6 @@ async def admin_list_curated_memory(
         memory_type=memory_type,
         count=len(memories),
         memories=[_curated_to_item(m) for m in memories],
-    )
-
-
-@router.get(
-    "/memory/profile-signals",
-    response_model=ProfileSignalsAuditResponse,
-)
-async def admin_list_profile_signals(
-    user_id: str | None = Query(default=None),
-    limit: int = Query(default=200, ge=1, le=1000),
-) -> ProfileSignalsAuditResponse:
-    """Return pending profile evidence and thresholded Dream candidates."""
-    _require_curated_enabled()
-    _curated, memory = _require_services()
-    resolved_user = _resolve_user_id(user_id)
-    service = ProfileSignalService(memory_service=memory)
-    signals = await service.list_unconsolidated_signals(
-        user_id=resolved_user,
-        limit=limit,
-    )
-    candidates = await service.list_candidates_for_dream(user_id=resolved_user)
-    return ProfileSignalsAuditResponse(
-        user_id=resolved_user,
-        signals=[_profile_signal_to_item(signal) for signal in signals],
-        candidates=[_profile_candidate_to_item(candidate) for candidate in candidates],
     )
 
 
@@ -562,10 +404,8 @@ async def admin_edit_curated_memory(
 async def admin_list_curated_users() -> CuratedMemoryUsersResponse:
     """List every user_id that has at least one active curated memory.
 
-    Joined with ``rag_memory_consolidation_log.last_consolidated_at`` so
-    the UI can hint when a user is overdue for a dream run. Implemented
-    inline against ``memory._connection()`` to avoid spinning up a new
-    service surface for a single query.
+    Implemented inline against ``memory._connection()`` to avoid spinning up
+    a new service surface for a single query.
     """
     _require_curated_enabled()
     _curated, memory = _require_services()
@@ -575,13 +415,10 @@ async def admin_list_curated_users() -> CuratedMemoryUsersResponse:
             """
             SELECT
               c.user_id,
-              COUNT(*)::INT AS count,
-              l.last_consolidated_at
+              COUNT(*)::INT AS count
             FROM rag_memory_curated c
-            LEFT JOIN rag_memory_consolidation_log l
-              ON l.user_id = c.user_id
             WHERE c.superseded_by IS NULL
-            GROUP BY c.user_id, l.last_consolidated_at
+            GROUP BY c.user_id
             ORDER BY count DESC, c.user_id ASC
             """
         )
@@ -591,7 +428,6 @@ async def admin_list_curated_users() -> CuratedMemoryUsersResponse:
             CuratedUserSummary(
                 user_id=row["user_id"],
                 count=row["count"],
-                last_consolidated_at=row["last_consolidated_at"],
             )
             for row in rows
         ]
@@ -700,7 +536,7 @@ async def admin_delete_curated_memory(
     principal: AdminPrincipal = Depends(verify_admin_principal),
 ) -> dict[str, Any]:
     """Hard-delete a curated memory. Refuses ``user_profile`` rows
-    unless ``force=true`` — same guardrail as the dream runner and the
+    unless ``force=true`` — the same protected-profile guardrail used by the
     ``/forget`` slash command."""
     _require_curated_enabled()
     curated, _memory = _require_services()
@@ -738,160 +574,3 @@ async def admin_delete_curated_memory(
         "memory_type": target.memory_type,
         "deleted": bool(deleted),
     }
-
-
-@router.post(
-    "/memory/dream/runs",
-    response_model=DreamRunCreateResponse,
-    dependencies=[Depends(require_csrf_header)],
-)
-async def admin_create_dream_run(
-    request: Request,
-    user_id: str | None = Query(default=None),
-    force: bool = Query(default=False),
-    retry_of_run_id: UUID | None = Query(default=None),
-) -> DreamRunCreateResponse:
-    """Create or attach to a persistent Dream run."""
-    _require_dream_enabled()
-    service = _require_dream_job_service()
-    resolved_user = _resolve_user_id(user_id)
-    try:
-        run = await service.create_run(
-            user_id=resolved_user,
-            force=force,
-            trigger="manual",
-            retry_of_run_id=retry_of_run_id,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    task = asyncio.create_task(
-        service.execute_run(
-            user_id=resolved_user,
-            force=force,
-            trigger="manual",
-            retry_of_run_id=retry_of_run_id,
-        )
-    )
-    _track_admin_background_task(request, task)
-    return DreamRunCreateResponse(run=run)
-
-
-@router.get(
-    "/memory/dream/runs",
-    response_model=DreamRunListResponse,
-)
-async def admin_list_dream_runs(
-    user_id: str | None = Query(default=None),
-    limit: int = Query(default=50, ge=1, le=200),
-    status: str | None = Query(default=None),
-) -> DreamRunListResponse:
-    """List persistent Dream runs for the selected user."""
-    _require_dream_enabled()
-    service = _require_dream_job_service()
-    resolved_user = _resolve_user_id(user_id)
-
-    if status == "active":
-        grouped = [
-            run
-            for active_status in sorted(ACTIVE_DREAM_RUN_STATUSES)
-            for run in await service.list_runs(
-                user_id=resolved_user,
-                limit=limit,
-                status=active_status,
-            )
-        ]
-        runs = sorted(grouped, key=lambda run: run.created_at, reverse=True)[:limit]
-    else:
-        runs = await service.list_runs(
-            user_id=resolved_user,
-            limit=limit,
-            status=status,
-        )
-
-    return DreamRunListResponse(
-        user_id=resolved_user,
-        count=len(runs),
-        runs=runs,
-    )
-
-
-@router.get(
-    "/memory/dream/runs/{run_id}",
-    response_model=DreamRunStatusResponse,
-)
-async def admin_get_dream_run(run_id: UUID) -> DreamRunStatusResponse:
-    """Return one persistent Dream run by id."""
-    _require_dream_enabled()
-    service = _require_dream_job_service()
-    run = await service.read_run(run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="dream run not found")
-    return DreamRunStatusResponse(run=run)
-
-
-@router.post(
-    "/memory/dream/runs/{run_id}/cancel",
-    response_model=DreamRunCancelResponse,
-    dependencies=[Depends(require_csrf_header)],
-)
-async def admin_cancel_dream_run(
-    run_id: UUID,
-    reason: str | None = Query(default=None),
-) -> DreamRunCancelResponse:
-    """Request cancellation for a queued or running Dream run."""
-    _require_dream_enabled()
-    service = _require_dream_job_service()
-    try:
-        run = await service.request_cancel(run_id, reason=reason)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return DreamRunCancelResponse(run=run)
-
-
-@router.get(
-    "/memory/dream/runs/{run_id}/events",
-    response_class=StreamingResponse,
-    responses={
-        200: {
-            "description": "SSE stream of DreamRunEventItem payloads.",
-            "content": {
-                "text/event-stream": {
-                    "schema": {
-                        "type": "string",
-                        "description": (
-                            "Frames use event: dream_run_event and data JSON "
-                            "matching DreamRunEventItem."
-                        ),
-                    }
-                }
-            },
-        }
-    },
-)
-async def admin_stream_dream_run_events(
-    run_id: UUID,
-    after_seq: int = Query(default=0, ge=0),
-) -> StreamingResponse:
-    """Stream replayable Dream run events as SSE frames."""
-    _require_dream_enabled()
-    service = _require_dream_job_service()
-    run = await service.read_run(run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="dream run not found")
-
-    async def generate():
-        async for event in service.stream_events(run_id, after_seq=after_seq):
-            yield (
-                "event: dream_run_event\n"
-                f"data: {event.model_dump_json()}\n\n"
-            )
-
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )

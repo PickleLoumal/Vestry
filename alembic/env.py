@@ -7,6 +7,7 @@ from logging.config import fileConfig
 from sqlalchemy import pool, text
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+import vestry.imports.models  # noqa: F401 - register import tables in Base metadata
 from alembic import context
 from vestry.config import settings
 from vestry.ledger.db import _normalize_ledger_dsn

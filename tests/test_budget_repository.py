@@ -66,18 +66,33 @@ def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
             "daily_budget_amount": 322.22,
             "pace": {
                 "status": "reserve",
+                "expected_amount": 300.0,
                 "expected_pct": 10.0,
                 "actual_pct": 3.33,
                 "delta_pct": -6.67,
                 "reserve_amount": 200.0,
                 "deficit_amount": 0.0,
+                "expected_basis": "planned",
+                "historical_blend_weight": 0.0,
+                "projected_month_end_amount": 300.0,
+                "projected_remaining_spend": 200.0,
+                "headroom_ratio": 14.5,
                 "eta_date": None,
                 "eta_status": "lasts_until_month_end",
+                "eta_basis": "current_rate",
+                "projection_method": "current_rate",
                 "historical_risk_pct": None,
                 "historical_risk_band": None,
                 "historical_sample_count": 0,
-                "historical_required_sample_count": 3,
+                "historical_expected_sample_count": 0,
+                "historical_expected_required_sample_count": 3,
+                "historical_required_sample_count": 5,
+                "historical_effective_sample_count": 0.0,
                 "historical_window_months": 6,
+                "historical_projected_p25_amount": None,
+                "historical_projected_p50_amount": None,
+                "historical_projected_p75_amount": None,
+                "historical_eta_date": None,
                 "historical_unavailable_reason": "insufficient_history",
             },
             "categories": [
@@ -161,6 +176,7 @@ def test_budget_plan_pace_front_loads_fixed_allocation() -> None:
         total_amount=Decimal("16500"),
         spent=Decimal("2929.20"),
         fixed_pace_amount=Decimal("6320"),
+        fixed_spend_amount=Decimal("2929.20"),
     )
 
     assert pace["status"] == "reserve"
@@ -169,6 +185,7 @@ def test_budget_plan_pace_front_loads_fixed_allocation() -> None:
     assert pace["reserve_amount"] == 3730.13
     assert pace["eta_date"] is None
     assert pace["eta_status"] == "lasts_until_month_end"
+    assert pace["projected_month_end_amount"] == 6320.0
 
 
 def test_budget_plan_pace_eta_does_not_repeat_front_loaded_fixed_allowance() -> None:
@@ -192,16 +209,6 @@ def test_budget_plan_pace_eta_does_not_repeat_front_loaded_fixed_allowance() -> 
     assert pace["deficit_amount"] == 657.94
     assert pace["eta_date"] == "2026-06-19"
     assert pace["eta_status"] == "runs_out_before_month_end"
-
-
-def test_budget_historical_risk_only_applies_after_fixed_adjusted_deficit() -> None:
-    reserve = {"status": "reserve"}
-    on_pace = {"status": "on_pace"}
-    deficit = {"status": "deficit"}
-
-    assert LedgerBudgetRepository._should_apply_historical_risk(reserve) is False
-    assert LedgerBudgetRepository._should_apply_historical_risk(on_pace) is False
-    assert LedgerBudgetRepository._should_apply_historical_risk(deficit) is True
 
 
 def test_budget_plan_pace_handles_eta_and_zero_budget() -> None:
@@ -228,7 +235,7 @@ def test_budget_plan_pace_handles_eta_and_zero_budget() -> None:
         total_amount=Decimal("3100"),
         spent=Decimal("2000"),
     )
-    assert runs_out["eta_date"] == "2026-01-17"
+    assert runs_out["eta_date"] == "2026-01-18"
     assert runs_out["eta_status"] == "runs_out_before_month_end"
 
     zero_budget = LedgerBudgetRepository._budget_plan_pace(
@@ -246,13 +253,21 @@ def test_budget_plan_pace_handles_eta_and_zero_budget() -> None:
 
 
 @pytest.mark.asyncio
-async def test_budget_plan_historical_risk_requires_three_valid_samples(
+async def test_budget_pace_history_builds_daily_fixed_and_variable_series(
     monkeypatch,
 ) -> None:
     flow_rows_mock = AsyncMock(
         return_value=[
-            {"transaction_date": date(2025, 11, 4), "amount_base": 100.0},
-            {"transaction_date": date(2025, 12, 8), "amount_base": 100.0},
+            {
+                "transaction_date": date(2025, 11, 4),
+                "amount_base": 100.0,
+                "tags": ["固定支出"],
+            },
+            {
+                "transaction_date": date(2025, 12, 8),
+                "amount_base": 150.0,
+                "tags": ["日常开支"],
+            },
         ]
     )
     monkeypatch.setattr(
@@ -261,21 +276,19 @@ async def test_budget_plan_historical_risk_requires_three_valid_samples(
     )
 
     repo = LedgerBudgetRepository()
-    risk = await repo._budget_historical_runout_risk(
+    history = await repo._budget_pace_history(
         session=object(),
         ledger_id=uuid4(),
         base_currency="HKD",
         month="2026-01",
         as_of_date=date(2026, 1, 11),
-        elapsed_day_count=10,
-        total_amount=Decimal("1000"),
-        spent=Decimal("300"),
     )
 
-    assert risk["historical_risk_pct"] is None
-    assert risk["historical_risk_band"] is None
-    assert risk["historical_sample_count"] == 2
-    assert risk["historical_unavailable_reason"] == "insufficient_history"
+    assert len(history) == 2
+    assert history[0].month_start == date(2025, 11, 1)
+    assert history[0].daily_fixed_spend[3] == Decimal("100")
+    assert history[0].daily_variable_spend[3] == Decimal("0")
+    assert history[1].daily_variable_spend[7] == Decimal("150")
     call_kwargs = flow_rows_mock.await_args.kwargs
     assert call_kwargs["start_bound"] == date(2025, 7, 1)
     assert call_kwargs["end_bound"] == date(2025, 12, 31)
@@ -284,40 +297,30 @@ async def test_budget_plan_historical_risk_requires_three_valid_samples(
 
 
 @pytest.mark.asyncio
-async def test_budget_plan_historical_risk_replays_weighted_future_spend(
+async def test_plan_spending_caps_current_month_at_as_of_date(
     monkeypatch,
 ) -> None:
-    flow_rows_mock = AsyncMock(
-        return_value=[
-            {"transaction_date": date(2025, 10, 5), "amount_base": 200.0},
-            {"transaction_date": date(2025, 10, 20), "amount_base": 500.0},
-            {"transaction_date": date(2025, 11, 5), "amount_base": 200.0},
-            {"transaction_date": date(2025, 11, 20), "amount_base": 800.0},
-            {"transaction_date": date(2025, 12, 5), "amount_base": 200.0},
-            {"transaction_date": date(2025, 12, 20), "amount_base": 900.0},
-        ]
-    )
+    flow_rows_mock = AsyncMock(return_value=[])
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
         flow_rows_mock,
     )
 
+    session = AsyncMock()
+    session.get.return_value = SimpleNamespace(reporting_currency="HKD")
+    session.execute.return_value = SimpleNamespace(
+        scalars=lambda: SimpleNamespace(all=lambda: [])
+    )
     repo = LedgerBudgetRepository()
-    risk = await repo._budget_historical_runout_risk(
-        session=object(),
+    await repo._plan_spending_by_root(
+        session=session,
         ledger_id=uuid4(),
-        base_currency="HKD",
         month="2026-01",
         as_of_date=date(2026, 1, 11),
-        elapsed_day_count=10,
-        total_amount=Decimal("1000"),
-        spent=Decimal("300"),
     )
 
-    assert risk["historical_sample_count"] == 3
-    assert risk["historical_risk_pct"] == 83.33
-    assert risk["historical_risk_band"] == "critical"
-    assert risk["historical_unavailable_reason"] is None
+    assert flow_rows_mock.await_args.kwargs["start_bound"] == date(2026, 1, 1)
+    assert flow_rows_mock.await_args.kwargs["end_bound"] == date(2026, 1, 11)
 
 
 class _DummySession:

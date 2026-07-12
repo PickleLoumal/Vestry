@@ -55,7 +55,6 @@ describe('RequireAdmin', () => {
     let mePayload = {
       authenticated: false,
       curated_enabled: false,
-      dream_enabled: false,
     } as Record<string, unknown>
 
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -67,7 +66,6 @@ describe('RequireAdmin', () => {
           via: 'cookie',
           expires_in_seconds: 1800,
           curated_enabled: true,
-          dream_enabled: true,
         }
         return makeJsonResponse(200, { ok: true })
       }
@@ -104,7 +102,6 @@ describe('RequireAdmin', () => {
         via: 'cookie',
         expires_in_seconds: 1800,
         curated_enabled: false,
-        dream_enabled: false,
       })
     ) as unknown as typeof globalThis.fetch
 

@@ -262,18 +262,33 @@ class BudgetPlanPace(BaseModel):
     model_config = ConfigDict(strict=True)
 
     status: Literal["on_pace", "reserve", "deficit", "past", "future", "no_budget"]
+    expected_amount: float
     expected_pct: float
     actual_pct: float
     delta_pct: float
     reserve_amount: float
     deficit_amount: float
+    expected_basis: Literal["planned", "historical_blend"]
+    historical_blend_weight: float
+    projected_month_end_amount: float | None = None
+    projected_remaining_spend: float
+    headroom_ratio: float | None = None
     eta_date: str | None = None
     eta_status: str
+    eta_basis: Literal["actual", "historical", "current_rate", "none"]
+    projection_method: Literal["historical", "current_rate"]
     historical_risk_pct: float | None = None
     historical_risk_band: Literal["low", "watch", "high", "critical"] | None = None
     historical_sample_count: int
+    historical_expected_sample_count: int
+    historical_expected_required_sample_count: int
     historical_required_sample_count: int
+    historical_effective_sample_count: float
     historical_window_months: int
+    historical_projected_p25_amount: float | None = None
+    historical_projected_p50_amount: float | None = None
+    historical_projected_p75_amount: float | None = None
+    historical_eta_date: str | None = None
     historical_unavailable_reason: str | None = None
 
 

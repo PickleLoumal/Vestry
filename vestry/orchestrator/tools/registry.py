@@ -67,6 +67,8 @@ from vestry.orchestrator.tools.spec import (
     _tool_result_fetch_unavailable,
     _tool_search_def,
 )
+from vestry.orchestrator.tools_automation import make_automation_tool_defs
+from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
 from vestry.orchestrator.tools_remember import (
     REMEMBER_TOOL_NAME,
     make_remember_handler,
@@ -76,7 +78,10 @@ from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
     from vestry.agents.scout import ScoutAgent
+    from vestry.automation.service import AutomationService
     from vestry.infrastructure.rag.curated import CuratedMemoryService
+    from vestry.infrastructure.rag.dream_profile import DreamProfileService
+    from vestry.orchestrator.onboarding_runtime import OnboardingFacadeFactory
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 FactExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
@@ -118,6 +123,9 @@ def create_tool_registry(
     *,
     include_runtime_skill_tool: bool = True,
     curated: CuratedMemoryService | None = None,
+    dream_profile_service: DreamProfileService | None = None,
+    automation_service: AutomationService | None = None,
+    onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ToolRegistry:
     resolved_proposal_service = proposal_service or create_default_proposal_service()
 
@@ -212,6 +220,15 @@ def create_tool_registry(
             )
         )
 
+    from vestry.orchestrator.onboarding_runtime import make_onboarding_tool_defs
+
+    onboarding_kwargs = (
+        {"facade_factory": onboarding_facade_factory}
+        if onboarding_facade_factory is not None
+        else {}
+    )
+    tool_defs.extend(make_onboarding_tool_defs(**onboarding_kwargs))
+
     tool_defs.append(
         _ask_user_question_tool_def(
             _ASK_USER_QUESTION_TOOL,
@@ -229,6 +246,19 @@ def create_tool_registry(
             remember_handler = make_remember_handler(curated)
             custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
             tool_defs.append(_remember_tool_def(handler=remember_handler))
+    if dream_profile_service is not None:
+        profile_tools = make_dream_profile_tool_defs(dream_profile_service)
+        tool_defs.extend(profile_tools)
+        for tool_def in profile_tools:
+            if tool_def.custom_handler is not None:
+                custom_tool_handlers[tool_def.name] = tool_def.custom_handler
+    if automation_service is not None:
+        tool_defs.extend(
+            make_automation_tool_defs(
+                service=automation_service,
+                catalog_provider=lambda: tuple(tool_defs),
+            )
+        )
     tool_defs = list(apply_deferred_tool_semantics(tool_defs))
     base_registry = ToolRegistry(tool_defs=tuple(tool_defs))
     tool_search_handler = build_tool_search_handler(base_registry)
@@ -244,12 +274,18 @@ def create_request_tool_pool(
     request_ctx: ToolPoolRequest | None = None,
     *,
     include_runtime_skill_tool: bool = True,
+    dream_profile_service: DreamProfileService | None = None,
+    automation_service: AutomationService | None = None,
+    onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> RequestScopedToolPool:
     registry = create_tool_registry(
         quant_agent=quant_agent,
         scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
+        dream_profile_service=dream_profile_service,
+        automation_service=automation_service,
+        onboarding_facade_factory=onboarding_facade_factory,
     )
     return assemble_tool_pool(registry, request_ctx)
 
@@ -261,12 +297,18 @@ def create_all_tools(
     request_ctx: ToolPoolRequest | None = None,
     *,
     include_runtime_skill_tool: bool = True,
+    dream_profile_service: DreamProfileService | None = None,
+    automation_service: AutomationService | None = None,
+    onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ResponseToolRegistry:
     registry = create_tool_registry(
         quant_agent=quant_agent,
         scout_agent=scout_agent,
         proposal_service=proposal_service,
         include_runtime_skill_tool=include_runtime_skill_tool,
+        dream_profile_service=dream_profile_service,
+        automation_service=automation_service,
+        onboarding_facade_factory=onboarding_facade_factory,
     )
     tool_pool = assemble_tool_pool(registry, request_ctx)
     return ResponseToolRegistry(

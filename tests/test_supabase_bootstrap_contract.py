@@ -45,11 +45,16 @@ def test_supabase_memory_bootstrap_freezes_runtime_rag_tables_and_rls() -> None:
 
     assert "create table if not exists rag_conversations" in bootstrap.lower()
     assert "create table if not exists rag_memory_curated" in bootstrap.lower()
-    assert "create table if not exists rag_memory_dream_runs" in bootstrap.lower()
+    assert "create table if not exists automations" in bootstrap.lower()
+    assert "create table if not exists automation_runs" in bootstrap.lower()
+    assert "create table if not exists automation_run_attempts" in bootstrap.lower()
+    assert "create table if not exists rag_memory_dream_runs" not in bootstrap.lower()
+    assert "rag_memory_dream_run_events" not in bootstrap.lower()
+    assert "rag_user_dream_preferences" not in bootstrap.lower()
     assert "embedding vector(:embedding_dim)" in bootstrap.lower()
     assert "current_setting('app.current_user_id', true)" in bootstrap
     assert "enable row level security" in bootstrap.lower()
     assert "rag_conversations_owner_all" in bootstrap
-    assert "rag_memory_dream_run_events_owner_all" in bootstrap
+    assert "automation_run_attempts_owner_all" in bootstrap
     assert "using hnsw" in bootstrap.lower()
     assert "using ivfflat" in bootstrap.lower()

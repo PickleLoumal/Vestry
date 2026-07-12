@@ -1,0 +1,209 @@
+"""Embedded worker loop for claiming and dispatching chat-backed Automations."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from uuid import UUID
+
+from vestry.automation.models import AutomationRunTrigger
+from vestry.automation.service import AutomationService
+from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class AutomationDispatchRequest:
+    automation_id: UUID
+    automation_run_id: UUID
+    attempt_id: UUID
+    chat_run_id: str
+    session_id: str
+    user_id: str
+    instruction: str
+    provider: str | None
+    model: str | None
+    options: Mapping[str, Any]
+    web_search: bool
+    skill_ids: tuple[str, ...]
+    enabled_tool_names: tuple[str, ...]
+    grant_snapshot: tuple[dict[str, Any], ...]
+    trigger: AutomationRunTrigger
+    scheduled_for: datetime | None
+    trigger_facts: tuple[dict[str, Any], ...] = ()
+    automation_name: str = "Automation"
+    attempt_no: int = 1
+    started_at: datetime | None = None
+
+
+AutomationDispatcher = Callable[[AutomationDispatchRequest], Awaitable[bool]]
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class AutomationScheduler:
+    """Small, lease-aware scheduler with an injected chat dispatcher."""
+
+    def __init__(
+        self,
+        *,
+        service: AutomationService,
+        dispatcher: AutomationDispatcher,
+        worker_id: str,
+        user_id: str | None = None,
+        clock: Callable[[], datetime] = _utc_now,
+        lease_duration: timedelta = timedelta(minutes=5),
+        poll_interval_seconds: float = 5.0,
+        event_relay: Callable[[], Awaitable[int]] | None = None,
+    ) -> None:
+        self._service = service
+        self._dispatcher = dispatcher
+        self._worker_id = worker_id
+        self._user_id = user_id
+        self._clock = clock
+        self._lease_duration = lease_duration
+        self._poll_interval_seconds = max(0.1, poll_interval_seconds)
+        self._event_relay = event_relay
+        self._wake_queue: asyncio.Queue[None] = asyncio.Queue()
+
+    def wake(self) -> None:
+        """Interrupt the idle wait after an HTTP request enqueues manual work."""
+        self._wake_queue.put_nowait(None)
+
+    async def run_once(self) -> AutomationDispatchRequest | None:
+        now = self._clock().astimezone(timezone.utc)
+        if self._event_relay is not None:
+            await self._event_relay()
+        if self._user_id is not None:
+            owners = [self._user_id]
+        else:
+            owners = await self._service.list_runnable_user_ids(now=now)
+
+        claimed = None
+        for owner in owners:
+            with ledger_owner_scope(owner):
+                await self._service.recover_expired_leases(
+                    now=now,
+                    user_id=owner,
+                )
+                await self._service.materialize_due_runs(
+                    now=now,
+                    user_id=owner,
+                )
+                claimed = await self._service.claim_next_run(
+                    worker_id=self._worker_id,
+                    user_id=owner,
+                    now=now,
+                    lease_expires_at=now + self._lease_duration,
+                )
+            if claimed is not None:
+                break
+        if claimed is None:
+            return None
+
+        with ledger_owner_scope(claimed.run.user_id):
+            automation = await self._service.get_automation(
+                user_id=claimed.run.user_id,
+                automation_id=claimed.run.automation_id,
+            )
+
+        config = claimed.run.config_snapshot
+        raw_options = config.get("options")
+        options = dict(raw_options) if isinstance(raw_options, dict) else {}
+        request = AutomationDispatchRequest(
+            automation_id=claimed.run.automation_id,
+            automation_name=automation.name,
+            attempt_no=claimed.attempt.attempt_no,
+            started_at=claimed.attempt.started_at,
+            automation_run_id=claimed.run.id,
+            attempt_id=claimed.attempt.id,
+            chat_run_id=claimed.attempt.chat_run_id,
+            session_id=claimed.attempt.session_id,
+            user_id=claimed.run.user_id,
+            instruction=claimed.run.instruction_snapshot,
+            provider=_optional_text(config.get("provider")),
+            model=_optional_text(config.get("model")),
+            options=options,
+            web_search=bool(config.get("web_search", False)),
+            skill_ids=_string_tuple(config.get("skill_ids")),
+            enabled_tool_names=_string_tuple(config.get("enabled_tool_names")),
+            grant_snapshot=tuple(
+                dict(grant) for grant in claimed.run.grants_snapshot
+            ),
+            trigger_facts=tuple(
+                dict(fact) for fact in claimed.run.trigger_facts_snapshot
+            ),
+            trigger=claimed.run.trigger,
+            scheduled_for=claimed.run.scheduled_for,
+        )
+        accepted = False
+        try:
+            accepted = bool(await self._dispatcher(request))
+        except Exception as exc:
+            with ledger_owner_scope(claimed.run.user_id):
+                await self._service.fail_attempt(
+                    chat_run_id=request.chat_run_id,
+                    error=f"dispatcher error: {exc}",
+                    now=now,
+                )
+            return request
+        if not accepted:
+            with ledger_owner_scope(claimed.run.user_id):
+                await self._service.fail_attempt(
+                    chat_run_id=request.chat_run_id,
+                    error="dispatcher rejected Automation run",
+                    now=now,
+                )
+        return request
+
+    async def run_forever(self, *, stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            try:
+                await self.run_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.exception(
+                    "automation_scheduler_tick_failed",
+                    worker_id=self._worker_id,
+                    error=str(exc),
+                )
+            if stop.is_set():
+                break
+            stop_task = asyncio.create_task(stop.wait())
+            wake_task = asyncio.create_task(self._wake_queue.get())
+            done, pending = await asyncio.wait(
+                {stop_task, wake_task},
+                timeout=self._poll_interval_seconds,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            if stop_task in done and stop_task.result():
+                break
+
+
+def _optional_text(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _string_tuple(value: object) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(
+        text
+        for item in value
+        if isinstance(item, str) and (text := item.strip())
+    )

@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from scripts.backfill_session_titles import backfill_session_titles
+from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.session_history import MemorySessionHistoryBackend
 from vestry.application.services.session_titles import (
     SessionTitleResult,
@@ -20,7 +21,6 @@ from vestry.orchestrator.langgraph.types import (
     GraphRunRequest,
     GraphRunResult,
     GraphRunStatus,
-    ProviderName,
 )
 from vestry.presentation.dependencies import (
     CurrentUser,
@@ -34,6 +34,7 @@ from vestry.presentation.schemas.agents import (
 )
 from vestry.runtime import AnswerPayload, EvidencePayload, RunCompletedEvent, RunOutput
 from vestry.runtime.chat_service import LangGraphChatService
+from vestry.runtime.graph_service import GraphStreamUpdate
 
 
 class _Generator:
@@ -281,6 +282,7 @@ def test_sessions_route_serializes_session_summaries() -> None:
                     "title_updated_at": "2026-05-26T10:00:00Z",
                     "last_activity_at": "2026-06-06T13:19:56.268272+00:00",
                     "proposal_kinds": ["budget_plan"],
+                    "needs_input": True,
                 }
             ]
 
@@ -311,9 +313,54 @@ def test_sessions_route_serializes_session_summaries() -> None:
             "title_updated_at": "2026-05-26T10:00:00Z",
             "last_activity_at": "2026-06-06T13:19:56.268272+00:00",
             "proposal_kinds": ["budget_plan"],
+            "needs_input": True,
+            "source_kind": None,
+            "automation_id": None,
+            "automation_name": None,
+            "automation_run_id": None,
+            "automation_attempt_id": None,
+            "automation_deleted": False,
         }
     ]
     assert SessionSummary.model_validate(response.json()[0]).session_id == "session-1"
+
+
+@pytest.mark.asyncio
+async def test_analysis_session_summaries_merge_live_pending_proposals() -> None:
+    class History:
+        async def get_session_summaries(
+            self,
+            limit: int = 100,
+            *,
+            user_id: str | None = None,
+        ) -> list[dict[str, Any]]:
+            assert limit == 25
+            assert user_id == "user-1"
+            return [
+                {"session_id": "pending-session", "needs_input": False},
+                {"session_id": "settled-session", "needs_input": False},
+            ]
+
+    class Proposals:
+        async def get_pending_session_ids(
+            self,
+            session_ids: list[str],
+            *,
+            actor: str,
+        ) -> set[str]:
+            assert session_ids == ["pending-session", "settled-session"]
+            assert actor == "user-1"
+            return {"pending-session"}
+
+    service = AnalysisService(
+        history_service=History(),  # type: ignore[arg-type]
+        proposal_service=Proposals(),
+    )
+
+    summaries = await service.get_session_summaries(limit=25, user_id="user-1")
+
+    assert summaries[0]["needs_input"] is True
+    assert summaries[1]["needs_input"] is False
 
 
 @pytest.mark.asyncio
@@ -322,6 +369,9 @@ async def test_memory_service_creates_and_reads_title_metadata_columns() -> None
     fetch_calls: list[tuple[str, tuple[Any, ...]]] = []
 
     class Connection:
+        async def fetchval(self, _query: str, *_args: Any) -> bool:
+            return False
+
         async def execute(self, query: str, *_args: Any) -> str:
             executed.append(query)
             return "OK"
@@ -526,6 +576,33 @@ async def test_memory_service_lists_backfill_candidates_for_missing_titles() -> 
     assert "COALESCE(m.title, '') = ''" in fetch_calls[0][0]
 
 
+@pytest.mark.asyncio
+async def test_memory_prepares_title_before_first_turn_completes() -> None:
+    fetchrow_calls: list[tuple[str, tuple[Any, ...]]] = []
+
+    class Connection:
+        async def fetchrow(self, query: str, *args: Any) -> dict[str, bool]:
+            fetchrow_calls.append((query, args))
+            return {"did_update": True}
+
+    memory = MemoryService(use_voyage_embeddings=False)
+
+    @asynccontextmanager
+    async def connection() -> Any:
+        yield Connection()
+
+    memory._connection = connection  # type: ignore[method-assign]
+
+    prepared = await memory.prepare_session_title_generation(
+        "session-1",
+        user_id="user-1",
+    )
+
+    assert prepared is True
+    assert fetchrow_calls[0][1] == ("session-1", "user-1")
+    assert "(SELECT cnt FROM completed_turns) = 0" in fetchrow_calls[0][0]
+
+
 def _completed_graph_result(
     request: GraphRunRequest,
     *,
@@ -582,13 +659,89 @@ class _RaisingTitleService:
 
 
 @pytest.mark.asyncio
-async def test_langgraph_persist_first_turn_writes_auto_title() -> None:
-    stored: list[Any] = []
+async def test_langgraph_starts_first_turn_title_before_answer_completes() -> None:
+    runtime_started = asyncio.Event()
+    release_runtime = asyncio.Event()
+
+    class Runtime:
+        async def stream(self, request: GraphRunRequest):
+            runtime_started.set()
+            await release_runtime.wait()
+            result = _completed_graph_result(request)
+            yield GraphStreamUpdate(events=result.events, result=result)
 
     class Memory:
-        async def store_interaction(self, interaction: Any) -> None:
-            stored.append(interaction)
+        async def register_session(
+            self,
+            session_id: str,
+            *,
+            user_id: str | None = None,
+            **_kwargs: Any,
+        ) -> None:
+            assert session_id == "session-1"
+            assert user_id == "user-1"
 
+        async def prepare_session_title_generation(
+            self,
+            session_id: str,
+            *,
+            user_id: str | None = None,
+        ) -> bool:
+            assert session_id == "session-1"
+            assert user_id == "user-1"
+            return True
+
+        async def complete_session_title_generation(
+            self,
+            _session_id: str,
+            **_kwargs: Any,
+        ) -> bool:
+            return True
+
+        async def store_interaction(self, _interaction: Any) -> None:
+            return None
+
+    title_service = _TitleService(
+        SessionTitleResult(title="Cash-flow buffer", status="ready", source="auto")
+    )
+    background_tasks: set[asyncio.Task[Any]] = set()
+    svc = LangGraphChatService(
+        runtime_service=Runtime(),  # type: ignore[arg-type]
+        memory_service=Memory(),  # type: ignore[arg-type]
+        session_title_service=title_service,  # type: ignore[arg-type]
+        background_tasks=background_tasks,
+    )
+
+    async def consume_stream() -> None:
+        async for _event in svc.stream(
+            query="Should I pay my card now or keep more cash?",
+            session_id="session-1",
+            provider="xai",
+            provider_model="grok-test",
+            actor="user-1",
+            user_id="user-1",
+        ):
+            pass
+
+    stream_task = asyncio.create_task(consume_stream())
+    await runtime_started.wait()
+    await asyncio.sleep(0)
+
+    assert title_service.calls == [
+        {
+            "first_user_query": "Should I pay my card now or keep more cash?",
+            "assistant_response_excerpt": "",
+        }
+    ]
+
+    release_runtime.set()
+    await stream_task
+    await asyncio.gather(*list(background_tasks))
+
+
+@pytest.mark.asyncio
+async def test_langgraph_title_generation_writes_auto_title() -> None:
+    class Memory:
         async def prepare_session_title_generation(
             self,
             session_id: str,
@@ -624,14 +777,6 @@ async def test_langgraph_persist_first_turn_writes_auto_title() -> None:
         SessionTitleResult(title="Cash-flow buffer", status="ready", source="auto")
     )
     background_tasks: set[asyncio.Task[Any]] = set()
-    request = GraphRunRequest(
-        run_id="run-1",
-        query="Should I pay my card now or keep more cash?",
-        provider=ProviderName.XAI,
-        thread_id="session-1",
-        metadata={"user_id": "user-1"},
-    )
-    result = _completed_graph_result(request)
     svc = LangGraphChatService(
         runtime_service=object(),
         memory_service=memory,  # type: ignore[arg-type]
@@ -639,16 +784,18 @@ async def test_langgraph_persist_first_turn_writes_auto_title() -> None:
         background_tasks=background_tasks,
     )
 
-    await svc._persist_interaction(request, result, events=result.events)
+    await svc._maybe_schedule_session_title_generation(
+        session_id="session-1",
+        user_id="user-1",
+        first_user_query="Should I pay my card now or keep more cash?",
+        assistant_response_excerpt="",
+    )
     await asyncio.gather(*list(background_tasks))
 
-    assert len(stored) == 1
     assert title_service.calls == [
         {
             "first_user_query": "Should I pay my card now or keep more cash?",
-            "assistant_response_excerpt": (
-                "Model a monthly cash-flow buffer before paying the card."
-            ),
+            "assistant_response_excerpt": "",
         }
     ]
     assert memory.completed == {
@@ -664,9 +811,6 @@ async def test_langgraph_persist_first_turn_writes_auto_title() -> None:
 @pytest.mark.asyncio
 async def test_langgraph_title_generation_skips_manual_or_ready_title() -> None:
     class Memory:
-        async def store_interaction(self, _interaction: Any) -> None:
-            return None
-
         async def prepare_session_title_generation(
             self,
             session_id: str,
@@ -680,14 +824,6 @@ async def test_langgraph_title_generation_skips_manual_or_ready_title() -> None:
     title_service = _TitleService(
         SessionTitleResult(title="Should not run", status="ready", source="auto")
     )
-    request = GraphRunRequest(
-        run_id="run-1",
-        query="Manual title already exists",
-        provider=ProviderName.XAI,
-        thread_id="session-1",
-        metadata={"user_id": "user-1"},
-    )
-    result = _completed_graph_result(request)
     svc = LangGraphChatService(
         runtime_service=object(),
         memory_service=Memory(),  # type: ignore[arg-type]
@@ -695,7 +831,12 @@ async def test_langgraph_title_generation_skips_manual_or_ready_title() -> None:
         background_tasks=set(),
     )
 
-    await svc._persist_interaction(request, result, events=result.events)
+    await svc._maybe_schedule_session_title_generation(
+        session_id="session-1",
+        user_id="user-1",
+        first_user_query="Manual title already exists",
+        assistant_response_excerpt="",
+    )
 
     assert title_service.calls == []
 
@@ -703,9 +844,6 @@ async def test_langgraph_title_generation_skips_manual_or_ready_title() -> None:
 @pytest.mark.asyncio
 async def test_langgraph_title_generation_failure_marks_pending_failed() -> None:
     class Memory:
-        async def store_interaction(self, _interaction: Any) -> None:
-            return None
-
         async def prepare_session_title_generation(
             self,
             session_id: str,
@@ -738,14 +876,6 @@ async def test_langgraph_title_generation_failure_marks_pending_failed() -> None
             return True
 
     memory = Memory()
-    request = GraphRunRequest(
-        run_id="run-1",
-        query="Will this title fail?",
-        provider=ProviderName.XAI,
-        thread_id="session-1",
-        metadata={"user_id": "user-1"},
-    )
-    result = _completed_graph_result(request)
     background_tasks: set[asyncio.Task[Any]] = set()
     svc = LangGraphChatService(
         runtime_service=object(),
@@ -754,7 +884,12 @@ async def test_langgraph_title_generation_failure_marks_pending_failed() -> None
         background_tasks=background_tasks,
     )
 
-    await svc._persist_interaction(request, result, events=result.events)
+    await svc._maybe_schedule_session_title_generation(
+        session_id="session-1",
+        user_id="user-1",
+        first_user_query="Will this title fail?",
+        assistant_response_excerpt="",
+    )
     await asyncio.gather(*list(background_tasks))
 
     assert memory.failed == {

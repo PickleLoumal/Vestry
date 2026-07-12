@@ -27,7 +27,7 @@ interface GlobalNavProps {
   marketLoading?: boolean
 }
 
-/** Mirrors AppLayout `SIDEBAR_SECTIONS` */
+/** Mirrors AppLayout primary nav + Settings destinations */
 const SIDEBAR_SECTIONS: SidebarSection[] = [
   {
     items: [
@@ -41,24 +41,19 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       { text: 'Overview', href: '/quant' },
       { text: 'Transactions', href: '/transactions' },
       { text: 'Accounts', href: '/accounts' },
-      { text: 'Goals', href: '/goals' },
+      { text: 'Savings', href: '/savings' },
       { text: 'Subscriptions', href: '/subscriptions' },
       { text: 'Installments', href: '/installments' },
     ],
   },
   {
-    title: 'Configuration',
+    title: 'Settings',
     items: [
-      { text: 'Categories', href: '/categories' },
-      { text: 'Budgeting', href: '/budgeting' },
-      { text: 'Savings', href: '/savings' },
-    ],
-  },
-  {
-    title: 'Quant & Research',
-    items: [
-      { text: 'Portfolio Analysis', href: '/quant/portfolio', comingSoon: true },
-      { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true },
+      { text: 'Profile', href: '/settings/profile' },
+      { text: 'Goals', href: '/settings/goals' },
+      { text: 'Categories', href: '/settings/categories' },
+      { text: 'Budgeting', href: '/settings/budgeting' },
+      { text: 'CSV imports', href: '/settings/imports/csv' },
     ],
   },
 ]

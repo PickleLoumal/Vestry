@@ -17,7 +17,6 @@ function Probe() {
     <div>
       <span data-testid="status">{status}</span>
       <span data-testid="curated">{me?.curated_enabled ? 'yes' : 'no'}</span>
-      <span data-testid="dream">{me?.dream_enabled ? 'yes' : 'no'}</span>
       <span data-testid="error">{error ?? ''}</span>
     </div>
   )
@@ -66,7 +65,6 @@ describe('AdminAuthContext', () => {
           via: 'cookie',
           expires_in_seconds: 3600,
           curated_enabled: true,
-          dream_enabled: false,
         })
       }
       throw new Error(`unexpected fetch ${url}`)
@@ -81,7 +79,6 @@ describe('AdminAuthContext', () => {
 
     await screen.findByText('authed')
     expect(screen.getByTestId('curated').textContent).toBe('yes')
-    expect(screen.getByTestId('dream').textContent).toBe('no')
   })
 
   it('marks status `unauthed` when /me returns 401', async () => {
@@ -101,7 +98,6 @@ describe('AdminAuthContext', () => {
     let mePayload = {
       authenticated: false,
       curated_enabled: false,
-      dream_enabled: false,
     } as Record<string, unknown>
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -114,7 +110,6 @@ describe('AdminAuthContext', () => {
           via: 'cookie',
           expires_in_seconds: 1800,
           curated_enabled: true,
-          dream_enabled: true,
         }
         return new Response(JSON.stringify({ ok: true }), {
           status: 200,
@@ -141,7 +136,6 @@ describe('AdminAuthContext', () => {
     })
     await screen.findByText('authed')
     expect(screen.getByTestId('curated').textContent).toBe('yes')
-    expect(screen.getByTestId('dream').textContent).toBe('yes')
   })
 
   it('login() with bad token sets error and stays unauthed', async () => {
@@ -181,7 +175,6 @@ describe('AdminAuthContext', () => {
           via: 'cookie',
           expires_in_seconds: 1800,
           curated_enabled: true,
-          dream_enabled: true,
         })
       }
       if (url.endsWith('/admin/auth/logout')) {
@@ -213,7 +206,6 @@ describe('AdminAuthContext', () => {
         via: 'cookie',
         expires_in_seconds: 1800,
         curated_enabled: true,
-        dream_enabled: true,
       })
     )
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch

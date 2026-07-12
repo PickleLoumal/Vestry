@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import pytest
+
+from vestry.onboarding.drafts import validate_stage_draft
+from vestry.onboarding.errors import InvalidStageDraftError
+from vestry.onboarding.models import OnboardingStep
+
+
+def test_profile_confirm_tolerates_forward_compatible_draft_fields() -> None:
+    validated = validate_stage_draft(
+        OnboardingStep.PROFILE_GOALS,
+        {
+            "preferences": {
+                "language": "zh-HK",
+                "tone": "balanced",
+                "explanation_depth": "brief",
+                "risk_posture": "balanced",
+                "future_preference": "preserved in canonical draft",
+            },
+            "goals": [
+                {
+                    "draft_id": "goal-1",
+                    "title": "Emergency fund",
+                    "priority": "critical",
+                    "primary_metric": {
+                        "metric_id": "survival_runway.months",
+                        "operator": "gte",
+                        "target_value": 6,
+                        "future_metric_field": True,
+                    },
+                    "future_goal_field": True,
+                }
+            ],
+            "future_stage_field": True,
+        },
+    )
+
+    assert validated["goals"][0]["title"] == "Emergency fund"
+
+
+def test_budget_confirm_rejects_duplicate_category_allocations() -> None:
+    draft = {
+        "month": "2026-07",
+        "scope": "from_month",
+        "currency": "HKD",
+        "net_monthly_income": 10000,
+        "fixed_monthly_expenses": 3000,
+        "total_amount": 5000,
+        "allocations": [
+            {"category_id": "category-1", "amount": 1000},
+            {"category_id": "category-1", "amount": 500},
+        ],
+        "tag_allocations": [
+            {"tag": "Fixed Expenses", "amount": 1000},
+            {"tag": "Daily Expenses", "amount": 3000},
+            {"tag": "Unexpected Expenses", "amount": 1000},
+        ],
+    }
+
+    with pytest.raises(InvalidStageDraftError):
+        validate_stage_draft(OnboardingStep.BUDGET, draft)
+
+
+def test_budget_confirm_requires_each_canonical_tag_exactly_once() -> None:
+    draft = {
+        "month": "2026-07",
+        "scope": "from_month",
+        "currency": "HKD",
+        "net_monthly_income": 10000,
+        "fixed_monthly_expenses": 3000,
+        "total_amount": 5000,
+        "allocations": [],
+        "tag_allocations": [
+            {"tag": "Fixed Expenses", "amount": 1000},
+            {"tag": "Daily Expenses", "amount": 4000},
+        ],
+    }
+
+    with pytest.raises(InvalidStageDraftError):
+        validate_stage_draft(OnboardingStep.BUDGET, draft)
+
+
+def test_category_confirm_rejects_parent_cycles() -> None:
+    with pytest.raises(InvalidStageDraftError):
+        validate_stage_draft(
+            OnboardingStep.CATEGORIES,
+            {
+                "categories": [
+                    {
+                        "draft_id": "one",
+                        "name": "One",
+                        "category_type": "expense",
+                        "parent_draft_id": "two",
+                    },
+                    {
+                        "draft_id": "two",
+                        "name": "Two",
+                        "category_type": "expense",
+                        "parent_draft_id": "one",
+                    },
+                ]
+            },
+        )

@@ -1,13 +1,8 @@
-"""PR B — GET /admin/memory/users.
-
-Returns one row per active user, joined with the consolidation log so
-the UI can show "last dreamed at" next to the user combobox.
-"""
+"""GET /admin/memory/users returns one row per active user."""
 
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -58,11 +53,10 @@ def _memory_with_rows(rows: list[dict]) -> MagicMock:
     return memory
 
 
-def test_users_returns_count_and_last_consolidated(monkeypatch) -> None:
-    last = datetime(2026, 4, 1, tzinfo=timezone.utc)
+def test_users_returns_count(monkeypatch) -> None:
     rows = [
-        {"user_id": "u-1", "count": 7, "last_consolidated_at": last},
-        {"user_id": "u-2", "count": 3, "last_consolidated_at": None},
+        {"user_id": "u-1", "count": 7},
+        {"user_id": "u-2", "count": 3},
     ]
     _patch(
         monkeypatch,
@@ -78,5 +72,4 @@ def test_users_returns_count_and_last_consolidated(monkeypatch) -> None:
     assert len(body["users"]) == 2
     by_user = {u["user_id"]: u for u in body["users"]}
     assert by_user["u-1"]["count"] == 7
-    assert by_user["u-1"]["last_consolidated_at"].startswith("2026-04-01")
-    assert by_user["u-2"]["last_consolidated_at"] is None
+    assert "last_consolidated_at" not in by_user["u-1"]

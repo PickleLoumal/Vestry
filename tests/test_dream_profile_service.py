@@ -8,17 +8,16 @@ import pytest
 
 from vestry.infrastructure.rag.dream_profile import (
     DREAM_PROFILE_TITLE,
+    DreamProfileConflictError,
     DreamProfileService,
-    default_dream_profile_sections,
-    render_dream_profile_markdown,
 )
 
 
-class _NoOpPatchConn:
+class _NoOpDocumentConn:
     def __init__(self) -> None:
         self.user_id = "user-1"
         self.revision_id = uuid4()
-        self.sections = default_dream_profile_sections()
+        self.content = "## A user-defined structure\nExisting profile"
         self.queries: list[str] = []
 
     async def fetchrow(self, query: str, *_args):
@@ -29,30 +28,61 @@ class _NoOpPatchConn:
                 "user_id": self.user_id,
                 "title": DREAM_PROFILE_TITLE,
                 "current_revision_id": self.revision_id,
-                "sections": self.sections,
-                "rendered_markdown": render_dream_profile_markdown(self.sections),
-                "source": "dream_run",
+                "content_markdown": self.content,
+                "source": "automation",
                 "created_at": datetime(2026, 5, 1, tzinfo=timezone.utc),
                 "updated_at": datetime(2026, 5, 2, tzinfo=timezone.utc),
             }
-        raise AssertionError("no-op Dream profile patch should not write a revision")
+        raise AssertionError("unchanged Dream profile should not create a revision")
 
 
 @pytest.mark.asyncio
-async def test_apply_patches_skips_unchanged_revision() -> None:
-    conn = _NoOpPatchConn()
+async def test_write_document_accepts_any_markdown_and_skips_unchanged_revision(
+) -> None:
+    conn = _NoOpDocumentConn()
     service = DreamProfileService(memory_service=SimpleNamespace())
 
-    block = await service.apply_patches(
+    block = await service.write_document(
         user_id=conn.user_id,
         title=f"  {DREAM_PROFILE_TITLE}  ",
         base_revision_id=conn.revision_id,
-        patches=[],
+        content_markdown=conn.content,
         source="user_edit",
-        evidence_payload={},
         conn=conn,
     )
 
     assert block.current_revision_id == conn.revision_id
-    assert block.title == DREAM_PROFILE_TITLE
+    assert block.content_markdown == conn.content
     assert len(conn.queries) == 1
+
+
+@pytest.mark.asyncio
+async def test_profile_template_can_change_between_revisions(automation_db) -> None:
+    memory, _store, user_id = automation_db
+    service = DreamProfileService(memory_service=memory)
+
+    first = await service.write_document(
+        user_id=user_id,
+        title="My profile",
+        base_revision_id=None,
+        content_markdown="## First template\nOriginal content.",
+        source="automation",
+    )
+    second = await service.write_document(
+        user_id=user_id,
+        title="My profile",
+        base_revision_id=first.current_revision_id,
+        content_markdown="# A different template\nNo fixed headings are required.",
+        source="automation",
+    )
+
+    assert second.current_revision_id != first.current_revision_id
+    assert second.content_markdown.startswith("# A different template")
+    with pytest.raises(DreamProfileConflictError):
+        await service.write_document(
+            user_id=user_id,
+            title="My profile",
+            base_revision_id=first.current_revision_id,
+            content_markdown="Stale write",
+            source="automation",
+        )

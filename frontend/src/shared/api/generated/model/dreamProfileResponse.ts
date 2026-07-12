@@ -7,7 +7,6 @@
  */
 import type { DreamProfileResponseId } from './dreamProfileResponseId'
 import type { DreamProfileResponseCurrentRevisionId } from './dreamProfileResponseCurrentRevisionId'
-import type { DreamProfileSectionItem } from './dreamProfileSectionItem'
 import type { DreamProfileResponseSource } from './dreamProfileResponseSource'
 import type { DreamProfileResponseCreatedAt } from './dreamProfileResponseCreatedAt'
 import type { DreamProfileResponseUpdatedAt } from './dreamProfileResponseUpdatedAt'
@@ -21,8 +20,7 @@ export interface DreamProfileResponse {
   title: string
   current_revision_id?: DreamProfileResponseCurrentRevisionId
   exists?: boolean
-  sections?: DreamProfileSectionItem[]
-  rendered_markdown: string
+  content_markdown: string
   source?: DreamProfileResponseSource
   created_at?: DreamProfileResponseCreatedAt
   updated_at?: DreamProfileResponseUpdatedAt

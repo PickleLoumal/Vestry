@@ -55,7 +55,7 @@ export type ChatPageAction =
       isLoading: boolean
       sseComplete: boolean
     }
-  | { type: 'select_fact'; messageId: number; factId: string }
+  | { type: 'select_fact'; messageId: number; factId: string | null }
   | { type: 'append_thinking_chunks'; messageId: number; chunks: ThinkingTimelineEvent[] }
   | { type: 'append_reasoning_text'; messageId: number; text: string }
   | { type: 'upsert_fact'; messageId: number; fact: FactRow }
@@ -234,7 +234,7 @@ export const chatPageActions = {
     isLoading,
     sseComplete,
   }),
-  selectFact: (messageId: number, factId: string): ChatPageAction => ({
+  selectFact: (messageId: number, factId: string | null): ChatPageAction => ({
     type: 'select_fact',
     messageId,
     factId,

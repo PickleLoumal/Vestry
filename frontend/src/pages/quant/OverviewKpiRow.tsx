@@ -41,7 +41,7 @@ const TOOLBAR_MOM_FLAT_PERCENT_FORMAT: Format = {
 const KPI_LIABILITY_TEXT = 'text-red-600'
 const KPI_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 const KPI_TICK_PACE_MARKER_FILL = '#f2b705'
-const KPI_TICK_CRITICAL_FILL = '#dc2626'
+const KPI_TICK_DEFICIT_FILL = '#dc2626'
 const KPI_TICK_WIDTH = 2
 const KPI_TICK_GAP = 2
 const KPI_TICK_HEIGHT = 8
@@ -505,12 +505,12 @@ function KpiTickStrip({
   ratio,
   flat = false,
   paceMarkerRatio,
-  criticalOverPace = false,
+  deficitOverPace = false,
 }: {
   ratio: number
   flat?: boolean
   paceMarkerRatio?: number
-  criticalOverPace?: boolean
+  deficitOverPace?: boolean
 }) {
   const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
   const marker =
@@ -540,8 +540,8 @@ function KpiTickStrip({
       >
         {KPI_TICK_INDICES.map((tick) => {
           const isPaceMarker = markerIdx === tick
-          const isCriticalOverPace =
-            criticalOverPace && markerIdx != null && tick > markerIdx && tick < filled
+          const isDeficitOverPace =
+            deficitOverPace && markerIdx != null && tick > markerIdx && tick < filled
           const height = flat || tick !== needleIdx ? KPI_TICK_HEIGHT : KPI_TICK_NEEDLE_HEIGHT
           return (
             <rect
@@ -555,8 +555,8 @@ function KpiTickStrip({
               fill={
                 isPaceMarker
                   ? KPI_TICK_PACE_MARKER_FILL
-                  : isCriticalOverPace
-                    ? KPI_TICK_CRITICAL_FILL
+                  : isDeficitOverPace
+                    ? KPI_TICK_DEFICIT_FILL
                     : tick < filled
                       ? tickFillColor(tick, filled)
                       : KPI_TICK_EMPTY_FILL
@@ -892,7 +892,7 @@ export function ExpenseKpiToolbarPanel({
     <NumberFlowGroup>
       <div
         className={cn(
-          'flex h-10 max-w-full items-center gap-3 overflow-visible font-sans text-[13px] font-normal tracking-[-0.01em]',
+          'flex h-8 max-w-full items-center gap-3 overflow-visible font-sans text-[13px] font-normal tracking-[-0.01em]',
           className
         )}
       >
@@ -966,7 +966,7 @@ export function ExpenseKpiToolbarPanel({
               ratio={block.tickExpense}
               flat
               paceMarkerRatio={block.expenseBudgetLine?.paceMarker}
-              criticalOverPace={block.expenseBudgetLine?.pace.historical_risk_band === 'critical'}
+              deficitOverPace={block.expenseBudgetLine?.pace.status === 'deficit'}
             />
             {block.expenseBudgetLine ? (
               <MonthlyPaceHoverDetails line={block.expenseBudgetLine} />

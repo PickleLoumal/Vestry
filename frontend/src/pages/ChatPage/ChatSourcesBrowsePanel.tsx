@@ -29,7 +29,7 @@ export function ChatSourcesBrowsePanel({ entries, turnUserPrompt }: ChatSourcesB
   }
 
   return (
-    <div className="mx-auto max-w-3xl pb-32 pt-2">
+    <div className="pb-32 pt-2">
       <p className="mb-6 text-[11px] font-medium uppercase tracking-wide text-zinc-400">
         Sources ({entries.length})
       </p>

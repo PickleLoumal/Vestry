@@ -8,6 +8,7 @@ import 'katex/dist/katex.min.css'
 import type { DataReference } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 import { CitationText } from './CitationText'
+import { DREAM_PROFILE_PATH, linkifyDreamProfileRevisionIds } from './dreamProfileRevisionLink'
 
 interface MarkdownProps {
   content: string
@@ -97,6 +98,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
       // Normalize multiple newlines
       .replace(/\n{3,}/g, '\n\n')
   )
+  const contentWithDreamRevisionLinks = linkifyDreamProfileRevisionIds(processedContent)
 
   return (
     <div className="w-full">
@@ -263,6 +265,18 @@ export const Markdown: React.FC<MarkdownProps> = ({
                 )
               }
 
+              if (href === DREAM_PROFILE_PATH) {
+                return (
+                  <a
+                    href={href}
+                    title="Open Dream profile"
+                    className="inline rounded-sm underline decoration-zinc-300 underline-offset-2 transition-colors hover:decoration-zinc-700 focus-visible:decoration-zinc-900"
+                  >
+                    {children}
+                  </a>
+                )
+              }
+
               // Regular link
               return (
                 <a
@@ -304,7 +318,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
             ),
           }}
         >
-          {processedContent}
+          {contentWithDreamRevisionLinks}
         </ReactMarkdown>
       </div>
 

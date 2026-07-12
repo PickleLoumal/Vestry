@@ -44,7 +44,6 @@ if TYPE_CHECKING:
     from vestry.orchestrator.langgraph.retrieval import LangGraphRetrievalService
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.chat_service import LangGraphChatService
-    from vestry.runtime.dream_jobs import DreamJobService
     from vestry.runtime.graph_service import GraphRuntimeService
 
 logger = get_logger(__name__)
@@ -210,22 +209,12 @@ def get_curated_memory_service() -> CuratedMemoryService | None:
 
 
 @lru_cache(maxsize=1)
-def get_dream_job_service() -> DreamJobService | None:
-    """Provider for persistent Dream run history/event orchestration."""
-    from vestry.config import get_settings
-    from vestry.runtime.dream_jobs import DreamJobService
+def get_dream_profile_service():
+    """Return ordinary profile storage used by public profile tools."""
+    from vestry.infrastructure.rag.dream_profile import DreamProfileService
 
     memory = get_memory_service()
-    curated = get_curated_memory_service()
-    if memory is None or curated is None:
-        return None
-
-    return DreamJobService(
-        memory=memory,
-        curated=curated,
-        provider_registry=get_langgraph_provider_registry(),
-        settings=get_settings(),
-    )
+    return DreamProfileService(memory_service=memory) if memory is not None else None
 
 
 @lru_cache(maxsize=1)
@@ -391,11 +380,15 @@ def _get_tool_definition_registry():
     scout = get_scout_agent()
     proposal = get_proposal_service()
     curated = get_curated_memory_service()
+    dream_profile_service = get_dream_profile_service()
+    automation_service = get_automation_service()
     return create_tool_registry(
         quant_agent=quant,
         scout_agent=scout,
         proposal_service=proposal,
         curated=curated,
+        dream_profile_service=dream_profile_service,
+        automation_service=automation_service,
     )
 
 
@@ -536,6 +529,9 @@ def get_langgraph_chat_service() -> LangGraphChatService:
         SessionTitleService,
     )
     from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
+    from vestry.orchestrator.onboarding_runtime import (
+        build_onboarding_runtime_facade,
+    )
     from vestry.runtime.chat_service import LangGraphChatService
 
     title_mode = resolve_chat_model_mode("fast")
@@ -556,6 +552,7 @@ def get_langgraph_chat_service() -> LangGraphChatService:
         ),
         provider_resolver=provider_resolver,
         memory_extractor=get_memory_extractor(),
+        onboarding_facade_factory=build_onboarding_runtime_facade,
         session_title_service=SessionTitleService(
             generator=ProviderSessionTitleGenerator(
                 provider_resolver=provider_resolver,
@@ -580,6 +577,27 @@ def get_chat_run_event_store():
         logger.warning("chat_run_event_store_unavailable", reason="memory_service_none")
         return None
     return ChatRunEventStore(memory=memory)
+
+
+@lru_cache(maxsize=1)
+def get_automation_service():
+    """Return the durable Automation service backed by the memory database."""
+    from vestry.automation.memory_store import AutomationMemoryStore
+    from vestry.automation.postgres import PostgresAutomationStore
+    from vestry.automation.service import AutomationService
+    from vestry.config import get_settings
+
+    memory = get_memory_service()
+    if memory is None:
+        return None
+    return AutomationService(
+        store=PostgresAutomationStore(memory=memory),
+        session_registrar=memory.register_session,
+        memory_store=AutomationMemoryStore(root=get_settings().automation_root),
+        capability_names_provider=lambda: (
+            tool.name for tool in get_tool_definition_registry().tool_defs
+        ),
+    )
 
 
 @lru_cache(maxsize=1)

@@ -31,11 +31,8 @@ from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import configure_logging, get_logger
 from vestry.presentation.dependencies.auth import (
     USER_SESSION_COOKIE_NAME,
-    USER_SESSION_TTL_SECONDS,
     USER_WRITE_HEADER_NAME,
     USER_WRITE_HEADER_VALUE,
-    _verify_user_session_cookie,
-    issue_user_session_cookie,
 )
 from vestry.presentation.routers import (
     accounts,
@@ -43,9 +40,11 @@ from vestry.presentation.routers import (
     admin_auth,
     agents,
     auth,
+    automations,
     budgets,
     categories,
     context,
+    csv_imports,
     goals,
     health,
     installments,
@@ -53,6 +52,7 @@ from vestry.presentation.routers import (
     ledgers,
     market,
     memory,
+    onboarding,
     piggy_banks,
     quant,
     subscriptions,
@@ -108,12 +108,15 @@ AUTO_POST_INTERVAL_SECONDS = 3600
 USER_DATA_WRITE_PREFIXES = (
     "/accounts",
     "/agents",
+    "/automation-runs",
+    "/automations",
     "/budgets",
     "/categories",
     "/goals",
     "/installments",
     "/ledgers",
     "/memory",
+    "/onboarding",
     "/piggy-banks",
     "/quant",
     "/subscriptions",
@@ -254,8 +257,11 @@ def create_app() -> FastAPI:
     )
     app.include_router(quant.router, prefix="/quant", tags=["Quant"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
+    app.include_router(automations.router, tags=["Automations"])
     app.include_router(market.router, tags=["Market Data"])
     app.include_router(context.router, prefix="/context", tags=["Context"])
+    app.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
+    app.include_router(csv_imports.router)
     app.include_router(landing.router, tags=["Landing"])
     app.include_router(landing.admin_router, tags=["Admin"])
 
@@ -279,8 +285,8 @@ def create_app() -> FastAPI:
     # Startup/Shutdown Events
     # =====================================================
     # Per-process set tracking fire-and-forget background tasks the chat
-    # service spawns (post-turn memory extraction, dream consolidation,
-    # ...). Holding strong refs prevents Python's GC from cancelling them
+    # service spawns (for example post-turn memory extraction). Holding strong
+    # refs prevents Python's GC from cancelling them
     # while they are still running. ``shutdown_event`` drains the set
     # with a bounded timeout so we don't strand a transaction.
     app.state.background_tasks: set[asyncio.Task] = set()  # type: ignore[attr-defined]
@@ -309,33 +315,10 @@ def create_app() -> FastAPI:
                 )
             else:
                 logger.info("subscription_auto_post_skipped", reason="disabled")
-            if settings.use_curated_memory and settings.dream_enabled:
-                from vestry.presentation.dependencies.providers import (
-                    get_curated_memory_service,
-                    get_langgraph_provider_registry,
-                    get_memory_service,
-                )
-                from vestry.runtime.dream_loop import build_dream_loop
-
-                memory = get_memory_service()
-                curated = get_curated_memory_service()
-                if memory is not None and curated is not None:
-                    app.state.dream_loop_task = asyncio.create_task(
-                        build_dream_loop(
-                            memory=memory,
-                            curated=curated,
-                            provider_registry=get_langgraph_provider_registry(),
-                            settings=settings,
-                        )()
-                    )
-                else:
-                    logger.info(
-                        "dream_loop_skipped",
-                        reason="curated_memory_unavailable",
-                    )
             # VES-168: start the resident WS session-manager eviction loop.
             try:
                 from vestry.presentation.dependencies.providers import (
+                    get_automation_service,
                     get_session_manager,
                 )
 
@@ -345,6 +328,42 @@ def create_app() -> FastAPI:
                     app.state.session_eviction_task = (
                         session_manager.start_eviction_loop()
                     )
+                    automation_service = get_automation_service()
+                    if automation_service is not None:
+                        from vestry.automation.chat_bridge import (
+                            build_automation_event_listener,
+                            build_automation_heartbeat,
+                        )
+                        from vestry.automation.event_relay import AutomationEventRelay
+                        from vestry.automation.scheduler import AutomationScheduler
+
+                        session_manager.set_event_listener(
+                            build_automation_event_listener(automation_service)
+                        )
+                        session_manager.set_automation_heartbeat(
+                            build_automation_heartbeat(automation_service)
+                        )
+                        app.state.automation_stop_event = asyncio.Event()
+                        automation_scheduler = AutomationScheduler(
+                            service=automation_service,
+                            dispatcher=session_manager.dispatch_automation_turn,
+                            worker_id=f"api:{uuid.uuid4()}",
+                            event_relay=AutomationEventRelay(
+                                service=automation_service
+                            ).run_once,
+                        )
+                        app.state.automation_scheduler = automation_scheduler
+                        app.state.automation_scheduler_task = asyncio.create_task(
+                            automation_scheduler.run_forever(
+                                stop=app.state.automation_stop_event
+                            ),
+                            name="automation-scheduler",
+                        )
+                    else:
+                        logger.info(
+                            "automation_scheduler_skipped",
+                            reason="automation_service_unavailable",
+                        )
                 else:
                     logger.info(
                         "session_manager_skipped", reason="event_store_unavailable"
@@ -366,13 +385,16 @@ def create_app() -> FastAPI:
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
 
-            dream_task = getattr(app.state, "dream_loop_task", None)
-            if dream_task is not None:
-                dream_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await dream_task
-
             session_manager = getattr(app.state, "session_manager", None)
+
+            automation_stop = getattr(app.state, "automation_stop_event", None)
+            if automation_stop is not None:
+                automation_stop.set()
+            automation_task = getattr(app.state, "automation_scheduler_task", None)
+            if automation_task is not None:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await automation_task
+
             if session_manager is not None:
                 with contextlib.suppress(Exception):
                     await session_manager.shutdown()
@@ -425,7 +447,7 @@ def create_app() -> FastAPI:
 async def _user_session_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """Protect cookie-auth writes and roll local user sessions on activity."""
+    """Protect cookie-authenticated writes against cross-site requests."""
     if _requires_user_write_header(request):
         return JSONResponse(
             status_code=403,
@@ -437,9 +459,7 @@ async def _user_session_middleware(
             },
         )
 
-    response = await call_next(request)
-    _refresh_user_session_cookie(request, response)
-    return response
+    return await call_next(request)
 
 
 def _requires_user_write_header(request: Request) -> bool:
@@ -454,25 +474,6 @@ def _requires_user_write_header(request: Request) -> bool:
     if not request.cookies.get(USER_SESSION_COOKIE_NAME):
         return False
     return request.headers.get(USER_WRITE_HEADER_NAME) != USER_WRITE_HEADER_VALUE
-
-
-def _refresh_user_session_cookie(request: Request, response: Response) -> None:
-    user_id = _verify_user_session_cookie(request.cookies.get(USER_SESSION_COOKIE_NAME))
-    if user_id is None:
-        return
-    try:
-        cookie_value = issue_user_session_cookie(user_id=user_id)
-    except RuntimeError:
-        return
-    response.set_cookie(
-        key=USER_SESSION_COOKIE_NAME,
-        value=cookie_value,
-        max_age=USER_SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="strict",
-        secure=_is_secure_request(request),
-        path="/",
-    )
 
 
 def _is_secure_request(request: Request) -> bool:

@@ -9,6 +9,7 @@ import remarkMath from 'remark-math'
 import type { AnalysisPart, ArtifactPayload, FactRow, VerifiedClaim } from '@/shared/api/streaming'
 
 import { type FactHoverTone, FactSpan } from './FactSpan'
+import { DREAM_PROFILE_PATH, linkifyDreamProfileRevisionIds } from './dreamProfileRevisionLink'
 
 interface StructuredDocumentRendererProps {
   parts?: AnalysisPart[] | null
@@ -463,7 +464,15 @@ export const StructuredDocumentRenderer = ({
         ),
         hr: () => <div className="my-8 border-t border-zinc-100" />,
         a: ({ href, children }) =>
-          href ? (
+          href === DREAM_PROFILE_PATH ? (
+            <a
+              href={href}
+              title="Open Dream profile"
+              className="inline rounded-sm underline decoration-zinc-300 underline-offset-2 transition-colors hover:decoration-zinc-700 focus-visible:decoration-zinc-900"
+            >
+              {withFactTokens(children, `${key}-a`)}
+            </a>
+          ) : href ? (
             <a
               href={href}
               target="_blank"
@@ -507,7 +516,7 @@ export const StructuredDocumentRenderer = ({
         ),
       }}
     >
-      {normalizeQuotedStrongMarkdown(document)}
+      {linkifyDreamProfileRevisionIds(normalizeQuotedStrongMarkdown(document))}
     </ReactMarkdown>
   )
 

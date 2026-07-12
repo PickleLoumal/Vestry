@@ -233,6 +233,9 @@ class ResponsesAgentLoop:
             disabled_tool_names=self._request_ctx.disabled_tool_names,
             discovered_tool_names=discovered_tool_names,
             allow_native_tools=self._request_ctx.allow_native_tools,
+            automation_id=self._request_ctx.automation_id,
+            automation_user_id=self._request_ctx.automation_user_id,
+            automation_grants=self._request_ctx.automation_grants,
         )
 
     def _resolved_tools(
@@ -545,6 +548,22 @@ class ResponsesAgentLoop:
                         dict(output) for output in pending_tool_outputs
                     )
                     for pending_permission in pending_permission_requests:
+                        runtime_metadata: dict[str, Any] = {
+                            key: value
+                            for key, value in (metadata or {}).items()
+                            if key.startswith("automation_") or key == "current_route"
+                        }
+                        if self._request_ctx.automation_id is not None:
+                            runtime_metadata["automation_id"] = (
+                                self._request_ctx.automation_id
+                            )
+                            runtime_metadata["automation_enabled_tool_names"] = sorted(
+                                self._request_ctx.enabled_tool_names
+                            )
+                            runtime_metadata["automation_grants"] = [
+                                dict(grant)
+                                for grant in self._request_ctx.automation_grants
+                            ]
                         self._tool_permission_store.put(
                             PendingToolPermission(
                                 session_id=session_id,
@@ -562,6 +581,8 @@ class ResponsesAgentLoop:
                                     if isinstance(original_query, str)
                                     else None
                                 ),
+                                run_id=(metadata or {}).get("run_id"),
+                                runtime_metadata=runtime_metadata or None,
                             )
                         )
 

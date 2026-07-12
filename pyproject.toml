@@ -42,6 +42,7 @@ dependencies = [
     "riskfolio-lib>=6.0.0",
     # Financial engineering libraries (P2)
     "cashflower>=0.4.0",
+    "celery[redis]>=5.5.0,<6.0.0",
 ]
 
 # Hugging Face / Parquet sampling for demo-seed data (install in venv: pip install -e ".[demo-datasets]")

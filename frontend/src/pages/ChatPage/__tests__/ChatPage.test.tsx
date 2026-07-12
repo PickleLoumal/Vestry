@@ -61,6 +61,10 @@ vi.mock('@/shared/api', () => ({
   },
 }))
 
+vi.mock('@/shared/api/fetcher', () => ({
+  customFetch: apiMocks.customFetch,
+}))
+
 const wsMocks = vi.hoisted(() => {
   class FakeChatWsClient {
     static latest: FakeChatWsClient | null = null
@@ -111,11 +115,13 @@ vi.mock('../ChatInput', () => ({
     setInput,
     handleSend,
     isProcessing,
+    onAddFiles,
   }: {
     input: string
     setInput: (value: string) => void
     handleSend: () => void
     isProcessing: boolean
+    onAddFiles?: (files: FileList) => void
   }) => (
     <div>
       <input
@@ -127,6 +133,13 @@ vi.mock('../ChatInput', () => ({
         send
       </button>
       <span data-testid="processing-state">{String(isProcessing)}</span>
+      <input
+        type="file"
+        aria-label="mock-csv-file"
+        onChange={(event) => {
+          if (event.target.files) onAddFiles?.(event.target.files)
+        }}
+      />
     </div>
   ),
 }))
@@ -211,11 +224,28 @@ const runCompleted = (runId: string, text: string): RuntimeStreamEvent =>
     }
   }`)
 
-const renderChatPage = () =>
+const askUserQuestion = (runId: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "tool_permission_request", "run_id": "${runId}", "sequence": 2,
+    "call_id": "call-question-1", "tool_name": "ask_user_question",
+    "arguments": {
+      "questions": [{
+        "question": "How should I classify this account?", "header": "Account type",
+        "multiSelect": false,
+        "options": [
+          { "label": "Checking", "description": "Daily spending" },
+          { "label": "Savings", "description": "Cash reserve" }
+        ]
+      }]
+    },
+    "reason": "More context is needed.", "matched_rule": "ask-user"
+  }`)
+
+const renderChatPage = (props: React.ComponentProps<typeof ChatPage> = {}) =>
   render(
     <QueryClientProvider client={queryClient}>
       <ChatStreamProvider>
-        <ChatPage />
+        <ChatPage {...props} />
       </ChatStreamProvider>
     </QueryClientProvider>
   )
@@ -255,6 +285,42 @@ describe('ChatPage (event-sourced)', () => {
     apiMocks.customFetch.mockResolvedValue([])
   })
 
+  it('uploads a CSV from the chat composer and shows its conversational status card', async () => {
+    apiMocks.customFetch.mockImplementation((url: string, options?: { method?: string }) => {
+      if (url === '/imports/csv' && options?.method === 'POST') {
+        return Promise.resolve({
+          id: 'import-chat-1',
+          filename: 'statement.csv',
+          status: 'queued',
+          version: 1,
+          counts: {
+            total: 0,
+            importable: 0,
+            included: 0,
+            excluded: 0,
+            duplicates: 0,
+            exceptions: 0,
+          },
+          progress: { stage: 'upload', completed: 0, total: 1, percent: 0 },
+          created_at: '2026-07-11T00:00:00Z',
+          updated_at: '2026-07-11T00:00:00Z',
+        })
+      }
+      return Promise.resolve([])
+    })
+    renderChatPage()
+    const file = new File(['Date,Amount\n2026-07-01,-42'], 'statement.csv', {
+      type: 'text/csv',
+    })
+
+    fireEvent.change(screen.getByLabelText('mock-csv-file'), {
+      target: { files: [file] },
+    })
+
+    expect(await screen.findByRole('heading', { name: 'statement.csv' })).toBeInTheDocument()
+    expect(screen.getAllByText('Queued for analysis').length).toBeGreaterThan(0)
+  })
+
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -264,6 +330,110 @@ describe('ChatPage (event-sourced)', () => {
     renderChatPage()
     expect(screen.getByText(/Alex Chen/)).toBeInTheDocument()
     expect(screen.queryByText(/Jiajun/)).not.toBeInTheDocument()
+  })
+
+  it('binds a guided chat to its server-owned session', async () => {
+    renderChatPage({ mode: 'onboarding', fixedSessionId: 'onboarding-session-1' })
+
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('onboarding-session-1', 0)
+    })
+  })
+
+  it('keeps guided onboarding on the answer transcript without evidence tabs', async () => {
+    renderChatPage({ mode: 'onboarding', fixedSessionId: 'onboarding-session-1' })
+    sendMessage('I want a concise plan')
+
+    await waitFor(() => {
+      expect(screen.getAllByText('I want a concise plan').length).toBeGreaterThan(0)
+    })
+    expect(screen.queryByRole('navigation', { name: 'Transcript view' })).not.toBeInTheDocument()
+  })
+
+  it('uses the top-right view menu instead of transcript tabs in an active chat', async () => {
+    renderChatPage()
+    sendMessage('Show supporting evidence')
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Show supporting evidence').length).toBeGreaterThan(0)
+    })
+    expect(screen.getByRole('button', { name: 'Chat view menu' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Transcript view' })).not.toBeInTheDocument()
+  })
+
+  it('notifies a guided flow when an assistant turn settles', async () => {
+    const onSessionSettled = vi.fn()
+    renderChatPage({
+      mode: 'onboarding',
+      fixedSessionId: 'onboarding-session-1',
+      onSessionSettled,
+    })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+    act(() => {
+      client()?.replayComplete()
+    })
+    sendMessage('Add my savings account')
+    await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('true'))
+
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('run_draft', 'Add my savings account')))
+    })
+    await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('true'))
+    act(() => {
+      client()?.emitEnvelope(env(runCompleted('run_draft', 'I added it to your draft.')))
+    })
+
+    await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('false'))
+    await waitFor(() => expect(onSessionSettled).toHaveBeenCalledTimes(1))
+  })
+
+  it('reports processing and pending-question states to a guided parent flow', async () => {
+    const onInteractionStateChange = vi.fn()
+    renderChatPage({
+      mode: 'onboarding',
+      fixedSessionId: 'onboarding-session-1',
+      onInteractionStateChange,
+    })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+    expect(onInteractionStateChange).not.toHaveBeenCalled()
+    act(() => {
+      client()?.replayComplete()
+    })
+    await waitFor(() =>
+      expect(onInteractionStateChange).toHaveBeenCalledWith({
+        isProcessing: false,
+        hasPendingQuestion: false,
+      })
+    )
+
+    sendMessage('Add my current account')
+    await waitFor(() =>
+      expect(onInteractionStateChange).toHaveBeenCalledWith({
+        isProcessing: true,
+        hasPendingQuestion: false,
+      })
+    )
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('run_question', 'Add my current account')))
+      client()?.emitEnvelope(env(askUserQuestion('run_question')))
+    })
+
+    await waitFor(() =>
+      expect(onInteractionStateChange).toHaveBeenCalledWith({
+        isProcessing: true,
+        hasPendingQuestion: true,
+      })
+    )
+  })
+
+  it('uses a guided empty state instead of the standard greeting and random tasks', () => {
+    renderChatPage({ mode: 'onboarding', fixedSessionId: 'onboarding-session-1' })
+
+    expect(screen.getByText('Start wherever feels natural')).toBeInTheDocument()
+    expect(screen.queryByText(/Alex Chen/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Shuffle')).not.toBeInTheDocument()
+    expect(screen.getByText(/No web sources/)).not.toBeVisible()
+    expect(screen.getByLabelText('chat-input')).toBeInTheDocument()
   })
 
   it('keeps the chat surface visible (no greeting interstitial) while a history session replays', async () => {

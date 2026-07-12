@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from vestry.orchestrator.context_compaction import (
+    ContextCompactionLimitError,
     ContextCompactionPolicy,
     ContextCompactor,
     build_compacted_history,
@@ -106,7 +107,7 @@ async def test_context_compactor_falls_back_on_summary_error() -> None:
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
             enabled=True,
-            max_prompt_tokens=20,
+            max_prompt_tokens=1_000,
             compact_at_tokens=10,
             retained_user_message_tokens=40,
         ),
@@ -122,3 +123,26 @@ async def test_context_compactor_falls_back_on_summary_error() -> None:
 
     assert result.messages == messages
     assert result.checkpoint is None
+
+
+@pytest.mark.asyncio
+async def test_context_compactor_fails_safe_when_summary_error_exceeds_hard_limit() -> None:
+    async def summarize(_messages):
+        raise RuntimeError("summarizer down")
+
+    compactor = ContextCompactor(
+        policy=ContextCompactionPolicy(
+            enabled=True,
+            max_prompt_tokens=20,
+            compact_at_tokens=10,
+            retained_user_message_tokens=40,
+        ),
+        summarizer=summarize,
+    )
+
+    with pytest.raises(ContextCompactionLimitError, match="hard prompt limit"):
+        await compactor.compact_if_needed(
+            [{"role": "user", "content": "expensive month " * 20}],
+            current_query="budget",
+            run_id="run-over-limit",
+        )

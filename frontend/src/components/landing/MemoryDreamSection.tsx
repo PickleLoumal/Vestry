@@ -4,32 +4,31 @@ import { AppWindow, BigTile, SectionTitle, SmallTile } from './primitives'
 /**
  * The memory + Dream subsystem, given its own section. Two ideas, made
  * concrete: (1) a curated memory of who you are, editable and sourced; and
- * (2) "Dream" — an overnight maintenance pass that keeps a living financial
- * profile sharp. Section titles and run fields mirror the real product
- * (`dream_profile.py` DREAM_PROFILE_SECTION_DEFS, `dream_models.py`
- * DreamRunSummary): five profile sections and evidence-backed updates.
+ * (2) "Dream" — an Automation that keeps a living financial profile sharp.
+ * The example document below follows one user's Instruction; it is not a
+ * product-level profile schema.
  */
 
-/** The five real Dream-profile sections, with short illustrative content. */
+/** Example content produced by a user-defined Automation template. */
 const DREAM_PROFILE: { title: string; content: string }[] = [
   {
-    title: 'Cashflow Profile',
+    title: 'Current financial rhythm',
     content: 'Salary on the 9th, rent on the 1st. Roughly HK$32,400 average monthly burn.',
   },
   {
-    title: 'Spending Pattern',
+    title: 'Patterns worth watching',
     content: 'Dining climbs ~40% in deadline weeks; travel clusters around March and October.',
   },
   {
-    title: 'Risk/Constraint Profile',
+    title: 'Personal boundaries',
     content: 'Risk-averse — keeps a six-month emergency buffer untouched.',
   },
   {
-    title: 'Goals & Upcoming Events',
+    title: 'Near-term commitments',
     content: 'Tokyo in March. Building an eight-month safety net by year end.',
   },
   {
-    title: 'Evidence Boundary',
+    title: 'What remains uncertain',
     content: 'Built only from your ledger and your own words — never assumed.',
   },
 ]
@@ -73,7 +72,7 @@ function CuratedMemoryVignette() {
   )
 }
 
-/** The living Dream financial profile — the five real sections. */
+/** The living Dream profile rendered from the current stored document. */
 function DreamProfileVignette() {
   return (
     <AppWindow>
@@ -153,7 +152,7 @@ export function MemoryDreamSection() {
           <BigTile
             delay={0.06}
             title="A living financial profile."
-            body="Five sections — cashflow, spending pattern, risk, goals, and the evidence behind each — kept current from your ledger and your own words. Every revision is versioned and reversible."
+            body="Use the Automation Instruction to define the profile you want. Dream keeps that document current from your ledger and your own words, with every revision versioned."
           >
             <DreamProfileVignette />
           </BigTile>

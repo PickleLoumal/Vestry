@@ -1,0 +1,840 @@
+"""Application service for durable Automation definitions and run lifecycle."""
+
+from __future__ import annotations
+
+import inspect
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
+from datetime import datetime, timezone
+from typing import Any, Protocol
+from uuid import UUID, uuid4
+
+from vestry.automation.events import AutomationDomainEvent
+from vestry.automation.instruction import validate_automation_instruction
+from vestry.automation.memory_store import AutomationMemoryStore
+from vestry.automation.models import (
+    Automation,
+    AutomationAttemptContext,
+    AutomationMemoryStatus,
+    AutomationRun,
+    AutomationRunAttempt,
+    AutomationRunStatus,
+    AutomationRunTrigger,
+    AutomationStatus,
+    ClaimedAutomationRun,
+)
+from vestry.automation.session_identity import (
+    automation_attempt_session_id,
+    automation_attempt_title,
+)
+from vestry.automation.triggers import (
+    compute_next_schedule_match,
+    validate_trigger_expression,
+)
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
+
+
+class AutomationNotFoundError(LookupError):
+    pass
+
+
+class AutomationConflictError(RuntimeError):
+    pass
+
+
+class AutomationStore(Protocol):
+    async def create_automation(self, automation: Automation) -> Automation: ...
+
+    async def list_automations(self, *, user_id: str) -> list[Automation]: ...
+
+    async def get_automation(
+        self, *, user_id: str, automation_id: UUID
+    ) -> Automation | None: ...
+
+    async def update_automation(
+        self,
+        automation: Automation,
+        *,
+        cancel_queued: bool = False,
+    ) -> Automation: ...
+
+    async def delete_automation(self, *, user_id: str, automation_id: UUID) -> bool: ...
+
+    async def enqueue_run(self, run: AutomationRun) -> AutomationRun: ...
+
+    async def ingest_event(
+        self, event: AutomationDomainEvent
+    ) -> list[AutomationRun]: ...
+
+    async def materialize_due_runs(
+        self,
+        *,
+        now: datetime,
+        user_id: str | None,
+        limit: int,
+    ) -> list[AutomationRun]: ...
+
+    async def claim_next_run(
+        self,
+        *,
+        now: datetime,
+        lease_expires_at: datetime,
+        worker_id: str,
+        user_id: str | None,
+    ) -> ClaimedAutomationRun | None: ...
+
+    async def list_runnable_user_ids(
+        self,
+        *,
+        now: datetime,
+        limit: int,
+    ) -> list[str]: ...
+
+    async def recover_expired_leases(
+        self,
+        *,
+        now: datetime,
+        user_id: str | None,
+        limit: int,
+    ) -> list[AutomationRun]: ...
+
+    async def heartbeat_attempt(
+        self,
+        *,
+        chat_run_id: str,
+        worker_id: str,
+        now: datetime,
+        lease_expires_at: datetime,
+    ) -> bool: ...
+
+    async def touch_attempt(
+        self,
+        *,
+        chat_run_id: str,
+        now: datetime,
+        lease_expires_at: datetime,
+    ) -> bool: ...
+
+    async def get_attempt_context(
+        self,
+        *,
+        chat_run_id: str,
+    ) -> AutomationAttemptContext | None: ...
+
+    async def stage_memory_update(
+        self,
+        *,
+        chat_run_id: str,
+        bullets: tuple[str, ...],
+        now: datetime,
+    ) -> AutomationRunAttempt | None: ...
+
+    async def complete_attempt(
+        self,
+        *,
+        chat_run_id: str,
+        now: datetime,
+    ) -> AutomationRun | None: ...
+
+    async def fail_attempt(
+        self,
+        *,
+        chat_run_id: str,
+        error: str,
+        now: datetime,
+        retryable: bool = True,
+        memory_status: AutomationMemoryStatus | None = None,
+        memory_error: str | None = None,
+    ) -> AutomationRun | None: ...
+
+    async def mark_needs_approval(
+        self,
+        *,
+        chat_run_id: str,
+        reason: str,
+        now: datetime,
+    ) -> AutomationRun | None: ...
+
+    async def list_runs(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+    ) -> list[AutomationRun]: ...
+
+    async def list_review_runs(
+        self,
+        *,
+        user_id: str,
+        unread_only: bool,
+    ) -> list[AutomationRun]: ...
+
+    async def mark_run_reviewed(
+        self,
+        *,
+        user_id: str,
+        run_id: UUID,
+        now: datetime,
+    ) -> AutomationRun | None: ...
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class AutomationService:
+    """Owns Automation invariants while delegating storage atomics to a store."""
+
+    def __init__(
+        self,
+        *,
+        store: AutomationStore,
+        clock: Callable[[], datetime] = _utc_now,
+        id_factory: Callable[[], UUID] = uuid4,
+        session_registrar: Callable[..., Any] | None = None,
+        memory_store: AutomationMemoryStore | None = None,
+        capability_names_provider: Callable[[], Iterable[str]] = tuple,
+    ) -> None:
+        self._store = store
+        self._clock = clock
+        self._id_factory = id_factory
+        self._session_registrar = session_registrar
+        self._memory_store = memory_store
+        self._capability_names_provider = capability_names_provider
+
+    def _known_capability_names(self, config: Mapping[str, Any]) -> set[str]:
+        names = {str(name) for name in self._capability_names_provider()}
+        enabled = config.get("enabled_tool_names")
+        if isinstance(enabled, list):
+            names.update(str(name) for name in enabled)
+        return names
+
+    async def create_automation(
+        self,
+        *,
+        user_id: str,
+        name: str,
+        instruction: str,
+        triggers: Mapping[str, Any],
+        execution_config: Mapping[str, Any] | None = None,
+        grants: Sequence[Mapping[str, Any]] = (),
+    ) -> Automation:
+        owner = user_id.strip()
+        normalized_name = name.strip()
+        config = dict(execution_config or {})
+        normalized_instruction = validate_automation_instruction(
+            instruction,
+            capability_names=self._known_capability_names(config),
+        )
+        if not owner:
+            raise ValueError("user_id is required")
+        if not normalized_name:
+            raise ValueError("name is required")
+        now = self._clock().astimezone(timezone.utc)
+        normalized_triggers = validate_trigger_expression(dict(triggers))
+        next_run_at = compute_next_schedule_match(normalized_triggers, after=now)
+        automation_id = self._id_factory()
+        automation = Automation(
+            id=automation_id,
+            user_id=owner,
+            name=normalized_name,
+            instruction=normalized_instruction,
+            status=AutomationStatus.ACTIVE,
+            triggers=normalized_triggers,
+            execution_config=config,
+            grants=tuple(dict(grant) for grant in grants),
+            next_run_at=next_run_at,
+            event_cursor_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+        created = await self._store.create_automation(automation)
+        if self._memory_store is not None:
+            try:
+                self._memory_store.ensure(
+                    automation_id=created.id,
+                    name=created.name,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "automation_memory_initialization_failed",
+                    automation_id=str(created.id),
+                    error=str(exc),
+                )
+                await self._store.delete_automation(
+                    user_id=owner,
+                    automation_id=created.id,
+                )
+                raise AutomationConflictError(
+                    "Automation memory could not be initialized"
+                ) from exc
+        return created
+
+    async def list_automations(self, *, user_id: str) -> list[Automation]:
+        return await self._store.list_automations(user_id=user_id)
+
+    async def get_automation(self, *, user_id: str, automation_id: UUID) -> Automation:
+        automation = await self._store.get_automation(
+            user_id=user_id,
+            automation_id=automation_id,
+        )
+        if automation is None:
+            raise AutomationNotFoundError(str(automation_id))
+        return automation
+
+    async def pause_automation(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+        reason: str = "manual",
+    ) -> Automation:
+        automation = await self.get_automation(
+            user_id=user_id,
+            automation_id=automation_id,
+        )
+        now = self._clock().astimezone(timezone.utc)
+        return await self._store.update_automation(
+            replace(
+                automation,
+                status=AutomationStatus.PAUSED,
+                next_run_at=None,
+                pause_reason=reason,
+                event_cursor_at=now,
+                version=automation.version + 1,
+                updated_at=now,
+            ),
+            cancel_queued=True,
+        )
+
+    async def update_automation(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+        changes: Mapping[str, Any],
+    ) -> Automation:
+        automation = await self.get_automation(
+            user_id=user_id,
+            automation_id=automation_id,
+        )
+        now = self._clock().astimezone(timezone.utc)
+        triggers = validate_trigger_expression(
+            dict(changes.get("triggers", automation.triggers))
+        )
+        next_run_at = automation.next_run_at
+        if "triggers" in changes and automation.status == AutomationStatus.ACTIVE:
+            next_run_at = compute_next_schedule_match(triggers, after=now)
+
+        name = str(changes.get("name", automation.name)).strip()
+        config_value = changes.get("execution_config", automation.execution_config)
+        normalized_config = dict(config_value)
+        instruction = validate_automation_instruction(
+            str(changes.get("instruction", automation.instruction)),
+            capability_names=self._known_capability_names(normalized_config),
+        )
+        if not name:
+            raise ValueError("name is required")
+        grants_value = changes.get("grants", automation.grants)
+        updated = await self._store.update_automation(
+            replace(
+                automation,
+                name=name,
+                instruction=instruction,
+                triggers=triggers,
+                execution_config=normalized_config,
+                grants=tuple(dict(grant) for grant in grants_value),
+                next_run_at=next_run_at,
+                event_cursor_at=now,
+                version=automation.version + 1,
+                updated_at=now,
+            ),
+            cancel_queued=True,
+        )
+        if self._memory_store is not None and name != automation.name:
+            self._memory_store.rename(automation_id=updated.id, name=updated.name)
+        return updated
+
+    async def delete_automation(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+    ) -> None:
+        automation = await self.get_automation(
+            user_id=user_id,
+            automation_id=automation_id,
+        )
+        now = self._clock().astimezone(timezone.utc)
+        if self._memory_store is not None:
+            self._memory_store.archive_deleted(
+                automation_id=automation.id,
+                name=automation.name,
+                occurred_at=now,
+            )
+        deleted = await self._store.delete_automation(
+            user_id=user_id,
+            automation_id=automation_id,
+        )
+        if not deleted:
+            raise AutomationNotFoundError(str(automation_id))
+
+    async def get_memory(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+    ) -> str:
+        automation = await self.get_automation(
+            user_id=user_id,
+            automation_id=automation_id,
+        )
+        if self._memory_store is None:
+            raise AutomationConflictError("Automation memory is unavailable")
+        return self._memory_store.read(
+            automation_id=automation.id,
+            name=automation.name,
+        )
+
+    async def reset_memory(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+    ) -> str:
+        automation = await self.get_automation(
+            user_id=user_id,
+            automation_id=automation_id,
+        )
+        if self._memory_store is None:
+            raise AutomationConflictError("Automation memory is unavailable")
+        return self._memory_store.reset(
+            automation_id=automation.id,
+            name=automation.name,
+            occurred_at=self._clock().astimezone(timezone.utc),
+        )
+
+    async def resume_automation(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+    ) -> Automation:
+        automation = await self.get_automation(
+            user_id=user_id,
+            automation_id=automation_id,
+        )
+        now = self._clock().astimezone(timezone.utc)
+        next_run_at = compute_next_schedule_match(automation.triggers, after=now)
+        return await self._store.update_automation(
+            replace(
+                automation,
+                status=AutomationStatus.ACTIVE,
+                next_run_at=next_run_at,
+                consecutive_failures=0,
+                pause_reason=None,
+                event_cursor_at=now,
+                version=automation.version + 1,
+                updated_at=now,
+            ),
+            cancel_queued=True,
+        )
+
+    async def run_now(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+    ) -> AutomationRun:
+        automation = await self.get_automation(
+            user_id=user_id,
+            automation_id=automation_id,
+        )
+        if automation.status == AutomationStatus.COMPLETED:
+            raise AutomationConflictError(
+                "completed one-time automations cannot run again"
+            )
+        now = self._clock().astimezone(timezone.utc)
+        run_id = self._id_factory()
+        queued = await self._store.enqueue_run(
+            AutomationRun(
+                id=run_id,
+                automation_id=automation.id,
+                user_id=automation.user_id,
+                trigger=AutomationRunTrigger.MANUAL,
+                status=AutomationRunStatus.QUEUED,
+                occurrence_key=f"manual:{run_id}",
+                scheduled_for=None,
+                available_at=now,
+                instruction_snapshot=automation.instruction,
+                config_snapshot=dict(automation.execution_config),
+                grants_snapshot=tuple(dict(grant) for grant in automation.grants),
+                definition_version=automation.version,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        if (
+            self._session_registrar is not None
+            and queued.status == AutomationRunStatus.QUEUED
+        ):
+            next_attempt_no = queued.attempt_count + 1
+            session_id = automation_attempt_session_id(
+                automation_id=automation.id,
+                run_id=queued.id,
+                attempt_no=next_attempt_no,
+            )
+            try:
+                registration = self._session_registrar(
+                    session_id,
+                    user_id=automation.user_id,
+                    title=automation_attempt_title(
+                        automation_name=automation.name,
+                        started_at=now,
+                        attempt_no=next_attempt_no,
+                    ),
+                    source_kind="automation",
+                    automation_id=str(automation.id),
+                    automation_name=automation.name,
+                    automation_run_id=str(queued.id),
+                )
+                if inspect.isawaitable(registration):
+                    await registration
+            except Exception as exc:
+                logger.warning(
+                    "automation_session_registration_failed",
+                    automation_id=str(automation.id),
+                    run_id=str(queued.id),
+                    error=str(exc),
+                )
+                raise AutomationConflictError(
+                    "Automation run was queued but its Chat session could not "
+                    "be registered"
+                ) from exc
+        return queued
+
+    async def ingest_event(self, event: AutomationDomainEvent) -> list[AutomationRun]:
+        """Persist and deterministically match one domain event."""
+        return await self._store.ingest_event(event)
+
+    async def materialize_due_runs(
+        self,
+        *,
+        now: datetime | None = None,
+        user_id: str | None = None,
+        limit: int = 100,
+    ) -> list[AutomationRun]:
+        effective_now = (now or self._clock()).astimezone(timezone.utc)
+        return await self._store.materialize_due_runs(
+            now=effective_now,
+            user_id=user_id,
+            limit=max(1, min(int(limit), 500)),
+        )
+
+    async def claim_next_run(
+        self,
+        *,
+        worker_id: str,
+        lease_expires_at: datetime,
+        user_id: str | None = None,
+        now: datetime | None = None,
+    ) -> ClaimedAutomationRun | None:
+        effective_now = (now or self._clock()).astimezone(timezone.utc)
+        return await self._store.claim_next_run(
+            now=effective_now,
+            lease_expires_at=lease_expires_at.astimezone(timezone.utc),
+            worker_id=worker_id,
+            user_id=user_id,
+        )
+
+    async def list_runnable_user_ids(
+        self,
+        *,
+        now: datetime | None = None,
+        limit: int = 100,
+    ) -> list[str]:
+        return await self._store.list_runnable_user_ids(
+            now=(now or self._clock()).astimezone(timezone.utc),
+            limit=max(1, min(int(limit), 1000)),
+        )
+
+    async def recover_expired_leases(
+        self,
+        *,
+        now: datetime | None = None,
+        user_id: str | None = None,
+        limit: int = 100,
+    ) -> list[AutomationRun]:
+        return await self._store.recover_expired_leases(
+            now=(now or self._clock()).astimezone(timezone.utc),
+            user_id=user_id,
+            limit=max(1, min(int(limit), 500)),
+        )
+
+    async def heartbeat_attempt(
+        self,
+        *,
+        chat_run_id: str,
+        worker_id: str,
+        lease_expires_at: datetime,
+        now: datetime | None = None,
+    ) -> bool:
+        return await self._store.heartbeat_attempt(
+            chat_run_id=chat_run_id,
+            worker_id=worker_id,
+            now=(now or self._clock()).astimezone(timezone.utc),
+            lease_expires_at=lease_expires_at.astimezone(timezone.utc),
+        )
+
+    async def touch_attempt(
+        self,
+        *,
+        chat_run_id: str,
+        lease_expires_at: datetime,
+        now: datetime | None = None,
+    ) -> bool:
+        return await self._store.touch_attempt(
+            chat_run_id=chat_run_id,
+            now=(now or self._clock()).astimezone(timezone.utc),
+            lease_expires_at=lease_expires_at.astimezone(timezone.utc),
+        )
+
+    async def list_runs(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+    ) -> list[AutomationRun]:
+        await self.get_automation(user_id=user_id, automation_id=automation_id)
+        return await self._store.list_runs(
+            user_id=user_id,
+            automation_id=automation_id,
+        )
+
+    async def list_review_runs(
+        self,
+        *,
+        user_id: str,
+        unread_only: bool = True,
+    ) -> list[AutomationRun]:
+        return await self._store.list_review_runs(
+            user_id=user_id,
+            unread_only=unread_only,
+        )
+
+    async def mark_run_reviewed(
+        self,
+        *,
+        user_id: str,
+        run_id: UUID,
+        now: datetime | None = None,
+    ) -> AutomationRun:
+        run = await self._store.mark_run_reviewed(
+            user_id=user_id,
+            run_id=run_id,
+            now=(now or self._clock()).astimezone(timezone.utc),
+        )
+        if run is None:
+            raise AutomationNotFoundError(str(run_id))
+        return run
+
+    async def complete_attempt(
+        self,
+        *,
+        chat_run_id: str,
+        now: datetime | None = None,
+    ) -> AutomationRun:
+        effective_now = (now or self._clock()).astimezone(timezone.utc)
+        context = await self._store.get_attempt_context(chat_run_id=chat_run_id)
+        if context is None:
+            raise AutomationNotFoundError(chat_run_id)
+        if context.attempt.status.value not in {"running", "needs_approval"}:
+            completed = await self._store.complete_attempt(
+                chat_run_id=chat_run_id,
+                now=effective_now,
+            )
+            if completed is None:
+                raise AutomationNotFoundError(chat_run_id)
+            return completed
+        if self._memory_store is None:
+            completed = await self._store.complete_attempt(
+                chat_run_id=chat_run_id,
+                now=effective_now,
+            )
+            if completed is None:
+                raise AutomationNotFoundError(chat_run_id)
+            return completed
+        bullets = context.attempt.pending_memory_bullets
+        if not bullets:
+            error = "Automation completed without the required memory update"
+            if self._memory_store is not None:
+                try:
+                    self._memory_store.append_entry(
+                        automation_id=context.automation.id,
+                        name=context.automation.name,
+                        attempt_id=context.attempt.id,
+                        bullets=[error],
+                        occurred_at=effective_now,
+                    )
+                except Exception:
+                    logger.exception(
+                        "automation_missing_memory_failure_log_failed",
+                        automation_id=str(context.automation.id),
+                        attempt_id=str(context.attempt.id),
+                    )
+            failed = await self._store.fail_attempt(
+                chat_run_id=chat_run_id,
+                error=error,
+                now=effective_now,
+                retryable=False,
+                memory_status=AutomationMemoryStatus.FAILED,
+                memory_error=error,
+            )
+            if failed is None:
+                raise AutomationNotFoundError(chat_run_id)
+            return failed
+        try:
+            if self._memory_store is None:
+                raise RuntimeError("Automation memory is unavailable")
+            self._memory_store.append_entry(
+                automation_id=context.automation.id,
+                name=context.automation.name,
+                attempt_id=context.attempt.id,
+                bullets=bullets,
+                occurred_at=effective_now,
+            )
+        except Exception as exc:
+            error = f"Automation memory finalization failed: {exc}"
+            failed = await self._store.fail_attempt(
+                chat_run_id=chat_run_id,
+                error=error,
+                now=effective_now,
+                retryable=False,
+                memory_status=AutomationMemoryStatus.FAILED,
+                memory_error=error,
+            )
+            if failed is None:
+                raise AutomationNotFoundError(chat_run_id) from exc
+            return failed
+        completed = await self._store.complete_attempt(
+            chat_run_id=chat_run_id,
+            now=effective_now,
+        )
+        if completed is None:
+            raise AutomationNotFoundError(chat_run_id)
+        return completed
+
+    async def stage_memory_update(
+        self,
+        *,
+        chat_run_id: str,
+        bullets: Sequence[str],
+        now: datetime | None = None,
+    ) -> AutomationRunAttempt:
+        normalized = tuple(
+            " ".join(str(item).strip().split()) for item in bullets if str(item).strip()
+        )
+        if not normalized:
+            raise ValueError("at least one memory bullet is required")
+        if len(normalized) > 50 or sum(len(item) for item in normalized) > 20_000:
+            raise ValueError("memory update is too large")
+        attempt = await self._store.stage_memory_update(
+            chat_run_id=chat_run_id,
+            bullets=normalized,
+            now=(now or self._clock()).astimezone(timezone.utc),
+        )
+        if attempt is None:
+            raise AutomationNotFoundError(chat_run_id)
+        return attempt
+
+    async def fail_attempt(
+        self,
+        *,
+        chat_run_id: str,
+        error: str,
+        now: datetime | None = None,
+    ) -> AutomationRun:
+        effective_now = (now or self._clock()).astimezone(timezone.utc)
+        context = await self._store.get_attempt_context(chat_run_id=chat_run_id)
+        memory_status: AutomationMemoryStatus | None = None
+        memory_error: str | None = None
+        retryable = True
+        if (
+            self._memory_store is not None
+            and context is not None
+            and context.attempt.status.value
+            in {
+                "running",
+                "needs_approval",
+            }
+        ):
+            try:
+                self._memory_store.append_entry(
+                    automation_id=context.automation.id,
+                    name=context.automation.name,
+                    attempt_id=context.attempt.id,
+                    bullets=[
+                        f"Attempt {context.attempt.attempt_no} failed: "
+                        f"{error.strip() or 'Automation attempt failed'}"
+                    ],
+                    occurred_at=effective_now,
+                )
+                memory_status = AutomationMemoryStatus.APPENDED
+            except Exception as exc:
+                memory_status = AutomationMemoryStatus.FAILED
+                memory_error = str(exc)
+                retryable = False
+        failed = await self._store.fail_attempt(
+            chat_run_id=chat_run_id,
+            error=error.strip() or "Automation attempt failed",
+            now=effective_now,
+            retryable=retryable,
+            memory_status=memory_status,
+            memory_error=memory_error,
+        )
+        if failed is None:
+            raise AutomationNotFoundError(chat_run_id)
+        return failed
+
+    async def mark_needs_approval(
+        self,
+        *,
+        chat_run_id: str,
+        reason: str,
+        now: datetime | None = None,
+    ) -> AutomationRun:
+        run = await self._store.mark_needs_approval(
+            chat_run_id=chat_run_id,
+            reason=reason.strip() or "tool permission required",
+            now=(now or self._clock()).astimezone(timezone.utc),
+        )
+        if run is None:
+            raise AutomationNotFoundError(chat_run_id)
+        return run
+
+    async def handle_chat_runtime_event(
+        self,
+        *,
+        chat_run_id: str,
+        event_type: str,
+        error: str | None = None,
+        now: datetime | None = None,
+    ) -> AutomationRun | None:
+        normalized = event_type.strip().lower()
+        if normalized == "run_completed":
+            return await self.complete_attempt(chat_run_id=chat_run_id, now=now)
+        if normalized == "run_failed":
+            return await self.fail_attempt(
+                chat_run_id=chat_run_id,
+                error=error or "chat run failed",
+                now=now,
+            )
+        if normalized == "tool_permission_request":
+            return await self.mark_needs_approval(
+                chat_run_id=chat_run_id,
+                reason=error or "tool permission required",
+                now=now,
+            )
+        return None

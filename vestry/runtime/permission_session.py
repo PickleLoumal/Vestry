@@ -55,7 +55,7 @@ class PermissionSession:
 
     @staticmethod
     def serialize_pending(pending: PendingToolPermission) -> dict[str, Any]:
-        return {
+        payload = {
             "session_id": pending.session_id,
             "actor": pending.actor,
             "call_id": pending.call_id,
@@ -72,6 +72,13 @@ class PermissionSession:
             ],
             "original_query": pending.original_query,
         }
+        if pending.run_id is not None:
+            payload["run_id"] = pending.run_id
+        if pending.runtime_metadata:
+            payload["runtime_metadata"] = thaw_json_object(
+                pending.runtime_metadata
+            )
+        return payload
 
     @staticmethod
     def pending_from_payload(
@@ -97,6 +104,8 @@ class PermissionSession:
         prepared_outputs = payload.get("prepared_outputs")
         collected_facts = payload.get("collected_facts")
         original_query = payload.get("original_query")
+        run_id = payload.get("run_id")
+        runtime_metadata = payload.get("runtime_metadata")
         if not (
             isinstance(tool_name, str)
             and tool_name.strip()
@@ -127,6 +136,12 @@ class PermissionSession:
                 else ()
             ),
             original_query=original_query if isinstance(original_query, str) else None,
+            run_id=run_id if isinstance(run_id, str) else None,
+            runtime_metadata=(
+                thaw_json_object(runtime_metadata)
+                if isinstance(runtime_metadata, Mapping)
+                else None
+            ),
         )
 
     def pending_snapshots_for_events(

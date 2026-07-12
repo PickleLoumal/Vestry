@@ -1,6 +1,6 @@
-"""Slash command dispatchers for the curated memory layer (PR4).
+"""Slash command dispatchers for the curated memory layer.
 
-Three commands, all wired into both the prompt-toolkit REPL and the
+Two commands, wired into both the prompt-toolkit REPL and the
 Textual TUI palette:
 
 - ``/memory``                 — list active curated memories, grouped
@@ -10,14 +10,8 @@ Textual TUI palette:
                                  a full UUID or a unique prefix from
                                  ``/memory``'s output. Refuses
                                  ``user_profile`` deletes by default
-                                 (matches the dream guardrail);
+                                 (protected profile guardrail);
                                  ``--force`` overrides.
-- ``/dream [--force]``        — manually trigger a consolidation pass.
-                                 Returns a one-line summary; the
-                                 actual run mirrors the background
-                                 loop so single-flight gating still
-                                 applies.
-
 Each dispatcher returns a small ``SlashCommandResult`` so the calling
 UI layer can render text + a status colour without re-implementing
 formatting logic per surface.
@@ -29,14 +23,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID
 
-from vestry.config import Settings
 from vestry.infrastructure.rag.curated import CuratedMemoryService
-from vestry.infrastructure.rag.dream import DreamRunner
 from vestry.infrastructure.rag.models import CuratedMemory
 from vestry.logging import get_logger
-from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
 from vestry.orchestrator.prompts.memory_taxonomy import MEMORY_TYPES
-from vestry.runtime.dream_jobs import DreamJobService
 
 logger = get_logger(__name__)
 
@@ -188,10 +178,9 @@ async def cmd_forget(
     """Delete a single curated memory by id (or unique prefix).
 
     Refuses to delete a ``user_profile`` row unless ``--force`` is
-    supplied — matches the dream-runner guardrail. If you want to
+    supplied. If you want to
     *correct* a profile fact rather than nuke it, use the agent's
-    ``remember`` tool to write a corrected memory and let the dream
-    job supersede the old one.
+    ``remember`` tool to write a corrected memory that supersedes the old one.
     """
     positional, force = _split_args(args)
     if not positional:
@@ -257,99 +246,8 @@ async def cmd_forget(
     )
 
 
-# ---------------------------------------------------------------------------
-# /dream
-# ---------------------------------------------------------------------------
-
-
-async def cmd_dream(
-    *,
-    user_id: str,
-    curated: CuratedMemoryService,
-    runner: DreamRunner | None = None,
-    job_service: DreamJobService | None = None,
-    memory_service=None,
-    provider_registry: ProviderRegistry | None = None,
-    settings: Settings | None = None,
-    args: str = "",
-) -> SlashCommandResult:
-    """Manually trigger a consolidation pass.
-
-    Constructs a ``DreamJobService`` on demand if one is not supplied.
-    ``--force`` bypasses the time + session minima inside the runner,
-    while the job service records the run and prevents duplicate active
-    execution across slash + loop callers.
-    """
-    _positional, force = _split_args(args)
-
-    if job_service is None:
-        if memory_service is None or provider_registry is None or settings is None:
-            return SlashCommandResult(
-                status="error",
-                message=(
-                    "dream job service not configured "
-                    "(missing memory/provider/settings)"
-                ),
-            )
-        job_service = DreamJobService(
-            memory=memory_service,
-            curated=curated,
-            provider_registry=provider_registry,
-            settings=settings,
-            runner_factory=(
-                (lambda **_kwargs: runner) if runner is not None else None
-            ),
-        )
-
-    try:
-        run = await job_service.execute_run(
-            user_id=user_id,
-            force=force,
-            trigger="cli",
-        )
-    except Exception as exc:
-        logger.warning("slash_dream_failed", user_id=user_id, error=str(exc))
-        return SlashCommandResult(
-            status="error", message=f"dream run raised: {exc}"
-        )
-
-    run_prefix = str(run.id)[:8]
-    if run.status == "applied":
-        return SlashCommandResult(
-            status="ok",
-            message=(
-                f"run={run_prefix} applied {run.ops_applied}/{run.ops_proposed} ops "
-                f"(superseded={len(run.superseded_ids)} "
-                f"rewritten={len(run.rewritten_ids)} "
-                f"deleted={len(run.deleted_ids)})"
-            ),
-        )
-    if run.status == "no_op":
-        return SlashCommandResult(
-            status="noop",
-            message=(
-                f"run={run_prefix} no edits proposed (proposed={run.ops_proposed}); "
-                "store is already coherent"
-            ),
-        )
-    if run.status in {"skipped", "cancelled"}:
-        reason = run.gate_detail or run.error or run.status
-        return SlashCommandResult(
-            status="warn",
-            message=f"run={run_prefix} dream {run.status}: {reason}",
-        )
-    return SlashCommandResult(
-        status="error",
-        message=(
-            f"run={run_prefix} dream failed: "
-            f"{run.error or run.gate_detail or 'unknown'}"
-        ),
-    )
-
-
 __all__ = [
     "SlashCommandResult",
-    "cmd_dream",
     "cmd_forget",
     "cmd_memory",
 ]

@@ -67,6 +67,20 @@ function loginErrorMessage(err: unknown) {
   return err instanceof Error ? err.message : 'Login failed.'
 }
 
+function clearPausedOnboardingSessions() {
+  if (typeof window === 'undefined') return
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < window.sessionStorage.length; index += 1) {
+      const key = window.sessionStorage.key(index)
+      if (key?.startsWith('vestry:onboarding-paused:')) keys.push(key)
+    }
+    for (const key of keys) window.sessionStorage.removeItem(key)
+  } catch {
+    /* Ignore unavailable session storage during sign-out. */
+  }
+}
+
 export type UserAuthStatus = 'loading' | 'authed' | 'unauthed' | 'expired'
 
 interface UserAuthContextValue {
@@ -81,10 +95,6 @@ interface UserAuthContextValue {
 }
 
 const UserAuthContext = createContext<UserAuthContextValue | null>(null)
-
-interface RefreshOptions {
-  authMode?: 'local-session' | 'supabase-bootstrap'
-}
 
 export function UserAuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<UserAuthStatus>('loading')
@@ -127,19 +137,41 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
       setError(null)
       return
     }
+    if (err instanceof UserApiError && err.status === 409) {
+      setMe(null)
+      setStatus('unauthed')
+      setError(sessionLoadErrorMessage(err))
+      return
+    }
     setStatus((current) => (current === 'loading' ? 'unauthed' : current))
     setError(sessionLoadErrorMessage(err))
   }, [])
 
   const loadSessionForEpoch = useCallback(
-    async (epoch: number, options: RefreshOptions = {}) => {
+    async (epoch: number) => {
       try {
-        const data = toUserMe(
-          await userClient.get<UserMeResponse>('/auth/me', {
+        let response: UserMeResponse
+        if (isLocalAppMode()) {
+          try {
+            response = await userClient.syncLocalSession<UserMeResponse>()
+          } catch (syncError) {
+            // The explicit exchange is the online source of truth. Falling
+            // back to the signed local session preserves Electron's offline
+            // mode, but a workspace conflict must remain visible instead of
+            // silently restoring a different account.
+            if (!(syncError instanceof UserApiError) || syncError.status !== 401) {
+              throw syncError
+            }
+            response = await userClient.get<UserMeResponse>('/auth/me', {
+              silentOn401: true,
+            })
+          }
+        } else {
+          response = await userClient.get<UserMeResponse>('/auth/me', {
             silentOn401: true,
-            ...(options.authMode ? { authMode: options.authMode } : {}),
           })
-        )
+        }
+        const data = toUserMe(response)
         if (isCurrentAuthEpoch(epoch)) applyRefreshSuccess(data)
       } catch (err) {
         if (isCurrentAuthEpoch(epoch)) applyRefreshFailure(err)
@@ -148,22 +180,19 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     [applyRefreshFailure, applyRefreshSuccess, isCurrentAuthEpoch]
   )
 
-  const refresh = useCallback(
-    async (options: RefreshOptions = {}) => {
-      const epoch = authEpochRef.current
-      if (inflightRef.current?.epoch === epoch) return inflightRef.current.promise
-      const promise = loadSessionForEpoch(epoch, options)
-      inflightRef.current = { epoch, promise }
-      try {
-        await promise
-      } finally {
-        if (inflightRef.current?.epoch === epoch && inflightRef.current.promise === promise) {
-          inflightRef.current = null
-        }
+  const refresh = useCallback(async () => {
+    const epoch = authEpochRef.current
+    if (inflightRef.current?.epoch === epoch) return inflightRef.current.promise
+    const promise = loadSessionForEpoch(epoch)
+    inflightRef.current = { epoch, promise }
+    try {
+      await promise
+    } finally {
+      if (inflightRef.current?.epoch === epoch && inflightRef.current.promise === promise) {
+        inflightRef.current = null
       }
-    },
-    [loadSessionForEpoch]
-  )
+    }
+  }, [loadSessionForEpoch])
 
   useEffect(() => {
     void refresh()
@@ -175,6 +204,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
       const { data } = getSupabaseClient().auth.onAuthStateChange((event) => {
         if (!mountedRef.current) return
         if (event === 'SIGNED_OUT') {
+          clearPausedOnboardingSessions()
           bumpAuthEpoch()
           setMe(null)
           setStatus('unauthed')
@@ -190,7 +220,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         //   one of the sources of duplicate /auth/me calls.
         if (event === 'SIGNED_IN') {
           bumpAuthEpoch()
-          void refresh(isLocalAppMode() ? { authMode: 'supabase-bootstrap' } : {})
+          void refresh()
         }
       })
       unsubscribe = () => data.subscription.unsubscribe()
@@ -221,7 +251,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         })
         if (authError) throw authError
         bumpAuthEpoch()
-        await refresh(isLocalAppMode() ? { authMode: 'supabase-bootstrap' } : {})
+        await refresh()
       } catch (err) {
         if (!mountedRef.current) return
         setError(loginErrorMessage(err))
@@ -233,6 +263,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     bumpAuthEpoch()
+    clearPausedOnboardingSessions()
     if (isLocalAppMode()) {
       try {
         await userClient.post('/auth/logout')

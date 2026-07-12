@@ -149,26 +149,17 @@ def test_to_prompt_context_renders_dream_financial_profile_separately() -> None:
         curated_memories=[
             _make_curated(memory_type="user_profile", title="Birthday in June")
         ],
-        dream_profile_sections=[
-            {
-                "key": "cashflow_profile",
-                "title": "Cashflow Profile",
-                "content": "Keeps a conservative cash buffer.",
-                "order": 0,
-            },
-            {
-                "key": "evidence_boundary",
-                "title": "Evidence Boundary",
-                "content": "No evidence payload is injected here.",
-                "order": 4,
-            },
-        ],
+        dream_profile_title="My financial context",
+        dream_profile_markdown=(
+            "## Whatever my Automation defines\n"
+            "Keeps a conservative cash buffer."
+        ),
     )
 
     out = ctx.to_prompt_context()
 
-    assert "## Dream Financial Profile:" in out
-    assert "- Cashflow Profile: Keeps a conservative cash buffer." in out
+    assert "## My financial context:" in out
+    assert "## Whatever my Automation defines" in out
     assert "- [user_profile] Birthday in June" in out
     assert "evidence_payload" not in out
 

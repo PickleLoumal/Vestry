@@ -237,7 +237,7 @@ export function AreaChart({
       ref={containerRef}
       style={{ aspectRatio, touchAction: "none", ...style }}
     >
-      <ParentSize debounceTime={10}>
+      <ParentSize debounceTime={80}>
         {({ width, height }) => (
           <ChartInner
             animationDuration={animationDuration}

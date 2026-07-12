@@ -1,5 +1,5 @@
-import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { FactRow } from '@/shared/api/streaming'
 import { ReferenceList } from './ReferenceList'
@@ -13,7 +13,53 @@ const fact = (over: Partial<FactRow> & Pick<FactRow, 'id' | 'fact_scope'>): Fact
   ...over,
 })
 
+afterEach(() => vi.useRealTimers())
+
 describe('ReferenceList grouping by fact_scope', () => {
+  it('keeps the located fact focused until the user scrolls', () => {
+    vi.useFakeTimers()
+    const scrollIntoView = vi.fn()
+    const onFocusRelease = vi.fn()
+    const facts = [
+      fact({ id: 'q_selected', fact_scope: 'derived', label: 'Selected fact' }),
+      fact({ id: 'q_other', fact_scope: 'derived', label: 'Other fact' }),
+    ]
+
+    const { rerender } = render(<ReferenceList layout="page" facts={facts} />)
+    const selectedRow = document.querySelector('[data-fact-row-id="q_selected"]')
+    expect(selectedRow).not.toBeNull()
+    Object.defineProperty(selectedRow as Element, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+
+    rerender(
+      <ReferenceList
+        layout="page"
+        facts={facts}
+        selectedFactId="q_selected"
+        onFocusRelease={onFocusRelease}
+      />
+    )
+
+    const otherRow = document.querySelector('[data-fact-row-id="q_other"]')
+    expect(selectedRow).toHaveAttribute('data-selected', 'true')
+    expect(selectedRow).not.toHaveClass('bg-[#F4FF70]')
+    expect(selectedRow).not.toHaveClass('opacity-30')
+    expect(otherRow).not.toHaveAttribute('data-selected')
+    expect(otherRow).toHaveClass('opacity-30')
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+
+    act(() => vi.advanceTimersByTime(2000))
+    expect(otherRow).toHaveClass('opacity-30')
+    expect(selectedRow).toHaveAttribute('data-selected', 'true')
+
+    fireEvent.wheel(document)
+    expect(onFocusRelease).toHaveBeenCalledTimes(1)
+    expect(selectedRow).not.toHaveAttribute('data-selected')
+    expect(otherRow).not.toHaveClass('opacity-30')
+  })
+
   it('renders scope sections in fixed order with counts when scopes are mixed', () => {
     const facts: FactRow[] = [
       fact({ id: 'q_001', fact_scope: 'derived', label: 'Net Benefit', display_order: 2 }),

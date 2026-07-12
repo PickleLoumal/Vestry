@@ -1993,15 +1993,12 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
       {askedQuestionItems.length > 0 &&
         renderMetaRow(
           'Answer',
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {askedQuestionItems.map((item, i) => (
-              <div
-                key={`${i}-${item.question}`}
-                className="rounded-md border border-zinc-200 bg-zinc-50/70 px-3 py-2"
-              >
+              <div key={`${i}-${item.question}`}>
                 <div className="text-[12px] leading-relaxed text-zinc-700">{item.question}</div>
                 {item.answer ? (
-                  <div className="mt-1 text-[12px] leading-relaxed text-zinc-500">
+                  <div className="mt-0.5 text-[12px] leading-relaxed text-zinc-500">
                     {item.answer}
                   </div>
                 ) : null}

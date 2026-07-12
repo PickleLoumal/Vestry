@@ -3,7 +3,6 @@ import type { BeforeSend, BeforeSendEvent } from '@vercel/analytics/react'
 const ROUTE_REDACTIONS: [RegExp, string][] = [
   [/^\/accounts\/[^/]+\/?$/, '/accounts/[id]'],
   [/^\/subscriptions\/[^/]+\/?$/, '/subscriptions/[id]'],
-  [/^\/memory\/dream\/runs\/[^/]+\/?$/, '/memory/dream/runs/[runId]'],
 ]
 
 export function redactAnalyticsPathname(pathname: string): string {

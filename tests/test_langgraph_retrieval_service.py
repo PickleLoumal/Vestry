@@ -117,6 +117,7 @@ class FakeRagStore:
         query_text: str,
         n_results: int = 6,
         filter_dict: dict[str, object] | None = None,
+        owner_user_id: str | None = None,
     ) -> list[dict[str, object]]:
         self.calls.append(
             {
@@ -124,6 +125,7 @@ class FakeRagStore:
                 "query_text": query_text,
                 "n_results": n_results,
                 "filter_dict": filter_dict or {},
+                "owner_user_id": owner_user_id,
             }
         )
         return self.results_by_collection.get(collection_name, [])
@@ -188,8 +190,9 @@ class BarrierRagStore:
         query_text: str,
         n_results: int = 6,
         filter_dict: dict[str, object] | None = None,
+        owner_user_id: str | None = None,
     ) -> list[dict[str, object]]:
-        del query_text, n_results, filter_dict
+        del query_text, n_results, filter_dict, owner_user_id
         await self.barrier.wait_for_all(collection_name)
         return []
 
@@ -386,12 +389,14 @@ async def test_langgraph_retrieval_service_fans_out_across_enabled_sources() -> 
             "query_text": "override runway query",
             "n_results": 2,
             "filter_dict": {},
+            "owner_user_id": None,
         },
         {
             "collection_name": "domain_knowledge",
             "query_text": "override runway query",
             "n_results": 2,
             "filter_dict": {},
+            "owner_user_id": None,
         },
     ]
 
@@ -455,6 +460,38 @@ async def test_langgraph_retrieval_forwards_request_user_id_to_memory() -> None:
             "similar_limit": 3,
             "similarity_threshold": 0.5,
             "user_id": "user-main",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_langgraph_retrieval_scopes_success_cases_to_request_user() -> None:
+    service = _build_rag_only_service(_build_rag_results())
+    request = RetrievalRequest(
+        query=RetrievalQuery(
+            text="can i afford this trip",
+            session_id="thread-user-scoped",
+            user_id="demo-user",
+        ),
+        enabled_sources=EnabledRetrievalSources(
+            memory=False,
+            knowledge=False,
+            success_cases=True,
+            domain_knowledge=False,
+        ),
+    )
+
+    await service.retrieve(request)
+
+    rag_store = service.rag_store
+    assert isinstance(rag_store, FakeRagStore)
+    assert rag_store.calls == [
+        {
+            "collection_name": "success_cases",
+            "query_text": "can i afford this trip",
+            "n_results": 3,
+            "filter_dict": {},
+            "owner_user_id": "demo-user",
         }
     ]
 

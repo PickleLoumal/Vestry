@@ -6,12 +6,7 @@ import {
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import {
-  FormulaAccordion,
-  Markdown,
-  ReferenceList,
-  StructuredDocumentRenderer,
-} from '@/components/widgets'
+import { FormulaAccordion, Markdown, StructuredDocumentRenderer } from '@/components/widgets'
 import {
   CheckmarkCircle01Icon,
   Copy01Icon,
@@ -731,16 +726,6 @@ export const StructuredStrategistRow = ({
         <div className="max-w-5xl">
           <FormulaAccordion formulas={msg.formulas} />
         </div>
-      )}
-
-      {!msg.isLoading && msg.sseComplete !== false && facts.length > 0 && (
-        <ReferenceList
-          scopeId={messageScopeId}
-          facts={facts}
-          verifiedClaims={msg.verifiedClaims}
-          references={msg.references}
-          selectedFactId={msg.selectedFactId ?? null}
-        />
       )}
 
       <MessageFooterToolbar

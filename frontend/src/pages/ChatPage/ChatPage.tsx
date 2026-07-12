@@ -1,43 +1,88 @@
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
+import {
+  APP_SIDEBAR_RESIZE_END_EVENT,
+  isAppSidebarResizing,
+} from '@/components/layout/appSidebarResizeLifecycle'
 import GradualBlur from '@/components/ui/GradualBlur'
 import { ReferenceList } from '@/components/widgets'
 import { useUserAuth } from '@/contexts/UserAuthContext'
-import { cn } from '@/lib/utils'
-import { ArrowMoveDownRightIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { format } from 'date-fns'
-import { AnimatePresence, motion } from 'framer-motion'
-import { Shuffle } from 'lucide-react'
 import {
-  type CSSProperties,
-  type UIEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+  CsvImportCard,
+  type CsvImportSession,
+  CsvImportWorkspace,
+  approveCsvImport,
+  getCsvImport,
+  retryCsvImport,
+  uploadCsvImport,
+} from '@/features/csv-import'
+import { cn } from '@/lib/utils'
+import {
+  AirplaneTakeOff01Icon,
+  Analytics02Icon,
+  Calendar03Icon,
+  Cancel01Icon,
+  ChartAnalysisIcon,
+  CoinsSwapIcon,
+  PiggyBankIcon,
+  ReceiptTextIcon,
+  Shield01Icon,
+  ShuffleIcon,
+  Target01Icon,
+  Wallet01Icon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
 import { type ChatSourceBrowseEntry, ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
-import { ChatTranscriptTabs, type ChatTranscriptView } from './ChatTranscriptTabs'
+import { type ChatTranscriptView, ChatTranscriptViewMenu } from './ChatTranscriptViewMenu'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
 import { TranscriptRow } from './TranscriptRow'
-import { deriveSourceUrlsFromFacts } from './chatStreamUtils'
+import { deriveSourceUrlsFromFacts, getStorageItem, setStorageItem } from './chatStreamUtils'
 import { pickRandomSuggestedTasks } from './suggestedTasks'
 import { useChatPageController } from './useChatPageController'
 
-const EMPTY_STATE_SUGGESTION_COUNT = 3
-/** Lift empty-state anchor to optically center against AppLayout top chrome (date strip). */
-const EMPTY_STATE_CENTER_LIFT_PX = 64
+const EMPTY_STATE_SUGGESTION_COUNT = 4
+const SUGGESTION_ACCENT_CLASSES = [
+  'text-blue-600',
+  'text-violet-600',
+  'text-emerald-600',
+  'text-orange-600',
+] as const
+const ACTIVE_CSV_IMPORT_STORAGE_KEY = 'vestry:active-csv-import'
+const CSV_IMPORT_POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
 
 function getGreeting() {
   const hour = new Date().getHours()
   if (hour < 12) return 'Good morning'
   if (hour < 18) return 'Good afternoon'
   return 'Good evening'
+}
+
+const SUGGESTED_TASK_ICON_RULES: ReadonlyArray<{
+  terms: readonly string[]
+  icon: IconSvgElement
+}> = [
+  { terms: ['travel', 'tokyo'], icon: AirplaneTakeOff01Icon },
+  { terms: ['subscription'], icon: Calendar03Icon },
+  { terms: ['convert', 'exchange'], icon: CoinsSwapIcon },
+  { terms: ['investment', 'portfolio', 'rebalance'], icon: ChartAnalysisIcon },
+  { terms: ['saving', 'emergency', 'runway'], icon: PiggyBankIcon },
+  { terms: ['budget'], icon: Target01Icon },
+  { terms: ['income-drop', 'safety', 'risk'], icon: Shield01Icon },
+  { terms: ['account', 'cash', 'purchase', 'rent'], icon: Wallet01Icon },
+  { terms: ['spending', 'expense', 'merchant', 'lifestyle'], icon: ReceiptTextIcon },
+]
+
+function getSuggestedTaskIcon(taskId: string, title: string): IconSvgElement {
+  const subject = `${taskId} ${title}`.toLowerCase()
+  return (
+    SUGGESTED_TASK_ICON_RULES.find(({ terms }) => terms.some((term) => subject.includes(term)))
+      ?.icon ?? Analytics02Icon
+  )
 }
 
 /**
@@ -47,18 +92,141 @@ function getGreeting() {
  * Refined Layout: Clean grids, purposeful whitespace, and structured hierarchy.
  */
 
-export default function ChatPage() {
+export interface ChatPageProps {
+  mode?: 'standard' | 'onboarding'
+  fixedSessionId?: string | null
+  onSessionSettled?: () => void
+  onInteractionStateChange?: (state: ChatInteractionState) => void
+}
+
+export interface ChatInteractionState {
+  isProcessing: boolean
+  hasPendingQuestion: boolean
+}
+
+export default function ChatPage({
+  mode = 'standard',
+  fixedSessionId = null,
+  onSessionSettled,
+  onInteractionStateChange,
+}: ChatPageProps = {}) {
   const { setChatSessionApi } = useOutletContext<AppLayoutChatOutletContext>()
+  const isOnboarding = mode === 'onboarding'
   const { me } = useUserAuth()
   const [suggestedTasks, setSuggestedTasks] = useState(() =>
     pickRandomSuggestedTasks(EMPTY_STATE_SUGGESTION_COUNT)
   )
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
+  const [factsMessageId, setFactsMessageId] = useState<number | null>(null)
   const [composerReservePx, setComposerReservePx] = useState(160)
-  const [emptyComposerHeightPx, setEmptyComposerHeightPx] = useState(92)
+  const [csvImportSession, setCsvImportSession] = useState<CsvImportSession | null>(null)
+  const [csvWorkspaceOpen, setCsvWorkspaceOpen] = useState(false)
+  const [csvActionPending, setCsvActionPending] = useState(false)
+  const [csvImportError, setCsvImportError] = useState<string | null>(null)
+  const csvApprovalKeysRef = useRef<Record<string, string>>({})
   const composerReserveObserverRef = useRef<ResizeObserver | null>(null)
-  const emptyComposerObserverRef = useRef<ResizeObserver | null>(null)
+  const composerReserveNodeRef = useRef<HTMLDivElement | null>(null)
+  const composerReservePendingRef = useRef(false)
   const greetingName = me?.displayName?.trim() || me?.username || 'there'
+
+  const rememberCsvImportSession = useCallback((next: CsvImportSession) => {
+    setCsvImportSession(next)
+    setStorageItem(ACTIVE_CSV_IMPORT_STORAGE_KEY, next.id)
+  }, [])
+
+  useEffect(() => {
+    const storedId = getStorageItem(ACTIVE_CSV_IMPORT_STORAGE_KEY)
+    if (!storedId) return
+    const controller = new AbortController()
+    getCsvImport(storedId, controller.signal)
+      .then(rememberCsvImportSession)
+      .catch(() => {
+        try {
+          window.localStorage.removeItem(ACTIVE_CSV_IMPORT_STORAGE_KEY)
+        } catch {
+          // Storage may be disabled or replaced by a partial test/runtime shim.
+        }
+      })
+    return () => controller.abort()
+  }, [rememberCsvImportSession])
+
+  useEffect(() => {
+    if (!csvImportSession || !CSV_IMPORT_POLLING_STATUSES.has(csvImportSession.status)) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      getCsvImport(csvImportSession.id, controller.signal)
+        .then(rememberCsvImportSession)
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            setCsvImportError(
+              error instanceof Error ? error.message : 'Unable to refresh the CSV import'
+            )
+          }
+        })
+    }, 1500)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [csvImportSession, rememberCsvImportSession])
+
+  const handleCsvFiles = useCallback(
+    async (files: FileList) => {
+      const file = files[0] ?? files.item?.(0)
+      if (!file || csvActionPending) return
+      if (!file.name.toLocaleLowerCase().endsWith('.csv') && file.type !== 'text/csv') {
+        setCsvImportError('Choose a transaction CSV file.')
+        return
+      }
+      setCsvActionPending(true)
+      setCsvImportError(null)
+      try {
+        const next = await uploadCsvImport(file)
+        rememberCsvImportSession(next)
+      } catch (error: unknown) {
+        setCsvImportError(error instanceof Error ? error.message : 'Unable to upload this CSV')
+      } finally {
+        setCsvActionPending(false)
+      }
+    },
+    [csvActionPending, rememberCsvImportSession]
+  )
+
+  const handleCsvApprove = useCallback(async () => {
+    if (!csvImportSession || csvActionPending) return
+    const keyScope = `${csvImportSession.id}:${csvImportSession.version}`
+    const idempotencyKey =
+      csvApprovalKeysRef.current[keyScope] ??
+      `csv-import-${keyScope}-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`
+    csvApprovalKeysRef.current[keyScope] = idempotencyKey
+    setCsvActionPending(true)
+    setCsvImportError(null)
+    try {
+      rememberCsvImportSession(
+        await approveCsvImport(csvImportSession.id, {
+          version: csvImportSession.version,
+          idempotency_key: idempotencyKey,
+        })
+      )
+    } catch (error: unknown) {
+      setCsvImportError(error instanceof Error ? error.message : 'Unable to approve this import')
+    } finally {
+      setCsvActionPending(false)
+    }
+  }, [csvActionPending, csvImportSession, rememberCsvImportSession])
+
+  const handleCsvRetry = useCallback(async () => {
+    if (!csvImportSession || csvActionPending) return
+    setCsvActionPending(true)
+    setCsvImportError(null)
+    try {
+      rememberCsvImportSession(await retryCsvImport(csvImportSession.id))
+    } catch (error: unknown) {
+      setCsvImportError(error instanceof Error ? error.message : 'Unable to retry this import')
+    } finally {
+      setCsvActionPending(false)
+    }
+  }, [csvActionPending, csvImportSession, rememberCsvImportSession])
 
   const showNextSuggestedGroup = useCallback(() => {
     setSuggestedTasks(pickRandomSuggestedTasks(EMPTY_STATE_SUGGESTION_COUNT))
@@ -77,6 +245,7 @@ export default function ChatPage() {
     sessionRefreshTrigger,
     chatHistory,
     isProcessing,
+    isSessionHistoryLoading,
     isEmptySession,
     isEditingMessage,
     composerFocusKey,
@@ -104,7 +273,7 @@ export default function ChatPage() {
     tailSpacerRef,
     scrollContainerRef,
     scrollContentRef,
-  } = useChatPageController()
+  } = useChatPageController({ fixedSessionId, onSessionSettled })
 
   const latestTurnAnchorIndex = useMemo(() => {
     if (chatHistory.length === 0) {
@@ -133,12 +302,18 @@ export default function ChatPage() {
   const handleComposerReserveRef = useCallback((node: HTMLDivElement | null) => {
     composerReserveObserverRef.current?.disconnect()
     composerReserveObserverRef.current = null
+    composerReserveNodeRef.current = node
 
     if (!node || typeof ResizeObserver === 'undefined') {
       return
     }
 
     const updateReserve = () => {
+      if (isAppSidebarResizing()) {
+        composerReservePendingRef.current = true
+        return
+      }
+      composerReservePendingRef.current = false
       const nextReserve = Math.max(104, Math.ceil(node.getBoundingClientRect().height + 32))
       setComposerReservePx((current) => (current === nextReserve ? current : nextReserve))
     }
@@ -149,31 +324,22 @@ export default function ChatPage() {
     composerReserveObserverRef.current = observer
   }, [])
 
-  const handleEmptyComposerRef = useCallback((node: HTMLDivElement | null) => {
-    emptyComposerObserverRef.current?.disconnect()
-    emptyComposerObserverRef.current = null
-
-    if (!node || typeof ResizeObserver === 'undefined') {
-      return
+  useEffect(() => {
+    const reconcileComposerReserve = () => {
+      const node = composerReserveNodeRef.current
+      if (!node || !composerReservePendingRef.current) return
+      composerReservePendingRef.current = false
+      const nextReserve = Math.max(104, Math.ceil(node.getBoundingClientRect().height + 32))
+      setComposerReservePx((current) => (current === nextReserve ? current : nextReserve))
     }
-
-    const updateHeight = () => {
-      const nextHeight = Math.max(92, Math.ceil(node.getBoundingClientRect().height))
-      setEmptyComposerHeightPx((current) => (current === nextHeight ? current : nextHeight))
-    }
-
-    updateHeight()
-    const observer = new ResizeObserver(updateHeight)
-    observer.observe(node)
-    emptyComposerObserverRef.current = observer
+    window.addEventListener(APP_SIDEBAR_RESIZE_END_EVENT, reconcileComposerReserve)
+    return () => window.removeEventListener(APP_SIDEBAR_RESIZE_END_EVENT, reconcileComposerReserve)
   }, [])
 
   useEffect(
     () => () => {
       composerReserveObserverRef.current?.disconnect()
       composerReserveObserverRef.current = null
-      emptyComposerObserverRef.current?.disconnect()
-      emptyComposerObserverRef.current = null
     },
     []
   )
@@ -188,6 +354,34 @@ export default function ChatPage() {
     }
     return null
   }, [chatHistory])
+
+  const factsStrategistMessage = useMemo(
+    () =>
+      chatHistory.find(
+        (message) => message.role === 'strategist' && message.id === factsMessageId
+      ) ?? latestStrategistMessage,
+    [chatHistory, factsMessageId, latestStrategistMessage]
+  )
+
+  const handleTranscriptViewChange = useCallback(
+    (view: ChatTranscriptView) => {
+      if (view === 'facts') {
+        setFactsMessageId(latestStrategistMessage?.id ?? null)
+      }
+      setTranscriptView(view)
+    },
+    [latestStrategistMessage]
+  )
+
+  const handleFactNavigation = useCallback(
+    (messageId: number, factId: string) => {
+      handleFactSelect(messageId, factId)
+      if (isOnboarding) return
+      setFactsMessageId(messageId)
+      setTranscriptView('facts')
+    },
+    [handleFactSelect, isOnboarding]
+  )
 
   /** User prompt for the same turn as the latest strategist message (preceding user row). */
   const promptBeforeLatestStrategist = useMemo(() => {
@@ -245,6 +439,7 @@ export default function ChatPage() {
 
   useEffect(() => {
     setTranscriptView('answer')
+    setFactsMessageId(null)
   }, [sessionId])
 
   const pendingAskQuestions = chatHistory
@@ -262,6 +457,13 @@ export default function ChatPage() {
         }))
     )
 
+  const hasPendingQuestion = pendingAskQuestions.length > 0
+
+  useEffect(() => {
+    if (isSessionHistoryLoading) return
+    onInteractionStateChange?.({ isProcessing, hasPendingQuestion })
+  }, [hasPendingQuestion, isProcessing, isSessionHistoryLoading, onInteractionStateChange])
+
   /** Ignore wheel/touch/pointer inside Thinking panel — bubbling was marking transcript intent and triggering resume pin after Thought collapse (second tiny scroll jump). */
   const guardedTranscriptScrollIntent = useCallback(
     (event: UIEvent) => {
@@ -275,6 +477,10 @@ export default function ChatPage() {
   )
 
   useEffect(() => {
+    if (isOnboarding) {
+      setChatSessionApi(null)
+      return
+    }
     setChatSessionApi({
       sessionId,
       sessionRefreshTrigger,
@@ -289,13 +495,9 @@ export default function ChatPage() {
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
+    isOnboarding,
     setChatSessionApi,
   ])
-
-  const emptyComposerHalfHeightPx = Math.ceil(emptyComposerHeightPx / 2)
-  const emptyStateAnchorStyle = {
-    '--empty-center-lift': `${EMPTY_STATE_CENTER_LIFT_PX}px`,
-  } as CSSProperties
 
   const renderComposerStack = ({
     composerPlaceholderVariant = 'followUp',
@@ -323,7 +525,7 @@ export default function ChatPage() {
               facts={facts}
               verifiedClaims={verifiedClaims}
               selectedFactId={selectedFactId}
-              onFactSelect={(factId) => handleFactSelect(messageId, factId)}
+              onFactSelect={(factId) => handleFactNavigation(messageId, factId)}
               onSubmit={async (answers) => {
                 if (!handleAskUserQuestionSubmit) return
                 const latest =
@@ -343,6 +545,24 @@ export default function ChatPage() {
       )}
       {showInput ? (
         <div className="pointer-events-auto relative z-[1] w-full">
+          {csvImportSession ? (
+            <CsvImportCard
+              className="mb-3 max-h-[min(22rem,42vh)] overflow-y-auto"
+              session={csvImportSession}
+              onOpenWorkspace={() => setCsvWorkspaceOpen(true)}
+              onApprove={csvImportSession.status === 'ready' ? handleCsvApprove : undefined}
+              onRetry={csvImportSession.status === 'failed' ? handleCsvRetry : undefined}
+              actionPending={csvActionPending}
+            />
+          ) : null}
+          {csvImportError ? (
+            <p
+              role="alert"
+              className="mb-2 rounded-[12px] border border-red-100 bg-red-50 px-3 py-2 text-[11px] text-red-700"
+            >
+              {csvImportError}
+            </p>
+          ) : null}
           <ChatInput
             input={input}
             setInput={setInput}
@@ -358,6 +578,8 @@ export default function ChatPage() {
             onModelChange={setModelPreference}
             webSearchEnabled={webSearchEnabled}
             onWebSearchEnabledChange={setWebSearchEnabled}
+            focusMode={isOnboarding}
+            onAddFiles={handleCsvFiles}
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
           />
@@ -370,94 +592,95 @@ export default function ChatPage() {
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white text-[16px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white">
       <div className="flex min-h-0 flex-1 flex-col">
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white">
-          {isEmptySession ? (
-            /* EMPTY SESSION: composer center is the anchor; greeting above, suggestions below. */
-            <div className="relative flex min-h-0 flex-1 flex-col px-8 tracking-normal md:px-16">
+          {isEmptySession && !isOnboarding ? (
+            /* EMPTY SESSION: a centered launchpad above the unchanged welcome composer. */
+            <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
-                style={emptyStateAnchorStyle}
-                className="relative mx-auto min-h-0 w-full max-w-3xl flex-1"
+                className="mx-auto flex min-h-0 w-full max-w-[1040px] flex-1 flex-col"
               >
-                <div
-                  className="absolute inset-x-0"
-                  style={{
-                    bottom: `calc(50% + var(--empty-center-lift) + ${emptyComposerHalfHeightPx + 28}px)`,
-                  }}
-                >
-                  <p className="mb-3 text-[13px] font-medium text-zinc-400">
-                    {format(new Date(), 'EEEE, MMMM d')}
-                  </p>
-                  <h1 className="mb-0 flex items-center gap-3 text-[40px] font-normal leading-[1.1] tracking-[-0.06em] text-zinc-900 [font-family:var(--font-family-sans)] md:text-[48px]">
+                <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide">
+                  <div className="flex min-h-full flex-col items-center justify-center py-10 md:py-14">
                     <motion.span
-                      className="inline-flex size-12 shrink-0 translate-y-px cursor-pointer items-center justify-center"
+                      className="inline-flex size-14 shrink-0 cursor-pointer items-center justify-center"
                       whileHover={{ y: -2, scale: 1.08, rotate: -3 }}
                       whileTap={{ scale: 0.96, rotate: 0 }}
                       transition={{ type: 'spring', stiffness: 420, damping: 18, mass: 0.7 }}
+                      data-testid="new-chat-logo"
                     >
-                      <VestryLogo className="size-full" />
+                      <VestryLogo variant="muted" className="size-full" />
                     </motion.span>
-                    <span className="font-[200]">{getGreeting()}</span>,{' '}
-                    <span className="font-[400]">{greetingName}</span>
-                  </h1>
-                </div>
+                    <h1 className="mb-0 mt-7 flex items-center justify-center gap-2 text-center text-[30px] font-light leading-[1.15] tracking-[-0.045em] text-zinc-900 [font-family:var(--font-family-sans)] md:text-[36px]">
+                      <span>{getGreeting()}</span>, <span>{greetingName}</span>
+                    </h1>
 
-                <div
-                  ref={handleEmptyComposerRef}
-                  className="absolute inset-x-0 z-[1] flex -translate-y-1/2 justify-center"
-                  style={{ top: 'calc(50% - var(--empty-center-lift))' }}
-                >
-                  {renderComposerStack({ composerPlaceholderVariant: 'welcome' })}
-                </div>
-
-                {pendingAskQuestions.length === 0 ? (
-                  <div
-                    className="absolute inset-x-0"
-                    style={{
-                      top: `calc(50% - var(--empty-center-lift) + ${emptyComposerHalfHeightPx + 16}px)`,
-                    }}
-                  >
-                    <div className="flex w-full flex-col gap-2 px-[22px]">
-                      {suggestedTasks.map((task) => (
+                    {pendingAskQuestions.length === 0 ? (
+                      <div className="mx-auto mt-9 w-full max-w-[920px]">
+                        <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                          {suggestedTasks.map((task, index) => (
+                            <button
+                              key={task.id}
+                              type="button"
+                              className="group flex min-h-[108px] flex-col justify-between rounded-[14px] bg-white px-4 py-4 text-left shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)] transition-[scale,background-color,box-shadow] duration-150 ease-out hover:bg-zinc-100 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_0_rgba(0,0,0,0.06)] active:scale-[0.96] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
+                              onClick={() => setInput(task.prompt)}
+                            >
+                              <HugeiconsIcon
+                                icon={getSuggestedTaskIcon(task.id, task.title)}
+                                size={15}
+                                strokeWidth={1.7}
+                                className={cn(
+                                  'shrink-0',
+                                  SUGGESTION_ACCENT_CLASSES[
+                                    index % SUGGESTION_ACCENT_CLASSES.length
+                                  ]
+                                )}
+                                aria-hidden
+                              />
+                              <span className="mt-5 line-clamp-3 text-balance text-[13px] font-medium leading-[1.35] tracking-[-0.01em] text-zinc-900">
+                                {task.title}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                         <button
-                          key={task.id}
                           type="button"
-                          className="group flex w-full items-start gap-2 rounded-lg px-0 py-0.5 text-left text-[15px] leading-[1.5] tracking-normal text-zinc-400 transition-colors hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
-                          onClick={() => setInput(task.prompt)}
+                          className="mx-auto mt-4 flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-normal tracking-normal text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
+                          onClick={showNextSuggestedGroup}
                         >
                           <HugeiconsIcon
-                            icon={ArrowMoveDownRightIcon}
-                            size={15}
-                            strokeWidth={1.6}
-                            className="mt-[3px] shrink-0 text-zinc-300 transition-colors group-hover:text-zinc-500"
+                            icon={ShuffleIcon}
+                            size={14}
+                            strokeWidth={1.7}
                             aria-hidden
                           />
-                          <span className="[text-wrap:pretty]">{task.title}</span>
+                          <span>Shuffle</span>
                         </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      className="mx-auto mt-6 flex items-center gap-2 rounded-full px-3 py-2 text-[14px] font-medium tracking-normal text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4"
-                      onClick={showNextSuggestedGroup}
-                    >
-                      <Shuffle className="size-4" strokeWidth={1.7} aria-hidden />
-                      <span>Shuffle</span>
-                    </button>
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
+                </div>
+
+                <div className="relative z-[1] flex shrink-0 justify-center pb-6 pt-3">
+                  {renderComposerStack({ composerPlaceholderVariant: 'welcome' })}
+                </div>
               </motion.div>
             </div>
           ) : (
-            /* ACTIVE SESSION: transcript tabs squeeze the scroll region from the top */
+            /* ACTIVE SESSION */
             <>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                <div className="shrink-0">
-                  <ChatTranscriptTabs value={transcriptView} onChange={setTranscriptView} />
-                </div>
-
                 <div className="relative min-h-0 flex-1 min-w-0">
+                  {!isOnboarding ? (
+                    <div className="absolute top-3 right-3 z-[55]">
+                      <ChatTranscriptViewMenu
+                        value={transcriptView}
+                        onChange={handleTranscriptViewChange}
+                      />
+                    </div>
+                  ) : null}
+
                   {/* Top GradualBlur overlays the scroll parent only */}
                   <GradualBlur
                     position="top"
@@ -470,7 +693,7 @@ export default function ChatPage() {
                     className="pointer-events-none"
                   />
 
-                  {/* Three stacked scroll panes — each keeps its own scrollTop when switching tabs */}
+                  {/* Answer and Sources keep independent scroll positions. Facts opens on the right. */}
                   <div
                     ref={scrollContainerRef}
                     onScroll={handleScroll}
@@ -480,7 +703,7 @@ export default function ChatPage() {
                     data-chat-scroll-container
                     className={cn(
                       'absolute inset-0 overflow-y-auto scrollbar-hide',
-                      transcriptView === 'answer' ? 'z-[1]' : 'pointer-events-none invisible z-0'
+                      transcriptView !== 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'
                     )}
                   >
                     <div
@@ -491,6 +714,20 @@ export default function ChatPage() {
                       }}
                     >
                       <div className="mx-auto w-full max-w-3xl">
+                        {isOnboarding && chatHistory.length === 0 ? (
+                          <div className="mb-16 max-w-md pt-8">
+                            <p className="text-[11px] font-medium tracking-[0.08em] text-zinc-400">
+                              Guided setup
+                            </p>
+                            <h1 className="mt-2 text-[28px] font-medium leading-tight tracking-[-0.04em] text-zinc-900">
+                              Start wherever feels natural
+                            </h1>
+                            <p className="mt-3 text-[14px] leading-6 text-zinc-500">
+                              Tell Vestry what matters to you. The structured draft will update as
+                              you talk.
+                            </p>
+                          </div>
+                        ) : null}
                         <div className="space-y-16 md:space-y-24">
                           <AnimatePresence initial={false}>
                             {chatHistory.map((msg, index) => (
@@ -517,7 +754,7 @@ export default function ChatPage() {
                                   {msg.role === 'strategist' ? (
                                     <StructuredStrategistRow
                                       msg={msg}
-                                      onFactSelect={handleFactSelect}
+                                      onFactSelect={handleFactNavigation}
                                       onApproveProposalGroup={handleApproveProposalGroup}
                                       onApproveProposalGroupItem={handleApproveProposalGroupItem}
                                       onRejectProposalGroup={handleRejectProposalGroup}
@@ -526,10 +763,13 @@ export default function ChatPage() {
                                       onFeedback={handleMessageFeedback}
                                       onToolPermissionDecision={handleToolPermissionDecision}
                                       onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
-                                      onRegenerate={handleRegenerate}
+                                      onRegenerate={isOnboarding ? undefined : handleRegenerate}
                                     />
                                   ) : (
-                                    <TranscriptRow msg={msg} onEditMessage={handleEditMessage} />
+                                    <TranscriptRow
+                                      msg={msg}
+                                      onEditMessage={isOnboarding ? undefined : handleEditMessage}
+                                    />
                                   )}
                                 </div>
                               </motion.div>
@@ -544,61 +784,100 @@ export default function ChatPage() {
                   </div>
 
                   <div
-                    className={cn(
-                      'absolute inset-0 overflow-y-auto scrollbar-hide',
-                      transcriptView === 'facts' ? 'z-[1]' : 'pointer-events-none invisible z-0'
-                    )}
-                  >
-                    <div className="mx-auto max-w-6xl px-8 pt-12 pb-12 md:px-16">
-                      <div className="max-w-5xl">
-                        {latestStrategistMessage ? (
-                          latestStrategistMessage.facts?.length ||
-                          latestStrategistMessage.references?.length ? (
-                            <ReferenceList
-                              layout="page"
-                              defaultOpen
-                              scopeId={`transcript-tab-${latestStrategistMessage.id}`}
-                              facts={latestStrategistMessage.facts ?? []}
-                              verifiedClaims={latestStrategistMessage.verifiedClaims ?? []}
-                              references={latestStrategistMessage.references ?? []}
-                              selectedFactId={latestStrategistMessage.selectedFactId ?? null}
-                            />
-                          ) : (
-                            <p className="text-[13px] leading-normal text-zinc-500">
-                              No facts or references for:{' '}
-                              <span className="font-medium text-zinc-800">
-                                {promptBeforeLatestStrategist || '—'}
-                              </span>
-                            </p>
-                          )
-                        ) : (
-                          <p className="text-[13px] leading-normal text-zinc-500">
-                            No assistant reply yet.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div
+                    hidden={isOnboarding}
                     className={cn(
                       'absolute inset-0 overflow-y-auto scrollbar-hide',
                       transcriptView === 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'
                     )}
                   >
-                    <div className="mx-auto max-w-6xl px-8 pt-12 pb-12 md:px-16">
-                      <ChatSourcesBrowsePanel
-                        entries={latestStrategistSourceEntries}
-                        turnUserPrompt={promptBeforeLatestStrategist}
-                      />
+                    <div className="px-8 pt-12 pb-12 md:px-16">
+                      <div className="mx-auto w-full max-w-3xl">
+                        <ChatSourcesBrowsePanel
+                          entries={latestStrategistSourceEntries}
+                          turnUserPrompt={promptBeforeLatestStrategist}
+                        />
+                      </div>
                     </div>
                   </div>
+
+                  <AnimatePresence initial={false}>
+                    {!isOnboarding && transcriptView === 'facts' ? (
+                      <motion.aside
+                        key="facts-side-panel"
+                        data-testid="facts-side-panel"
+                        aria-label="Facts"
+                        initial={{ clipPath: 'inset(0 0 0 100%)', opacity: 0.82 }}
+                        animate={{ clipPath: 'inset(0 0 0 0%)', opacity: 1 }}
+                        exit={{ clipPath: 'inset(0 0 0 100%)', opacity: 0.82 }}
+                        transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
+                        className="absolute inset-y-0 right-0 z-[60] w-[min(27.5rem,calc(100%-0.5rem))] overflow-hidden will-change-[clip-path,opacity]"
+                      >
+                        <div
+                          aria-hidden
+                          className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-transparent to-white"
+                        />
+                        <div className="absolute inset-y-0 right-0 flex w-[calc(100%-1.5rem)] flex-col bg-white">
+                          <div
+                            aria-hidden
+                            className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-10 bg-gradient-to-b from-white via-white/90 to-transparent"
+                          />
+                          <div
+                            aria-hidden
+                            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-12 bg-gradient-to-t from-white via-white/90 to-transparent"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Close facts"
+                            className="absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-[8px] text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                            onClick={() => setTranscriptView('answer')}
+                          >
+                            <HugeiconsIcon
+                              icon={Cancel01Icon}
+                              size={15}
+                              strokeWidth={1.6}
+                              aria-hidden
+                            />
+                          </button>
+                          <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-10 pb-12 scrollbar-hide">
+                            {factsStrategistMessage ? (
+                              factsStrategistMessage.facts?.length ||
+                              factsStrategistMessage.references?.length ? (
+                                <ReferenceList
+                                  layout="page"
+                                  defaultOpen
+                                  scopeId={`facts-panel-${factsStrategistMessage.id}`}
+                                  facts={factsStrategistMessage.facts ?? []}
+                                  verifiedClaims={factsStrategistMessage.verifiedClaims ?? []}
+                                  references={factsStrategistMessage.references ?? []}
+                                  selectedFactId={factsStrategistMessage.selectedFactId ?? null}
+                                  onFocusRelease={() =>
+                                    handleFactSelect(factsStrategistMessage.id, null)
+                                  }
+                                />
+                              ) : (
+                                <p className="text-[13px] leading-normal text-zinc-500">
+                                  No facts or references for:{' '}
+                                  <span className="font-medium text-zinc-800">
+                                    {promptBeforeLatestStrategist || '—'}
+                                  </span>
+                                </p>
+                              )
+                            ) : (
+                              <p className="text-[13px] leading-normal text-zinc-500">
+                                No assistant reply yet.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </motion.aside>
+                    ) : null}
+                  </AnimatePresence>
                 </div>
               </div>
 
-              {(transcriptView === 'answer' || pendingAskQuestions.length > 0) && (
+              {(transcriptView !== 'sources' || pendingAskQuestions.length > 0) && (
                 <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
-                  {transcriptView === 'answer' ? (
+                  {transcriptView !== 'sources' ? (
                     <div
                       className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
                       aria-hidden
@@ -606,7 +885,7 @@ export default function ChatPage() {
                   ) : null}
                   {renderComposerStack({
                     reserveRef: handleComposerReserveRef,
-                    showInput: transcriptView === 'answer',
+                    showInput: transcriptView !== 'sources',
                   })}
                 </div>
               )}
@@ -614,6 +893,14 @@ export default function ChatPage() {
           )}
         </main>
       </div>
+      {csvImportSession ? (
+        <CsvImportWorkspace
+          open={csvWorkspaceOpen}
+          session={csvImportSession}
+          onOpenChange={setCsvWorkspaceOpen}
+          onSessionChange={rememberCsvImportSession}
+        />
+      ) : null}
     </div>
   )
 }

@@ -12,10 +12,10 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
-import { Search01Icon } from '@hugeicons/core-free-icons'
+import { File01Icon, Folder01Icon, Search01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
-import { FileText, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -206,7 +206,7 @@ async function fetchSkillSourceFile(
   fileName: string
 ): Promise<SkillSourceFileResponse> {
   const raw = await customFetch<Record<string, unknown>>(
-    `/agents/skills/${encodeURIComponent(skillId)}/source-files/${encodeURIComponent(fileName)}`,
+    `/agents/skills/${encodeURIComponent(skillId)}/source-files/${encodeSourceFilePath(fileName)}`,
     { method: 'GET' }
   )
   return {
@@ -214,6 +214,10 @@ async function fetchSkillSourceFile(
     fileName: String(raw.file_name ?? fileName),
     markdown: String(raw.markdown ?? ''),
   }
+}
+
+function encodeSourceFilePath(fileName: string): string {
+  return fileName.split('/').map(encodeURIComponent).join('/')
 }
 
 function getSkillSummary(item: SkillCatalogItem): string {
@@ -401,9 +405,43 @@ function SkillPreviewMarkdown({ content }: { content: string }) {
   )
 }
 
-function getDefaultSourceFile(sourceFiles: string[]): string {
+function getDefaultSourceFile(sourceFiles: string[], bodyMarkdown: string): string {
   if (sourceFiles.includes('SKILL.md')) return 'SKILL.md'
-  return sourceFiles[0] || 'SKILL.md'
+  if (sourceFiles.length > 0) return sourceFiles[0]
+  return bodyMarkdown.trim() ? 'SKILL.md' : ''
+}
+
+type SourceFileTreeEntry =
+  | { kind: 'folder'; key: string; name: string; depth: number }
+  | { kind: 'file'; key: string; name: string; path: string; depth: number }
+
+function buildSourceFileTreeEntries(sourceFiles: string[]): SourceFileTreeEntry[] {
+  const entries: SourceFileTreeEntry[] = []
+  const seenFolders = new Set<string>()
+
+  for (const file of sourceFiles) {
+    const parts = file.split('/').filter(Boolean)
+    if (parts.length === 0) continue
+
+    let folderPath = ''
+    for (let index = 0; index < parts.length - 1; index += 1) {
+      const name = parts[index]
+      folderPath = folderPath ? `${folderPath}/${name}` : name
+      if (seenFolders.has(folderPath)) continue
+      seenFolders.add(folderPath)
+      entries.push({ kind: 'folder', key: `folder:${folderPath}`, name, depth: index })
+    }
+
+    entries.push({
+      kind: 'file',
+      key: `file:${file}`,
+      name: parts[parts.length - 1],
+      path: file,
+      depth: parts.length - 1,
+    })
+  }
+
+  return entries
 }
 
 function SkillSourceFileTree({
@@ -416,24 +454,52 @@ function SkillSourceFileTree({
   onSelect: (file: string) => void
 }) {
   if (sourceFiles.length === 0) return null
+  const entries = buildSourceFileTreeEntries(sourceFiles)
 
   return (
     <div className="mt-3 space-y-1.5">
-      {sourceFiles.map((file) => (
-        <button
-          type="button"
-          key={file}
-          className={cn(
-            'flex h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
-            selectedFile === file ? 'bg-zinc-100' : 'bg-transparent'
-          )}
-          onClick={() => onSelect(file)}
-          aria-current={selectedFile === file ? 'page' : undefined}
-        >
-          <FileText className="size-4 text-zinc-600" strokeWidth={1.7} />
-          <span className="truncate">{file}</span>
-        </button>
-      ))}
+      {entries.map((entry) => {
+        const paddingLeft = 12 + entry.depth * 14
+
+        if (entry.kind === 'folder') {
+          return (
+            <div
+              key={entry.key}
+              className="flex h-8 w-full items-center gap-2 px-3 text-left text-[12px] font-semibold text-zinc-500"
+              style={{ paddingLeft }}
+            >
+              <HugeiconsIcon
+                icon={Folder01Icon}
+                className="size-4 text-zinc-500"
+                strokeWidth={1.7}
+              />
+              <span className="truncate">{entry.name}</span>
+            </div>
+          )
+        }
+
+        return (
+          <button
+            type="button"
+            key={entry.key}
+            className={cn(
+              'flex h-9 w-full items-center gap-2 rounded-lg pr-3 text-left text-[13px] font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+              selectedFile === entry.path ? 'bg-zinc-100' : 'bg-transparent'
+            )}
+            style={{ paddingLeft }}
+            onClick={() => onSelect(entry.path)}
+            aria-current={selectedFile === entry.path ? 'page' : undefined}
+            title={entry.path}
+          >
+            <HugeiconsIcon
+              icon={File01Icon}
+              className="size-4 shrink-0 text-zinc-600"
+              strokeWidth={1.7}
+            />
+            <span className="truncate">{entry.name}</span>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -514,13 +580,20 @@ function SkillPreviewDialog({ entry, open, onOpenChange }: SkillPreviewDialogPro
 
   useEffect(() => {
     if (!item) return
-    setSelectedFile(getDefaultSourceFile(sourceFiles))
+    setSelectedFile(getDefaultSourceFile(sourceFiles, item.bodyMarkdown))
   }, [item, sourceFiles])
+
+  const selectedFileIsRealSource = item ? sourceFiles.includes(selectedFile) : false
+  const selectedFileHasCatalogBody =
+    selectedFile === 'SKILL.md' && Boolean(item?.bodyMarkdown.trim())
+  const shouldFetchSourceFile = Boolean(
+    item && selectedFile && selectedFileIsRealSource && !selectedFileHasCatalogBody
+  )
 
   const sourceFileQuery = useQuery({
     queryKey: ['skills', item?.id, 'source-file', selectedFile],
     queryFn: () => fetchSkillSourceFile(item?.id ?? '', selectedFile),
-    enabled: Boolean(item && selectedFile && selectedFile !== 'SKILL.md'),
+    enabled: shouldFetchSourceFile,
   })
 
   if (!entry) {
@@ -530,12 +603,10 @@ function SkillPreviewDialog({ entry, open, onOpenChange }: SkillPreviewDialogPro
   const currentItem = entry.item
   const title = currentItem.displayName || currentItem.id
   const about = currentItem.description || 'No description provided.'
-  const body =
-    selectedFile === 'SKILL.md'
-      ? currentItem.bodyMarkdown.trim()
-      : (sourceFileQuery.data?.markdown.trim() ?? '')
+  const loadedMarkdown = sourceFileQuery.data?.markdown.trim() ?? ''
+  const body = selectedFileHasCatalogBody ? currentItem.bodyMarkdown.trim() : loadedMarkdown
   const fileLoadError =
-    selectedFile !== 'SKILL.md' && sourceFileQuery.isError
+    shouldFetchSourceFile && sourceFileQuery.isError
       ? sourceFileQuery.error instanceof Error
         ? sourceFileQuery.error.message
         : 'Failed to load source file.'
@@ -543,7 +614,7 @@ function SkillPreviewDialog({ entry, open, onOpenChange }: SkillPreviewDialogPro
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="top-5 bottom-5 h-auto max-h-none w-[calc(100vw-48px)] max-w-[min(1920px,calc(100vw-48px))] translate-y-0 gap-0 overflow-hidden rounded-[10px] border-0 bg-white p-0 shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
+      <DialogContent className="h-[clamp(560px,82vh,900px)] max-h-[calc(100vh-48px)] w-[clamp(720px,76vw,1440px)] max-w-[calc(100vw-48px)] gap-0 overflow-hidden rounded-[10px] border-0 bg-white p-0 shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
         <DialogTitle className="sr-only">{title} preview</DialogTitle>
         <DialogDescription className="sr-only">Skill details and configuration.</DialogDescription>
 

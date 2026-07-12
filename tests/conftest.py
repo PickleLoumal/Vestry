@@ -7,7 +7,10 @@ import os
 
 import pytest
 
-# Default tests to in-memory proposal store so pytest does not require proposal_* tables.
+from tests.support.automation_db import automation_db as automation_db
+
+# Default tests to the in-memory proposal store so pytest does not require
+# proposal_* tables.
 os.environ.setdefault("VESTRY_PROPOSAL_STORE_BACKEND", "memory")
 
 

@@ -17,6 +17,8 @@ const badgeVariants = cva(
         /** Warm pending / attention (e.g. proposal awaiting review) */
         warning:
           'border-transparent bg-amber-50 text-amber-950 hover:bg-amber-50/90',
+        /** Informational attention state */
+        info: 'border-transparent bg-blue-100 text-blue-700 hover:bg-blue-100/90',
         /** Low-emphasis terminal state */
         muted:
           'border-transparent bg-muted/60 text-muted-foreground hover:bg-muted/50',

@@ -176,27 +176,25 @@ class VestryApp(App[None]):
                 return
             await self._run_book_flow(args)
             return
-        if command in {"/memory", "/forget", "/dream"}:
+        if command in {"/memory", "/forget"}:
             await self._run_memory_command(command, args)
             return
 
         self._write_line(f"[#ef4444]Unknown command: {command}[/]")
 
     async def _run_memory_command(self, command: str, args: str) -> None:
-        """Dispatch ``/memory`` / ``/forget`` / ``/dream`` to the
+        """Dispatch ``/memory`` / ``/forget`` to the
         process-wide curated-memory services. Lazy-imports the
         provider helpers so the TUI doesn't pay the import cost on
         startup when curated memory is disabled."""
         from vestry.cli.slash_memory import (
             SlashCommandResult,
-            cmd_dream,
             cmd_forget,
             cmd_memory,
         )
         from vestry.config import settings as _settings
         from vestry.presentation.dependencies.providers import (
             get_curated_memory_service,
-            get_langgraph_provider_registry,
             get_memory_service,
         )
 
@@ -230,19 +228,7 @@ class VestryApp(App[None]):
                 user_id=user_id, curated=curated, args=args
             )
         else:
-            if not _settings.dream_enabled:
-                self._write_line(
-                    "[#ef4444]/dream is disabled (dream_enabled=False).[/]"
-                )
-                return
-            result = await cmd_dream(
-                user_id=user_id,
-                curated=curated,
-                memory_service=memory_service,
-                provider_registry=get_langgraph_provider_registry(),
-                settings=_settings,
-                args=args,
-            )
+            raise AssertionError(f"unsupported memory command: {command}")
 
         colour = {
             "ok": "#22c55e",
@@ -512,7 +498,6 @@ class VestryApp(App[None]):
         table.add_row("/query [today|week|month]", "Query transactions")
         table.add_row("/memory [type]", "List curated memories (optionally filter by type)")
         table.add_row("/forget <id> [--force]", "Delete a curated memory by id or prefix")
-        table.add_row("/dream [--force]", "Run memory consolidation pass")
         table.add_row(": <typer command>", "Run existing Typer subcommands")
         table.add_row("/help", "Show command help")
         table.add_row("/exit", "Exit the TUI")

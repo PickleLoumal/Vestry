@@ -13,6 +13,7 @@ export interface LoginRequest {
   /**
    * The admin bearer token.
    * @minLength 1
+   * @maxLength 4096
    */
   token: string
 }

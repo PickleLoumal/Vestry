@@ -66,6 +66,7 @@ describe('customFetch', () => {
     expect(headers.get('Content-Type')).toBe('application/json')
     expect(headers.get('X-Vestry-User')).toBe('1')
     expect(calls[0]?.init.credentials).toBe('omit')
+    expect(calls[0]?.init.cache).toBeUndefined()
   })
 
   it('uses the admin CSRF header for generated admin mutations', async () => {
@@ -101,8 +102,24 @@ describe('customFetch', () => {
     await customFetch('/memory/curated', { method: 'GET' })
 
     const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Accept')).toBe('application/json')
     expect(headers.get('X-Vestry-User')).toBeNull()
     expect(headers.get('Content-Type')).toBeNull()
+    expect(calls[0]?.init.cache).toBe('no-store')
+  })
+
+  it('preserves explicit response and cache preferences', async () => {
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
+
+    await customFetch('/memory/curated', {
+      method: 'GET',
+      headers: { accept: 'application/vnd.vestry+json' },
+      cache: 'reload',
+    })
+
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Accept')).toBe('application/vnd.vestry+json')
+    expect(calls[0]?.init.cache).toBe('reload')
   })
 
   it('does not force JSON content-type for FormData uploads', async () => {
@@ -145,6 +162,27 @@ describe('customFetch', () => {
       status: 500,
       message: 'API Error 500',
       body: 'plain failure',
+    } satisfies Partial<ApiError>)
+  })
+
+  it('reports a successful SPA fallback as an invalid API response', async () => {
+    captureFetch(
+      async () =>
+        new Response('<!doctype html><title>Vestry</title>', {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        })
+    )
+
+    await expect(customFetch('/automation-runs?review=unread')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 200,
+      message:
+        'Expected a JSON API response from /automation-runs?review=unread but received text/html; charset=utf-8',
+      body: {
+        contentType: 'text/html; charset=utf-8',
+        responseExcerpt: '<!doctype html><title>Vestry</title>',
+      },
     } satisfies Partial<ApiError>)
   })
 })

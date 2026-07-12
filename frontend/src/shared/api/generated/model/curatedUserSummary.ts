@@ -5,7 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { CuratedUserSummaryLastConsolidatedAt } from './curatedUserSummaryLastConsolidatedAt'
 
 /**
  * Per-user roll-up surfaced in the user combobox.
@@ -13,5 +12,4 @@ import type { CuratedUserSummaryLastConsolidatedAt } from './curatedUserSummaryL
 export interface CuratedUserSummary {
   user_id: string
   count: number
-  last_consolidated_at?: CuratedUserSummaryLastConsolidatedAt
 }

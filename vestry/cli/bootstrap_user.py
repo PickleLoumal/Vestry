@@ -9,8 +9,8 @@ from sqlalchemy import text
 
 from vestry.application.services.users import UserService
 from vestry.config import settings
-from vestry.ledger.db import session_scope
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.ledger.db import session_scope
 
 
 async def _adopt_rag_data(memory: MemoryService, *, user_id: str) -> None:
@@ -33,12 +33,12 @@ async def _adopt_rag_data(memory: MemoryService, *, user_id: str) -> None:
                 legacy,
             )
             for table in (
+                "automations",
+                "automation_runs",
+                "automation_run_attempts",
                 "rag_memory_curated",
-                "rag_memory_consolidation_log",
-                "rag_memory_dream_runs",
-                "rag_profile_signals",
             ):
-                exists = await conn.fetchval("SELECT to_regclass($1)", f"public.{table}")
+                exists = await conn.fetchval("SELECT to_regclass($1)", table)
                 if exists:
                     await conn.execute(
                         f"UPDATE {table} SET user_id = $1 WHERE user_id = $2",

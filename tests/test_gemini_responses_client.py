@@ -11,7 +11,6 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseTextDelta,
     ResponseToolCall,
 )
-from vestry.orchestrator.prompts.memory_dream import DREAM_OP_SCHEMA
 from vestry.orchestrator.prompts.memory_extract import EXTRACTOR_OP_SCHEMA
 
 
@@ -182,29 +181,14 @@ async def test_gemini_client_supports_non_stream_structured_json_output() -> Non
 
 
 def test_gemini_structured_output_uses_real_json_schema_shape() -> None:
-    dream_schema = GeminiResponsesClient._structured_response_schema(
-        {"format": {"type": "json_schema", **DREAM_OP_SCHEMA}}
-    )
     extractor_schema = GeminiResponsesClient._structured_response_schema(
         {"format": {"type": "json_schema", **EXTRACTOR_OP_SCHEMA}}
     )
 
-    assert dream_schema is not None
-    dream_memory_id = dream_schema["properties"]["ops"]["items"]["properties"][
-        "memory_id"
-    ]
-    assert dream_memory_id == {
-        "type": ["string", "null"],
-        "description": (
-            "The existing memory being changed. MUST appear in the inventory. "
-            "Required for supersede / delete / rewrite; null for no_op."
-        ),
-    }
-    serialized_dream_schema = json.dumps(dream_schema)
-    assert "additionalProperties" in serialized_dream_schema
-    assert "maxLength" in serialized_dream_schema
-
     assert extractor_schema is not None
+    serialized_schema = json.dumps(extractor_schema)
+    assert "additionalProperties" in serialized_schema
+    assert "maxLength" in serialized_schema
     memory_type = extractor_schema["properties"]["ops"]["items"]["properties"][
         "memory_type"
     ]

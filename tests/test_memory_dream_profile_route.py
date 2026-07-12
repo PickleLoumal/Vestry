@@ -37,21 +37,7 @@ def _profile(user_id: str):
         title="Dream financial profile",
         current_revision_id=uuid4(),
         exists=True,
-        sections=[
-            {
-                "key": "cashflow_profile",
-                "title": "Cashflow Profile",
-                "content": "Keeps a conservative cash buffer.",
-                "order": 0,
-            },
-            {
-                "key": "spending_pattern",
-                "title": "Spending Pattern",
-                "content": "",
-                "order": 1,
-            },
-        ],
-        rendered_markdown=(
+        content_markdown=(
             "## Cashflow Profile\nKeeps a conservative cash buffer.\n\n"
             "## Spending Pattern\n"
         ),
@@ -98,33 +84,34 @@ def test_get_dream_profile_is_scoped_to_current_user(monkeypatch) -> None:
     body = response.json()
     assert body["user_id"] == str(user_id)
     assert body["title"] == "Dream financial profile"
-    assert body["sections"][0]["key"] == "cashflow_profile"
-    assert "Keeps a conservative cash buffer" in body["rendered_markdown"]
+    assert "Keeps a conservative cash buffer" in body["content_markdown"]
     assert calls == [str(user_id)]
 
 
-def test_patch_dream_profile_uses_section_patches(monkeypatch) -> None:
+def test_patch_dream_profile_replaces_the_revisioned_markdown_document(
+    monkeypatch,
+) -> None:
     user_id = uuid4()
     base_revision_id = uuid4()
-    patch_calls = []
+    write_calls = []
     service = SimpleNamespace()
 
-    async def apply_user_patches(
-        *, user_id: str, title: str, base_revision_id, patches
+    async def write_document(
+        *, user_id: str, title: str, base_revision_id, content_markdown
     ):
-        patch_calls.append(
+        write_calls.append(
             {
                 "user_id": user_id,
                 "title": title,
                 "base_revision_id": base_revision_id,
-                "patches": patches,
+                "content_markdown": content_markdown,
             }
         )
         profile = _profile(user_id)
         profile.title = title
         return profile
 
-    service.apply_user_patches = apply_user_patches
+    service.write_document = write_document
     monkeypatch.setattr(
         memory_dream_service,
         "DreamProfileService",
@@ -148,33 +135,21 @@ def test_patch_dream_profile_uses_section_patches(monkeypatch) -> None:
 
     response = TestClient(_app(user_id)).patch(
         "/memory/dream/profile",
+        headers={"X-Vestry-User": "1"},
         json={
             "base_revision_id": str(base_revision_id),
             "title": "Edited Dream profile",
-            "patches": [
-                {
-                    "key": "cashflow_profile",
-                    "action": "replace",
-                    "content": "New cashflow read.",
-                }
-            ],
+            "content_markdown": "# Any template\nNew profile.",
         },
     )
 
     assert response.status_code == 200
     assert response.json()["title"] == "Edited Dream profile"
-    assert patch_calls == [
+    assert write_calls == [
         {
             "user_id": str(user_id),
             "title": "Edited Dream profile",
             "base_revision_id": base_revision_id,
-            "patches": [
-                {
-                    "key": "cashflow_profile",
-                    "action": "replace",
-                    "content": "New cashflow read.",
-                    "reason": None,
-                }
-            ],
+            "content_markdown": "# Any template\nNew profile.",
         }
     ]
