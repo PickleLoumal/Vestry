@@ -942,8 +942,9 @@ function DesktopSidebarPeek({
         tabIndex={-1}
         aria-label="Dismiss navigation"
         aria-hidden={!open}
+        style={{ left: SIDEBAR_PEEK_EDGE_PX }}
         className={cn(
-          'electron-no-drag fixed inset-0 z-[245] hidden bg-black/20 md:block',
+          'electron-no-drag fixed inset-y-0 right-0 z-[245] hidden bg-black/20 md:block',
           'transition-opacity duration-150 ease-out',
           open ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
         )}
