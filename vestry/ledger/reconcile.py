@@ -97,9 +97,15 @@ async def reconcile_opening_balances(
     target_balances: { account_name: (amount, currency) }. If None, uses COOKIE_LEDGER_TARGET_BALANCES.
     Same account name in multiple ledgers: total_net = sum(net per copy), opening set on 默认's copy.
     """
-    targets = target_balances or COOKIE_LEDGER_TARGET_BALANCES
+    targets = (
+        COOKIE_LEDGER_TARGET_BALANCES
+        if target_balances is None
+        else target_balances
+    )
     updates: list[dict[str, Any]] = []
     errors: list[str] = []
+    if not targets:
+        return {"updated": updates, "errors": errors}
 
     async with session_scope() as session:
         all_accounts = (
