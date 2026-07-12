@@ -9,8 +9,10 @@ from __future__ import annotations
 from typing import Any
 
 from vestry.application.services.session_history import SessionHistoryBackend
+from vestry.logging import get_logger
 
 _LEGACY_PLACEHOLDER_RUNWAY_TOOLS = {"quant_get_cashflow", "quant_get_balance"}
+logger = get_logger(__name__)
 
 
 def _normalize_parts_list(value: Any) -> list[dict[str, Any]] | None:
@@ -356,31 +358,54 @@ class AnalysisService:
         """Get chat history rows from a single backend-owned summary contract."""
         lookup = getattr(self._history, "get_session_summaries", None)
         if callable(lookup):
-            return await lookup(limit=limit, user_id=user_id)
-        session_ids = await self.get_sessions(limit=limit, user_id=user_id)
-        titles, statuses = await self.get_session_title_lookup(
-            session_ids,
-            user_id=user_id,
+            raw_rows = await lookup(limit=limit, user_id=user_id)
+        else:
+            session_ids = await self.get_sessions(limit=limit, user_id=user_id)
+            titles, statuses = await self.get_session_title_lookup(
+                session_ids,
+                user_id=user_id,
+            )
+            raw_rows = [
+                {
+                    "session_id": session_id,
+                    "title": titles.get(session_id),
+                    "title_status": (statuses.get(session_id) or {}).get(
+                        "title_status", "ready"
+                    ),
+                    "title_source": (statuses.get(session_id) or {}).get(
+                        "title_source", "fallback"
+                    ),
+                    "title_error": (statuses.get(session_id) or {}).get("title_error"),
+                    "title_updated_at": (statuses.get(session_id) or {}).get(
+                        "title_updated_at"
+                    ),
+                    "last_activity_at": None,
+                    "proposal_kinds": [],
+                }
+                for session_id in session_ids
+            ]
+
+        rows = [dict(row) for row in raw_rows]
+        for row in rows:
+            row["needs_input"] = bool(row.get("needs_input", False))
+
+        pending_lookup = getattr(
+            self._proposal_service,
+            "get_pending_session_ids",
+            None,
         )
-        return [
-            {
-                "session_id": session_id,
-                "title": titles.get(session_id),
-                "title_status": (statuses.get(session_id) or {}).get(
-                    "title_status", "ready"
-                ),
-                "title_source": (statuses.get(session_id) or {}).get(
-                    "title_source", "fallback"
-                ),
-                "title_error": (statuses.get(session_id) or {}).get("title_error"),
-                "title_updated_at": (statuses.get(session_id) or {}).get(
-                    "title_updated_at"
-                ),
-                "last_activity_at": None,
-                "proposal_kinds": [],
-            }
-            for session_id in session_ids
-        ]
+        if not callable(pending_lookup) or not user_id:
+            return rows
+        session_ids = [str(row.get("session_id") or "") for row in rows]
+        try:
+            pending_session_ids = await pending_lookup(session_ids, actor=user_id)
+        except Exception as exc:
+            logger.warning("session_pending_proposal_lookup_failed", error=str(exc))
+            return rows
+        for row in rows:
+            if row.get("session_id") in pending_session_ids:
+                row["needs_input"] = True
+        return rows
 
     async def get_session_history(
         self,

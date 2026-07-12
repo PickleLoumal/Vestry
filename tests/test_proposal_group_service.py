@@ -10,6 +10,44 @@ from vestry.application.services.proposals_store import InMemoryProposalStore
 
 
 @pytest.mark.asyncio
+async def test_pending_session_ids_tracks_live_group_status() -> None:
+    async def _tx(_payload: dict[str, object]) -> dict[str, object]:
+        return {"ok": True}
+
+    service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={"create_transaction": _tx},
+    )
+    doc = await service.create_group_transaction_batch(
+        session_id="needs-input-session",
+        actor="a1",
+        title="Pending transaction",
+        summary="Approve this transaction",
+        entries=[
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": 10.0},
+                "impact_snapshot": {},
+                "summary": "Transaction",
+                "details": {},
+            }
+        ],
+    )
+
+    assert await service.get_pending_session_ids(
+        ["needs-input-session", "other-session"],
+        actor="a1",
+    ) == {"needs-input-session"}
+
+    await service.approve_all(doc.group_id, actor="a1", expected_version=doc.version)
+
+    assert await service.get_pending_session_ids(
+        ["needs-input-session"],
+        actor="a1",
+    ) == set()
+
+
+@pytest.mark.asyncio
 async def test_create_group_two_items_edit_one_preserves_sibling_payload() -> None:
     store = InMemoryProposalStore()
 

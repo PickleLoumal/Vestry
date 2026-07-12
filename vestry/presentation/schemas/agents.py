@@ -544,6 +544,7 @@ class SessionSummary(BaseModel):
     title_updated_at: str | None = None
     last_activity_at: str | None = None
     proposal_kinds: list[str] = Field(default_factory=list)
+    needs_input: bool = False
     source_kind: Literal["automation"] | None = None
     automation_id: str | None = None
     automation_name: str | None = None

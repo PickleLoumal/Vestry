@@ -1126,6 +1126,12 @@ class LangGraphChatService:
                     )
             except Exception as exc:
                 logger.warning("session_register_failed", error=str(exc))
+        await self._maybe_schedule_session_title_generation(
+            session_id=session_id,
+            user_id=data_user_id,
+            first_user_query=query,
+            assistant_response_excerpt="",
+        )
         restored_tool_runtime_state = await self._restore_tool_runtime_state(
             session_id,
             user_id=data_user_id,
@@ -2091,14 +2097,6 @@ class LangGraphChatService:
             logger.warning("langgraph_chat_persist_failed", error=str(exc))
             return
 
-        if success:
-            await self._maybe_schedule_session_title_generation(
-                session_id=interaction.session_id,
-                user_id=turn_context.user_id or turn_context.actor,
-                first_user_query=interaction.query,
-                assistant_response_excerpt=response_markdown or markdown,
-            )
-
     async def _maybe_schedule_session_title_generation(
         self,
         *,
@@ -2167,8 +2165,10 @@ class LangGraphChatService:
         try:
             result = await title_service.generate_title(
                 first_user_query=first_user_query,
-                assistant_response_excerpt=_summarize_markdown(
-                    assistant_response_excerpt
+                assistant_response_excerpt=(
+                    _summarize_markdown(assistant_response_excerpt)
+                    if assistant_response_excerpt.strip()
+                    else ""
                 ),
             )
             await memory.complete_session_title_generation(

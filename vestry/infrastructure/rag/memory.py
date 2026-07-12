@@ -3295,7 +3295,7 @@ class MemoryService:
                         updated_at = NOW()
                     WHERE session_id = $1
                       AND user_id = $2
-                      AND (SELECT cnt FROM completed_turns) = 1
+                      AND (SELECT cnt FROM completed_turns) = 0
                       AND COALESCE(title_source, '') <> 'manual'
                       AND (
                         COALESCE(title, '') = ''

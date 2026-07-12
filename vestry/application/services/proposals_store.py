@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import Protocol
 
 
@@ -28,6 +29,13 @@ class ProposalStore(Protocol):
         *,
         actor: str,
     ) -> tuple[str, str] | None: ...
+
+    async def get_pending_session_ids(
+        self,
+        session_ids: list[str],
+        *,
+        actor: str,
+    ) -> set[str]: ...
 
 
 class InMemoryProposalStore:
@@ -106,3 +114,27 @@ class InMemoryProposalStore:
             if group is None or group.get("actor") != actor:
                 return None
             return tuple(found) if found else None
+
+    async def get_pending_session_ids(
+        self,
+        session_ids: list[str],
+        *,
+        actor: str,
+    ) -> set[str]:
+        wanted = set(session_ids)
+        if not wanted:
+            return set()
+        now = datetime.now(timezone.utc)
+        async with self._lock:
+            pending: set[str] = set()
+            for group in self._groups.values():
+                session_id = group.get("session_id")
+                if session_id not in wanted or group.get("actor") != actor:
+                    continue
+                if group.get("status") != "pending":
+                    continue
+                expires_at = group.get("expires_at")
+                if isinstance(expires_at, datetime) and expires_at <= now:
+                    continue
+                pending.add(str(session_id))
+            return pending
