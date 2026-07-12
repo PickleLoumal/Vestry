@@ -218,7 +218,7 @@ async def test_legacy_product_login_is_disabled_with_supabase(monkeypatch) -> No
 
 
 @pytest.mark.asyncio
-async def test_auth_me_sets_rolling_local_session_after_supabase_bootstrap(
+async def test_explicit_auth_session_exchange_sets_local_session_cookie(
     monkeypatch,
 ) -> None:
     auth_user_id = uuid4()
@@ -226,8 +226,8 @@ async def test_auth_me_sets_rolling_local_session_after_supabase_bootstrap(
     request = Request(
         {
             "type": "http",
-            "method": "GET",
-            "path": "/auth/me",
+            "method": "POST",
+            "path": "/auth/session",
             "headers": [],
             "scheme": "http",
             "server": ("localhost", 8000),
@@ -235,7 +235,7 @@ async def test_auth_me_sets_rolling_local_session_after_supabase_bootstrap(
     )
     response = Response()
 
-    result = await auth_router.user_me(
+    result = await auth_router.sync_user_session(
         request=request,
         response=response,
         user=CurrentUser(
@@ -275,27 +275,27 @@ def test_user_session_middleware_requires_write_header_for_cookie_writes(
     assert app_module._requires_user_write_header(request) is True
 
 
-def test_user_session_middleware_rolls_valid_cookie(monkeypatch) -> None:
+def test_user_session_middleware_does_not_reissue_cookie_on_ordinary_response(
+    monkeypatch,
+) -> None:
     auth_user_id = uuid4()
     monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-session-secret")
     cookie = auth_dep.issue_user_session_cookie(user_id=auth_user_id)
-    request = Request(
-        {
-            "type": "http",
-            "method": "GET",
-            "path": "/transactions",
-            "headers": [(b"cookie", f"vestry_session={cookie}".encode())],
-            "scheme": "http",
-            "server": ("localhost", 8000),
-        }
-    )
-    response = Response()
+    app = FastAPI()
+    app.middleware("http")(app_module._user_session_middleware)
 
-    app_module._refresh_user_session_cookie(request, response)
+    @app.get("/transactions")
+    async def list_transactions() -> dict[str, bool]:
+        return {"ok": True}
 
-    set_cookie = response.headers["set-cookie"]
-    assert auth_dep.USER_SESSION_COOKIE_NAME in set_cookie
-    assert f"Max-Age={auth_dep.USER_SESSION_TTL_SECONDS}" in set_cookie
+    with TestClient(app) as client:
+        response = client.get(
+            "/transactions",
+            headers={"Cookie": f"{auth_dep.USER_SESSION_COOKIE_NAME}={cookie}"},
+        )
+
+    assert response.status_code == 200
+    assert "set-cookie" not in response.headers
 
 
 def test_user_session_middleware_preserves_explicit_account_switch_cookie(

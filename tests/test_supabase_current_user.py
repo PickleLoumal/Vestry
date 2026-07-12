@@ -228,7 +228,7 @@ async def test_get_current_user_prefers_local_session_when_supabase_enabled(
 
 
 @pytest.mark.asyncio
-async def test_supabase_bootstrap_header_detects_different_local_workspace_user(
+async def test_session_exchange_detects_different_local_workspace_user(
     monkeypatch,
 ) -> None:
     old_auth_user_id = uuid4()
@@ -270,10 +270,8 @@ async def test_supabase_bootstrap_header_detects_different_local_workspace_user(
     )
 
     with pytest.raises(HTTPException) as exc_info:
-        await auth_dep.get_current_user(
+        await auth_dep.get_supabase_current_user(
             authorization="Bearer new-access-token",
-            session_cookie="old-local-session",
-            user_auth_mode="supabase-bootstrap",
         )
 
     assert verifier.seen_token == "new-access-token"

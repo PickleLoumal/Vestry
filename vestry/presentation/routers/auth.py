@@ -36,6 +36,7 @@ from vestry.presentation.dependencies.auth import (
     CurrentUser,
     check_login_rate_limit,
     get_current_user,
+    get_supabase_current_user,
     issue_user_session_cookie,
 )
 from vestry.presentation.routers.admin_auth import _client_ip, _is_secure_request
@@ -125,38 +126,46 @@ async def user_logout(request: Request, response: Response) -> Response:
     return response
 
 
-@router.get("/me")
-async def user_me(
+def _set_user_session_cookie(
     request: Request,
     response: Response,
+    user: CurrentUser,
+) -> None:
+    try:
+        cookie_value = issue_user_session_cookie(user_id=user.id)
+    except RuntimeError:
+        raise HTTPException(
+            status_code=503,
+            detail="User session unavailable: session secret missing.",
+        ) from None
+    response.set_cookie(
+        key=USER_SESSION_COOKIE_NAME,
+        value=cookie_value,
+        max_age=USER_SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="strict",
+        secure=_is_secure_request(request),
+        path="/",
+    )
+
+
+@router.post("/session")
+async def sync_user_session(
+    request: Request,
+    response: Response,
+    user: CurrentUser = Depends(get_supabase_current_user),
+) -> UserMeResponse:
+    """Exchange the renderer's Supabase identity for one local desktop session."""
+    _set_user_session_cookie(request, response, user)
+    return _auth_user_response(user)
+
+
+@router.get("/me")
+async def user_me(
     user: CurrentUser = Depends(get_current_user),
 ) -> UserMeResponse:
-    if user.via in {"session", "supabase"}:
-        try:
-            cookie_value = issue_user_session_cookie(user_id=user.id)
-        except RuntimeError:
-            raise HTTPException(
-                status_code=503,
-                detail="User session unavailable: session secret missing.",
-            ) from None
-        response.set_cookie(
-            key=USER_SESSION_COOKIE_NAME,
-            value=cookie_value,
-            max_age=USER_SESSION_TTL_SECONDS,
-            httponly=True,
-            samesite="strict",
-            secure=_is_secure_request(request),
-            path="/",
-        )
-    return UserMeResponse(
-        authenticated=True,
-        id=str(user.id),
-        username=user.username,
-        display_name=user.display_name,
-        avatar_url=user.avatar_url,
-        is_admin=user.is_admin,
-        expires_in_seconds=USER_SESSION_TTL_SECONDS,
-    )
+    """Read the current identity without mutating the local session cookie."""
+    return _auth_user_response(user)
 
 
 @router.post("/me/avatar")
@@ -228,7 +237,7 @@ async def _read_upload_bytes_limited(
     return b"".join(chunks)
 
 
-def _auth_user_response(user: ProductAuthUser) -> UserMeResponse:
+def _auth_user_response(user: ProductAuthUser | CurrentUser) -> UserMeResponse:
     return UserMeResponse(
         authenticated=True,
         id=str(user.id),

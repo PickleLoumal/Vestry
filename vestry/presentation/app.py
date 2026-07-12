@@ -31,11 +31,8 @@ from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import configure_logging, get_logger
 from vestry.presentation.dependencies.auth import (
     USER_SESSION_COOKIE_NAME,
-    USER_SESSION_TTL_SECONDS,
     USER_WRITE_HEADER_NAME,
     USER_WRITE_HEADER_VALUE,
-    _verify_user_session_cookie,
-    issue_user_session_cookie,
 )
 from vestry.presentation.routers import (
     accounts,
@@ -449,7 +446,7 @@ def create_app() -> FastAPI:
 async def _user_session_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """Protect cookie-auth writes and roll local user sessions on activity."""
+    """Protect cookie-authenticated writes against cross-site requests."""
     if _requires_user_write_header(request):
         return JSONResponse(
             status_code=403,
@@ -461,9 +458,7 @@ async def _user_session_middleware(
             },
         )
 
-    response = await call_next(request)
-    _refresh_user_session_cookie(request, response)
-    return response
+    return await call_next(request)
 
 
 def _requires_user_write_header(request: Request) -> bool:
@@ -478,31 +473,6 @@ def _requires_user_write_header(request: Request) -> bool:
     if not request.cookies.get(USER_SESSION_COOKIE_NAME):
         return False
     return request.headers.get(USER_WRITE_HEADER_NAME) != USER_WRITE_HEADER_VALUE
-
-
-def _refresh_user_session_cookie(request: Request, response: Response) -> None:
-    session_cookie_prefix = f"{USER_SESSION_COOKIE_NAME}=".lower()
-    if any(
-        value.lstrip().lower().startswith(session_cookie_prefix)
-        for value in response.headers.getlist("set-cookie")
-    ):
-        return
-    user_id = _verify_user_session_cookie(request.cookies.get(USER_SESSION_COOKIE_NAME))
-    if user_id is None:
-        return
-    try:
-        cookie_value = issue_user_session_cookie(user_id=user_id)
-    except RuntimeError:
-        return
-    response.set_cookie(
-        key=USER_SESSION_COOKIE_NAME,
-        value=cookie_value,
-        max_age=USER_SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="strict",
-        secure=_is_secure_request(request),
-        path="/",
-    )
 
 
 def _is_secure_request(request: Request) -> bool:
