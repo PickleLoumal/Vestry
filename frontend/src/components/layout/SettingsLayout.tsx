@@ -9,8 +9,8 @@ import {
   FileImportIcon,
   Layers02Icon,
   LayoutAlignLeftIcon,
-  Task01Icon,
   UserCircleIcon,
+  WalletDone02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo } from 'react'
@@ -60,7 +60,7 @@ function buildSettingsSections(showTools: boolean): SettingsNavSection[] {
     {
       title: 'Finance',
       items: [
-        { text: 'Goals', href: '/settings/goals', icon: Task01Icon },
+        { text: 'Savings', href: '/settings/savings', icon: WalletDone02Icon },
         { text: 'Categories', href: '/settings/categories', icon: Layers02Icon },
         { text: 'Budgeting', href: '/settings/budgeting', icon: ChartHistogramIcon },
         { text: 'CSV imports', href: '/settings/imports/csv', icon: FileImportIcon },

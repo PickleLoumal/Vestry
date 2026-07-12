@@ -78,7 +78,7 @@ function AppContent() {
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/quant" element={<QuantPage />} />
             <Route path="/transactions" element={<TransactionsPage />} />
-            <Route path="/savings" element={<SavingsPage />} />
+            <Route path="/goals" element={<GoalsPage />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/chat/history" element={<Navigate to="/chat" replace />} />
             <Route path="/automations" element={<AutomationsPage />} />
@@ -93,7 +93,7 @@ function AppContent() {
           <Route path="/settings" element={<SettingsLayout />}>
             <Route index element={<Navigate to="profile" replace />} />
             <Route path="profile" element={<ProfilePage />} />
-            <Route path="goals" element={<GoalsPage />} />
+            <Route path="savings" element={<SavingsPage />} />
             <Route path="categories" element={<CategoriesPage />} />
             <Route path="budgeting" element={<BudgetingPage />} />
             <Route path="imports/csv" element={<CsvImportPage />} />

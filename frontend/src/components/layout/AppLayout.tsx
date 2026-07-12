@@ -17,18 +17,21 @@ import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
   Calendar03Icon,
+  ChartHistogramIcon,
   CreditCardChangeIcon,
   FilterIcon,
   Home03Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
   LeftToRightListBulletIcon,
+  Logout03Icon,
   Menu01Icon,
-  MoreHorizontalIcon,
   PencilEdit02Icon,
+  Settings02Icon,
+  StarsIcon,
+  Target02Icon,
   Tick02Icon,
   WalletCardsIcon,
-  WalletDone02Icon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -326,7 +329,7 @@ function buildSidebarSections({
         { text: 'Overview', href: '/quant', icon: Home03Icon },
         { text: 'Transactions', href: '/transactions', icon: LeftToRightListBulletIcon },
         { text: 'Accounts', href: '/accounts', icon: WalletCardsIcon },
-        { text: 'Savings', href: '/savings', icon: WalletDone02Icon },
+        { text: 'Goals', href: '/goals', icon: Target02Icon },
         { text: 'Subscriptions', href: '/subscriptions', icon: Calendar03Icon },
         { text: 'Installments', href: '/installments', icon: CreditCardChangeIcon },
       ],
@@ -369,50 +372,7 @@ function SidebarProfileFooter({
   if (status === 'loading' || !me?.authenticated) return null
 
   const primary = (me.displayName?.trim() || me.username || 'Account').slice(0, 120)
-  const subtitle = me.username ? `@${me.username}` : ''
   const initial = (me.displayName?.trim() || me.username || '?').slice(0, 1).toUpperCase()
-
-  async function handleLogout() {
-    setAccountMenuOpen(false)
-    await logout()
-    onNavigate()
-    navigate('/login')
-  }
-
-  const accountMenuBody = (
-    <div className="flex flex-col gap-0.5 p-1">
-      <Link
-        to="/settings/profile"
-        className="rounded-md px-2 py-1.5 text-[13px] text-zinc-800 hover:bg-zinc-100"
-        onClick={() => {
-          setAccountMenuOpen(false)
-          onNavigate()
-        }}
-      >
-        Settings
-      </Link>
-      <button
-        type="button"
-        className="rounded-md px-2 py-1.5 text-left text-[13px] text-zinc-800 hover:bg-zinc-100"
-        onClick={() => {
-          void handleLogout()
-        }}
-      >
-        Log out
-      </button>
-    </div>
-  )
-
-  const chatControls = showChatControls ? (
-    <ChatListControlsPopover
-      groupMode={groupMode}
-      dateFilter={dateFilter}
-      tagFilter={tagFilter}
-      onGroupModeChange={onGroupModeChange}
-      onDateFilterChange={onDateFilterChange}
-      onTagFilterChange={onTagFilterChange}
-    />
-  ) : null
 
   const avatarFrameClass =
     'relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full'
@@ -430,6 +390,86 @@ function SidebarProfileFooter({
         {initial}
       </span>
     )
+
+  async function handleLogout() {
+    setAccountMenuOpen(false)
+    await logout()
+    onNavigate()
+    navigate('/login')
+  }
+
+  const accountMenuBody = (
+    <div className="flex flex-col gap-0 p-1">
+      <div className="flex min-w-0 items-center gap-2.5 px-2 py-1.5">
+        <span
+          className={cn(
+            avatarFrameClass,
+            'size-5 outline outline-1 -outline-offset-1 outline-black/10'
+          )}
+        >
+          {avatarBody}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-[18px] tracking-[-0.015em] text-zinc-900">
+          {primary}
+        </span>
+      </div>
+      <div className="mx-2 h-px bg-zinc-200/80" aria-hidden />
+      <Link
+        to="/settings/memory/dream"
+        className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-zinc-800 hover:bg-zinc-100"
+        onClick={() => {
+          setAccountMenuOpen(false)
+          onNavigate()
+        }}
+      >
+        <HugeiconsIcon icon={StarsIcon} size={17} strokeWidth={1.6} aria-hidden />
+        Dream
+      </Link>
+      <Link
+        to="/settings/budgeting"
+        className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-zinc-800 hover:bg-zinc-100"
+        onClick={() => {
+          setAccountMenuOpen(false)
+          onNavigate()
+        }}
+      >
+        <HugeiconsIcon icon={ChartHistogramIcon} size={17} strokeWidth={1.6} aria-hidden />
+        Budget
+      </Link>
+      <Link
+        to="/settings/profile"
+        className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-zinc-800 hover:bg-zinc-100"
+        onClick={() => {
+          setAccountMenuOpen(false)
+          onNavigate()
+        }}
+      >
+        <HugeiconsIcon icon={Settings02Icon} size={17} strokeWidth={1.6} aria-hidden />
+        Settings
+      </Link>
+      <button
+        type="button"
+        className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] text-zinc-800 hover:bg-zinc-100"
+        onClick={() => {
+          void handleLogout()
+        }}
+      >
+        <HugeiconsIcon icon={Logout03Icon} size={17} strokeWidth={1.6} aria-hidden />
+        Log out
+      </button>
+    </div>
+  )
+
+  const chatControls = showChatControls ? (
+    <ChatListControlsPopover
+      groupMode={groupMode}
+      dateFilter={dateFilter}
+      tagFilter={tagFilter}
+      onGroupModeChange={onGroupModeChange}
+      onDateFilterChange={onDateFilterChange}
+      onTagFilterChange={onTagFilterChange}
+    />
+  ) : null
 
   if (collapsed) {
     return (
@@ -459,39 +499,32 @@ function SidebarProfileFooter({
   }
 
   return (
-    <div className="flex min-h-[52px] shrink-0 items-center gap-1 px-2 py-1">
-      <Link
-        to="/settings/profile"
-        title="Settings"
-        aria-label={`Settings (${primary})`}
-        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1 outline-none ring-offset-[#F3F3F4] transition-colors hover:bg-zinc-200/30 focus-visible:ring-2 focus-visible:ring-zinc-400"
-        onClick={onNavigate}
-      >
-        <span className={avatarFrameClass}>{avatarBody}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-semibold leading-[18px] tracking-[-0.015em] text-zinc-900">
-            {primary}
-          </span>
-          {subtitle ? (
-            <span className="block truncate text-[12px] font-normal leading-4 tracking-[-0.01em] text-zinc-500">
-              {subtitle}
-            </span>
-          ) : null}
-        </span>
-      </Link>
+    <div className="flex min-h-11 shrink-0 items-center gap-1 px-2 py-1">
       <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
         <PopoverTrigger asChild>
-          <Button
+          <button
             type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="size-7 shrink-0 rounded-[9px] text-zinc-500 hover:bg-zinc-200/40 hover:text-zinc-900"
-            aria-label="Account menu"
+            title="Account menu"
+            aria-label={`Account menu (${primary})`}
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1 outline-none ring-offset-[#F3F3F4] transition-colors hover:bg-zinc-200/30 focus-visible:ring-2 focus-visible:ring-zinc-400"
           >
-            <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.6} />
-          </Button>
+            <span className={cn(avatarFrameClass, 'size-5')}>{avatarBody}</span>
+            <span className="min-w-0 flex-1 truncate text-left text-[13px] font-semibold leading-[18px] tracking-[-0.015em] text-zinc-900">
+              {primary}
+            </span>
+          </button>
         </PopoverTrigger>
-        <PopoverContent className="w-44 p-0" align="end" side="top" sideOffset={8}>
+        <PopoverContent
+          className={cn(
+            'rounded-[10px] p-0',
+            showChatControls
+              ? 'w-[calc(var(--radix-popover-trigger-width)_+_2.25rem)]'
+              : 'w-[var(--radix-popover-trigger-width)]'
+          )}
+          align="start"
+          side="top"
+          sideOffset={8}
+        >
           {accountMenuBody}
         </PopoverContent>
       </Popover>
@@ -653,7 +686,12 @@ function SidebarNavSections({
                       {item.text}
                     </span>
                     {!collapsed && item.badgeCount ? (
-                      <span className="min-w-5 rounded-full bg-zinc-200 px-1.5 text-center text-[10px] font-medium tabular-nums text-zinc-700">
+                      <span
+                        className={cn(
+                          'inline-flex h-5 items-center justify-center rounded-full bg-zinc-200 text-center text-[10px] font-medium leading-none tabular-nums text-zinc-700',
+                          item.badgeCount < 10 ? 'w-5' : 'min-w-5 px-1.5'
+                        )}
+                      >
                         {item.badgeCount > 99 ? '99+' : item.badgeCount}
                       </span>
                     ) : null}
