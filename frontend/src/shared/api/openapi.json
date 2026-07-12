@@ -85,13 +85,14 @@
         }
       }
     },
-    "/auth/me": {
-      "get": {
+    "/auth/session": {
+      "post": {
         "tags": [
           "Auth"
         ],
-        "summary": "User Me",
-        "operationId": "user_me_auth_me_get",
+        "summary": "Sync User Session",
+        "description": "Exchange the renderer's Supabase identity for one local desktop session.",
+        "operationId": "sync_user_session_auth_session_post",
         "parameters": [
           {
             "name": "authorization",
@@ -108,9 +109,43 @@
               ],
               "title": "Authorization"
             }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMeResponse"
+                }
+              }
+            }
           },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "User Me",
+        "description": "Read the current identity without mutating the local session cookie.",
+        "operationId": "user_me_auth_me_get",
+        "parameters": [
           {
-            "name": "X-Vestry-Auth-Mode",
+            "name": "authorization",
             "in": "header",
             "required": false,
             "schema": {
@@ -122,7 +157,7 @@
                   "type": "null"
                 }
               ],
-              "title": "X-Vestry-Auth-Mode"
+              "title": "Authorization"
             }
           },
           {
@@ -202,22 +237,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -309,22 +328,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -431,22 +434,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -526,22 +513,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -614,22 +585,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -709,22 +664,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -826,22 +765,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -951,22 +874,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -2141,22 +2048,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -2353,22 +2244,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -2548,22 +2423,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -2683,22 +2542,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -2824,22 +2667,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -2903,22 +2730,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -2995,22 +2806,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -3099,22 +2894,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -3195,22 +2974,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -3296,22 +3059,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -3375,22 +3122,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -3467,22 +3198,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -3569,22 +3284,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -3679,22 +3378,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -3772,22 +3455,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -3850,22 +3517,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -3950,22 +3601,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -4039,22 +3674,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -4146,22 +3765,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -4262,22 +3865,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -4375,22 +3962,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -4478,22 +4049,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -4566,22 +4121,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -4670,22 +4209,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -4768,22 +4291,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -4847,22 +4354,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -4942,22 +4433,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -5019,22 +4494,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -5111,22 +4570,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -5217,22 +4660,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -5305,22 +4732,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -5409,22 +4820,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -5488,22 +4883,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -5582,22 +4961,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -5668,22 +5031,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -5770,22 +5117,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -5858,22 +5189,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -5952,22 +5267,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -6031,22 +5330,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -6135,22 +5418,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -6236,22 +5503,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -6327,22 +5578,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -6403,22 +5638,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -6516,22 +5735,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -6651,22 +5854,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -6743,22 +5930,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -6830,22 +6001,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -6933,22 +6088,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -7033,22 +6172,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -7142,22 +6265,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -7243,22 +6350,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -7363,22 +6454,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -7439,22 +6514,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -7544,22 +6603,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -7620,22 +6663,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -7772,22 +6799,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -7861,22 +6872,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -7957,22 +6952,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -8033,22 +7012,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -8136,22 +7099,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -8221,22 +7168,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -8312,22 +7243,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -8415,22 +7330,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -8491,22 +7390,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -8592,22 +7475,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -8699,22 +7566,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -8788,22 +7639,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -8891,22 +7726,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -8969,22 +7788,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -9075,22 +7878,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -9151,22 +7938,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -9245,22 +8016,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -9333,22 +8088,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -9438,22 +8177,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -9538,22 +8261,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -9627,22 +8334,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -9721,22 +8412,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -9800,22 +8475,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -9926,22 +8585,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -10016,22 +8659,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -10103,22 +8730,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -10203,22 +8814,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -10315,22 +8910,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -10421,22 +9000,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -10533,22 +9096,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -10622,22 +9169,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -10717,22 +9248,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -10796,22 +9311,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -10901,22 +9400,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -10984,22 +9467,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -11085,22 +9552,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -11191,22 +9642,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -11289,22 +9724,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -11397,22 +9816,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -11486,22 +9889,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -11589,22 +9976,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -11670,22 +10041,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -11746,22 +10101,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -11840,22 +10179,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -11928,22 +10251,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -12020,22 +10327,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -12098,22 +10389,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -12193,22 +10468,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -12284,22 +10543,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -12370,22 +10613,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -12472,22 +10699,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -12553,22 +10764,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -12647,22 +10842,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -12735,22 +10914,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -12829,22 +10992,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -12920,22 +11067,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -13008,22 +11139,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -13106,22 +11221,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -13197,22 +11296,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -13277,22 +11360,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -13372,22 +11439,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -13452,22 +11503,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -13558,22 +11593,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -13641,22 +11660,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -13719,22 +11722,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -13808,22 +11795,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -13910,22 +11881,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -13998,22 +11953,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -14099,22 +12038,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -14292,22 +12215,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -14380,22 +12287,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -14484,22 +12375,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -14582,22 +12457,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {
@@ -14686,22 +12545,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -14787,22 +12630,6 @@
             }
           },
           {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
-            }
-          },
-          {
             "name": "vestry_session",
             "in": "cookie",
             "required": false,
@@ -14875,22 +12702,6 @@
                 }
               ],
               "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Auth-Mode",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Auth-Mode"
             }
           },
           {

@@ -61,6 +61,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync User Session
+         * @description Exchange the renderer's Supabase identity for one local desktop session.
+         */
+        post: operations["sync_user_session_auth_session_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/me": {
         parameters: {
             query?: never;
@@ -68,7 +88,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** User Me */
+        /**
+         * User Me
+         * @description Read the current identity without mutating the local session cookie.
+         */
         get: operations["user_me_auth_me_get"];
         put?: never;
         post?: never;
@@ -9373,12 +9396,42 @@ export interface operations {
             };
         };
     };
+    sync_user_session_auth_session_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserMeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     user_me_auth_me_get: {
         parameters: {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -9413,7 +9466,6 @@ export interface operations {
             header?: {
                 "x-vestry-user"?: string | null;
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -9452,7 +9504,6 @@ export interface operations {
             header?: {
                 "x-vestry-user"?: string | null;
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -9493,7 +9544,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -9528,7 +9578,6 @@ export interface operations {
             header?: {
                 "X-Vestry-User"?: string | null;
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -9566,7 +9615,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -9601,7 +9649,6 @@ export interface operations {
             header?: {
                 "X-Vestry-User"?: string | null;
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -9642,7 +9689,6 @@ export interface operations {
             header?: {
                 "X-Vestry-User"?: string | null;
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 memory_id: string;
@@ -9681,7 +9727,6 @@ export interface operations {
             header?: {
                 "X-Vestry-User"?: string | null;
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 memory_id: string;
@@ -10183,7 +10228,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10228,7 +10272,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10277,7 +10320,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10318,7 +10360,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10359,7 +10400,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10393,7 +10433,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10431,7 +10470,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10469,7 +10507,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 transaction_id: string;
@@ -10509,7 +10546,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 transaction_id: string;
@@ -10548,7 +10584,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10582,7 +10617,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10616,7 +10650,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -10657,7 +10690,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -10694,7 +10726,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -10733,7 +10764,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -10770,7 +10800,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10806,7 +10835,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -10840,7 +10868,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -10877,7 +10904,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -10920,7 +10946,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -10963,7 +10988,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -11006,7 +11030,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -11043,7 +11066,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -11084,7 +11106,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger account ID */
@@ -11123,7 +11144,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11159,7 +11179,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11197,7 +11216,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11231,7 +11249,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11269,7 +11286,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11307,7 +11323,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Category ID */
@@ -11344,7 +11359,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Category ID */
@@ -11381,7 +11395,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Category ID */
@@ -11422,7 +11435,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11456,7 +11468,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 piggy_bank_id: string;
@@ -11492,7 +11503,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 piggy_bank_id: string;
@@ -11532,7 +11542,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 piggy_bank_id: string;
@@ -11568,7 +11577,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 account_id: string;
@@ -11604,7 +11612,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 piggy_bank_id: string;
@@ -11640,7 +11647,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11678,7 +11684,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 piggy_bank_id: string;
@@ -11718,7 +11723,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 piggy_bank_id: string;
@@ -11758,7 +11762,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11792,7 +11795,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11833,7 +11835,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11871,7 +11872,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -11905,7 +11905,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger ID */
@@ -11942,7 +11941,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger ID */
@@ -11979,7 +11977,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger ID */
@@ -12022,7 +12019,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger ID */
@@ -12063,7 +12059,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger ID */
@@ -12104,7 +12099,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Ledger ID */
@@ -12147,7 +12141,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12181,7 +12174,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12222,7 +12214,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12256,7 +12247,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12303,7 +12293,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12337,7 +12326,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Budget ID */
@@ -12377,7 +12365,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12411,7 +12398,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12449,7 +12435,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 goal_id: string;
@@ -12485,7 +12470,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 goal_id: string;
@@ -12525,7 +12509,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12565,7 +12548,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12599,7 +12581,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12639,7 +12620,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12676,7 +12656,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12710,7 +12689,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Subscription ID */
@@ -12747,7 +12725,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Subscription ID */
@@ -12788,7 +12765,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12829,7 +12805,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12863,7 +12838,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12901,7 +12875,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12939,7 +12912,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -12977,7 +12949,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Installment ID */
@@ -13014,7 +12985,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Installment ID */
@@ -13055,7 +13025,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 /** @description Installment ID */
@@ -13096,7 +13065,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13130,7 +13098,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13173,7 +13140,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13207,7 +13173,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 group_id: string;
@@ -13243,7 +13208,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 group_id: string;
@@ -13283,7 +13247,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 group_id: string;
@@ -13323,7 +13286,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 group_id: string;
@@ -13364,7 +13326,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 group_id: string;
@@ -13405,7 +13366,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 group_id: string;
@@ -13446,7 +13406,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13484,7 +13443,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13518,7 +13476,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13558,7 +13515,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13592,7 +13548,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13630,7 +13585,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -13666,7 +13620,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -13710,7 +13663,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -13748,7 +13700,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -13789,7 +13740,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13823,7 +13773,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 skill_id: string;
@@ -13860,7 +13809,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13894,7 +13842,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13932,7 +13879,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -13970,7 +13916,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14004,7 +13949,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14042,7 +13986,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14080,7 +14023,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14114,7 +14056,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 automation_id: string;
@@ -14150,7 +14091,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 automation_id: string;
@@ -14184,7 +14124,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 automation_id: string;
@@ -14224,7 +14163,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 automation_id: string;
@@ -14260,7 +14198,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 automation_id: string;
@@ -14296,7 +14233,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 automation_id: string;
@@ -14332,7 +14268,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 automation_id: string;
@@ -14368,7 +14303,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 automation_id: string;
@@ -14404,7 +14338,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 automation_id: string;
@@ -14442,7 +14375,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14476,7 +14408,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 run_id: string;
@@ -14512,7 +14443,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14546,7 +14476,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 symbol: string;
@@ -14582,7 +14511,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14622,7 +14550,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14658,7 +14585,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14692,7 +14618,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14726,7 +14651,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 step: components["schemas"]["OnboardingStep"];
@@ -14766,7 +14690,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 step: components["schemas"]["OnboardingStep"];
@@ -14806,7 +14729,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path?: never;
             cookie?: {
@@ -14844,7 +14766,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -14887,7 +14808,6 @@ export interface operations {
             };
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -14923,7 +14843,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -14963,7 +14882,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -15003,7 +14921,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -15043,7 +14960,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -15083,7 +14999,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
@@ -15119,7 +15034,6 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
-                "X-Vestry-Auth-Mode"?: string | null;
             };
             path: {
                 session_id: string;
