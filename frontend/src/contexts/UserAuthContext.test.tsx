@@ -1,3 +1,4 @@
+import { UserApiError } from '@/lib/userClient'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { UserAuthProvider, useUserAuth } from './UserAuthContext'
@@ -15,6 +16,7 @@ const userClientMocks = vi.hoisted(() => ({
   post: vi.fn(),
   patch: vi.fn(),
   postForm: vi.fn(),
+  syncLocalSession: vi.fn(),
   onUserUnauthorized: vi.fn(() => () => undefined),
 }))
 
@@ -92,6 +94,7 @@ describe('UserAuthContext Supabase auth', () => {
     })
     getSupabaseAccessTokenMock.mockResolvedValue('supabase-access-token')
     userClientMocks.get.mockResolvedValue(meResponse())
+    userClientMocks.syncLocalSession.mockResolvedValue(meResponse())
   })
 
   it('signs in with Supabase email/password then hydrates the Railway profile', async () => {
@@ -129,14 +132,14 @@ describe('UserAuthContext Supabase auth', () => {
 
     await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authed'))
 
+    expect(userClientMocks.syncLocalSession).toHaveBeenCalledTimes(1)
+    expect(userClientMocks.get).not.toHaveBeenCalled()
+
     await act(async () => {
       screen.getByText('login').click()
     })
 
-    expect(userClientMocks.get).toHaveBeenCalledWith('/auth/me', {
-      silentOn401: true,
-      authMode: 'supabase-bootstrap',
-    })
+    expect(userClientMocks.syncLocalSession).toHaveBeenCalledTimes(2)
 
     await act(async () => {
       screen.getByText('logout').click()
@@ -144,6 +147,43 @@ describe('UserAuthContext Supabase auth', () => {
 
     expect(userClientMocks.post).toHaveBeenCalledWith('/auth/logout')
     expect(supabaseAuthMocks.signOut).toHaveBeenCalled()
+  })
+
+  it('falls back to the signed local session when Electron cannot reach Supabase', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    userClientMocks.syncLocalSession.mockRejectedValue(
+      new UserApiError(401, 'Supabase JWKS fetch failed', {
+        detail: 'Supabase JWKS fetch failed',
+      })
+    )
+
+    render(
+      <UserAuthProvider>
+        <Harness />
+      </UserAuthProvider>
+    )
+
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authed'))
+    expect(userClientMocks.syncLocalSession).toHaveBeenCalledTimes(1)
+    expect(userClientMocks.get).toHaveBeenCalledWith('/auth/me', { silentOn401: true })
+  })
+
+  it('does not restore the previous local user after a workspace conflict', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    userClientMocks.syncLocalSession.mockRejectedValue(
+      new UserApiError(409, 'Local workspace belongs to another user', {
+        detail: 'Local workspace belongs to another user',
+      })
+    )
+
+    render(
+      <UserAuthProvider>
+        <Harness />
+      </UserAuthProvider>
+    )
+
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthed'))
+    expect(userClientMocks.get).not.toHaveBeenCalled()
   })
 
   it('signs out through Supabase without calling the legacy cookie logout route', async () => {

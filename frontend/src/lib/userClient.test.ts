@@ -80,15 +80,17 @@ describe('userClient', () => {
     expect(getSupabaseAccessTokenMock).not.toHaveBeenCalled()
   })
 
-  it('sends Supabase bearer and bootstrap mode header for local-app login bootstrap', async () => {
+  it('exchanges the Supabase bearer through the explicit local session endpoint', async () => {
     vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
     const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
 
-    await userClient.get('/auth/me', { authMode: 'supabase-bootstrap' })
+    await userClient.syncLocalSession()
 
+    expect(calls[0]?.url).toBe('/auth/session')
+    expect(calls[0]?.init.method).toBe('POST')
     const headers = new Headers(calls[0]?.init.headers)
     expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
-    expect(headers.get('X-Vestry-Auth-Mode')).toBe('supabase-bootstrap')
+    expect(headers.get('X-Vestry-Auth-Mode')).toBeNull()
     expect(calls[0]?.init.credentials).toBe('include')
   })
 

@@ -1,6 +1,6 @@
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useLayoutEffect, useRef } from 'react'
+import { Fragment, type ReactNode, useLayoutEffect, useRef } from 'react'
 
 function authCacheScope(status: string, userId: string | null | undefined) {
   return status === 'authed' && userId ? `user:${userId}` : `auth:${status}`
@@ -21,5 +21,9 @@ export function UserDataCacheBoundary({ children }: { children: ReactNode }) {
     queryClient.clear()
   }, [queryClient, scope])
 
-  return <>{children}</>
+  // The key is the hard ownership boundary for all non-React-Query state
+  // below it (resident chat transcripts, sockets, proposal handlers, drafts).
+  // A user change must create a new subtree rather than asking every feature
+  // to remember its own cleanup effect.
+  return <Fragment key={scope}>{children}</Fragment>
 }
