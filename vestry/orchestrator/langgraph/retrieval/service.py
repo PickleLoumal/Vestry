@@ -392,6 +392,9 @@ class LangGraphRetrievalService:
             request.query.text,
             n_results=config.n_results,
             filter_dict=dict(config.filter_dict) or None,
+            owner_user_id=(
+                request.query.user_id if source == "success_cases" else None
+            ),
         )
         duration_ms = max(0, int((self._perf_counter() - started_at) * 1000))
 
