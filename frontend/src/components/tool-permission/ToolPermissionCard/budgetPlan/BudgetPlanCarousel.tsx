@@ -1,6 +1,10 @@
 import { type PanInfo, animate, motion, useMotionValue } from 'framer-motion'
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 
+import {
+  APP_SIDEBAR_RESIZE_END_EVENT,
+  isAppSidebarResizing,
+} from '@/components/layout/appSidebarResizeLifecycle'
 import { cn } from '@/lib/utils'
 import type { ProposalItemView } from '../../proposals/types'
 import type { InlineFactRenderCtx } from '../shared/factRefs'
@@ -62,14 +66,29 @@ const MeasuredCard = ({
   useEffect(() => {
     const el = ref.current
     if (!el) return
+    let measurementPending = false
     // offsetHeight is the element's own layout height and ignores ancestor `scale`
     // transforms — getBoundingClientRect would report the shrunk height of cards that
     // are currently scaled down behind the stack, undersizing the stage.
-    const report = () => onHeight(el.offsetHeight)
+    const report = () => {
+      if (isAppSidebarResizing()) {
+        measurementPending = true
+        return
+      }
+      measurementPending = false
+      onHeight(el.offsetHeight)
+    }
+    const reportAfterSidebarResize = () => {
+      if (measurementPending) report()
+    }
     report()
     const ro = new ResizeObserver(report)
     ro.observe(el)
-    return () => ro.disconnect()
+    window.addEventListener(APP_SIDEBAR_RESIZE_END_EVENT, reportAfterSidebarResize)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener(APP_SIDEBAR_RESIZE_END_EVENT, reportAfterSidebarResize)
+    }
   }, [onHeight])
   return (
     <div ref={ref}>

@@ -350,6 +350,17 @@ describe('ChatPage (event-sourced)', () => {
     expect(screen.queryByRole('navigation', { name: 'Transcript view' })).not.toBeInTheDocument()
   })
 
+  it('uses the top-right view menu instead of transcript tabs in an active chat', async () => {
+    renderChatPage()
+    sendMessage('Show supporting evidence')
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Show supporting evidence').length).toBeGreaterThan(0)
+    })
+    expect(screen.getByRole('button', { name: 'Chat view menu' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Transcript view' })).not.toBeInTheDocument()
+  })
+
   it('notifies a guided flow when an assistant turn settles', async () => {
     const onSessionSettled = vi.fn()
     renderChatPage({

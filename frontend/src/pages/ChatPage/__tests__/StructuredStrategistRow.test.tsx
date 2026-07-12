@@ -289,9 +289,7 @@ describe('StructuredStrategistRow', () => {
     expect(screen.getByTestId('strategist-row-logo').querySelector('svg')).not.toBeInTheDocument()
     expect(screen.getByTestId('structured-document-renderer')).toBeInTheDocument()
     expect(screen.getByTestId('formula-accordion')).toHaveTextContent('runway_math')
-    expect(screen.getByTestId('reference-list')).toHaveTextContent(
-      'scope:message-42|selected:none|facts:fact-1'
-    )
+    expect(screen.queryByTestId('reference-list')).not.toBeInTheDocument()
     expect(screen.getByTestId('tool-permission-call-1')).toHaveTextContent(
       'delete_transaction:pending'
     )

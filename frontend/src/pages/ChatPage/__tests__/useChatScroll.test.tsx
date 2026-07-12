@@ -1,3 +1,4 @@
+import { setAppSidebarResizing } from '@/components/layout/appSidebarResizeLifecycle'
 import { act, renderHook } from '@testing-library/react'
 import type { RefObject } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -349,10 +350,19 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       clientHeight: 600,
     })
     act(() => {
+      setAppSidebarResizing(true)
       resizeCallback?.(
         [{ contentRect: { height: 800 } } as ResizeObserverEntry],
         {} as ResizeObserver
       )
+    })
+
+    // Shell resizing defers Lenis/anchor geometry instead of doing it on every
+    // width frame.
+    expect(tailSpacer.style.height).toBe('300px')
+
+    act(() => {
+      setAppSidebarResizing(false)
     })
 
     // Spacer shrinks so the anchor position stays the exact max scroll bound,

@@ -674,7 +674,9 @@ describe('Analysis widgets', () => {
 
     expect(screen.getByText('Budget average')).toBeInTheDocument()
     expect(screen.getByText('623.33 HKD')).toBeInTheDocument()
-    expect(screen.getByText('100% exact')).toBeInTheDocument()
+    expect(screen.getByLabelText('100% exact')).toBeInTheDocument()
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    expect(screen.queryByText('100% exact')).not.toBeInTheDocument()
     expect(screen.getByText('Category:')).toBeInTheDocument()
     expect(screen.getByText('Utilities')).toBeInTheDocument()
     expect(screen.getByText('Period:')).toBeInTheDocument()

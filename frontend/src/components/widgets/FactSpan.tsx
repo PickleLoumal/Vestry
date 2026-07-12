@@ -591,7 +591,7 @@ const verificationConfidenceLevel = (confidence: number): MatchConfidence => {
   return 'low'
 }
 
-const FactVerificationIndicator = ({ verification }: { verification: VerifiedClaim }) => {
+export const FactVerificationIndicator = ({ verification }: { verification: VerifiedClaim }) => {
   const percent = Math.round(verification.confidence * 100)
   const label = `${percent}% ${verification.match_type}`
   return (

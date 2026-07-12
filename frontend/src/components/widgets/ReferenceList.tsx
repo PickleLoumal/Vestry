@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { DataReference, FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 
+import { FactVerificationIndicator } from './FactSpan'
 import { type FactMetaRow, getPresentedFactDisplay } from './factDisplayPresenter'
 
 /** Scope sections, in display order. Facts carry `fact_scope`; we group by it. */
@@ -117,25 +118,6 @@ const getScopedPanelId = (kind: 'fact' | 'ref', itemId: string, scopeId?: string
   return scopeId ? `${kind}-${scopeId}-${itemId}` : `${kind}-${itemId}`
 }
 
-/**
- * ReferenceList - structured fact evidence panel with legacy reference fallback.
- */
-const verificationBadge = (claim: VerifiedClaim | undefined) => {
-  if (!claim) return null
-  const pct = Math.round(claim.confidence * 100)
-  const color =
-    claim.confidence >= 0.9
-      ? 'text-emerald-600 bg-emerald-50'
-      : claim.confidence >= 0.7
-        ? 'text-amber-600 bg-amber-50'
-        : 'text-red-500 bg-red-50'
-  return (
-    <span className={cn('text-[10px] font-medium tabular-nums px-1 py-0.5 rounded-sm', color)}>
-      {pct}% {claim.match_type}
-    </span>
-  )
-}
-
 export const ReferenceList = ({
   facts = [],
   verifiedClaims = [],
@@ -148,6 +130,7 @@ export const ReferenceList = ({
   const claimLookup = new Map(verifiedClaims.map((c) => [c.fact_id, c]))
   const factGroups = useMemo(() => groupFactsByScope(facts), [facts])
   const [isOpen, setIsOpen] = useState(defaultOpen || layout === 'page')
+  const [focusedFactId, setFocusedFactId] = useState<string | null>(selectedFactId)
   const isPageLayout = layout === 'page'
   const showToggle = !isPageLayout
   const listOpen = isPageLayout || isOpen
@@ -161,13 +144,23 @@ export const ReferenceList = ({
   }, [selectedFactId])
 
   useEffect(() => {
+    setFocusedFactId(selectedFactId)
+    if (!selectedFactId) {
+      return
+    }
+
+    const focusTimeout = window.setTimeout(() => setFocusedFactId(null), 2000)
+    return () => window.clearTimeout(focusTimeout)
+  }, [selectedFactId])
+
+  useEffect(() => {
     if (!selectedFactId) {
       return
     }
 
     document.getElementById(getScopedPanelId('fact', selectedFactId, scopeId))?.scrollIntoView({
       behavior: 'smooth',
-      block: 'nearest',
+      block: 'center',
     })
   }, [scopeId, selectedFactId, listOpen])
 
@@ -199,8 +192,9 @@ export const ReferenceList = ({
   )
 
   const renderFactRow = (fact: FactRow) => {
-    const isSelected = selectedFactId === fact.id
+    const isSelected = focusedFactId === fact.id
     const presentedDisplay = getPresentedFactDisplay(fact)
+    const verification = claimLookup.get(fact.id)
 
     if (presentedDisplay) {
       const metaRows = [
@@ -214,12 +208,17 @@ export const ReferenceList = ({
         <div
           key={fact.id}
           id={getScopedPanelId('fact', fact.id, scopeId)}
-          className={cn('text-[12px] leading-relaxed scroll-mt-24', isSelected && 'text-zinc-900')}
+          data-fact-row-id={fact.id}
+          data-selected={isSelected || undefined}
+          className={cn(
+            'text-[12px] leading-relaxed scroll-mt-24 transition-opacity duration-200',
+            focusedFactId && !isSelected && 'opacity-30'
+          )}
         >
           <div className="min-w-0">
             <div className="flex items-baseline gap-x-2">
               <span className="min-w-0 break-words text-zinc-700">{presentedDisplay.title}</span>
-              {verificationBadge(claimLookup.get(fact.id))}
+              {verification ? <FactVerificationIndicator verification={verification} /> : null}
               <span className="ml-auto shrink-0 pl-3 text-zinc-900 tabular-nums">
                 {fact.display_value}
               </span>
@@ -250,12 +249,17 @@ export const ReferenceList = ({
       <div
         key={fact.id}
         id={getScopedPanelId('fact', fact.id, scopeId)}
-        className={cn('text-[12px] leading-relaxed scroll-mt-24', isSelected && 'text-zinc-900')}
+        data-fact-row-id={fact.id}
+        data-selected={isSelected || undefined}
+        className={cn(
+          'text-[12px] leading-relaxed scroll-mt-24 transition-opacity duration-200',
+          focusedFactId && !isSelected && 'opacity-30'
+        )}
       >
         <div className="min-w-0">
           <div className="flex items-baseline gap-x-2">
             <span className="min-w-0 break-words text-zinc-700">{fact.label}</span>
-            {verificationBadge(claimLookup.get(fact.id))}
+            {verification ? <FactVerificationIndicator verification={verification} /> : null}
             <span className="ml-auto shrink-0 pl-3 text-zinc-900 tabular-nums">
               {fact.display_value}
             </span>
