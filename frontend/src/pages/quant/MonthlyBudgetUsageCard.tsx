@@ -84,7 +84,7 @@ export function MonthlyBudgetUsageCard() {
               No global monthly budget is set yet.
             </p>
             <Button variant="outline" size="sm" className="h-10" asChild>
-              <Link to="/budgeting">Open budgeting</Link>
+              <Link to="/settings/budgeting">Open budgeting</Link>
             </Button>
           </div>
         ) : (
@@ -112,7 +112,7 @@ export function MonthlyBudgetUsageCard() {
               </div>
             ) : null}
             <Button variant="outline" size="sm" className="h-10" asChild>
-              <Link to="/budgeting">Edit budget</Link>
+              <Link to="/settings/budgeting">Edit budget</Link>
             </Button>
           </>
         )}

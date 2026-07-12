@@ -144,7 +144,7 @@ export function MemoryManagerPage() {
               Refresh
             </Button>
             <Button type="button" variant="outline" size="sm" asChild data-testid="dream-page-link">
-              <Link to="/memory/dream">
+              <Link to="/settings/memory/dream">
                 <Sparkles className="mr-1.5 h-3.5 w-3.5" />
                 Dream profile
               </Link>

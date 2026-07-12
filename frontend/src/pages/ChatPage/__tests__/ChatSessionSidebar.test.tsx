@@ -12,6 +12,7 @@ function sessionSummary({
   titleUpdatedAt = null,
   lastActivityAt = null,
   proposalKinds = [],
+  needsInput = false,
   automationId = null,
   automationName = null,
   automationDeleted = false,
@@ -23,6 +24,7 @@ function sessionSummary({
   titleUpdatedAt?: string | null
   lastActivityAt?: string | null
   proposalKinds?: string[]
+  needsInput?: boolean
   automationId?: string | null
   automationName?: string | null
   automationDeleted?: boolean
@@ -36,6 +38,7 @@ function sessionSummary({
     ['title_updated_at', titleUpdatedAt],
     ['last_activity_at', lastActivityAt],
     ['proposal_kinds', proposalKinds],
+    ['needs_input', needsInput],
     ['source_kind', automationId ? 'automation' : null],
     ['automation_id', automationId],
     ['automation_name', automationName],
@@ -102,6 +105,35 @@ describe('ChatSessionSidebar', () => {
     expect(
       apiMocks.customFetch.mock.calls.some(([url]) => String(url).includes('/history?limit=1'))
     ).toBe(false)
+  })
+
+  it('shows Needs input only for sessions with live pending approval', async () => {
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') {
+        return Promise.resolve([
+          sessionSummary({
+            id: 'pending-session',
+            title: 'Delete saving feature',
+            needsInput: true,
+          }),
+          sessionSummary({
+            id: 'settled-session',
+            title: 'Finished budget update',
+          }),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Delete saving feature')).toBeInTheDocument()
+    })
+    expect(screen.getByText('Needs input')).toBeInTheDocument()
+    expect(screen.getAllByText('Needs input')).toHaveLength(1)
   })
 
   it('renders session summaries from the sessions endpoint without title lookup', async () => {
@@ -209,9 +241,47 @@ describe('ChatSessionSidebar', () => {
     )
 
     await waitFor(() => expect(screen.getByText('Source deleted')).toBeInTheDocument())
+    expect(screen.getByText('Morning brief')).toBeInTheDocument()
+    expect(screen.queryByText('Morning brief · Attempt 1')).not.toBeInTheDocument()
     fireEvent.click(screen.getByText('Automation'))
 
     expect(onAutomationSelect).toHaveBeenCalledWith('automation-1')
+  })
+
+  it('shows Automation source and chat tags when an embedded session is hovered', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({
+        id: 'automation-chat',
+        title: 'Weekly bookkeeping · 2026-06-06 12:00 HKT · Attempt 1',
+        lastActivityAt: '2026-06-06T12:00:00.000Z',
+        proposalKinds: ['transaction_batch', 'budget_plan'],
+        automationId: 'automation-1',
+        automationName: 'Weekly close',
+      }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    const title = await screen.findByText('Weekly bookkeeping')
+    expect(
+      screen.queryByText('Weekly bookkeeping · 2026-06-06 12:00 HKT · Attempt 1')
+    ).not.toBeInTheDocument()
+    const row = title.closest('.group')
+    expect(row).not.toBeNull()
+
+    fireEvent.pointerEnter(row as HTMLElement)
+
+    expect(await screen.findByRole('tooltip')).toBeInTheDocument()
+    expect(screen.getByText('Weekly close')).toBeInTheDocument()
+    expect(screen.getByText('Transaction')).toBeInTheDocument()
+    expect(screen.getByText('Budget')).toBeInTheDocument()
   })
 
   it('shows a shimmer block while title generation is pending', async () => {
@@ -258,7 +328,7 @@ describe('ChatSessionSidebar', () => {
     expect(screen.queryByText(/^Session pending/)).not.toBeInTheDocument()
   })
 
-  it('shows compact relative date distance from title metadata', async () => {
+  it('does not show relative time inline beside the session title', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-06-06T12:00:00.000Z'))
     apiMocks.customFetch.mockImplementation((url: string) => {
@@ -284,7 +354,7 @@ describe('ChatSessionSidebar', () => {
       expect(screen.getByText('Buy iPad Mini')).toBeInTheDocument()
     })
 
-    expect(screen.getByText('1d')).toBeInTheDocument()
+    expect(screen.queryByText('1d')).not.toBeInTheDocument()
   })
 
   it('searches pending sessions by fallback preview and id instead of pending display text', async () => {

@@ -892,7 +892,7 @@ export function ExpenseKpiToolbarPanel({
     <NumberFlowGroup>
       <div
         className={cn(
-          'flex h-10 max-w-full items-center gap-3 overflow-visible font-sans text-[13px] font-normal tracking-[-0.01em]',
+          'flex h-8 max-w-full items-center gap-3 overflow-visible font-sans text-[13px] font-normal tracking-[-0.01em]',
           className
         )}
       >

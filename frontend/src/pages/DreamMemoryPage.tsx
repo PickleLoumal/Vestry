@@ -232,7 +232,7 @@ export function DreamMemoryPage() {
   return (
     <div className="flex h-full w-full flex-col bg-[#fbfbfa]">
       <AccountsWorkspaceHeader
-        breadcrumbs={[{ label: 'Memory', to: '/memory' }, { label: 'Dream' }]}
+        breadcrumbs={[{ label: 'Memory', to: '/settings/memory' }, { label: 'Dream' }]}
         actions={
           <Button
             type="button"

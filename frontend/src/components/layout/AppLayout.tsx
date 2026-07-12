@@ -1,6 +1,5 @@
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { useAdminAuth } from '@/contexts/AdminAuthContext'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useUnreadAutomationRuns } from '@/features/automations/hooks'
 import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
@@ -8,6 +7,7 @@ import { cn } from '@/lib/utils'
 import {
   CHAT_SESSION_TAG_FILTERS,
   type ChatSessionDateFilter,
+  type ChatSessionGroupMode,
   ChatSessionSidebar,
 } from '@/pages/ChatPage/ChatSessionSidebar'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
@@ -16,29 +16,23 @@ import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
-  Bookmark02Icon,
   Calendar03Icon,
-  ChartHistogramIcon,
   CreditCardChangeIcon,
-  File02Icon,
   FilterIcon,
   Home03Icon,
-  Layers02Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
   LeftToRightListBulletIcon,
   Menu01Icon,
   MoreHorizontalIcon,
-  PlusSignIcon,
-  Task01Icon,
-  TransactionHistoryIcon,
+  PencilEdit02Icon,
+  Tick02Icon,
   WalletCardsIcon,
   WalletDone02Icon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow from '@number-flow/react'
-import { AnimatePresence, motion } from 'framer-motion'
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -46,7 +40,7 @@ import type {
   MutableRefObject,
   PointerEvent,
 } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import '@/components/ui/GlobalNav.css'
 import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar'
@@ -54,6 +48,7 @@ import type {
   AppLayoutChatOutletContext,
   ChatSessionPanelApi,
 } from '@/components/layout/appLayoutChatOutletContext'
+import { setAppSidebarResizing } from '@/components/layout/appSidebarResizeLifecycle'
 import {
   type ElectronTitlebarGeometry,
   type ElectronTitlebarRect,
@@ -61,6 +56,21 @@ import {
 } from '@/components/layout/electronTitlebarGeometry'
 
 type SidebarIcon = any
+
+/**
+ * Keep the active route outside AppLayout's resize render cycle. The outlet
+ * context is memoized, so shell-only state changes (including resize start and
+ * stop) should not make a long chat transcript render again.
+ */
+const StableLayoutOutlet = memo(function StableLayoutOutlet({
+  context,
+}: {
+  context: AppLayoutChatOutletContext
+}) {
+  return <Outlet context={context} />
+})
+
+const StableChatSessionSidebar = memo(ChatSessionSidebar)
 
 type MenuItem = {
   text: string
@@ -92,11 +102,6 @@ const SIDEBAR_DEFAULT_WIDTH = 248
 const SIDEBAR_MIN_WIDTH = 220
 const SIDEBAR_MAX_WIDTH = 360
 const SIDEBAR_TOGGLE_MS = 300
-const CHAT_HISTORY_WIDTH_STORAGE_KEY = 'vestry:chat-history-width'
-const CHAT_HISTORY_DEFAULT_WIDTH = 304
-const CHAT_HISTORY_MIN_WIDTH = 240
-const CHAT_HISTORY_MAX_WIDTH = 480
-const CHAT_HISTORY_TOGGLE_MS = 220
 /** Delay before dismissing the collapsed-desktop peek so the cursor can reach the panel. */
 const SIDEBAR_PEEK_CLOSE_MS = 160
 /** Left-edge hit target width while the desktop sidebar is collapsed. */
@@ -122,21 +127,6 @@ function getWindowControlsOverlay(): WindowControlsOverlayLike | null {
 
 function clampSidebarWidth(width: number) {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)))
-}
-
-function clampChatHistoryWidth(width: number) {
-  return Math.min(CHAT_HISTORY_MAX_WIDTH, Math.max(CHAT_HISTORY_MIN_WIDTH, Math.round(width)))
-}
-
-function readStoredChatHistoryWidth() {
-  try {
-    if (typeof window === 'undefined') return CHAT_HISTORY_DEFAULT_WIDTH
-    const raw = window.localStorage.getItem(CHAT_HISTORY_WIDTH_STORAGE_KEY)
-    const parsed = raw ? Number.parseFloat(raw) : Number.NaN
-    return Number.isFinite(parsed) ? clampChatHistoryWidth(parsed) : CHAT_HISTORY_DEFAULT_WIDTH
-  } catch {
-    return CHAT_HISTORY_DEFAULT_WIDTH
-  }
 }
 
 function readElectronTitlebarGeometry(): ElectronTitlebarGeometry {
@@ -180,18 +170,22 @@ function readStoredSidebarWidth() {
   }
 }
 
-function ChatHistoryFilterPopover({
+function ChatListControlsPopover({
+  groupMode,
   dateFilter,
   tagFilter,
+  onGroupModeChange,
   onDateFilterChange,
   onTagFilterChange,
 }: {
+  groupMode: ChatSessionGroupMode
   dateFilter: ChatSessionDateFilter
   tagFilter: string
+  onGroupModeChange: (value: ChatSessionGroupMode) => void
   onDateFilterChange: (value: ChatSessionDateFilter) => void
   onTagFilterChange: (value: string) => void
 }) {
-  const hasActiveFilter = dateFilter !== 'all' || tagFilter !== 'all'
+  const hasActiveFilter = dateFilter !== 'all' || tagFilter !== 'all' || groupMode !== 'date'
 
   return (
     <Popover>
@@ -200,30 +194,60 @@ function ChatHistoryFilterPopover({
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label="Filter chat history by date or tag"
+          aria-label="Chat list group and filter"
           className={cn(
-            'size-7 rounded-[9px] text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900',
+            'size-7 shrink-0 rounded-[9px] text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900',
             hasActiveFilter && 'bg-zinc-100 text-zinc-900'
           )}
         >
           <HugeiconsIcon icon={FilterIcon} size={15} strokeWidth={1.6} />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-44 p-1.5" align="end" sideOffset={8}>
+      <PopoverContent className="w-48 p-1.5" align="end" side="top" sideOffset={8}>
         <div className="flex flex-col gap-2">
           <div className="flex flex-col gap-0.5">
-            <p className="px-1.5 py-1 text-[10px] font-medium text-zinc-400">Date</p>
+            <p className="px-1.5 py-1 text-[10px] font-medium text-zinc-400">Group</p>
+            {(
+              [
+                { value: 'date', label: 'Date' },
+                { value: 'none', label: 'None' },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={cn(
+                  'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
+                  groupMode === option.value ? 'text-zinc-900' : 'text-zinc-500'
+                )}
+                onClick={() => onGroupModeChange(option.value)}
+              >
+                <span>{option.label}</span>
+                {groupMode === option.value ? (
+                  <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.8} aria-hidden />
+                ) : null}
+              </button>
+            ))}
+          </div>
+
+          <div className="h-px bg-zinc-100" />
+
+          <div className="flex flex-col gap-0.5">
+            <p className="px-1.5 py-1 text-[10px] font-medium text-zinc-400">Date range</p>
             {CHAT_HISTORY_DATE_FILTERS.map((option) => (
               <button
                 key={option.value}
                 type="button"
                 className={cn(
-                  'rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
+                  'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
                   dateFilter === option.value ? 'text-zinc-900' : 'text-zinc-500'
                 )}
                 onClick={() => onDateFilterChange(option.value)}
               >
-                {option.label}
+                <span>{option.label}</span>
+                {dateFilter === option.value ? (
+                  <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.8} aria-hidden />
+                ) : null}
               </button>
             ))}
           </div>
@@ -235,24 +259,30 @@ function ChatHistoryFilterPopover({
             <button
               type="button"
               className={cn(
-                'rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
+                'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
                 tagFilter === 'all' ? 'text-zinc-900' : 'text-zinc-500'
               )}
               onClick={() => onTagFilterChange('all')}
             >
-              All
+              <span>All</span>
+              {tagFilter === 'all' ? (
+                <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.8} aria-hidden />
+              ) : null}
             </button>
             {CHAT_SESSION_TAG_FILTERS.map((option) => (
               <button
                 key={option.value}
                 type="button"
                 className={cn(
-                  'rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
+                  'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
                   tagFilter === option.value ? 'text-zinc-900' : 'text-zinc-500'
                 )}
                 onClick={() => onTagFilterChange(option.value)}
               >
-                {option.label}
+                <span>{option.label}</span>
+                {tagFilter === option.value ? (
+                  <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.8} aria-hidden />
+                ) : null}
               </button>
             ))}
           </div>
@@ -267,40 +297,21 @@ interface AppLayoutProps {
   marketLoading?: boolean
 }
 
-/** Ask Vestry (no section label); Core Ledger (Overview + ledger surfaces); config */
+/** Ask Vestry (no section label); Core Ledger */
 function buildSidebarSections({
-  showMemory,
-  showTools,
   unreadAutomationRuns,
 }: {
-  showMemory: boolean
-  showTools: boolean
   unreadAutomationRuns: number
 }): SidebarSection[] {
-  const configurationItems: MenuItem[] = [
-    { text: 'Categories', href: '/categories', icon: Layers02Icon },
-    { text: 'Budgeting', href: '/budgeting', icon: ChartHistogramIcon },
-    { text: 'Savings', href: '/savings', icon: WalletDone02Icon },
-    { text: 'Skills', href: '/skills', icon: File02Icon },
-  ]
-  if (showTools) {
-    configurationItems.push({ text: 'Tools', href: '/tools', icon: LayoutAlignLeftIcon })
-  }
-  if (showMemory) {
-    // Current-user memory entry; backend scopes records through the signed user session.
-    configurationItems.push({ text: 'Memory', href: '/memory', icon: Bookmark02Icon })
-  }
   return [
     {
       items: [
         {
           text: 'New',
           href: '/chat?new=1',
-          icon: PlusSignIcon,
-          iconBadge: true,
+          icon: PencilEdit02Icon,
           activeChatRoot: true,
         },
-        { text: 'Chat History', href: '/chat/history', icon: TransactionHistoryIcon },
         {
           text: 'Automations',
           href: '/automations',
@@ -314,16 +325,11 @@ function buildSidebarSections({
       items: [
         { text: 'Overview', href: '/quant', icon: Home03Icon },
         { text: 'Transactions', href: '/transactions', icon: LeftToRightListBulletIcon },
-        { text: 'CSV imports', href: '/imports/csv', icon: File02Icon },
         { text: 'Accounts', href: '/accounts', icon: WalletCardsIcon },
-        { text: 'Goals', href: '/goals', icon: Task01Icon },
+        { text: 'Savings', href: '/savings', icon: WalletDone02Icon },
         { text: 'Subscriptions', href: '/subscriptions', icon: Calendar03Icon },
         { text: 'Installments', href: '/installments', icon: CreditCardChangeIcon },
       ],
-    },
-    {
-      title: 'Configuration',
-      items: configurationItems,
     },
   ]
 }
@@ -331,11 +337,23 @@ function buildSidebarSections({
 function SidebarProfileFooter({
   collapsed,
   onNavigate,
-  onOpenChatHistory,
+  groupMode,
+  dateFilter,
+  tagFilter,
+  onGroupModeChange,
+  onDateFilterChange,
+  onTagFilterChange,
+  showChatControls,
 }: {
   collapsed: boolean
   onNavigate: () => void
-  onOpenChatHistory: () => void
+  groupMode: ChatSessionGroupMode
+  dateFilter: ChatSessionDateFilter
+  tagFilter: string
+  onGroupModeChange: (value: ChatSessionGroupMode) => void
+  onDateFilterChange: (value: ChatSessionDateFilter) => void
+  onTagFilterChange: (value: string) => void
+  showChatControls: boolean
 }) {
   const { me, logout, status } = useUserAuth()
   const navigate = useNavigate()
@@ -364,32 +382,15 @@ function SidebarProfileFooter({
   const accountMenuBody = (
     <div className="flex flex-col gap-0.5 p-1">
       <Link
-        to="/profile"
+        to="/settings/profile"
         className="rounded-md px-2 py-1.5 text-[13px] text-zinc-800 hover:bg-zinc-100"
         onClick={() => {
           setAccountMenuOpen(false)
           onNavigate()
         }}
       >
-        Profile
+        Settings
       </Link>
-      <button
-        type="button"
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-zinc-800 hover:bg-zinc-100"
-        onClick={() => {
-          setAccountMenuOpen(false)
-          onOpenChatHistory()
-        }}
-      >
-        <HugeiconsIcon
-          icon={TransactionHistoryIcon}
-          size={15}
-          strokeWidth={1.6}
-          className="shrink-0 text-zinc-600"
-          aria-hidden
-        />
-        Chat history
-      </button>
       <button
         type="button"
         className="rounded-md px-2 py-1.5 text-left text-[13px] text-zinc-800 hover:bg-zinc-100"
@@ -402,8 +403,19 @@ function SidebarProfileFooter({
     </div>
   )
 
+  const chatControls = showChatControls ? (
+    <ChatListControlsPopover
+      groupMode={groupMode}
+      dateFilter={dateFilter}
+      tagFilter={tagFilter}
+      onGroupModeChange={onGroupModeChange}
+      onDateFilterChange={onDateFilterChange}
+      onTagFilterChange={onTagFilterChange}
+    />
+  ) : null
+
   const avatarFrameClass =
-    'relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full'
+    'relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full'
 
   const avatarBody =
     avatarUrl && !avatarFailed ? (
@@ -421,15 +433,15 @@ function SidebarProfileFooter({
 
   if (collapsed) {
     return (
-      <div className="flex w-full shrink-0 flex-col px-4 pt-3 pb-1">
-        <div className="relative h-9">
+      <div className="flex w-full shrink-0 flex-col gap-2 px-4 pt-3 pb-1">
+        <div className="relative flex h-9 items-center justify-between">
           <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
             <PopoverTrigger asChild>
               <button
                 type="button"
                 className={cn(
                   avatarFrameClass,
-                  'absolute -top-[0.5px] -left-0.5 size-9 outline-none focus-visible:ring-2 focus-visible:ring-zinc-400'
+                  '-ml-0.5 size-9 outline-none focus-visible:ring-2 focus-visible:ring-zinc-400'
                 )}
                 aria-label="Account menu"
               >
@@ -440,40 +452,40 @@ function SidebarProfileFooter({
               {accountMenuBody}
             </PopoverContent>
           </Popover>
+          {chatControls}
         </div>
       </div>
     )
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1 -ml-0.5">
+    <div className="flex min-h-[52px] shrink-0 items-center gap-1 px-2 py-1">
       <Link
-        to="/profile"
-        title="Profile"
-        aria-label={`Profile (${primary})`}
-        className={cn(
-          avatarFrameClass,
-          'outline-none ring-offset-[#F3F3F4] focus-visible:ring-2 focus-visible:ring-zinc-400'
-        )}
+        to="/settings/profile"
+        title="Settings"
+        aria-label={`Settings (${primary})`}
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1 outline-none ring-offset-[#F3F3F4] transition-colors hover:bg-zinc-200/30 focus-visible:ring-2 focus-visible:ring-zinc-400"
         onClick={onNavigate}
       >
-        {avatarBody}
+        <span className={avatarFrameClass}>{avatarBody}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold leading-[18px] tracking-[-0.015em] text-zinc-900">
+            {primary}
+          </span>
+          {subtitle ? (
+            <span className="block truncate text-[12px] font-normal leading-4 tracking-[-0.01em] text-zinc-500">
+              {subtitle}
+            </span>
+          ) : null}
+        </span>
       </Link>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-bold tracking-[-0.02em] text-zinc-900">{primary}</p>
-        {subtitle ? (
-          <p className="truncate text-xs font-medium tracking-[-0.01em] text-zinc-500">
-            {subtitle}
-          </p>
-        ) : null}
-      </div>
       <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
         <PopoverTrigger asChild>
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="shrink-0 text-zinc-500 hover:text-zinc-900"
+            className="size-7 shrink-0 rounded-[9px] text-zinc-500 hover:bg-zinc-200/40 hover:text-zinc-900"
             aria-label="Account menu"
           >
             <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.6} />
@@ -483,6 +495,7 @@ function SidebarProfileFooter({
           {accountMenuBody}
         </PopoverContent>
       </Popover>
+      {chatControls}
     </div>
   )
 }
@@ -524,24 +537,17 @@ function getMenuItemPath(item: MenuItem) {
   return item.href.split('?')[0]
 }
 
-function opensChatHistoryPanel(item: MenuItem) {
-  return getMenuItemPath(item) === '/chat/history'
-}
-
 function isSidebarItemActive({
   item,
   pathname,
-  chatHistoryOpen,
+  currentSessionId,
 }: {
   item: MenuItem
   pathname: string
-  chatHistoryOpen: boolean
+  currentSessionId: string
 }) {
   if (item.activeChatRoot) {
-    return pathname === '/chat' && !chatHistoryOpen
-  }
-  if (opensChatHistoryPanel(item)) {
-    return chatHistoryOpen || pathname === '/chat/history'
+    return pathname === '/chat' && !currentSessionId
   }
   const itemPath = getMenuItemPath(item)
   return pathname === itemPath || pathname.startsWith(`${itemPath}/`)
@@ -551,20 +557,13 @@ function handleSidebarItemClick({
   event,
   item,
   onNavigate,
-  onOpenChatHistory,
 }: {
   event: MouseEvent<HTMLAnchorElement>
   item: MenuItem
   onNavigate: () => void
-  onOpenChatHistory: () => void
 }) {
   if (item.comingSoon) {
     event.preventDefault()
-    return
-  }
-  if (opensChatHistoryPanel(item)) {
-    event.preventDefault()
-    onOpenChatHistory()
     return
   }
   onNavigate()
@@ -573,20 +572,18 @@ function handleSidebarItemClick({
 function SidebarNavSections({
   pathname,
   onNavigate,
-  onOpenChatHistory,
-  chatHistoryOpen,
   sections,
   collapsed = false,
+  currentSessionId = '',
 }: {
   pathname: string
   onNavigate: () => void
-  onOpenChatHistory: () => void
-  chatHistoryOpen: boolean
   sections: SidebarSection[]
   collapsed?: boolean
+  currentSessionId?: string
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3 pt-3">
+    <div className={cn('flex shrink-0 flex-col gap-4 pb-1 pt-3', collapsed ? 'px-4' : 'px-2')}>
       {sections.map((section, sectionIndex) => (
         <div
           key={section.title ?? `sidebar-block-${sectionIndex}-${section.items[0]?.href}`}
@@ -610,7 +607,7 @@ function SidebarNavSections({
           ) : null}
           <ul className="flex flex-col gap-0">
             {section.items.map((item) => {
-              const isActive = isSidebarItemActive({ item, pathname, chatHistoryOpen })
+              const isActive = isSidebarItemActive({ item, pathname, currentSessionId })
               return (
                 <li key={item.href} className="relative h-8">
                   <Link
@@ -631,7 +628,6 @@ function SidebarNavSections({
                         event: e,
                         item,
                         onNavigate,
-                        onOpenChatHistory,
                       })
                     }}
                   >
@@ -669,306 +665,6 @@ function SidebarNavSections({
         </div>
       ))}
     </div>
-  )
-}
-
-function ChatHistorySecondaryPanel({
-  open,
-  currentSessionId,
-  refreshTrigger,
-  chatSessionApi,
-  onClose,
-  onFallbackNavigate,
-}: {
-  open: boolean
-  currentSessionId: string
-  refreshTrigger: number
-  chatSessionApi: ChatSessionPanelApi | null
-  onClose: () => void
-  onFallbackNavigate: (to: string) => void
-}) {
-  const [dateFilter, setDateFilter] = useState<ChatSessionDateFilter>('all')
-  const [tagFilter, setTagFilter] = useState('all')
-  const [panelWidth, setPanelWidth] = useState(readStoredChatHistoryWidth)
-  const [resizing, setResizing] = useState(false)
-  const panelElRef = useRef<HTMLElement | null>(null)
-  const liveWidthRef = useRef(panelWidth)
-  const resizeStartRef = useRef<{ startX: number; startWidth: number } | null>(null)
-  const resizeRafRef = useRef(0)
-
-  const handleSessionSelect = useCallback(
-    async (sessionId: string) => {
-      if (chatSessionApi) {
-        await chatSessionApi.onSessionSelect(sessionId)
-      } else {
-        setStorageItem(SESSION_STORAGE_KEY, sessionId)
-        onFallbackNavigate('/chat')
-      }
-    },
-    [chatSessionApi, onFallbackNavigate]
-  )
-
-  const handleNewSession = useCallback(() => {
-    if (chatSessionApi) {
-      chatSessionApi.onNewSession()
-    } else {
-      onFallbackNavigate('/chat?new=1')
-    }
-    onClose()
-  }, [chatSessionApi, onClose, onFallbackNavigate])
-
-  const handleSessionDeleted = useCallback(
-    (sessionId: string) => {
-      chatSessionApi?.onSessionDeleted?.(sessionId)
-    },
-    [chatSessionApi]
-  )
-
-  useEffect(() => {
-    if (resizing) return
-    liveWidthRef.current = panelWidth
-    try {
-      window.localStorage.setItem(CHAT_HISTORY_WIDTH_STORAGE_KEY, String(panelWidth))
-    } catch {
-      /* ignore unavailable storage */
-    }
-  }, [panelWidth, resizing])
-
-  const applyLiveWidth = useCallback((width: number) => {
-    liveWidthRef.current = width
-    panelElRef.current?.style.setProperty('--chat-history-width', `${width}px`)
-  }, [])
-
-  useEffect(() => {
-    if (!resizing) return
-
-    const previousCursor = document.body.style.cursor
-    const previousUserSelect = document.body.style.userSelect
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-    applyLiveWidth(liveWidthRef.current)
-
-    const handlePointerMove = (event: globalThis.PointerEvent) => {
-      const start = resizeStartRef.current
-      if (!start) return
-      const next = clampChatHistoryWidth(start.startWidth + event.clientX - start.startX)
-      liveWidthRef.current = next
-      if (resizeRafRef.current !== 0) return
-      resizeRafRef.current = window.requestAnimationFrame(() => {
-        resizeRafRef.current = 0
-        applyLiveWidth(liveWidthRef.current)
-      })
-    }
-
-    const stopResize = () => {
-      if (resizeRafRef.current !== 0) {
-        window.cancelAnimationFrame(resizeRafRef.current)
-        resizeRafRef.current = 0
-      }
-      const committed = liveWidthRef.current
-      applyLiveWidth(committed)
-      resizeStartRef.current = null
-      setPanelWidth(committed)
-      setResizing(false)
-    }
-
-    window.addEventListener('pointermove', handlePointerMove, { passive: true })
-    window.addEventListener('pointerup', stopResize)
-    window.addEventListener('pointercancel', stopResize)
-
-    return () => {
-      if (resizeRafRef.current !== 0) {
-        window.cancelAnimationFrame(resizeRafRef.current)
-        resizeRafRef.current = 0
-      }
-      document.body.style.cursor = previousCursor
-      document.body.style.userSelect = previousUserSelect
-      window.removeEventListener('pointermove', handlePointerMove)
-      window.removeEventListener('pointerup', stopResize)
-      window.removeEventListener('pointercancel', stopResize)
-    }
-  }, [applyLiveWidth, resizing])
-
-  const beginResize = useCallback(
-    (event: PointerEvent<HTMLButtonElement>) => {
-      if (!open) return
-      event.preventDefault()
-      liveWidthRef.current = panelWidth
-      resizeStartRef.current = {
-        startX: event.clientX,
-        startWidth: panelWidth,
-      }
-      setResizing(true)
-    },
-    [open, panelWidth]
-  )
-
-  const handleResizeKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLButtonElement>) => {
-      if (!open) return
-
-      if (event.key === 'Home') {
-        event.preventDefault()
-        setPanelWidth(CHAT_HISTORY_MIN_WIDTH)
-        return
-      }
-
-      if (event.key === 'End') {
-        event.preventDefault()
-        setPanelWidth(CHAT_HISTORY_MAX_WIDTH)
-        return
-      }
-
-      const delta = event.shiftKey ? 24 : 12
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault()
-        setPanelWidth((width) => clampChatHistoryWidth(width - delta))
-      }
-      if (event.key === 'ArrowRight') {
-        event.preventDefault()
-        setPanelWidth((width) => clampChatHistoryWidth(width + delta))
-      }
-    },
-    [open]
-  )
-
-  const desktopPanelStyle = {
-    '--chat-history-width': `${resizing ? liveWidthRef.current : panelWidth}px`,
-    width: open ? 'var(--chat-history-width)' : 0,
-    opacity: open ? 1 : 0,
-    transform: open ? 'translateX(0)' : 'translateX(-12px)',
-    transition: resizing
-      ? 'none'
-      : `width ${CHAT_HISTORY_TOGGLE_MS}ms cubic-bezier(0.23, 1, 0.32, 1), opacity ${CHAT_HISTORY_TOGGLE_MS}ms cubic-bezier(0.23, 1, 0.32, 1), transform ${CHAT_HISTORY_TOGGLE_MS}ms cubic-bezier(0.23, 1, 0.32, 1)`,
-    ...(resizing ? { contain: 'layout style', willChange: 'width' } : {}),
-  } as CSSProperties
-
-  return (
-    <>
-      <aside
-        ref={panelElRef}
-        style={desktopPanelStyle}
-        className={cn(
-          'relative hidden h-full min-h-0 shrink-0 flex-col overflow-hidden border-l border-r border-zinc-200/70 bg-white md:flex',
-          !open && 'pointer-events-none border-l-0 border-r-0',
-          resizing && 'pointer-events-auto'
-        )}
-        aria-label="Chat history"
-        aria-hidden={!open}
-      >
-        <div className="flex h-[47px] w-[var(--chat-history-width)] min-w-[var(--chat-history-width)] shrink-0 items-center justify-between gap-3 border-b border-zinc-200/70 px-5">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-semibold tracking-[-0.02em] text-zinc-900">
-              Chat history
-            </p>
-          </div>
-          <ChatHistoryFilterPopover
-            dateFilter={dateFilter}
-            tagFilter={tagFilter}
-            onDateFilterChange={setDateFilter}
-            onTagFilterChange={setTagFilter}
-          />
-        </div>
-        <div className="min-h-0 w-[var(--chat-history-width)] min-w-[var(--chat-history-width)] flex-1 shrink-0 overflow-hidden">
-          <ChatSessionSidebar
-            currentSessionId={currentSessionId}
-            refreshTrigger={refreshTrigger}
-            searchQuery=""
-            dateFilter={dateFilter}
-            tagFilter={tagFilter}
-            onNewSession={handleNewSession}
-            onSessionDeleted={handleSessionDeleted}
-            onSessionSelect={handleSessionSelect}
-            onAutomationSelect={(automationId) =>
-              onFallbackNavigate(`/automations/${automationId}`)
-            }
-            headerClassName="hidden"
-            header={<div />}
-          />
-        </div>
-        <button
-          type="button"
-          disabled={!open}
-          aria-label="Resize chat history"
-          title="Resize chat history"
-          onPointerDown={beginResize}
-          onKeyDown={handleResizeKeyDown}
-          className={cn(
-            'electron-no-drag group absolute inset-y-0 right-0 z-[120] hidden w-2.5 cursor-col-resize touch-none outline-none md:block',
-            'focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white',
-            !open && 'pointer-events-none opacity-0',
-            resizing && 'cursor-col-resize'
-          )}
-        >
-          <span
-            className={cn(
-              'pointer-events-none absolute inset-y-14 right-0 w-px rounded-full bg-transparent transition-colors duration-150',
-              'group-hover:bg-zinc-300 group-focus-visible:bg-zinc-400',
-              resizing && 'bg-zinc-400'
-            )}
-            aria-hidden
-          />
-        </button>
-      </aside>
-      <AnimatePresence initial={false}>
-        {open ? (
-          <motion.div
-            key="chat-history-mobile-panel"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-[60] bg-black/15 backdrop-blur-sm md:hidden"
-          >
-            <button
-              type="button"
-              aria-label="Close chat history"
-              className="absolute inset-0"
-              onClick={onClose}
-            />
-            <motion.aside
-              initial={{ x: -320 }}
-              animate={{ x: 0 }}
-              exit={{ x: -320 }}
-              transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
-              className="relative z-10 flex h-full w-[min(320px,calc(100vw-28px))] flex-col overflow-hidden bg-white shadow-[16px_0_40px_rgba(0,0,0,0.12)]"
-              aria-label="Chat history"
-            >
-              <div className="flex h-[47px] shrink-0 items-center justify-between gap-3 border-b border-zinc-200/70 px-5">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-semibold tracking-[-0.02em] text-zinc-900">
-                    Chat history
-                  </p>
-                </div>
-                <ChatHistoryFilterPopover
-                  dateFilter={dateFilter}
-                  tagFilter={tagFilter}
-                  onDateFilterChange={setDateFilter}
-                  onTagFilterChange={setTagFilter}
-                />
-              </div>
-              <div className="min-h-0 flex-1 overflow-hidden">
-                <ChatSessionSidebar
-                  currentSessionId={currentSessionId}
-                  refreshTrigger={refreshTrigger}
-                  searchQuery=""
-                  dateFilter={dateFilter}
-                  tagFilter={tagFilter}
-                  onNewSession={handleNewSession}
-                  onSessionDeleted={handleSessionDeleted}
-                  onSessionSelect={handleSessionSelect}
-                  onAutomationSelect={(automationId) =>
-                    onFallbackNavigate(`/automations/${automationId}`)
-                  }
-                  headerClassName="hidden"
-                  header={<div />}
-                />
-              </div>
-            </motion.aside>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </>
   )
 }
 
@@ -1044,7 +740,7 @@ function AppLayoutTopBar({
   const row = allTickerItems[safeIndex]
 
   return (
-    <header className="relative flex h-10 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-4 backdrop-blur-md">
+    <header className="relative flex h-8 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-4 backdrop-blur-md">
       <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4">
         {/* Mobile toggle */}
         <button
@@ -1132,17 +828,13 @@ function DesktopSidebarPeek({
   sidebarWidth,
   pathname,
   sections,
-  chatHistoryOpen,
   onNavigate,
-  onOpenChatHistory,
 }: {
   apiRef: MutableRefObject<DesktopSidebarPeekApi | null>
   sidebarWidth: number
   pathname: string
   sections: SidebarSection[]
-  chatHistoryOpen: boolean
   onNavigate: () => void
-  onOpenChatHistory: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
@@ -1247,15 +939,8 @@ function DesktopSidebarPeek({
             <SidebarNavSections
               pathname={pathname}
               onNavigate={onNavigate}
-              onOpenChatHistory={onOpenChatHistory}
-              chatHistoryOpen={chatHistoryOpen}
               sections={sections}
               collapsed={false}
-            />
-            <SidebarProfileFooter
-              collapsed={false}
-              onNavigate={onNavigate}
-              onOpenChatHistory={onOpenChatHistory}
             />
           </div>
         ) : null}
@@ -1270,10 +955,13 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
   const [sidebarResizing, setSidebarResizing] = useState(false)
   const [chatSessionApi, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
-  const [chatHistoryPanelOpen, setChatHistoryPanelOpen] = useState(false)
+  const [chatGroupMode, setChatGroupMode] = useState<ChatSessionGroupMode>('date')
+  const [chatDateFilter, setChatDateFilter] = useState<ChatSessionDateFilter>('all')
+  const [chatTagFilter, setChatTagFilter] = useState('all')
   const sidebarResizeStartRef = useRef<{ startX: number; startWidth: number } | null>(null)
   /** Live width during drag — updated without React so Outlet does not re-render. */
   const liveSidebarWidthRef = useRef(sidebarWidth)
+  const appliedSidebarWidthRef = useRef(sidebarWidth)
   const sidebarElRef = useRef<HTMLElement | null>(null)
   const sidebarResizeRafRef = useRef(0)
   const sidebarPeekApiRef = useRef<DesktopSidebarPeekApi | null>(null)
@@ -1290,28 +978,17 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const currentDate = useMemo(() => formatLongLocalDateKey(currentDateKey), [currentDateKey])
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
-  const { me } = useUserAuth()
-  const { status: adminStatus, me: adminMe } = useAdminAuth()
   const isDesktopShell =
     isLocalAppMode() || (typeof window !== 'undefined' && Boolean(window.vestryDesktop))
   const titlebarGeometry = useElectronTitlebarGeometry(isDesktopShell)
-  // Show the Memory entry whenever curated memory isn't *known* to be off.
-  // - loading / unauthed / expired -> show it; clicking lands on /memory and
-  //   RequireAdmin renders the inline login card. Without this, there is no
-  //   discoverable entry point for an operator who hasn't logged in yet.
-  // - authed -> respect the `curated_enabled` feature flag from /admin/auth/me.
-  const showMemoryEntry = adminStatus === 'authed' ? Boolean(adminMe?.curated_enabled) : true
-  const showToolsEntry = Boolean(me?.isAdmin)
   const unreadAutomationRuns = useUnreadAutomationRuns()
   const unreadAutomationRunCount = unreadAutomationRuns.data?.length ?? 0
   const sidebarSections = useMemo(
     () =>
       buildSidebarSections({
-        showMemory: showMemoryEntry,
-        showTools: showToolsEntry,
         unreadAutomationRuns: unreadAutomationRunCount,
       }),
-    [showMemoryEntry, showToolsEntry, unreadAutomationRunCount]
+    [unreadAutomationRunCount]
   )
 
   const toggleMobileMenu = useCallback(() => {
@@ -1322,13 +999,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     setMobileMenuOpen(false)
   }, [])
 
-  const closeChatHistoryPanel = useCallback(() => {
-    setChatHistoryPanelOpen(false)
-  }, [])
-
   const handlePrimaryNavigate = useCallback(() => {
     setMobileMenuOpen(false)
-    setChatHistoryPanelOpen(false)
     sidebarPeekApiRef.current?.close()
   }, [])
 
@@ -1339,29 +1011,49 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     [navigate]
   )
 
-  const toggleChatHistoryPanel = useCallback(() => {
+  const handleSidebarAutomationSelect = useCallback(
+    (automationId: string) => {
+      handleFallbackChatNavigate(`/automations/${automationId}`)
+    },
+    [handleFallbackChatNavigate]
+  )
+
+  const handleSidebarSessionSelect = useCallback(
+    async (sessionId: string) => {
+      setMobileMenuOpen(false)
+      sidebarPeekApiRef.current?.close()
+      if (chatSessionApi) {
+        await chatSessionApi.onSessionSelect(sessionId)
+        return
+      }
+      setStorageItem(SESSION_STORAGE_KEY, sessionId)
+      navigate('/chat')
+    },
+    [chatSessionApi, navigate]
+  )
+
+  const handleSidebarNewSession = useCallback(() => {
     setMobileMenuOpen(false)
     sidebarPeekApiRef.current?.close()
-    const isChatRoute = location.pathname.startsWith('/chat')
-    setChatHistoryPanelOpen((prev) => (isChatRoute ? !prev : true))
-    if (!isChatRoute) {
-      navigate('/chat')
+    if (chatSessionApi) {
+      chatSessionApi.onNewSession()
+      return
     }
-  }, [location.pathname, navigate])
+    navigate('/chat?new=1')
+  }, [chatSessionApi, navigate])
+
+  const handleSidebarSessionDeleted = useCallback(
+    (sessionId: string) => {
+      chatSessionApi?.onSessionDeleted?.(sessionId)
+    },
+    [chatSessionApi]
+  )
 
   // Close sheet on navigation (Biome’s deps rule misfires here: we intentionally key off pathname).
   // biome-ignore lint/correctness/useExhaustiveDependencies: sync drawer with route changes
   useEffect(() => {
     setMobileMenuOpen(false)
   }, [location.pathname])
-
-  useEffect(() => {
-    if (location.pathname !== '/chat/history') {
-      return
-    }
-    setChatHistoryPanelOpen(true)
-    navigate('/chat', { replace: true })
-  }, [location.pathname, navigate])
 
   const layoutOutletContext = useMemo<AppLayoutChatOutletContext>(
     () => ({
@@ -1389,6 +1081,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
 
   const applyLiveSidebarWidth = useCallback((width: number) => {
     liveSidebarWidthRef.current = width
+    if (appliedSidebarWidthRef.current === width) return
+    appliedSidebarWidthRef.current = width
     sidebarElRef.current?.style.setProperty('--app-sidebar-width', `${width}px`)
   }, [])
 
@@ -1401,16 +1095,18 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     document.body.style.userSelect = 'none'
     applyLiveSidebarWidth(liveSidebarWidthRef.current)
 
+    const flushSidebarWidth = () => {
+      sidebarResizeRafRef.current = 0
+      applyLiveSidebarWidth(liveSidebarWidthRef.current)
+    }
+
     const handlePointerMove = (event: globalThis.PointerEvent) => {
       const start = sidebarResizeStartRef.current
       if (!start) return
       const next = clampSidebarWidth(start.startWidth + event.clientX - start.startX)
       liveSidebarWidthRef.current = next
       if (sidebarResizeRafRef.current !== 0) return
-      sidebarResizeRafRef.current = window.requestAnimationFrame(() => {
-        sidebarResizeRafRef.current = 0
-        applyLiveSidebarWidth(liveSidebarWidthRef.current)
-      })
+      sidebarResizeRafRef.current = window.requestAnimationFrame(flushSidebarWidth)
     }
 
     const stopResize = () => {
@@ -1421,6 +1117,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       const committed = liveSidebarWidthRef.current
       applyLiveSidebarWidth(committed)
       sidebarResizeStartRef.current = null
+      setAppSidebarResizing(false)
       setSidebarWidth(committed)
       setSidebarResizing(false)
     }
@@ -1447,6 +1144,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       if (sidebarCollapsed) return
       event.preventDefault()
       liveSidebarWidthRef.current = sidebarWidth
+      appliedSidebarWidthRef.current = sidebarWidth
+      setAppSidebarResizing(true)
       sidebarResizeStartRef.current = {
         startX: event.clientX,
         startWidth: sidebarWidth,
@@ -1455,6 +1154,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     },
     [sidebarCollapsed, sidebarWidth]
   )
+
+  useEffect(() => () => setAppSidebarResizing(false), [])
 
   const handleSidebarResizeKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -1489,7 +1190,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   // auth) do not snap width back to the pre-drag React state.
   const sidebarStyle = {
     '--app-sidebar-width': `${sidebarResizing ? liveSidebarWidthRef.current : sidebarWidth}px`,
-    ...(sidebarResizing ? { contain: 'layout style', willChange: 'width' } : {}),
+    ...(sidebarResizing ? { contain: 'layout paint style' } : {}),
   } as CSSProperties
 
   const mainColumnStyle: CSSProperties | undefined = isDesktopShell
@@ -1518,7 +1219,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           />
         ) : null}
         <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          <Outlet context={layoutOutletContext} />
+          <StableLayoutOutlet context={layoutOutletContext} />
         </main>
       </div>
     )
@@ -1566,9 +1267,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           sidebarWidth={sidebarWidth}
           pathname={location.pathname}
           sections={sidebarSections}
-          chatHistoryOpen={chatHistoryPanelOpen}
           onNavigate={handlePrimaryNavigate}
-          onOpenChatHistory={toggleChatHistoryPanel}
         />
       ) : null}
       {/* ==========================================
@@ -1654,7 +1353,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           </button>
           <div
             className={cn(
-              'flex h-full min-h-0 w-full min-w-0 flex-col pb-2',
+              'flex h-full min-h-0 w-full min-w-0 flex-col pb-1',
               // Desktop shell: keep content at natural width so collapsing
               // clips it like a curtain instead of squishing labels.
               isDesktopShell &&
@@ -1667,15 +1366,41 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 <SidebarNavSections
                   pathname={location.pathname}
                   onNavigate={handlePrimaryNavigate}
-                  onOpenChatHistory={toggleChatHistoryPanel}
-                  chatHistoryOpen={chatHistoryPanelOpen}
                   sections={sidebarSections}
                   collapsed={sidebarCollapsed && !isDesktopShell}
+                  currentSessionId={chatSessionApi?.sessionId ?? fallbackChatSessionId}
                 />
+                {!(sidebarCollapsed && !isDesktopShell) ? (
+                  <div className="flex min-h-0 flex-1 flex-col px-2 pt-3">
+                    <div className="mb-2.5 flex h-[13px] shrink-0 items-center px-2">
+                      <h3 className="globalnav-sidebar-section-title !mb-0 overflow-hidden whitespace-nowrap">
+                        Chats
+                      </h3>
+                    </div>
+                    <StableChatSessionSidebar
+                      variant="embedded"
+                      groupMode={chatGroupMode}
+                      dateFilter={chatDateFilter}
+                      tagFilter={chatTagFilter}
+                      currentSessionId={chatSessionApi?.sessionId ?? fallbackChatSessionId}
+                      refreshTrigger={chatSessionApi?.sessionRefreshTrigger ?? 0}
+                      onSessionSelect={handleSidebarSessionSelect}
+                      onNewSession={handleSidebarNewSession}
+                      onSessionDeleted={handleSidebarSessionDeleted}
+                      onAutomationSelect={handleSidebarAutomationSelect}
+                    />
+                  </div>
+                ) : null}
                 <SidebarProfileFooter
                   collapsed={sidebarCollapsed && !isDesktopShell}
                   onNavigate={handlePrimaryNavigate}
-                  onOpenChatHistory={toggleChatHistoryPanel}
+                  groupMode={chatGroupMode}
+                  dateFilter={chatDateFilter}
+                  tagFilter={chatTagFilter}
+                  onGroupModeChange={setChatGroupMode}
+                  onDateFilterChange={setChatDateFilter}
+                  onTagFilterChange={setChatTagFilter}
+                  showChatControls={!(sidebarCollapsed && !isDesktopShell)}
                 />
               </>
             ) : null}
@@ -1694,7 +1419,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           <div
             className={cn(
               'relative z-40 shrink-0 overflow-visible pb-0',
-              isDesktopShell ? 'pointer-events-none pt-[3px] md:z-[310]' : 'pt-2.5 md:z-[100]'
+              isDesktopShell ? 'pointer-events-none pt-[5px] md:z-[310]' : 'pt-2.5 md:z-[100]'
             )}
           >
             <div
@@ -1716,11 +1441,11 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               </div>
               <div
                 className={cn(
-                  'hidden h-10 min-w-3 flex-1 md:block',
+                  'hidden h-8 min-w-3 flex-1 md:block',
                   isDesktopShell && 'pointer-events-auto electron-drag-region'
                 )}
               />
-              <AppLayoutSpendToolbar className="electron-no-drag pointer-events-auto relative hidden h-10 w-auto min-w-0 shrink-0 md:flex" />
+              <AppLayoutSpendToolbar className="electron-no-drag pointer-events-auto relative hidden h-8 w-auto min-w-0 shrink-0 md:flex" />
             </div>
           </div>
 
@@ -1731,16 +1456,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             )}
           >
             <main className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]">
-              <ChatHistorySecondaryPanel
-                open={chatHistoryPanelOpen}
-                currentSessionId={chatSessionApi?.sessionId ?? fallbackChatSessionId}
-                refreshTrigger={chatSessionApi?.sessionRefreshTrigger ?? 0}
-                chatSessionApi={chatSessionApi}
-                onClose={closeChatHistoryPanel}
-                onFallbackNavigate={handleFallbackChatNavigate}
-              />
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <Outlet context={layoutOutletContext} />
+                <StableLayoutOutlet context={layoutOutletContext} />
               </div>
             </main>
           </div>

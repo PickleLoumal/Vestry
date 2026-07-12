@@ -563,6 +563,7 @@ export function useChatPageController({
             }
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
+          setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
           toast.success('Approved', { description: 'The proposal has been posted to the ledger.' })
           return
@@ -634,6 +635,7 @@ export function useChatPageController({
             }
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
+          setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
           toast.success('Approved', { description: 'The budget plan has been posted.' })
           return
@@ -694,6 +696,7 @@ export function useChatPageController({
             }
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
+          setSessionRefreshTrigger((prev) => prev + 1)
           toast.info('Rejected', { description: 'Nothing was posted to the ledger.' })
           return
         } catch (error) {
@@ -750,6 +753,7 @@ export function useChatPageController({
             }
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
+          setSessionRefreshTrigger((prev) => prev + 1)
           toast.info('Rejected', { description: 'That scenario was not posted to the ledger.' })
           return
         } catch (error) {
