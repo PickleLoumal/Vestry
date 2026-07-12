@@ -14,7 +14,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { FloatingChatInputDock } from '@/pages/ChatPage/FloatingChatInputDock'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import {
   AccountTransactionEditForm,
@@ -27,6 +28,11 @@ import {
 export function TransactionsPage() {
   const [editingTransaction, setEditingTransaction] = useState<TransactionResponse | null>(null)
   const [activeTag, setActiveTag] = useState<string>('all')
+  const [searchParams] = useSearchParams()
+  const categoryFilter = useMemo(() => {
+    const raw = searchParams.get('category')?.trim()
+    return raw || null
+  }, [searchParams])
 
   const handleEdit = (transaction: TransactionResponse) => {
     if (isBalanceReconciliationTransaction(transaction)) return
@@ -43,12 +49,18 @@ export function TransactionsPage() {
           aria-label="Transactions"
         >
           <section className="relative flex min-h-[calc(100vh-7rem)] w-full max-w-4xl flex-col overflow-visible xl:min-h-0">
+            {categoryFilter ? (
+              <div className="mb-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[12px] text-zinc-600">
+                Filtered by category
+              </div>
+            ) : null}
             <div className="scrollbar-hide -mx-2 min-h-0 flex-1 overflow-visible px-2 xl:overflow-y-auto xl:pr-3">
               <div className="-mt-2 flex flex-col pb-40 pt-2">
                 <TransactionList
                   onEdit={handleEdit}
                   activeTag={activeTag}
                   onTagChange={setActiveTag}
+                  categoryId={categoryFilter}
                 />
               </div>
             </div>
