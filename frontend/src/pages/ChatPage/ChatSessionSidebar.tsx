@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/badge'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
+import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
 import type { SessionSummary, SessionTitleStatus } from '@/shared/api/generated/model'
@@ -243,6 +244,7 @@ interface SessionInfo {
   automationId?: string
   automationName?: string
   automationDeleted?: boolean
+  isProcessing?: boolean
 }
 
 function normalizeSessionSummary(session: SessionSummary): SessionInfo {
@@ -269,6 +271,7 @@ function normalizeSessionSummary(session: SessionSummary): SessionInfo {
     automationId: source.automation_id ?? undefined,
     automationName: source.automation_name ?? undefined,
     automationDeleted: source.automation_deleted ?? false,
+    isProcessing: session.is_processing ?? false,
   }
 }
 
@@ -347,7 +350,14 @@ export function ChatSessionSidebar({
     return transcriptStore.subscribe(syncRunningSessions)
   }, [sessions, transcriptStore])
 
-  const runningSessionIds = runningSessionIdsOverride ?? storeRunningSessionIds
+  const runningSessionIds = useMemo(() => {
+    if (runningSessionIdsOverride) return runningSessionIdsOverride
+    const next = new Set(storeRunningSessionIds)
+    for (const session of sessions) {
+      if (session.isProcessing) next.add(session.id)
+    }
+    return next
+  }, [runningSessionIdsOverride, sessions, storeRunningSessionIds])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -378,10 +388,12 @@ export function ChatSessionSidebar({
     }
 
     fetchSessions()
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, fetchSessions)
 
     return () => {
       cancelled = true
       controller.abort()
+      window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, fetchSessions)
     }
   }, [currentSessionId, refreshTrigger])
 

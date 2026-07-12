@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import type { SessionSummary, SessionTitleStatus } from '@/shared/api/generated/model'
 import { ChatSessionSidebar } from '../ChatSessionSidebar'
 
@@ -16,6 +17,7 @@ function sessionSummary({
   automationId = null,
   automationName = null,
   automationDeleted = false,
+  isProcessing = false,
 }: {
   id: string
   title?: string | null
@@ -28,6 +30,7 @@ function sessionSummary({
   automationId?: string | null
   automationName?: string | null
   automationDeleted?: boolean
+  isProcessing?: boolean
 }): SessionSummary {
   return Object.fromEntries([
     ['session_id', id],
@@ -43,6 +46,7 @@ function sessionSummary({
     ['automation_id', automationId],
     ['automation_name', automationName],
     ['automation_deleted', automationDeleted],
+    ['is_processing', isProcessing],
   ]) as SessionSummary
 }
 
@@ -90,6 +94,24 @@ describe('ChatSessionSidebar', () => {
     expect(screen.getAllByRole('status', { name: 'Session running' })).toHaveLength(1)
   })
 
+  it('shows a progress ring from the persisted session processing state', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({
+        id: 'automation-session',
+        title: 'Automation run',
+        isProcessing: true,
+      }),
+      sessionSummary({ id: 'finished-session', title: 'Finished run' }),
+    ])
+
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+
+    await waitFor(() => expect(screen.getByText('Automation run')).toBeInTheDocument())
+    expect(screen.getAllByRole('status', { name: 'Session running' })).toHaveLength(1)
+  })
+
   it('loads the session list without fan-out history preview requests', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
@@ -124,6 +146,33 @@ describe('ChatSessionSidebar', () => {
     expect(
       apiMocks.customFetch.mock.calls.some(([url]) => String(url).includes('/history?limit=1'))
     ).toBe(false)
+  })
+
+  it('reloads once when the shared session list is invalidated', async () => {
+    let requestCount = 0
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url !== '/agents/sessions?limit=2000') return Promise.resolve([])
+      requestCount += 1
+      return Promise.resolve(
+        requestCount === 1
+          ? [sessionSummary({ id: 'existing-session', title: 'Existing chat' })]
+          : [
+              sessionSummary({ id: 'automation-session', title: 'Automation run' }),
+              sessionSummary({ id: 'existing-session', title: 'Existing chat' }),
+            ]
+      )
+    })
+
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+
+    await waitFor(() => expect(screen.getByText('Existing chat')).toBeInTheDocument())
+
+    invalidateChatSessionList()
+
+    await waitFor(() => expect(screen.getByText('Automation run')).toBeInTheDocument())
+    expect(requestCount).toBe(2)
   })
 
   it('shows Needs input only for sessions with live pending approval', async () => {

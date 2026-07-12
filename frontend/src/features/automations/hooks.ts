@@ -1,3 +1,4 @@
+import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createAutomation,
@@ -151,7 +152,10 @@ export function useRunAutomationNow() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: runAutomationNow,
-    onSuccess: () => invalidateAutomationData(queryClient),
+    onSuccess: () => {
+      invalidateChatSessionList()
+      return invalidateAutomationData(queryClient)
+    },
   })
 }
 

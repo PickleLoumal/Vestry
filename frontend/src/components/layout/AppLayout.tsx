@@ -1416,7 +1416,10 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                       dateFilter={chatDateFilter}
                       tagFilter={chatTagFilter}
                       currentSessionId={activeSidebarSessionId}
-                      refreshTrigger={chatSessionApi?.sessionRefreshTrigger ?? 0}
+                      refreshTrigger={
+                        (chatSessionApi?.sessionRefreshTrigger ?? 0) +
+                        unreadAutomationRuns.dataUpdatedAt
+                      }
                       onSessionSelect={handleSidebarSessionSelect}
                       onNewSession={handleSidebarNewSession}
                       onSessionDeleted={handleSidebarSessionDeleted}

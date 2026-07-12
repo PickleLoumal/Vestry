@@ -1,3 +1,4 @@
+import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { AutomationDetailPage } from '@/pages/AutomationDetailPage'
 import { AutomationsPage } from '@/pages/AutomationsPage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -383,6 +384,11 @@ describe('AutomationsPage', () => {
     renderPage()
     await screen.findByTestId('automation-card-automation-1')
 
+    const sessionListInvalidated = vi.fn()
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, sessionListInvalidated, {
+      once: true,
+    })
+
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Run Monday cash-flow brief now' }))
     await waitFor(() => {
@@ -391,6 +397,7 @@ describe('AutomationsPage', () => {
         expect.objectContaining({ method: 'POST' })
       )
     })
+    await waitFor(() => expect(sessionListInvalidated).toHaveBeenCalledOnce())
 
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Pause' }))
