@@ -293,13 +293,6 @@ export function AccountsPage() {
                   reportingCurrency={heroModel.reportingCurrency}
                 />
               </section>
-
-              {heroModel.mixedCurrency ? (
-                <p className="text-[11px] leading-relaxed text-zinc-400">
-                  Asset and liability totals are converted to {heroModel.reportingCurrency}. Row
-                  details keep original account currencies for reconciliation.
-                </p>
-              ) : null}
             </>
           )}
         </main>

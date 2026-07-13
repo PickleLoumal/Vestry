@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -176,7 +176,9 @@ describe('GoalsPage', () => {
     expect(screen.getAllByText('HK$76,587')[0]).toBeInTheDocument()
     expect(screen.getAllByText('Draft')[0]).toBeInTheDocument()
     expect(screen.getAllByText('Not evaluated')[0]).toBeInTheDocument()
-    expect(screen.getByText('Total goals').parentElement).toHaveTextContent('1')
+    const overview = screen.getByRole('region', { name: 'Goals overview' })
+    expect(within(overview).getByText('Total goals')).toBeInTheDocument()
+    expect(within(overview).getByText('1')).toBeInTheDocument()
     expect(screen.queryByText('No quantified goals yet.')).not.toBeInTheDocument()
   })
 

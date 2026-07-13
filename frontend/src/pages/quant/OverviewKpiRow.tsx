@@ -2,8 +2,8 @@ import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { compareMonthlySnapshots } from '@/components/dashboard/NetWorthTrendChart'
 import type { PiggyBank } from '@/components/savings'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { CompactTabs } from '@/components/ui/compact-tabs'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { ExpenseMtdMonthComparison } from '@/shared/api/generated/model/expenseMtdMonthComparison'
@@ -993,46 +993,19 @@ function KpiPeriodTabs({
   onValueChange: (v: IncomeKpiWindow) => void
   ariaLabel: string
 }) {
-  const activeIndex = value === 'month' ? 0 : value === 'quarter' ? 1 : 2
-
   return (
-    <Tabs
+    <CompactTabs
       value={value}
       onValueChange={(v) => {
         if (v === 'month' || v === 'quarter' || v === 'year') onValueChange(v)
       }}
-      className="w-full sm:w-auto"
-      aria-label={ariaLabel}
-    >
-      <TabsList className="relative flex h-8 overflow-hidden rounded-[10px] border-0 bg-[#F7F7F7] p-0.5 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]">
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0.5 left-0.5 w-16 rounded-[8px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
-          style={{ transform: `translateX(${activeIndex * 4}rem)` }}
-        />
-        <TabsTrigger
-          value="month"
-          aria-label="Monthly"
-          className="relative z-10 min-h-7 min-w-16 rounded-[8px] px-2.5 text-[11px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
-        >
-          Month
-        </TabsTrigger>
-        <TabsTrigger
-          value="quarter"
-          aria-label="Quarterly"
-          className="relative z-10 min-h-7 min-w-16 rounded-[8px] px-2.5 text-[11px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
-        >
-          Quarter
-        </TabsTrigger>
-        <TabsTrigger
-          value="year"
-          aria-label="Yearly"
-          className="relative z-10 min-h-7 min-w-16 rounded-[8px] px-2.5 text-[11px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
-        >
-          Year
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
+      ariaLabel={ariaLabel}
+      options={[
+        { value: 'month', label: 'Month', ariaLabel: 'Monthly' },
+        { value: 'quarter', label: 'Quarter', ariaLabel: 'Quarterly' },
+        { value: 'year', label: 'Year', ariaLabel: 'Yearly' },
+      ]}
+    />
   )
 }
 
@@ -1297,9 +1270,8 @@ export function OverviewKpiRow({
           {KPI_LOADING_CARD_KEYS.map((key) => (
             <MetricCard
               key={key}
+              layout="kpi"
               label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
-              headerClassName="px-3"
-              contentClassName="flex h-[82px] flex-col justify-between p-3"
             >
               <Skeleton className="h-12 w-full rounded-lg" />
             </MetricCard>
@@ -1363,13 +1335,7 @@ export function OverviewKpiRow({
       >
         {cards.map((c) => {
           return (
-            <MetricCard
-              key={c.title}
-              label={c.title}
-              className="relative"
-              headerClassName="px-3"
-              contentClassName="flex h-[82px] flex-col justify-between p-3"
-            >
+            <MetricCard key={c.title} layout="kpi" label={c.title} className="relative">
               <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
                 <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
               </p>

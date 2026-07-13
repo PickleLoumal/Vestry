@@ -11,11 +11,12 @@ import {
 } from '@/components/goals/api'
 import { useQuantDeepscan } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent, CardHeader } from '@/components/ui/Card'
+import { MetricCard } from '@/components/ui/MetricCard'
 import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import type { QuantReport } from '@/shared/api/types'
-import { ArrowReloadHorizontalIcon } from '@hugeicons/core-free-icons'
+import { ArrowReloadHorizontalIcon, Target02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 
@@ -279,10 +280,10 @@ function goalCurrentValue(
 }
 
 function lifecycleTone(status: GoalStatus): string {
-  if (status === 'active') return 'border-zinc-900 bg-zinc-950 text-white'
-  if (status === 'draft') return 'border-amber-200 bg-amber-50 text-amber-900'
-  if (status === 'paused') return 'border-zinc-200 bg-zinc-100 text-zinc-700'
-  if (status === 'completed') return 'border-emerald-200 bg-emerald-50 text-emerald-800'
+  if (status === 'active') return 'border-zinc-200 bg-zinc-900 text-white'
+  if (status === 'draft') return 'border-amber-200/80 bg-amber-50 text-amber-800'
+  if (status === 'paused') return 'border-zinc-200 bg-zinc-100 text-zinc-600'
+  if (status === 'completed') return 'border-emerald-200/80 bg-emerald-50 text-emerald-700'
   return 'border-zinc-200 bg-white text-zinc-500'
 }
 
@@ -320,7 +321,7 @@ function StatusControl({ goal }: { goal: Goal }) {
   const updateStatus = useUpdateGoalStatus()
 
   return (
-    <label className="flex items-center gap-2 text-sm text-zinc-600">
+    <label className="flex items-center gap-2 text-[13px] text-zinc-500">
       Status
       <select
         value={goal.status}
@@ -328,7 +329,7 @@ function StatusControl({ goal }: { goal: Goal }) {
         onChange={(event) =>
           updateStatus.mutate({ goalId: goal.id, status: event.target.value as GoalStatus })
         }
-        className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm font-medium text-zinc-950 outline-none transition-colors hover:border-zinc-400 focus:border-zinc-900 disabled:opacity-50"
+        className="h-8 rounded-lg border border-zinc-200 bg-white px-2.5 text-[13px] font-medium text-zinc-900 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-500 disabled:opacity-50"
       >
         {STATUS_OPTIONS.map((option) => (
           <option key={option.value} value={option.value}>
@@ -365,15 +366,16 @@ function GoalListItem({
       type="button"
       onClick={onSelect}
       className={cn(
-        'group w-full border-l-2 px-4 py-4 text-left transition-colors',
+        'group w-full rounded-xl px-3.5 py-3.5 text-left transition-all duration-200',
         active
-          ? 'border-l-zinc-950 bg-white'
-          : 'border-l-transparent bg-transparent hover:bg-zinc-50'
+          ? 'bg-zinc-100/90 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.035)]'
+          : 'bg-transparent hover:bg-zinc-50'
       )}
+      aria-pressed={active}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-zinc-950">{goal.title}</div>
+          <div className="truncate text-[13px] font-medium text-zinc-950">{goal.title}</div>
           <div className="mt-1 text-xs text-zinc-500">{metricLabel(goal.primary_metric)}</div>
         </div>
         <span className={cn('rounded-full border px-2 py-0.5 text-xs', lifecycleTone(goal.status))}>
@@ -381,10 +383,10 @@ function GoalListItem({
         </span>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+      <div className="mt-3.5 grid grid-cols-2 gap-3 text-[13px]">
         <div>
           <div className="text-xs text-zinc-500">Current</div>
-          <div className="mt-0.5 font-medium text-zinc-950">
+          <div className="mt-0.5 truncate font-medium tabular-nums text-zinc-950">
             {formatMetricValue(
               current,
               goal.primary_metric?.unit === 'HKD' ? 'currency' : 'number',
@@ -394,15 +396,18 @@ function GoalListItem({
         </div>
         <div>
           <div className="text-xs text-zinc-500">Target</div>
-          <div className="mt-0.5 font-medium text-zinc-950">
+          <div className="mt-0.5 truncate font-medium tabular-nums text-zinc-950">
             {metricTargetText(goal.primary_metric, currency)}
           </div>
         </div>
       </div>
 
       {progress !== null ? (
-        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-zinc-200">
-          <div className="h-full rounded-full bg-zinc-950" style={{ width: `${progress}%` }} />
+        <div className="mt-3.5 h-1 overflow-hidden rounded-full bg-zinc-200/80">
+          <div
+            className="h-full rounded-full bg-zinc-900 transition-[width] duration-500"
+            style={{ width: `${progress}%` }}
+          />
         </div>
       ) : null}
     </button>
@@ -423,12 +428,12 @@ function MetricRow({
   const current = goalCurrentValue(goal, metric, quantReport)
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_120px_130px] items-center gap-3 border-t border-zinc-100 py-3 text-sm first:border-t-0">
+    <div className="grid grid-cols-[minmax(0,1fr)_100px_116px] items-center gap-3 border-t border-zinc-100 py-3 text-[13px] first:border-t-0 sm:grid-cols-[minmax(0,1fr)_120px_130px]">
       <div className="min-w-0">
-        <div className="truncate font-medium text-zinc-950">{metricLabel(metric)}</div>
-        <div className="mt-0.5 text-xs text-zinc-500">{metric.metric_id}</div>
+        <div className="truncate font-medium text-zinc-900">{metricLabel(metric)}</div>
+        <div className="mt-0.5 truncate text-xs text-zinc-400">{metric.metric_id}</div>
       </div>
-      <div className="text-right font-medium text-zinc-950">
+      <div className="text-right font-medium tabular-nums text-zinc-950">
         {formatMetricValue(current, metric.unit === 'HKD' ? 'currency' : 'number', currency)}
       </div>
       <div className="text-right text-zinc-500">{metricTargetText(metric, currency)}</div>
@@ -449,26 +454,23 @@ function DashboardMetricGrid({
   })).filter((metric) => metric.value !== null)
 
   return (
-    <Card className="border-zinc-200/70 shadow-none">
-      <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-4">
-        <h2 className="text-base font-semibold tracking-tight text-zinc-950">
-          Financial indicators
-        </h2>
-        <Badge variant="outline" size="sm">
-          {metrics.length} metrics
-        </Badge>
-      </CardHeader>
-      <CardContent className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-3 xl:grid-cols-6">
+    <MetricCard
+      as="section"
+      label="Financial indicators"
+      headerEnd={<span className="tabular-nums">{metrics.length} available</span>}
+      contentClassName="pt-2"
+    >
+      <div className="grid grid-cols-2 gap-x-5 gap-y-4 md:grid-cols-3 xl:grid-cols-6">
         {metrics.map((metric) => (
           <div key={metric.id} className="min-w-0 border-t border-zinc-100 pt-3">
             <div className="truncate text-xs text-zinc-500">{metric.label}</div>
-            <div className="mt-1 truncate text-sm font-semibold text-zinc-950">
+            <div className="mt-1 truncate text-sm font-medium tabular-nums text-zinc-900">
               {formatMetricValue(metric.value, metric.format, currency)}
             </div>
           </div>
         ))}
-      </CardContent>
-    </Card>
+      </div>
+    </MetricCard>
   )
 }
 
@@ -491,8 +493,8 @@ function GoalDetail({
       : 'Not evaluated'
 
   return (
-    <Card className="border-zinc-200/70 shadow-none">
-      <CardHeader className="flex flex-col gap-4 space-y-0 lg:flex-row lg:items-start lg:justify-between">
+    <MetricCard as="section" contentClassName="p-5 sm:p-6">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span
@@ -507,16 +509,16 @@ function GoalDetail({
               {titleCaseStatus(goal.priority)}
             </Badge>
           </div>
-          <h2 className="mt-3 text-xl font-semibold tracking-tight text-zinc-950">{goal.title}</h2>
+          <h2 className="mt-3 text-xl font-medium tracking-tight text-zinc-950">{goal.title}</h2>
         </div>
         <StatusControl goal={goal} />
-      </CardHeader>
+      </div>
 
-      <CardContent className="space-y-6">
-        <div className="grid border-y border-zinc-100 md:grid-cols-3 md:divide-x md:divide-zinc-100">
+      <div className="mt-6 space-y-6">
+        <div className="grid rounded-xl bg-zinc-50/80 px-4 md:grid-cols-3 md:divide-x md:divide-zinc-200/70">
           <div className="py-4 md:pr-5">
-            <div className="text-sm text-zinc-500">Current</div>
-            <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-950">
+            <div className="text-xs text-zinc-500">Current</div>
+            <div className="mt-2 text-2xl font-light tracking-tight tabular-nums text-zinc-950">
               {formatMetricValue(
                 current,
                 goal.primary_metric?.unit === 'HKD' ? 'currency' : 'number',
@@ -524,21 +526,23 @@ function GoalDetail({
               )}
             </div>
           </div>
-          <div className="border-t border-zinc-100 py-4 md:border-t-0 md:px-5">
-            <div className="text-sm text-zinc-500">Target</div>
-            <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-950">
+          <div className="border-t border-zinc-200/70 py-4 md:border-t-0 md:px-5">
+            <div className="text-xs text-zinc-500">Target</div>
+            <div className="mt-2 text-2xl font-light tracking-tight tabular-nums text-zinc-950">
               {metricTargetText(goal.primary_metric, currency)}
             </div>
           </div>
-          <div className="border-t border-zinc-100 py-4 md:border-t-0 md:pl-5">
-            <div className="text-sm text-zinc-500">Health</div>
-            <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-950">{health}</div>
+          <div className="border-t border-zinc-200/70 py-4 md:border-t-0 md:pl-5">
+            <div className="text-xs text-zinc-500">Health</div>
+            <div className="mt-2 text-2xl font-light tracking-tight tabular-nums text-zinc-950">
+              {health}
+            </div>
           </div>
         </div>
 
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-sm font-semibold text-zinc-950">Tracking metrics</h3>
-          <span className="text-sm text-zinc-500">{trackingMetrics.length} thresholds</span>
+          <h3 className="text-[13px] font-medium text-zinc-950">Tracking metrics</h3>
+          <span className="text-xs text-zinc-500">{trackingMetrics.length} thresholds</span>
         </div>
         <div className="border-y border-zinc-100">
           {trackingMetrics.map((metric) => (
@@ -551,8 +555,33 @@ function GoalDetail({
             />
           ))}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </MetricCard>
+  )
+}
+
+function GoalsOverviewRail({
+  summary,
+}: {
+  summary: Array<{ label: string; value: number }>
+}) {
+  return (
+    <section
+      aria-label="Goals overview"
+      className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4"
+    >
+      {summary.map((item) => (
+        <MetricCard
+          key={item.label}
+          label={item.label}
+          contentClassName="flex h-[96px] flex-col justify-center p-4"
+        >
+          <div className="text-3xl font-light leading-none tracking-tight tabular-nums text-zinc-900">
+            {item.value}
+          </div>
+        </MetricCard>
+      ))}
+    </section>
   )
 }
 
@@ -582,76 +611,85 @@ export function GoalsPage() {
   )
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-zinc-50 font-sans text-foreground">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Goals' }]} />
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+      <AccountsWorkspaceHeader
+        breadcrumbs={[{ label: 'Goals' }]}
+        actions={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={evaluateGoals.isPending}
+            onClick={() => evaluateGoals.mutate({ cash_flow_months: 12 })}
+            className="h-8 px-2.5 text-[13px] font-medium text-muted-foreground shadow-none hover:text-foreground"
+          >
+            <HugeiconsIcon
+              icon={ArrowReloadHorizontalIcon}
+              size={14}
+              strokeWidth={1.7}
+              className={cn(evaluateGoals.isPending && 'animate-spin')}
+              aria-hidden
+            />
+            {evaluateGoals.isPending ? 'Evaluating…' : 'Evaluate goals'}
+          </Button>
+        }
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex w-full flex-col gap-5 p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="flex w-full flex-col gap-8 overflow-x-hidden p-4 select-none sm:p-6 lg:p-8 [&_input]:select-text [&_textarea]:select-text"
           aria-label="Goals"
         >
-          <Card className="border-zinc-200/70 shadow-none">
-            <CardHeader className="flex flex-col gap-5 space-y-0 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0">
-                <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">Goals</h1>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={evaluateGoals.isPending}
-                onClick={() => evaluateGoals.mutate({ cash_flow_months: 12 })}
-              >
-                <HugeiconsIcon
-                  icon={ArrowReloadHorizontalIcon}
-                  size={16}
-                  strokeWidth={1.7}
-                  className={cn(evaluateGoals.isPending && 'animate-spin')}
-                  aria-hidden
-                />
-                Evaluate
-              </Button>
-            </CardHeader>
+          <h1 className="sr-only">Goals</h1>
 
-            <CardContent className="grid grid-cols-2 border-t border-zinc-100 p-0 lg:grid-cols-4 lg:divide-x lg:divide-zinc-100">
-              {summary.map((item) => (
-                <div key={item.label} className="border-b border-zinc-100 p-5 lg:border-b-0">
-                  <div className="text-sm text-zinc-500">{item.label}</div>
-                  <div className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950">
-                    {item.value}
-                  </div>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+          <GoalsOverviewRail summary={summary} />
 
           <DashboardMetricGrid quantReport={quantReport} currency={currency} />
 
+          <Separator className="bg-zinc-200/70" decorative />
+
           {goalsQuery.isLoading ? (
-            <Card className="border-zinc-200/70 shadow-none">
-              <CardContent className="p-8 text-sm text-zinc-500">Loading goals...</CardContent>
-            </Card>
+            <div className="py-16 text-center text-sm text-zinc-500">Loading goals…</div>
           ) : goals.length && selectedGoal ? (
-            <div className="grid min-w-0 gap-5 xl:grid-cols-[380px_minmax(0,1fr)]">
-              <section className="min-w-0 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
-                {goals.map((goal) => (
-                  <GoalListItem
-                    key={goal.id}
-                    goal={goal}
-                    active={goal.id === selectedId}
-                    onSelect={() => setSelectedId(goal.id)}
-                    quantReport={quantReport}
-                    currency={currency}
-                  />
-                ))}
+            <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
+              <section className="min-w-0" aria-label="Goal portfolio">
+                <div className="mb-3 flex items-baseline justify-between gap-3 px-1">
+                  <h2 className="text-[13px] font-medium text-zinc-900">Goal portfolio</h2>
+                  <span className="text-xs tabular-nums text-zinc-400">{goals.length} total</span>
+                </div>
+                <div className="flex flex-col gap-1">
+                  {goals.map((goal) => (
+                    <GoalListItem
+                      key={goal.id}
+                      goal={goal}
+                      active={goal.id === selectedId}
+                      onSelect={() => setSelectedId(goal.id)}
+                      quantReport={quantReport}
+                      currency={currency}
+                    />
+                  ))}
+                </div>
               </section>
               <GoalDetail goal={selectedGoal} quantReport={quantReport} currency={currency} />
             </div>
           ) : (
-            <Card className="border-dashed border-zinc-300 shadow-none">
-              <CardContent className="p-8 text-sm text-zinc-500">
-                No quantified goals yet.
-              </CardContent>
-            </Card>
+            <div className="flex flex-col items-center gap-4 py-20 text-center">
+              <div className="flex size-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
+                <HugeiconsIcon
+                  icon={Target02Icon}
+                  size={20}
+                  strokeWidth={1.6}
+                  className="text-zinc-500"
+                  aria-hidden
+                />
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium text-zinc-900">No quantified goals yet</p>
+                <p className="max-w-sm text-[13px] text-zinc-500">
+                  Goals with measurable targets will appear here with live financial progress.
+                </p>
+              </div>
+            </div>
           )}
         </main>
       </div>

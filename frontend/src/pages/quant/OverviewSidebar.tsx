@@ -1,12 +1,10 @@
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
-import { MoneyParts } from '@/components/common/MoneyParts'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
   CompactSubscriptionCalendar,
+  SubscriptionAmountStack,
   SubscriptionPreviewDialog,
   buildSubscriptionDueDateMap,
-  convertMoneyAmount,
-  normalizeCurrencyCode,
   useSubscriptionChargeStats,
 } from '@/components/subscriptions'
 import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
@@ -15,62 +13,15 @@ import { useAccountsForType } from '@/components/transactions/api'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import type { AccountOption, SubscriptionResponse } from '@/shared/api/generated/model'
 import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { format, parseISO } from 'date-fns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
-const PAYMENT_MONEY_OPTIONS = { minimumFractionDigits: 0, maximumFractionDigits: 2 } as const
-
 export { buildSubscriptionDueDateMap as buildDueDateMap }
-
-export interface SubscriptionAmountDisplay {
-  mainAmount: number | null
-  mainCurrency: string
-  originalAmount: number
-  originalCurrency: string
-  showOriginal: boolean
-  isFxPending: boolean
-}
-
-export function resolveSubscriptionAmountDisplay(
-  subscription: Pick<SubscriptionResponse, 'amount' | 'currency'>,
-  baseCurrency: string,
-  fxRates: MarketQuote[] | undefined
-): SubscriptionAmountDisplay {
-  const originalCurrency = normalizeCurrencyCode(subscription.currency) || 'HKD'
-  const mainCurrency = normalizeCurrencyCode(baseCurrency) || originalCurrency
-  const isForeign = originalCurrency !== mainCurrency
-
-  if (!isForeign) {
-    return {
-      mainAmount: subscription.amount,
-      mainCurrency,
-      originalAmount: subscription.amount,
-      originalCurrency,
-      showOriginal: false,
-      isFxPending: false,
-    }
-  }
-
-  const convertedAmount = convertMoneyAmount(
-    subscription.amount,
-    originalCurrency,
-    mainCurrency,
-    fxRates
-  )
-
-  return {
-    mainAmount: convertedAmount,
-    mainCurrency,
-    originalAmount: subscription.amount,
-    originalCurrency,
-    showOriginal: true,
-    isFxPending: convertedAmount === null,
-  }
-}
+export { resolveSubscriptionAmountDisplay } from '@/components/subscriptions'
 
 function upcomingSubscriptions(items: SubscriptionResponse[]) {
   return [...items]
@@ -102,43 +53,6 @@ function formatSubscriptionDueDate(date: string): string {
 
 function accountById(accounts: AccountOption[], accountId: string): AccountOption | null {
   return accounts.find((account) => account.id === accountId) ?? null
-}
-
-function SubscriptionAmountStack({
-  subscription,
-  baseCurrency,
-  fxRates,
-}: {
-  subscription: SubscriptionResponse
-  baseCurrency: string
-  fxRates: MarketQuote[] | undefined
-}) {
-  const amount = resolveSubscriptionAmountDisplay(subscription, baseCurrency, fxRates)
-
-  return (
-    <span className="flex shrink-0 items-baseline justify-end gap-1.5 text-right tabular-nums">
-      {amount.showOriginal ? (
-        <span className="text-[10px] text-zinc-400">
-          <MoneyParts
-            amount={amount.originalAmount}
-            currency={amount.originalCurrency}
-            options={PAYMENT_MONEY_OPTIONS}
-          />
-        </span>
-      ) : null}
-      <span className="text-[12px] text-foreground">
-        {amount.mainAmount === null ? (
-          'FX pending'
-        ) : (
-          <MoneyParts
-            amount={amount.mainAmount}
-            currency={amount.mainCurrency}
-            options={PAYMENT_MONEY_OPTIONS}
-          />
-        )}
-      </span>
-    </span>
-  )
 }
 
 interface UpcomingPaymentsCalendarProps {
