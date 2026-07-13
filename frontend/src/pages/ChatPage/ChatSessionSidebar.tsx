@@ -640,9 +640,9 @@ export function ChatSessionSidebar({
 
                 {session.needsInput ? (
                   <Badge
-                    variant="outline"
+                    variant="warning"
                     size="sm"
-                    className="shrink-0 border-zinc-200/80 bg-zinc-100/80 px-1.5 py-px text-[10px] font-medium text-zinc-500"
+                    className="shrink-0 border-0 bg-orange-50 px-1.5 py-px text-[10px] font-medium text-orange-700 hover:bg-orange-50/90"
                   >
                     Needs approve
                   </Badge>

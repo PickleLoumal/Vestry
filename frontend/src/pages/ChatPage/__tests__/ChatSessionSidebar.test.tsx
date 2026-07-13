@@ -200,7 +200,11 @@ describe('ChatSessionSidebar', () => {
     await waitFor(() => {
       expect(screen.getByText('Delete saving feature')).toBeInTheDocument()
     })
-    expect(screen.getByText('Needs approve')).toBeInTheDocument()
+    expect(screen.getByText('Needs approve')).toHaveClass(
+      'border-0',
+      'bg-orange-50',
+      'text-orange-700'
+    )
     expect(screen.getAllByText('Needs approve')).toHaveLength(1)
   })
 
