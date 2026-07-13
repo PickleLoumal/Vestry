@@ -2332,6 +2332,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/onboarding/welcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Onboarding Welcome */
+        put: operations["save_onboarding_welcome_onboarding_welcome_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/onboarding/stages/{step}/draft": {
         parameters: {
             query?: never;
@@ -6467,6 +6484,11 @@ export interface components {
             /** Expected Version */
             expected_version: number;
         };
+        /**
+         * OnboardingProfileFocus
+         * @enum {string}
+         */
+        OnboardingProfileFocus: "about_me" | "style" | "goals" | "profile_ready";
         /** OnboardingStageResponse */
         OnboardingStageResponse: {
             step: components["schemas"]["OnboardingStep"];
@@ -6499,6 +6521,19 @@ export interface components {
             updated_at?: string | null;
             /** Completed At */
             completed_at?: string | null;
+            /** Locale */
+            locale?: string | null;
+            /**
+             * Welcome Completed
+             * @default false
+             */
+            welcome_completed: boolean;
+            /** @default about_me */
+            profile_focus: components["schemas"]["OnboardingProfileFocus"];
+            /** Section Completion */
+            section_completion?: {
+                [key: string]: number;
+            };
         };
         /**
          * OnboardingStatus
@@ -6510,6 +6545,14 @@ export interface components {
          * @enum {string}
          */
         OnboardingStep: "profile_goals" | "accounts" | "categories" | "budget";
+        /** OnboardingWelcomeRequest */
+        OnboardingWelcomeRequest: {
+            /**
+             * Locale
+             * @enum {string}
+             */
+            locale: "en" | "zh-Hans" | "zh-Hant" | "es" | "fr" | "de" | "pt" | "ja" | "ko";
+        };
         /**
          * PiggyBankCreateRequest
          * @description Request schema for creating a piggy bank.
@@ -14630,6 +14673,43 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_onboarding_welcome_onboarding_welcome_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingWelcomeRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

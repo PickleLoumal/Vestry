@@ -11765,6 +11765,81 @@
         }
       }
     },
+    "/onboarding/welcome": {
+      "put": {
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Save Onboarding Welcome",
+        "operationId": "save_onboarding_welcome_onboarding_welcome_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingWelcomeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/onboarding/stages/{step}/draft": {
       "put": {
         "tags": [
@@ -22802,6 +22877,16 @@
         ],
         "title": "OnboardingDraftReplaceRequest"
       },
+      "OnboardingProfileFocus": {
+        "type": "string",
+        "enum": [
+          "about_me",
+          "style",
+          "goals",
+          "profile_ready"
+        ],
+        "title": "OnboardingProfileFocus"
+      },
       "OnboardingStageResponse": {
         "properties": {
           "step": {
@@ -22914,6 +22999,33 @@
               }
             ],
             "title": "Completed At"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "welcome_completed": {
+            "type": "boolean",
+            "title": "Welcome Completed",
+            "default": false
+          },
+          "profile_focus": {
+            "$ref": "#/components/schemas/OnboardingProfileFocus",
+            "default": "about_me"
+          },
+          "section_completion": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Section Completion"
           }
         },
         "type": "object",
@@ -22943,6 +23055,30 @@
           "budget"
         ],
         "title": "OnboardingStep"
+      },
+      "OnboardingWelcomeRequest": {
+        "properties": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "zh-Hans",
+              "zh-Hant",
+              "es",
+              "fr",
+              "de",
+              "pt",
+              "ja",
+              "ko"
+            ],
+            "title": "Locale"
+          }
+        },
+        "type": "object",
+        "required": [
+          "locale"
+        ],
+        "title": "OnboardingWelcomeRequest"
       },
       "PiggyBankCreateRequest": {
         "properties": {
