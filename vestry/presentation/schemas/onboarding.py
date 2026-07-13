@@ -39,6 +39,8 @@ class OnboardingStateResponse(BaseModel):
     welcome_completed: bool = False
     profile_focus: OnboardingProfileFocus = OnboardingProfileFocus.ABOUT_ME
     section_completion: dict[str, float] = Field(default_factory=dict)
+    completion_entity_ids_by_type: dict[str, list[str]] = Field(default_factory=dict)
+    initial_health_snapshot: dict[str, Any] | None = None
 
 
 class OnboardingWelcomeRequest(BaseModel):
@@ -65,3 +67,30 @@ class OnboardingConfirmResponse(BaseModel):
     confirmed_step: OnboardingStep
     created_entity_ids: list[str]
     idempotent_retry: bool
+
+
+class OnboardingStageReviewResponse(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    state: OnboardingStateResponse
+    reviewed_step: OnboardingStep
+    idempotent_retry: bool
+
+
+class OnboardingCompleteRequest(BaseModel):
+    stage_versions: dict[OnboardingStep, int]
+
+
+class OnboardingCompleteResponse(BaseModel):
+    state: OnboardingStateResponse
+    entity_ids_by_type: dict[str, list[str]]
+    health_snapshot: dict[str, Any]
+    idempotent_retry: bool
+
+
+class OnboardingReviewProjectionResponse(BaseModel):
+    state: OnboardingStateResponse
+    stage_versions: dict[OnboardingStep, int]
+    drafts: dict[OnboardingStep, dict[str, Any]]
+    health_preview: dict[str, Any]
+    warnings: list[dict[str, Any]]

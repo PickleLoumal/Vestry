@@ -21,3 +21,18 @@ class OnboardingStageApplier(Protocol):
 class UnavailableOnboardingStageApplier:
     async def apply(self, **_kwargs: Any) -> list[str]:
         raise RuntimeError("onboarding stage applier is unavailable")
+
+
+class OnboardingCompletionApplier(Protocol):
+    async def apply_all(
+        self,
+        *,
+        owner_user_id: str,
+        drafts: dict[str, dict[str, Any]],
+        idempotency_key: str,
+    ) -> dict[str, list[str]]: ...
+
+
+class UnavailableOnboardingCompletionApplier:
+    async def apply_all(self, **_kwargs: Any) -> dict[str, list[str]]:
+        raise RuntimeError("onboarding completion applier is unavailable")

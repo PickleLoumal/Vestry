@@ -19,7 +19,7 @@ class _OnboardingState:
     def to_dict(self) -> dict[str, object]:
         return {
             "status": "in_progress",
-            "current_step": "profile_goals",
+            "current_step": "baseline",
             "session_id": "onboarding-session-1",
             "steps": [],
         }
@@ -57,6 +57,7 @@ def test_default_service_injects_the_curated_memory_provider(monkeypatch) -> Non
     service = build_onboarding_service()
 
     assert service._stage_applier._curated_memory is curated
+    assert service._completion_applier._curated_memory is curated
 
 
 @pytest.mark.asyncio
@@ -101,5 +102,5 @@ async def test_production_chat_provider_prepares_an_active_onboarding_turn(
     metadata = thaw_json_object(runtime.request.metadata)
     assert metadata["current_route"] == "/onboarding"
     assert metadata["onboarding_active"] is True
-    assert metadata["onboarding_state"]["current_step"] == "profile_goals"
+    assert metadata["onboarding_state"]["current_step"] == "baseline"
     assert "onboarding_context_error" not in metadata
