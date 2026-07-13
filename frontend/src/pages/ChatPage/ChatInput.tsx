@@ -34,6 +34,7 @@ interface ChatInputProps {
   containerClassName?: string
   /** `welcome` — empty session (money + @). `followUp` — ongoing transcript. */
   composerPlaceholderVariant?: ChatComposerPlaceholderVariant
+  composerPlaceholder?: string | null
   /** Keeps only the conversational surface for guided flows such as onboarding. */
   focusMode?: boolean
 }
@@ -57,6 +58,7 @@ export const ChatInput = ({
   dropUp = false,
   containerClassName,
   composerPlaceholderVariant = 'followUp',
+  composerPlaceholder = null,
   focusMode = false,
 }: ChatInputProps) => {
   const [showModelMenu, setShowModelMenu] = useState(false)
@@ -110,20 +112,17 @@ export const ChatInput = ({
 
   return (
     <div className="w-full pointer-events-none flex flex-col items-center">
-      <div className={cn('w-full max-w-3xl pointer-events-auto relative', containerClassName)}>
+      <div className={cn('pointer-events-auto relative w-full max-w-3xl', containerClassName)}>
         <div
-          className="
-          relative flex flex-col
-          bg-white
-          border border-zinc-200/85
-          rounded-[20px]
-          shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]
-          transition-[border-color,box-shadow] duration-200 ease-out
-          focus-within:border-zinc-200/85
-          focus-within:shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]
-        "
+          data-chat-input-mode={focusMode ? 'focus' : 'default'}
+          className={cn(
+            'relative flex border bg-white transition-[border-color,box-shadow] duration-200 ease-out',
+            focusMode
+              ? 'min-h-11 flex-row items-center gap-3 rounded-full border-zinc-200 py-2 pl-5 pr-2 shadow-[0_12px_35px_-24px_rgba(0,0,0,0.28)] focus-within:border-zinc-300 focus-within:shadow-[0_14px_38px_-24px_rgba(0,0,0,0.34)]'
+              : 'flex-col rounded-[20px] border-zinc-200/85 shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)] focus-within:border-zinc-200/85 focus-within:shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]'
+          )}
         >
-          <div className="px-4 pb-1 pt-3">
+          <div className={focusMode ? 'min-w-0 flex-1' : 'px-4 pb-1 pt-3'}>
             {isEditingMessage ? (
               <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[12px] leading-normal text-zinc-500">
                 <span>Editing previous message</span>
@@ -142,9 +141,11 @@ export const ChatInput = ({
               mentions={mentions}
               dropUp={dropUp}
               placeholderVariant={composerPlaceholderVariant}
+              placeholderText={composerPlaceholder}
               disabled={false}
               canSend={input.trim().length > 0}
               focusKey={focusKey}
+              compact={focusMode}
               onPayloadChange={(payload) => {
                 payloadRef.current = payload
                 updateMentions(payload.mentions)
@@ -154,7 +155,12 @@ export const ChatInput = ({
             />
           </div>
 
-          <div className="flex items-center justify-between px-4 pb-3 pt-0">
+          <div
+            className={cn(
+              'flex items-center',
+              focusMode ? 'shrink-0' : 'justify-between px-4 pb-3 pt-0'
+            )}
+          >
             {/* Left: Plus + Web search */}
             <div className="flex items-center gap-0.5" hidden={focusMode}>
               <button

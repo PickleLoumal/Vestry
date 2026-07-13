@@ -33,6 +33,17 @@ const stateWire = {
   created_at: '2026-07-11T01:00:00Z',
   updated_at: '2026-07-11T02:00:00Z',
   completed_at: null,
+  locale: 'en',
+  welcome_completed: true,
+  profile_focus: 'about_me',
+  section_completion: {
+    about_me: 0,
+    style: 0.75,
+    goals: 0,
+    accounts: 0,
+    categories: 0,
+    budget: 0,
+  },
 }
 
 describe('onboardingApi', () => {
@@ -85,6 +96,53 @@ describe('onboardingApi', () => {
 
     expect(userClient.post).toHaveBeenCalledWith('/onboarding/start')
     expect(state.sessionId).toBe('onboarding-session-1')
+  })
+
+  it('normalizes older state payloads safely during a rolling backend restart', async () => {
+    const {
+      locale: _locale,
+      welcome_completed: _welcomeCompleted,
+      profile_focus: _profileFocus,
+      section_completion: _sectionCompletion,
+      ...olderState
+    } = stateWire
+    vi.mocked(userClient.get).mockResolvedValue(olderState)
+
+    const state = await onboardingApi.getState()
+
+    expect(state).toMatchObject({
+      locale: null,
+      welcomeCompleted: false,
+      profileFocus: 'about_me',
+      sectionCompletion: {
+        about_me: 0,
+        style: 0,
+        goals: 0,
+        accounts: 0,
+        categories: 0,
+        budget: 0,
+      },
+    })
+  })
+
+  it('saves the welcome locale and normalizes resumable presentation state', async () => {
+    vi.mocked(userClient.put).mockResolvedValue({
+      ...stateWire,
+      locale: 'zh-Hant',
+      welcome_completed: true,
+      profile_focus: 'about_me',
+    })
+
+    const state = await onboardingApi.saveWelcome('zh-Hant')
+
+    expect(userClient.put).toHaveBeenCalledWith('/onboarding/welcome', {
+      locale: 'zh-Hant',
+    })
+    expect(state).toMatchObject({
+      locale: 'zh-Hant',
+      welcomeCompleted: true,
+      profileFocus: 'about_me',
+    })
   })
 
   it('confirms a stage against the draft version and normalizes the result', async () => {

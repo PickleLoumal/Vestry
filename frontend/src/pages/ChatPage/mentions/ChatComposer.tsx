@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils'
 import { AutoFocusPlugin } from '@lexical/react/LexicalAutoFocusPlugin'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
@@ -36,10 +37,23 @@ const COMPOSER_PLACEHOLDER_BY_VARIANT = {
 
 export type ChatComposerPlaceholderVariant = keyof typeof COMPOSER_PLACEHOLDER_BY_VARIANT
 
-function Placeholder({ variant }: { variant: ChatComposerPlaceholderVariant }) {
+function Placeholder({
+  variant,
+  text,
+  compact = false,
+}: {
+  variant: ChatComposerPlaceholderVariant
+  text?: string | null
+  compact?: boolean
+}) {
   return (
-    <div className="pointer-events-none absolute left-1.5 top-1 text-[15px] leading-[1.5] text-zinc-400">
-      {COMPOSER_PLACEHOLDER_BY_VARIANT[variant]}
+    <div
+      className={cn(
+        'pointer-events-none absolute top-1 text-[15px] leading-[1.5] text-zinc-400',
+        compact ? 'left-0 right-0 truncate whitespace-nowrap' : 'left-1.5'
+      )}
+    >
+      {text ?? COMPOSER_PLACEHOLDER_BY_VARIANT[variant]}
     </div>
   )
 }
@@ -204,9 +218,11 @@ export function ChatComposer({
   mentions = [],
   dropUp = false,
   placeholderVariant = 'followUp',
+  placeholderText = null,
   disabled,
   canSend,
   focusKey = 0,
+  compact = false,
   onPayloadChange,
   onSend,
 }: {
@@ -214,9 +230,11 @@ export function ChatComposer({
   mentions: ChatMention[]
   dropUp?: boolean
   placeholderVariant?: ChatComposerPlaceholderVariant
+  placeholderText?: string | null
   disabled: boolean
   canSend: boolean
   focusKey?: number
+  compact?: boolean
   onPayloadChange: (payload: { query: string; mentions: ChatMention[] }) => void
   onSend: () => void
 }) {
@@ -235,17 +253,18 @@ export function ChatComposer({
         <RichTextPlugin
           contentEditable={
             <ContentEditable
-              className="
-                min-h-[38px] max-h-[200px] overflow-y-auto
-                w-full bg-transparent py-1 pl-1.5 pr-0
-                text-[15px] text-zinc-900
-                outline-none font-sans font-normal tracking-[-0.01em] leading-[1.5]
-                disabled:opacity-50 disabled:cursor-not-allowed
-              "
+              className={cn(
+                'w-full overflow-y-auto bg-transparent pr-0 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] disabled:cursor-not-allowed disabled:opacity-50',
+                compact
+                  ? 'min-h-7 max-h-[120px] py-[3px] pl-0'
+                  : 'min-h-[38px] max-h-[200px] py-1 pl-1.5'
+              )}
               spellCheck={false}
             />
           }
-          placeholder={<Placeholder variant={placeholderVariant} />}
+          placeholder={
+            <Placeholder variant={placeholderVariant} text={placeholderText} compact={compact} />
+          }
           ErrorBoundary={LexicalErrorBoundary}
         />
         <HistoryPlugin />

@@ -33,7 +33,15 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type ReactNode,
+  type UIEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
@@ -95,6 +103,10 @@ function getSuggestedTaskIcon(taskId: string, title: string): IconSvgElement {
 export interface ChatPageProps {
   mode?: 'standard' | 'onboarding'
   fixedSessionId?: string | null
+  onboardingIntro?: string | null
+  composerPlaceholder?: string | null
+  composerAccessory?: ReactNode
+  onOnboardingDraftUpdated?: () => void
   onSessionSettled?: () => void
   onInteractionStateChange?: (state: ChatInteractionState) => void
 }
@@ -107,6 +119,10 @@ export interface ChatInteractionState {
 export default function ChatPage({
   mode = 'standard',
   fixedSessionId = null,
+  onboardingIntro = null,
+  composerPlaceholder = null,
+  composerAccessory = null,
+  onOnboardingDraftUpdated,
   onSessionSettled,
   onInteractionStateChange,
 }: ChatPageProps = {}) {
@@ -274,6 +290,24 @@ export default function ChatPage({
     scrollContainerRef,
     scrollContentRef,
   } = useChatPageController({ fixedSessionId, onSessionSettled })
+
+  const draftUpdateKeysRef = useRef(new Set<string>())
+  const showOnboardingIntro = isOnboarding && isEmptySession && Boolean(onboardingIntro)
+
+  useEffect(() => {
+    if (!isOnboarding || !onOnboardingDraftUpdated) return
+    for (const message of chatHistory) {
+      for (const step of message.thinkingSteps ?? []) {
+        if (step.type !== 'log') continue
+        const tool = typeof step.metadata?.tool === 'string' ? step.metadata.tool : ''
+        if (!tool.startsWith('onboarding_') || !tool.endsWith('_draft_update')) continue
+        const key = `${message.id}:${String(step.metadata?.call_id ?? '')}:${tool}`
+        if (draftUpdateKeysRef.current.has(key)) continue
+        draftUpdateKeysRef.current.add(key)
+        onOnboardingDraftUpdated()
+      }
+    }
+  }, [chatHistory, isOnboarding, onOnboardingDraftUpdated])
 
   const latestTurnAnchorIndex = useMemo(() => {
     if (chatHistory.length === 0) {
@@ -563,6 +597,11 @@ export default function ChatPage({
               {csvImportError}
             </p>
           ) : null}
+          {composerAccessory ? (
+            <div data-testid="composer-accessory" className="mb-2 flex w-full justify-center">
+              {composerAccessory}
+            </div>
+          ) : null}
           <ChatInput
             input={input}
             setInput={setInput}
@@ -582,6 +621,7 @@ export default function ChatPage({
             onAddFiles={handleCsvFiles}
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
+            composerPlaceholder={composerPlaceholder}
           />
         </div>
       ) : null}
@@ -589,9 +629,22 @@ export default function ChatPage({
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white text-[16px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white">
+    <div
+      data-testid="chat-page-surface"
+      data-chat-page-mode={mode}
+      className={cn(
+        'flex h-full min-h-0 flex-1 flex-col overflow-hidden text-[16px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white',
+        isOnboarding ? 'relative z-10 bg-transparent' : 'bg-white'
+      )}
+    >
       <div className="flex min-h-0 flex-1 flex-col">
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white">
+        <main
+          data-testid="chat-main-surface"
+          className={cn(
+            'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+            isOnboarding ? 'bg-transparent' : 'bg-white'
+          )}
+        >
           {isEmptySession && !isOnboarding ? (
             /* EMPTY SESSION: a centered launchpad above the unchanged welcome composer. */
             <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">
@@ -708,74 +761,85 @@ export default function ChatPage({
                   >
                     <div
                       ref={scrollContentRef}
-                      className="px-8 pt-12 md:px-16"
+                      className={cn(
+                        'px-8 pt-12 md:px-16',
+                        showOnboardingIntro && 'flex min-h-full items-center pt-0'
+                      )}
                       style={{
                         paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
                       }}
                     >
-                      <div className="mx-auto w-full max-w-3xl">
-                        {isOnboarding && chatHistory.length === 0 ? (
-                          <div className="mb-16 max-w-md pt-8">
-                            <p className="text-[11px] font-medium tracking-[0.08em] text-zinc-400">
-                              Guided setup
-                            </p>
-                            <h1 className="mt-2 text-[28px] font-medium leading-tight tracking-[-0.04em] text-zinc-900">
-                              Start wherever feels natural
+                      <div
+                        className={cn(
+                          'mx-auto w-full',
+                          showOnboardingIntro
+                            ? 'flex max-w-5xl items-center justify-center'
+                            : 'max-w-3xl'
+                        )}
+                      >
+                        {showOnboardingIntro ? (
+                          <motion.section
+                            data-testid="onboarding-intro"
+                            aria-label="onboarding introduction"
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                            className="w-full max-w-[56rem] text-center"
+                          >
+                            <h1 className="text-balance text-[24px] font-medium leading-[1.5] tracking-[-0.025em] text-zinc-900 md:text-[28px]">
+                              {onboardingIntro}
                             </h1>
-                            <p className="mt-3 text-[14px] leading-6 text-zinc-500">
-                              Tell Vestry what matters to you. The structured draft will update as
-                              you talk.
-                            </p>
-                          </div>
-                        ) : null}
-                        <div className="space-y-16 md:space-y-24">
-                          <AnimatePresence initial={false}>
-                            {chatHistory.map((msg, index) => (
-                              <motion.div
-                                key={msg.id}
-                                initial={{ opacity: 0 }}
-                                animate={{ opacity: 1 }}
-                                transition={{
-                                  duration: 0.5,
-                                  ease: [0.23, 1, 0.32, 1],
-                                  delay: index === chatHistory.length - 1 ? 0 : 0.1,
-                                }}
-                              >
-                                <div
-                                  ref={
-                                    index === latestTurnAnchorIndex
-                                      ? handleActiveMessageRef
-                                      : undefined
-                                  }
-                                  data-chat-active-turn-anchor={
-                                    index === latestTurnAnchorIndex ? true : undefined
-                                  }
+                          </motion.section>
+                        ) : (
+                          <div className="space-y-16 md:space-y-24">
+                            <AnimatePresence initial={false}>
+                              {chatHistory.map((msg, index) => (
+                                <motion.div
+                                  key={msg.id}
+                                  initial={{ opacity: 0 }}
+                                  animate={{ opacity: 1 }}
+                                  transition={{
+                                    duration: 0.5,
+                                    ease: [0.23, 1, 0.32, 1],
+                                    delay: index === chatHistory.length - 1 ? 0 : 0.1,
+                                  }}
                                 >
-                                  {msg.role === 'strategist' ? (
-                                    <StructuredStrategistRow
-                                      msg={msg}
-                                      onFactSelect={handleFactNavigation}
-                                      onApproveProposalGroup={handleApproveProposalGroup}
-                                      onApproveProposalGroupItem={handleApproveProposalGroupItem}
-                                      onRejectProposalGroup={handleRejectProposalGroup}
-                                      onRejectProposalGroupItem={handleRejectProposalGroupItem}
-                                      onEditProposalGroupItem={handleEditProposalGroupItem}
-                                      onFeedback={handleMessageFeedback}
-                                      onToolPermissionDecision={handleToolPermissionDecision}
-                                      onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
-                                      onRegenerate={isOnboarding ? undefined : handleRegenerate}
-                                    />
-                                  ) : (
-                                    <TranscriptRow
-                                      msg={msg}
-                                      onEditMessage={isOnboarding ? undefined : handleEditMessage}
-                                    />
-                                  )}
-                                </div>
-                              </motion.div>
-                            ))}
-                          </AnimatePresence>
-                        </div>
+                                  <div
+                                    ref={
+                                      index === latestTurnAnchorIndex
+                                        ? handleActiveMessageRef
+                                        : undefined
+                                    }
+                                    data-chat-active-turn-anchor={
+                                      index === latestTurnAnchorIndex ? true : undefined
+                                    }
+                                  >
+                                    {msg.role === 'strategist' ? (
+                                      <StructuredStrategistRow
+                                        msg={msg}
+                                        onFactSelect={handleFactNavigation}
+                                        onApproveProposalGroup={handleApproveProposalGroup}
+                                        onApproveProposalGroupItem={handleApproveProposalGroupItem}
+                                        onRejectProposalGroup={handleRejectProposalGroup}
+                                        onRejectProposalGroupItem={handleRejectProposalGroupItem}
+                                        onEditProposalGroupItem={handleEditProposalGroupItem}
+                                        onFeedback={handleMessageFeedback}
+                                        onToolPermissionDecision={handleToolPermissionDecision}
+                                        onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
+                                        onRegenerate={isOnboarding ? undefined : handleRegenerate}
+                                      />
+                                    ) : (
+                                      <TranscriptRow
+                                        msg={msg}
+                                        onEditMessage={isOnboarding ? undefined : handleEditMessage}
+                                      />
+                                    )}
+                                  </div>
+                                </motion.div>
+                              ))}
+                            </AnimatePresence>
+                          </div>
+                        )}
                         <div ref={messagesEndRef} />
                         <div ref={tailSpacerRef} data-chat-tail-spacer aria-hidden />
                         <div data-chat-collapse-reserve aria-hidden />
@@ -877,8 +941,9 @@ export default function ChatPage({
 
               {(transcriptView !== 'sources' || pendingAskQuestions.length > 0) && (
                 <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
-                  {transcriptView !== 'sources' ? (
+                  {transcriptView !== 'sources' && !isOnboarding ? (
                     <div
+                      data-testid="chat-composer-background"
                       className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
                       aria-hidden
                     />

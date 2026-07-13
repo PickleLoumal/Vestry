@@ -261,6 +261,31 @@ const buildMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
 })
 
 describe('StructuredStrategistRow', () => {
+  it('keeps the existing Thinking block for onboarding tool activity', async () => {
+    const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
+
+    render(
+      <StructuredStrategistRow
+        msg={buildMessage({
+          isLoading: true,
+          sseComplete: false,
+          content: '',
+          thinkingSteps: [
+            {
+              type: 'log',
+              agent: 'orchestrator',
+              action: 'Updated onboarding draft',
+              metadata: { tool: 'onboarding_profile_goals_draft_update' },
+            },
+          ],
+        })}
+        onFactSelect={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTestId('thinking-block')).toHaveTextContent('1:false')
+  })
+
   it('exports the extracted strategist row boundary', async () => {
     await expect(import('../StructuredStrategistRow')).resolves.toHaveProperty(
       'StructuredStrategistRow'

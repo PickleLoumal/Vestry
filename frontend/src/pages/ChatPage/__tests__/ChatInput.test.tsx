@@ -159,11 +159,18 @@ describe('ChatInput', () => {
   })
 
   it('keeps the composer available while hiding model and web controls in focus mode', () => {
-    renderChatInput({ focusMode: true })
+    renderChatInput({ focusMode: true, composerPlaceholder: '' })
 
     expect(screen.getByLabelText('Send message')).toBeInTheDocument()
+    expect(screen.queryByText('Ask a follow-up')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Select model' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Enable web search' })).not.toBeInTheDocument()
+    expect(document.querySelector('[data-chat-input-mode="focus"]')).toHaveClass(
+      'min-h-11',
+      'flex-row',
+      'rounded-full'
+    )
+    expect(document.querySelector('[contenteditable]')).toHaveClass('min-h-7', 'max-h-[120px]')
   })
 
   it('passes a selected CSV file to the conversational import flow', () => {

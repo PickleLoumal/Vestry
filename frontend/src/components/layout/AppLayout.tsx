@@ -1245,12 +1245,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         className="relative flex h-screen w-full flex-col overflow-hidden bg-[#f7f7f6] text-zinc-900 font-sans"
         data-onboarding-focus-layout
       >
-        {isDesktopShell ? (
-          <div
-            className="electron-titlebar-h electron-drag-region hidden w-full shrink-0 bg-[#f7f7f6] md:block"
-            aria-hidden
-          />
-        ) : null}
         <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <StableLayoutOutlet context={layoutOutletContext} />
         </main>

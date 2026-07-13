@@ -107,6 +107,9 @@ export function OnboardingGate() {
     stateQuery.data?.status === 'not_started' ||
     startMutation.isPending
   ) {
+    if (location.pathname === '/onboarding') {
+      return <div className="min-h-screen bg-white" aria-hidden />
+    }
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f3f3f4] text-sm text-zinc-500">
         Preparing your workspace…
@@ -151,7 +154,7 @@ export function OnboardingGate() {
             navigate('/onboarding')
           }}
         >
-          Continue setup
+          continue setup
           <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
         </button>
       ) : null}

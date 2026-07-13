@@ -3,6 +3,24 @@ export const ONBOARDING_STEPS = ['profile_goals', 'accounts', 'categories', 'bud
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 export type OnboardingStatus = 'not_started' | 'in_progress' | 'completed'
 export type OnboardingStepStatus = 'pending' | 'draft' | 'confirmed'
+export type OnboardingLocale =
+  | 'en'
+  | 'zh-Hans'
+  | 'zh-Hant'
+  | 'es'
+  | 'fr'
+  | 'de'
+  | 'pt'
+  | 'ja'
+  | 'ko'
+export type OnboardingProfileFocus = 'about_me' | 'style' | 'goals' | 'profile_ready'
+export type OnboardingSection =
+  | 'about_me'
+  | 'style'
+  | 'goals'
+  | 'accounts'
+  | 'categories'
+  | 'budget'
 export type OnboardingDraft = Record<string, unknown>
 
 export interface OnboardingStepState {
@@ -21,6 +39,10 @@ export interface OnboardingState {
   createdAt: string | null
   updatedAt: string | null
   completedAt: string | null
+  locale: OnboardingLocale | null
+  welcomeCompleted: boolean
+  profileFocus: OnboardingProfileFocus
+  sectionCompletion: Record<OnboardingSection, number>
 }
 
 export interface OnboardingStateWire {
@@ -37,6 +59,10 @@ export interface OnboardingStateWire {
   created_at: string | null
   updated_at: string | null
   completed_at: string | null
+  locale?: OnboardingLocale | null
+  welcome_completed?: boolean
+  profile_focus?: OnboardingProfileFocus
+  section_completion?: Record<OnboardingSection, number>
 }
 
 export interface OnboardingConfirmResult {

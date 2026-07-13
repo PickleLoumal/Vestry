@@ -1,435 +1,171 @@
-import { VestryLogo } from '@/components/brand/VestryLogo'
-import { Button } from '@/components/ui/Button'
-import { UserApiError } from '@/lib/userClient'
-import ChatPage, { type ChatInteractionState } from '@/pages/ChatPage'
-import { Tick02Icon } from '@hugeicons/core-free-icons'
+import ChatPage from '@/pages/ChatPage'
+import { Navigation03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { OnboardingDraftCard } from './OnboardingDraftCard'
+import { AnimatePresence, animate, motion, useMotionValue } from 'framer-motion'
+import { useCallback, useEffect, useState } from 'react'
 import { useOnboarding } from './OnboardingGate'
-import { normalizeOnboardingState, onboardingApi } from './api'
-import {
-  ONBOARDING_STEPS,
-  type OnboardingDraft,
-  type OnboardingState,
-  type OnboardingStep,
-  type OnboardingStepState,
-} from './types'
-
-const STEP_META: Record<OnboardingStep, { shortLabel: string; title: string; prompt: string }> = {
-  profile_goals: {
-    shortLabel: 'Style & goals',
-    title: 'How should Vestry work with you?',
-    prompt: 'Describe the decisions you care about and how you prefer advice to be explained.',
-  },
-  accounts: {
-    shortLabel: 'Accounts',
-    title: 'Build your opening balance sheet',
-    prompt: 'Tell Vestry about your accounts in plain language. You can edit every row here.',
-  },
-  categories: {
-    shortLabel: 'Categories',
-    title: 'Shape your category system',
-    prompt: 'Keep the useful defaults, then rename, add, or remove categories as you talk.',
-  },
-  budget: {
-    shortLabel: 'Budget',
-    title: 'Set a monthly operating plan',
-    prompt: 'Share your income, fixed costs, and savings intent so Vestry can model the month.',
-  },
-}
-
-function stateFromConflict(error: unknown): OnboardingState | null {
-  if (!(error instanceof UserApiError) || error.status !== 409) return null
-  const body = error.body
-  if (!body || typeof body !== 'object' || !('detail' in body)) return null
-  const detail = (body as { detail?: unknown }).detail
-  if (!detail || typeof detail !== 'object' || !('state' in detail)) return null
-  const state = (detail as { state?: unknown }).state
-  if (!state || typeof state !== 'object') return null
-  try {
-    return normalizeOnboardingState(state as Parameters<typeof normalizeOnboardingState>[0])
-  } catch {
-    return null
-  }
-}
-
-function onboardingErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof UserApiError) {
-    const detail =
-      error.body && typeof error.body === 'object' && 'detail' in error.body
-        ? (error.body as { detail?: unknown }).detail
-        : null
-    if (detail && typeof detail === 'object' && 'message' in detail) {
-      return String((detail as { message?: unknown }).message ?? fallback)
-    }
-  }
-  return error instanceof Error ? error.message : fallback
-}
-
-function currentStepState(state: OnboardingState): OnboardingStepState | null {
-  return state.steps.find((item) => item.step === state.currentStep) ?? null
-}
-
-function OnboardingProgress({ state }: { state: OnboardingState }) {
-  return (
-    <ol className="grid min-w-0 flex-1 grid-cols-4 gap-1.5" aria-label="Onboarding progress">
-      {ONBOARDING_STEPS.map((step, index) => {
-        const stepState = state.steps.find((candidate) => candidate.step === step)
-        const confirmed = stepState?.status === 'confirmed'
-        const current = state.currentStep === step
-        return (
-          <li key={step} className="min-w-0">
-            <div
-              className={
-                confirmed
-                  ? 'h-1 rounded-full bg-zinc-900'
-                  : current
-                    ? 'h-1 rounded-full bg-zinc-500'
-                    : 'h-1 rounded-full bg-zinc-200'
-              }
-              aria-hidden
-            />
-            <div className="mt-2 flex min-w-0 items-center gap-1.5">
-              <span
-                className={
-                  confirmed
-                    ? 'inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-white'
-                    : current
-                      ? 'inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-zinc-500 text-[9px] font-semibold text-zinc-700'
-                      : 'inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-zinc-200 text-[9px] font-medium text-zinc-400'
-                }
-              >
-                {confirmed ? (
-                  <HugeiconsIcon icon={Tick02Icon} size={9} strokeWidth={2.5} aria-hidden />
-                ) : (
-                  index + 1
-                )}
-              </span>
-              <span
-                className={
-                  current
-                    ? 'truncate text-[11px] font-medium text-zinc-900'
-                    : 'truncate text-[11px] text-zinc-400'
-                }
-                aria-current={current ? 'step' : undefined}
-              >
-                {STEP_META[step].shortLabel}
-              </span>
-            </div>
-          </li>
-        )
-      })}
-    </ol>
-  )
-}
-
-function CompletionSummary({
-  state,
-  onOpenApp,
-}: { state: OnboardingState; onOpenApp: () => void }) {
-  return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 py-12">
-      <section className="w-full max-w-2xl rounded-[28px] border border-zinc-200/80 bg-white p-7 shadow-[0_28px_90px_-58px_rgba(24,24,27,0.5)] sm:p-10">
-        <div className="flex size-11 items-center justify-center rounded-full bg-zinc-900 text-white">
-          <HugeiconsIcon icon={Tick02Icon} size={20} strokeWidth={2.2} aria-hidden />
-        </div>
-        <p className="mt-7 text-[11px] font-medium tracking-[0.08em] text-zinc-400">
-          Setup complete
-        </p>
-        <h1 className="mt-2 text-[34px] font-medium leading-[1.05] tracking-[-0.05em] text-zinc-900 sm:text-[42px]">
-          Vestry now has your starting picture.
-        </h1>
-        <p className="mt-4 max-w-xl text-[15px] leading-7 text-zinc-500">
-          Your working style, goals, accounts, category system, and monthly plan are connected to
-          your ledger and future conversations.
-        </p>
-        <div className="mt-8 grid gap-2 sm:grid-cols-2">
-          {state.steps.map((step) => (
-            <div
-              key={step.step}
-              className="flex items-center justify-between rounded-xl border border-zinc-200/80 bg-zinc-50/60 px-3.5 py-3"
-            >
-              <span className="text-[13px] font-medium text-zinc-700">
-                {STEP_META[step.step].shortLabel}
-              </span>
-              <span className="text-[11px] text-zinc-400">
-                {step.confirmedEntityIds.length
-                  ? `${step.confirmedEntityIds.length} saved`
-                  : 'Saved'}
-              </span>
-            </div>
-          ))}
-        </div>
-        <Button
-          type="button"
-          className="mt-8 h-10 rounded-xl bg-zinc-900 px-4 text-[13px] text-white hover:bg-zinc-800"
-          onClick={onOpenApp}
-        >
-          Open Vestry
-        </Button>
-      </section>
-    </div>
-  )
-}
+import { OnboardingProfileForm, profileProgress } from './OnboardingProfileForm'
+import { OnboardingWelcome } from './OnboardingWelcome'
+import { onboardingApi } from './api'
+import { onboardingCopy } from './localization'
+import type { OnboardingLocale } from './types'
 
 export function OnboardingPage() {
-  const { state, pause, refresh, updateState, showCompletion } = useOnboarding()
-  const navigate = useNavigate()
-  const stepState = currentStepState(state)
-  const [draft, setDraft] = useState<OnboardingDraft>(() => stepState?.draft ?? {})
-  const [dirty, setDirty] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [chatInteractionBlocked, setChatInteractionBlocked] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const serverDraftKey = `${state.currentStep ?? 'complete'}:${stepState?.version ?? 0}`
+  const { state, refresh, updateState } = useOnboarding()
+  const locale: OnboardingLocale = state.locale ?? 'en'
+  const copy = onboardingCopy(locale)
+  const progress = profileProgress(state)
+  const [profileFollowPaused, setProfileFollowPaused] = useState(false)
+  const [profileFollowRequestKey, setProfileFollowRequestKey] = useState(0)
+  const [profilePauseRequestKey, setProfilePauseRequestKey] = useState(0)
+  const formX = useMotionValue(0)
+  const formY = useMotionValue(0)
+  const profileVersion = state.steps.find((step) => step.step === 'profile_goals')?.version ?? 0
+  const profileResetKey = `${profileVersion}:${state.profileFocus}`
+  const handleProfileFollowUpdatesChange = useCallback((following: boolean) => {
+    setProfileFollowPaused(!following)
+  }, [])
+  const resetProfileCanvas = useCallback(() => {
+    const transition = { type: 'spring' as const, stiffness: 280, damping: 30, mass: 0.85 }
+    animate(formX, 0, transition)
+    animate(formY, 0, transition)
+  }, [formX, formY])
 
   useEffect(() => {
-    setDraft(stepState?.draft ?? {})
-    setDirty(false)
-    setError(null)
-  }, [serverDraftKey, stepState?.draft])
+    if (profileResetKey) resetProfileCanvas()
+  }, [profileResetKey, resetProfileCanvas])
 
-  const stepNumber = state.currentStep ? ONBOARDING_STEPS.indexOf(state.currentStep) + 1 : 4
-  const meta = state.currentStep ? STEP_META[state.currentStep] : null
-  const canConfirm =
-    Boolean(stepState?.draft) &&
-    stepState?.status !== 'confirmed' &&
-    !busy &&
-    !chatInteractionBlocked
-  const sessionId = state.sessionId
-
-  const handleChatInteractionStateChange = useCallback(
-    ({ isProcessing, hasPendingQuestion }: ChatInteractionState) => {
-      setChatInteractionBlocked(isProcessing || hasPendingQuestion)
-    },
-    []
-  )
-
-  const saveCurrentDraft = async () => {
-    if (!stepState || !state.currentStep) return state
-    const nextState = await onboardingApi.saveDraft(state.currentStep, draft, stepState.version)
-    const nextStep = currentStepState(nextState)
-    updateState(nextState)
-    setDraft(nextStep?.draft ?? draft)
-    setDirty(false)
-    return nextState
+  if (!state.welcomeCompleted) {
+    return (
+      <OnboardingWelcome
+        onComplete={async (selectedLocale) => {
+          updateState(await onboardingApi.saveWelcome(selectedLocale))
+        }}
+      />
+    )
   }
-
-  const syncVersionConflict = async (caught: unknown, message: string) => {
-    if (!(caught instanceof UserApiError) || caught.status !== 409) return false
-    const conflictState = stateFromConflict(caught)
-    if (conflictState) updateState(conflictState)
-    else await refresh()
-    setDirty(false)
-    setError(message)
-    return true
-  }
-
-  const handleSave = async () => {
-    if (!dirty || busy) return
-    setBusy(true)
-    setError(null)
-    try {
-      await saveCurrentDraft()
-    } catch (caught) {
-      if (
-        !(await syncVersionConflict(
-          caught,
-          'This draft changed in chat. The latest version is now shown.'
-        ))
-      ) {
-        setError(onboardingErrorMessage(caught, 'Could not save this draft.'))
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleConfirm = async () => {
-    if (!canConfirm || !stepState || !state.currentStep) return
-    setBusy(true)
-    setError(null)
-    try {
-      const savedState = dirty ? await saveCurrentDraft() : state
-      const savedStep = savedState.steps.find((candidate) => candidate.step === state.currentStep)
-      const result = await onboardingApi.confirm(
-        state.currentStep,
-        savedStep?.version ?? stepState.version
-      )
-      if (result.state.status === 'completed') {
-        showCompletion(result.state)
-      } else {
-        updateState(result.state)
-      }
-    } catch (caught) {
-      if (
-        !(await syncVersionConflict(
-          caught,
-          'The draft changed before confirmation. Review the latest version and try again.'
-        ))
-      ) {
-        setError(onboardingErrorMessage(caught, 'Could not confirm this step.'))
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const stepSummary = useMemo(
-    () => (stepState ? `Draft v${stepState.version}` : 'Waiting for a draft'),
-    [stepState]
-  )
-  const budgetCategoryOptions = useMemo(() => {
-    const categoriesStage = state.steps.find((candidate) => candidate.step === 'categories')
-    const rows = Array.isArray(categoriesStage?.draft?.categories)
-      ? categoriesStage.draft.categories
-      : []
-    return rows.flatMap((row) => {
-      if (!row || typeof row !== 'object' || Array.isArray(row)) return []
-      const category = row as Record<string, unknown>
-      if (
-        category.category_type !== 'expense' ||
-        category.parent_draft_id != null ||
-        typeof category.entity_id !== 'string'
-      ) {
-        return []
-      }
-      return [
-        {
-          id: category.entity_id,
-          name: typeof category.name === 'string' ? category.name : 'Expense category',
-        },
-      ]
-    })
-  }, [state.steps])
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#f7f7f6] text-zinc-900">
-      <header className="relative z-10 shrink-0 border-b border-zinc-200/80 bg-white/95 px-4 py-3 backdrop-blur-xl sm:px-6">
-        <div className="mx-auto flex w-full max-w-[1440px] items-center gap-4 lg:gap-8">
-          <div className="flex shrink-0 items-center gap-2.5">
-            <span className="flex size-8 items-center justify-center rounded-full border border-zinc-200 bg-white">
-              <VestryLogo className="size-5" />
-            </span>
-            <div className="hidden sm:block">
-              <p className="text-[12px] font-semibold tracking-[-0.01em] text-zinc-900">
-                Personal setup
-              </p>
-              <p className="text-[10px] text-zinc-400">Step {stepNumber} of 4</p>
-            </div>
-          </div>
-          <OnboardingProgress state={state} />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 shrink-0 rounded-lg px-2.5 text-[12px] text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
-            onClick={() => {
-              pause()
-              navigate('/chat')
-            }}
+    <AnimatePresence mode="wait">
+      <motion.div
+        key="onboarding-chat"
+        initial={{ opacity: 0, scale: 0.995 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+        className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-zinc-100 text-zinc-900"
+      >
+        {state.sessionId ? (
+          <main
+            data-onboarding-layout="form-canvas-floating-chat"
+            className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-zinc-100"
           >
-            Pause setup
-          </Button>
-        </div>
-      </header>
-
-      {state.status === 'completed' ? (
-        <CompletionSummary state={state} onOpenApp={() => navigate('/chat')} />
-      ) : !stepState || !state.currentStep || !meta || !sessionId ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-zinc-500">
-          Preparing this step…
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-          <section className="order-2 flex min-h-[360px] min-w-0 flex-1 flex-col overflow-hidden bg-white lg:order-1 lg:min-h-0">
-            <ChatPage
-              mode="onboarding"
-              fixedSessionId={sessionId}
-              onSessionSettled={() => {
-                void refresh()
-              }}
-              onInteractionStateChange={handleChatInteractionStateChange}
-            />
-          </section>
-
-          <aside className="order-1 flex max-h-[44vh] w-full shrink-0 flex-col overflow-hidden border-b border-zinc-200/80 bg-[#f7f7f6] lg:order-2 lg:max-h-none lg:w-[390px] lg:border-b-0 lg:border-l">
-            <div className="shrink-0 px-5 pb-3 pt-5">
-              <p className="text-[10px] font-medium tracking-[0.08em] text-zinc-400">
-                Step {stepNumber}
-              </p>
-              <h1 className="mt-1 text-[22px] font-medium leading-tight tracking-[-0.04em] text-zinc-900">
-                {meta.title}
-              </h1>
-              <p className="mt-2 text-[12px] leading-5 text-zinc-500">{meta.prompt}</p>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-              {stepState.draft ? (
-                <OnboardingDraftCard
-                  step={state.currentStep}
-                  draft={draft}
-                  disabled={busy || chatInteractionBlocked}
-                  categoryOptions={budgetCategoryOptions}
-                  onChange={(nextDraft) => {
-                    setDraft(nextDraft)
-                    setDirty(true)
-                    setError(null)
-                  }}
+            <section
+              data-testid="onboarding-profile-region"
+              aria-label={copy.formTitle}
+              className="absolute inset-0 hidden items-center justify-center bg-zinc-100 px-8 py-6 lg:flex xl:px-12 xl:py-8"
+            >
+              <div
+                aria-hidden
+                data-testid="onboarding-dot-grid"
+                className="pointer-events-none absolute inset-0 overflow-hidden"
+              >
+                <div
+                  data-testid="onboarding-dot-grid-primary"
+                  className="absolute bottom-0 left-0 h-[76%] w-[72%] bg-[radial-gradient(circle,rgba(82,82,91,0.3)_1px,transparent_1.2px)] [background-position:20px_20px] [background-size:40px_40px] [mask-image:radial-gradient(ellipse_at_34%_62%,black_0%,black_48%,transparent_88%)] [-webkit-mask-image:radial-gradient(ellipse_at_34%_62%,black_0%,black_48%,transparent_88%)]"
                 />
-              ) : (
-                <section className="rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-5">
-                  <p className="text-[13px] font-medium text-zinc-700">No draft yet</p>
-                  <p className="mt-2 text-[12px] leading-5 text-zinc-500">
-                    Answer in the chat and Vestry will turn the conversation into an editable draft.
-                  </p>
-                </section>
-              )}
-            </div>
-            <div className="shrink-0 border-t border-zinc-200/80 bg-white/90 px-4 py-3 backdrop-blur">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <span className="text-[10px] text-zinc-400">{stepSummary}</span>
-                {dirty ? (
-                  <span className="text-[10px] font-medium text-amber-700">Edited</span>
-                ) : null}
+                <div
+                  data-testid="onboarding-dot-grid-boundary"
+                  className="absolute bottom-[8%] left-[57%] h-[54%] w-[24%] bg-[radial-gradient(circle,rgba(82,82,91,0.22)_0.55px,transparent_0.8px)] [background-position:20px_20px] [background-size:40px_40px] [mask-image:radial-gradient(ellipse_at_left_center,black_0%,transparent_78%)] [-webkit-mask-image:radial-gradient(ellipse_at_left_center,black_0%,transparent_78%)]"
+                />
               </div>
-              {error ? (
-                <p role="alert" className="mb-2 text-[11px] leading-4 text-red-600">
-                  {error}
-                </p>
-              ) : null}
-              <div className="flex items-center justify-end gap-2">
-                {dirty ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 rounded-lg border-zinc-200 px-3 text-[12px]"
-                    disabled={busy}
-                    onClick={() => {
-                      void handleSave()
-                    }}
-                  >
-                    Save draft
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-8 rounded-lg bg-zinc-900 px-3 text-[12px] text-white hover:bg-zinc-800"
-                  disabled={!canConfirm}
-                  onClick={() => {
-                    void handleConfirm()
-                  }}
-                >
-                  {busy ? 'Saving…' : 'Confirm and continue'}
-                </Button>
+              <motion.div
+                data-testid="onboarding-draggable-form"
+                drag
+                dragConstraints={{ left: -280, right: 280, top: -180, bottom: 180 }}
+                dragElastic={0.06}
+                dragMomentum={false}
+                style={{ x: formX, y: formY }}
+                whileDrag={{ scale: 0.997 }}
+                onDragStart={() => setProfilePauseRequestKey((current) => current + 1)}
+                className="relative z-10 h-full w-full max-w-[82rem] cursor-grab touch-none overflow-hidden rounded-[24px] bg-white shadow-[0_1px_0_rgba(0,0,0,0.025)] active:cursor-grabbing"
+              >
+                <OnboardingProfileForm
+                  state={state}
+                  locale={locale}
+                  showCurrentControl={false}
+                  followUpdatesRequestKey={profileFollowRequestKey}
+                  pauseFollowRequestKey={profilePauseRequestKey}
+                  onFollowUpdatesChange={handleProfileFollowUpdatesChange}
+                />
+              </motion.div>
+            </section>
+            <details className="group max-h-[55vh] shrink-0 bg-white lg:hidden">
+              <summary className="flex h-11 cursor-pointer list-none items-center justify-between px-4 text-xs font-medium text-zinc-700">
+                <span>{copy.formTitle}</span>
+                <span className="text-zinc-400">{progress}%</span>
+              </summary>
+              <div className="h-[min(28rem,48vh)]">
+                <OnboardingProfileForm
+                  state={state}
+                  locale={locale}
+                  showCurrentControl={false}
+                  followUpdatesRequestKey={profileFollowRequestKey}
+                  onFollowUpdatesChange={handleProfileFollowUpdatesChange}
+                />
               </div>
-            </div>
-          </aside>
-        </div>
-      )}
-    </div>
+            </details>
+            <motion.aside
+              data-testid="onboarding-chat-overlay"
+              initial={{ opacity: 0, x: 56 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.65, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+              className="relative min-h-0 min-w-0 flex-1 bg-transparent lg:absolute lg:inset-y-0 lg:right-0 lg:z-30 lg:w-[clamp(28rem,38vw,42rem)] lg:flex-none"
+            >
+              <div
+                aria-hidden
+                data-testid="onboarding-chat-boundary"
+                className="pointer-events-none absolute inset-y-0 -left-[18rem] right-0 hidden bg-[#F4F4F5] [mask-image:linear-gradient(to_right,transparent_0,black_18rem,black_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0,black_18rem,black_100%)] lg:block"
+              />
+              <ChatPage
+                mode="onboarding"
+                fixedSessionId={state.sessionId}
+                onboardingIntro={copy.intro}
+                composerPlaceholder=""
+                composerAccessory={
+                  profileFollowPaused ? (
+                    <button
+                      type="button"
+                      className="relative inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-white px-3 text-[11px] text-zinc-600 shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)] transition-[box-shadow,transform] duration-150 ease-out after:absolute after:left-1/2 after:top-1/2 after:h-10 after:w-full after:min-w-10 after:-translate-x-1/2 after:-translate-y-1/2 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_0_rgba(0,0,0,0.06)] active:scale-[0.96]"
+                      onClick={() => {
+                        setProfileFollowRequestKey((current) => current + 1)
+                        resetProfileCanvas()
+                      }}
+                    >
+                      <HugeiconsIcon
+                        icon={Navigation03Icon}
+                        size={13}
+                        strokeWidth={1.8}
+                        aria-hidden
+                      />
+                      {copy.current}
+                    </button>
+                  ) : null
+                }
+                onOnboardingDraftUpdated={() => {
+                  void refresh()
+                }}
+                onSessionSettled={() => {
+                  void refresh()
+                }}
+              />
+            </motion.aside>
+          </main>
+        ) : (
+          <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-zinc-500">
+            {copy.preparing}
+          </div>
+        )}
+      </motion.div>
+    </AnimatePresence>
   )
 }

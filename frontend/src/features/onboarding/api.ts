@@ -3,6 +3,7 @@ import type {
   OnboardingConfirmResult,
   OnboardingConfirmResultWire,
   OnboardingDraft,
+  OnboardingLocale,
   OnboardingState,
   OnboardingStateWire,
   OnboardingStep,
@@ -23,6 +24,17 @@ export function normalizeOnboardingState(wire: OnboardingStateWire): OnboardingS
     createdAt: wire.created_at,
     updatedAt: wire.updated_at,
     completedAt: wire.completed_at,
+    locale: wire.locale ?? null,
+    welcomeCompleted: wire.welcome_completed ?? false,
+    profileFocus: wire.profile_focus ?? 'about_me',
+    sectionCompletion: wire.section_completion ?? {
+      about_me: 0,
+      style: 0,
+      goals: 0,
+      accounts: 0,
+      categories: 0,
+      budget: 0,
+    },
   }
 }
 
@@ -32,6 +44,11 @@ export const onboardingApi = {
   },
   async start(): Promise<OnboardingState> {
     return normalizeOnboardingState(await userClient.post<OnboardingStateWire>('/onboarding/start'))
+  },
+  async saveWelcome(locale: OnboardingLocale): Promise<OnboardingState> {
+    return normalizeOnboardingState(
+      await userClient.put<OnboardingStateWire>('/onboarding/welcome', { locale })
+    )
   },
   async saveDraft(
     step: OnboardingStep,

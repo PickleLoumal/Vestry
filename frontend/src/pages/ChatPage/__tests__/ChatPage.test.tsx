@@ -241,6 +241,14 @@ const askUserQuestion = (runId: string): RuntimeStreamEvent =>
     "reason": "More context is needed.", "matched_rule": "ask-user"
   }`)
 
+const onboardingDraftUpdated = (runId: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "tool_result", "run_id": "${runId}", "sequence": 2,
+    "call_id": "call-draft-1", "tool_name": "onboarding_profile_goals_draft_update",
+    "status": "success", "summary": "Updated onboarding draft.",
+    "output": {"profile_focus": "style"}, "provenance": [], "evidence": [], "artifacts": []
+  }`)
+
 const renderChatPage = (props: React.ComponentProps<typeof ChatPage> = {}) =>
   render(
     <QueryClientProvider client={queryClient}>
@@ -338,6 +346,27 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith('onboarding-session-1', 0)
     })
+    expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-transparent')
+    expect(screen.getByTestId('chat-main-surface')).toHaveClass('bg-transparent')
+    expect(screen.queryByTestId('chat-composer-background')).not.toBeInTheDocument()
+  })
+
+  it('renders the deterministic onboarding intro as a centered welcome state', async () => {
+    renderChatPage({
+      mode: 'onboarding',
+      fixedSessionId: 'onboarding-session-1',
+      onboardingIntro: 'Hello, I am Vestry, your personal financial advisor.',
+    })
+
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+    act(() => {
+      client()?.replayComplete()
+    })
+
+    const intro = await screen.findByTestId('onboarding-intro')
+    expect(intro).toHaveTextContent('Hello, I am Vestry, your personal financial advisor.')
+    expect(screen.queryByRole('button', { name: 'Copy response' })).not.toBeInTheDocument()
+    expect(sentOps()).not.toContainEqual(expect.objectContaining({ op: 'user_turn' }))
   })
 
   it('keeps guided onboarding on the answer transcript without evidence tabs', async () => {
@@ -387,6 +416,32 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() => expect(onSessionSettled).toHaveBeenCalledTimes(1))
   })
 
+  it('notifies onboarding as soon as the draft tool result arrives', async () => {
+    const onOnboardingDraftUpdated = vi.fn()
+    renderChatPage({
+      mode: 'onboarding',
+      fixedSessionId: 'onboarding-session-1',
+      onOnboardingDraftUpdated,
+    })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+    act(() => {
+      client()?.replayComplete()
+    })
+    sendMessage('Call me Jacky')
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('run_profile', 'Call me Jacky')))
+      client()?.emitEnvelope(env(onboardingDraftUpdated('run_profile')))
+    })
+
+    await waitFor(() => expect(onOnboardingDraftUpdated).toHaveBeenCalledTimes(1))
+    expect(screen.getByTestId('processing-state')).toHaveTextContent('true')
+
+    act(() => {
+      client()?.emitEnvelope(env(runCompleted('run_profile', 'Nice to meet you, Jacky.')))
+    })
+    await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('false'))
+  })
+
   it('reports processing and pending-question states to a guided parent flow', async () => {
     const onInteractionStateChange = vi.fn()
     renderChatPage({
@@ -426,10 +481,20 @@ describe('ChatPage (event-sourced)', () => {
     )
   })
 
-  it('uses a guided empty state instead of the standard greeting and random tasks', () => {
-    renderChatPage({ mode: 'onboarding', fixedSessionId: 'onboarding-session-1' })
+  it('uses the standalone onboarding introduction instead of standard greeting tasks', async () => {
+    renderChatPage({
+      mode: 'onboarding',
+      fixedSessionId: 'onboarding-session-1',
+      onboardingIntro: 'Welcome to your financial setup.',
+    })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+    act(() => {
+      client()?.replayComplete()
+    })
 
-    expect(screen.getByText('Start wherever feels natural')).toBeInTheDocument()
+    expect(await screen.findByTestId('onboarding-intro')).toHaveTextContent(
+      'Welcome to your financial setup.'
+    )
     expect(screen.queryByText(/Alex Chen/)).not.toBeInTheDocument()
     expect(screen.queryByText('Shuffle')).not.toBeInTheDocument()
     expect(screen.getByText(/No web sources/)).not.toBeVisible()

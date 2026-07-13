@@ -26,7 +26,7 @@ vi.mock('@/pages/ChatPage/useEnvironmentContext', () => ({
 
 vi.mock('@/shared/api/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/api/runtime')>()),
-  isLocalAppMode: () => false,
+  isLocalAppMode: () => true,
 }))
 
 describe('AppLayout onboarding focus mode', () => {
@@ -43,6 +43,7 @@ describe('AppLayout onboarding focus mode', () => {
 
     expect(screen.getByText('Focused onboarding')).toBeInTheDocument()
     expect(container.querySelector('[data-onboarding-focus-layout]')).toBeInTheDocument()
+    expect(container.querySelector('.electron-titlebar-h')).not.toBeInTheDocument()
     expect(container.querySelector('[data-app-sidebar]')).not.toBeInTheDocument()
     expect(screen.queryByText('Core Ledger')).not.toBeInTheDocument()
   })
