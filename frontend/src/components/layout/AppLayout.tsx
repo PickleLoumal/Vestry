@@ -412,10 +412,10 @@ function SidebarProfileFooter({
           {primary}
         </span>
       </div>
-      <div className="mx-2 h-px bg-zinc-200/80" aria-hidden />
+      <div className="mx-2 mb-1 h-px bg-zinc-200/80" aria-hidden />
       <Link
         to="/settings/memory/dream"
-        className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-zinc-800 hover:bg-zinc-100"
+        className="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] text-zinc-800 hover:bg-zinc-100"
         onClick={() => {
           setAccountMenuOpen(false)
           onNavigate()
@@ -426,7 +426,7 @@ function SidebarProfileFooter({
       </Link>
       <Link
         to="/settings/budgeting"
-        className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-zinc-800 hover:bg-zinc-100"
+        className="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] text-zinc-800 hover:bg-zinc-100"
         onClick={() => {
           setAccountMenuOpen(false)
           onNavigate()
@@ -437,7 +437,7 @@ function SidebarProfileFooter({
       </Link>
       <Link
         to="/settings/profile"
-        className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] text-zinc-800 hover:bg-zinc-100"
+        className="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] text-zinc-800 hover:bg-zinc-100"
         onClick={() => {
           setAccountMenuOpen(false)
           onNavigate()
@@ -448,7 +448,7 @@ function SidebarProfileFooter({
       </Link>
       <button
         type="button"
-        className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] text-zinc-800 hover:bg-zinc-100"
+        className="flex items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] text-zinc-800 hover:bg-zinc-100"
         onClick={() => {
           void handleLogout()
         }}

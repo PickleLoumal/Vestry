@@ -575,7 +575,7 @@ export function ChatSessionSidebar({
             'pointer-events-none absolute inset-y-0 rounded-[10px] transition-colors',
             rowInsetClass,
             pendingTitle
-              ? 'animate-pulse bg-zinc-100'
+              ? 'bg-transparent'
               : isActive
                 ? 'bg-zinc-200/50'
                 : 'bg-transparent group-hover:bg-zinc-200/30'
@@ -615,10 +615,9 @@ export function ChatSessionSidebar({
               <div
                 aria-hidden
                 data-testid={`session-title-shimmer-${session.id}`}
-                className="flex w-full items-center justify-between gap-3"
+                className="flex w-full items-center"
               >
-                <span className="h-4 flex-1 rounded-sm bg-zinc-200/80" />
-                <span className="h-3 w-11 shrink-0 rounded-sm bg-zinc-200/70" />
+                <span className="h-2.5 w-[58%] max-w-40 animate-pulse rounded-full bg-zinc-200/70 motion-reduce:animate-none" />
               </div>
             ) : (
               <div className="flex w-full items-center justify-between gap-2">
@@ -635,13 +634,17 @@ export function ChatSessionSidebar({
                   <span
                     role="status"
                     aria-label="Session running"
-                    className="size-4 shrink-0 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-600 motion-reduce:animate-none"
+                    className="size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-zinc-300 border-t-zinc-600 motion-reduce:animate-none"
                   />
                 ) : null}
 
                 {session.needsInput ? (
-                  <Badge variant="info" size="sm" className="shrink-0">
-                    Needs input
+                  <Badge
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0 border-zinc-200/80 bg-zinc-100/80 px-1.5 py-px text-[10px] font-medium text-zinc-500"
+                  >
+                    Needs approve
                   </Badge>
                 ) : null}
 
@@ -791,11 +794,13 @@ export function ChatSessionSidebar({
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide">
         <div className="flex flex-col gap-0 pt-1">
           {isLoading ? (
-            Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton
-                key={i}
-                className={cn('my-0.5 h-8 rounded-sm', embedded ? 'mx-2.5' : 'mx-6')}
-              />
+            ['w-[68%]', 'w-[52%]', 'w-[61%]', 'w-[44%]', 'w-[57%]'].map((width) => (
+              <div
+                key={width}
+                className={cn('flex h-8 items-center', embedded ? 'mx-2.5' : 'mx-6')}
+              >
+                <Skeleton className={cn('h-2.5 rounded-full bg-zinc-200/60', width)} />
+              </div>
             ))
           ) : filteredSessions.length === 0 ? (
             <div className={cn('py-8 text-center', embedded ? 'px-2.5' : 'px-6 py-12')}>

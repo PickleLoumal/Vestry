@@ -175,7 +175,7 @@ describe('ChatSessionSidebar', () => {
     expect(requestCount).toBe(2)
   })
 
-  it('shows Needs input only for sessions with live pending approval', async () => {
+  it('shows Needs approve only for sessions with live pending approval', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
         return Promise.resolve([
@@ -200,8 +200,8 @@ describe('ChatSessionSidebar', () => {
     await waitFor(() => {
       expect(screen.getByText('Delete saving feature')).toBeInTheDocument()
     })
-    expect(screen.getByText('Needs input')).toBeInTheDocument()
-    expect(screen.getAllByText('Needs input')).toHaveLength(1)
+    expect(screen.getByText('Needs approve')).toBeInTheDocument()
+    expect(screen.getAllByText('Needs approve')).toHaveLength(1)
   })
 
   it('renders session summaries from the sessions endpoint without title lookup', async () => {
