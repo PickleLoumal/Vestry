@@ -10,6 +10,7 @@ const metricCardHeaderClassName =
 
 export interface MetricCardProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   as?: 'div' | 'section'
+  layout?: 'default' | 'kpi'
   label?: React.ReactNode
   meta?: React.ReactNode
   headerEnd?: React.ReactNode
@@ -20,6 +21,7 @@ export interface MetricCardProps extends Omit<React.HTMLAttributes<HTMLDivElemen
 
 export function MetricCard({
   as = 'div',
+  layout = 'default',
   label,
   meta,
   headerEnd,
@@ -34,7 +36,7 @@ export function MetricCard({
   const content = (
     <>
       {label || trailing ? (
-        <div className={cn(metricCardHeaderClassName, headerClassName)}>
+        <div className={cn(metricCardHeaderClassName, layout === 'kpi' && 'px-3', headerClassName)}>
           {label ? (
             <span className={cn('min-w-0 truncate', labelClassName)}>{label}</span>
           ) : (
@@ -43,7 +45,14 @@ export function MetricCard({
           {trailing ? <span className="shrink-0">{trailing}</span> : null}
         </div>
       ) : null}
-      <div className={cn('min-w-0 p-4', label || trailing ? 'pt-0' : null, contentClassName)}>
+      <div
+        className={cn(
+          'min-w-0 p-4',
+          label || trailing ? 'pt-0' : null,
+          layout === 'kpi' && 'flex h-[82px] flex-col justify-between p-3',
+          contentClassName
+        )}
+      >
         {children}
       </div>
     </>
