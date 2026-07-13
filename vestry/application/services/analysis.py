@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from vestry.application.services.session_history import SessionHistoryBackend
+from vestry.application.services.session_read_state import SessionReadStateService
 from vestry.logging import get_logger
 
 _LEGACY_PLACEHOLDER_RUNWAY_TOOLS = {"quant_get_cashflow", "quant_get_balance"}
@@ -326,6 +327,7 @@ class AnalysisService:
         self,
         history_service: SessionHistoryBackend,
         proposal_service: object | None = None,
+        session_read_service: SessionReadStateService | None = None,
     ) -> None:
         """
         Initialize with injected dependencies.
@@ -334,9 +336,11 @@ class AnalysisService:
             history_service: Backend for session/history reads and writes.
             proposal_service: Optional ledger proposal store that hydrates
                 approval cards on read.
+            session_read_service: Optional durable read-cursor service.
         """
         self._history = history_service
         self._proposal_service = proposal_service
+        self._session_read_service = session_read_service
 
     async def get_sessions(
         self, limit: int = 100, *, user_id: str | None = None
@@ -353,12 +357,23 @@ class AnalysisService:
         return await self._history.get_sessions(limit=limit, user_id=user_id)
 
     async def get_session_summaries(
-        self, limit: int = 100, *, user_id: str | None = None
+        self,
+        limit: int = 100,
+        *,
+        user_id: str | None = None,
+        archived: bool = False,
     ) -> list[dict[str, Any]]:
         """Get chat history rows from a single backend-owned summary contract."""
         lookup = getattr(self._history, "get_session_summaries", None)
         if callable(lookup):
-            raw_rows = await lookup(limit=limit, user_id=user_id)
+            if archived:
+                raw_rows = await lookup(
+                    limit=limit,
+                    user_id=user_id,
+                    archived=True,
+                )
+            else:
+                raw_rows = await lookup(limit=limit, user_id=user_id)
         else:
             session_ids = await self.get_sessions(limit=limit, user_id=user_id)
             titles, statuses = await self.get_session_title_lookup(
@@ -388,6 +403,22 @@ class AnalysisService:
         rows = [dict(row) for row in raw_rows]
         for row in rows:
             row["needs_input"] = bool(row.get("needs_input", False))
+            row["is_unread"] = False
+
+        session_ids = [str(row.get("session_id") or "") for row in rows]
+        if self._session_read_service is not None and user_id:
+            try:
+                read_states = await self._session_read_service.get_states(
+                    session_ids,
+                    user_id=user_id,
+                )
+            except Exception as exc:
+                logger.warning("session_read_state_lookup_failed", error=str(exc))
+            else:
+                for row in rows:
+                    state = read_states.get(str(row.get("session_id") or ""))
+                    if state is not None:
+                        row["is_unread"] = state.is_unread
 
         pending_lookup = getattr(
             self._proposal_service,
@@ -396,7 +427,6 @@ class AnalysisService:
         )
         if not callable(pending_lookup) or not user_id:
             return rows
-        session_ids = [str(row.get("session_id") or "") for row in rows]
         try:
             pending_session_ids = await pending_lookup(session_ids, actor=user_id)
         except Exception as exc:
@@ -462,6 +492,21 @@ class AnalysisService:
         user_id: str | None = None,
     ) -> None:
         await self._history.set_session_title(session_id, title, user_id=user_id)
+
+    async def update_session_organization(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+        is_pinned: bool | None = None,
+        is_archived: bool | None = None,
+    ) -> dict[str, Any] | None:
+        return await self._history.update_session_organization(
+            session_id,
+            user_id=user_id,
+            is_pinned=is_pinned,
+            is_archived=is_archived,
+        )
 
     async def get_session_titles(
         self,

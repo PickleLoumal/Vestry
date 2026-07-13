@@ -26,7 +26,11 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
-from vestry.runtime.chat_run_events import ChatRunEventRecord, ChatRunEventStore
+from vestry.runtime.chat_run_events import (
+    ATTENTION_RUNTIME_EVENTS,
+    ChatRunEventRecord,
+    ChatRunEventStore,
+)
 from vestry.runtime.contracts import (
     RunCompletedEvent,
     RunError,
@@ -55,7 +59,7 @@ AutomationHeartbeat = Callable[..., Awaitable[bool]]
 def _is_automation_lifecycle_record(record: ChatRunEventRecord) -> bool:
     event = record.event
     event_type = event.get("event")
-    return event_type in {"run_completed", "run_failed", "tool_permission_request"}
+    return event_type in ATTENTION_RUNTIME_EVENTS
 
 
 # ---------------------------------------------------------------------------

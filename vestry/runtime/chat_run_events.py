@@ -75,6 +75,13 @@ TRANSCRIPT_ITEM_KINDS: Final[tuple[str, ...]] = (
 # reached a terminal state (otherwise it is marked aborted on restart).
 TERMINAL_RUNTIME_EVENTS = frozenset({"run_completed", "run_failed"})
 
+# Persisted events that represent new user-visible work or a decision waiting
+# on the user. Consumers use this shared contract for lifecycle projection and
+# durable session read cursors; streaming deltas never make a session unread.
+ATTENTION_RUNTIME_EVENTS = frozenset(
+    {*TERMINAL_RUNTIME_EVENTS, "tool_permission_request"}
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ChatRunEventRecord:

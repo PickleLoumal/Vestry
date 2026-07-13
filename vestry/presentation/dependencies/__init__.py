@@ -70,6 +70,7 @@ from vestry.presentation.dependencies.providers import (
     get_scout_agent,
     get_session_history_service,
     get_session_manager,
+    get_session_read_state_service,
     get_tool_definition_registry,
 )
 
@@ -95,6 +96,7 @@ __all__ = [
     "get_scout_agent",
     "get_session_history_service",
     "get_session_manager",
+    "get_session_read_state_service",
     "get_tool_definition_registry",
     "require_csrf_header",
     "verify_admin_principal",

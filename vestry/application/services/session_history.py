@@ -28,6 +28,7 @@ class SessionHistoryBackend(Protocol):
         limit: int = 100,
         *,
         user_id: str | None = None,
+        archived: bool = False,
     ) -> list[dict[str, Any]]:
         ...
 
@@ -55,6 +56,16 @@ class SessionHistoryBackend(Protocol):
         *,
         user_id: str | None = None,
     ) -> None:
+        ...
+
+    async def update_session_organization(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+        is_pinned: bool | None = None,
+        is_archived: bool | None = None,
+    ) -> dict[str, Any] | None:
         ...
 
     async def get_session_titles(
@@ -140,6 +151,7 @@ class MemorySessionHistoryBackend:
         limit: int = 100,
         *,
         user_id: str | None = None,
+        archived: bool = False,
     ) -> list[dict[str, Any]]:
         if self._memory is None:
             return []
@@ -147,7 +159,9 @@ class MemorySessionHistoryBackend:
         try:
             lookup = getattr(self._memory, "get_session_summaries", None)
             if callable(lookup):
-                return await lookup(limit=limit, user_id=user_id)
+                return await lookup(limit=limit, user_id=user_id, archived=archived)
+            if archived:
+                return []
             session_ids = await self.get_sessions(limit=limit, user_id=user_id)
             titles, statuses = await self.get_session_title_lookup(
                 session_ids,
@@ -250,6 +264,32 @@ class MemorySessionHistoryBackend:
         except Exception as exc:
             logger.warning(
                 "session_title_failed",
+                error=str(exc),
+                session_id=session_id,
+            )
+            raise
+
+    async def update_session_organization(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+        is_pinned: bool | None = None,
+        is_archived: bool | None = None,
+    ) -> dict[str, Any] | None:
+        if self._memory is None:
+            return None
+
+        try:
+            return await self._memory.update_session_organization(
+                session_id,
+                user_id=user_id,
+                is_pinned=is_pinned,
+                is_archived=is_archived,
+            )
+        except Exception as exc:
+            logger.warning(
+                "session_organization_update_failed",
                 error=str(exc),
                 session_id=session_id,
             )

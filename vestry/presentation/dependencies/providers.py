@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import Depends
 
 from vestry.application.services.session_history import SessionHistoryBackend
+from vestry.application.services.session_read_state import SessionReadStateService
 from vestry.domain.interfaces import (
     IGuardianAgent,
     IQuantAgent,
@@ -632,9 +633,31 @@ def get_session_history_service() -> SessionHistoryBackend:
     return MemorySessionHistoryBackend(memory_service=get_memory_service())
 
 
+@lru_cache(maxsize=1)
+def get_session_read_state_service() -> SessionReadStateService | None:
+    """Get the durable read-cursor service for event-sourced chat sessions."""
+    from vestry.infrastructure.rag.session_read_state import (
+        PostgresSessionReadStateRepository,
+    )
+
+    memory = get_memory_service()
+    if memory is None:
+        return None
+    return SessionReadStateService(
+        repository=PostgresSessionReadStateRepository(memory=memory)
+    )
+
+
 def get_analysis_service(
-    history_service: Annotated[SessionHistoryBackend, Depends(get_session_history_service)],
+    history_service: Annotated[
+        SessionHistoryBackend,
+        Depends(get_session_history_service),
+    ],
     proposal_service: Annotated[object, Depends(get_proposal_service)],
+    session_read_service: Annotated[
+        SessionReadStateService | None,
+        Depends(get_session_read_state_service),
+    ],
 ):
     """
     Get the AnalysisService with session/history dependency injected.
@@ -651,6 +674,7 @@ def get_analysis_service(
     return AnalysisService(
         history_service=history_service,
         proposal_service=proposal_service,
+        session_read_service=session_read_service,
     )
 
 

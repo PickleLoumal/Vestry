@@ -110,11 +110,30 @@ async def test_manual_run_registers_chat_history_before_scheduler_claim(
             automation_id=automation.id,
         )
         summaries = await memory.get_session_summaries(limit=10, user_id=user_id)
+        titles = await memory.get_session_titles_for_ids(
+            [summaries[0]["session_id"]],
+            user_id=user_id,
+        )
+        title_lookup, _title_statuses = (
+            await memory.get_session_title_lookup_for_ids(
+                [summaries[0]["session_id"]],
+                user_id=user_id,
+            )
+        )
 
     assert summaries[0]["automation_run_id"] == str(queued.id)
     assert summaries[0]["automation_id"] == str(automation.id)
     assert summaries[0]["is_processing"] is True
-    assert summaries[0]["title"] == "Daily review · 2026-07-10 08:00 HKT · Attempt 1"
+    assert summaries[0]["title"] == "Daily review"
+    assert titles[summaries[0]["session_id"]] == "Daily review"
+    assert title_lookup[summaries[0]["session_id"]] == "Daily review"
+
+    async with memory._connection() as conn:
+        stored_title = await conn.fetchval(
+            "SELECT title FROM rag_session_meta WHERE session_id = $1",
+            summaries[0]["session_id"],
+        )
+    assert stored_title == "Daily review · 2026-07-10 08:00 HKT · Attempt 1"
 
     with ledger_owner_scope(user_id):
         first_attempt = await service.claim_next_run(
@@ -143,7 +162,14 @@ async def test_manual_run_registers_chat_history_before_scheduler_claim(
         run_id=queued.id,
         attempt_no=2,
     )
-    assert retry_summaries[0]["title"] == (
+    assert retry_summaries[0]["title"] == "Daily review"
+
+    async with memory._connection() as conn:
+        stored_retry_title = await conn.fetchval(
+            "SELECT title FROM rag_session_meta WHERE session_id = $1",
+            retry_summaries[0]["session_id"],
+        )
+    assert stored_retry_title == (
         "Daily review · 2026-07-10 08:00 HKT · Attempt 2"
     )
 
@@ -165,6 +191,61 @@ async def test_manual_run_registers_chat_history_before_scheduler_claim(
         )
 
     assert completed_summaries[0]["is_processing"] is False
+
+
+@pytest.mark.asyncio
+async def test_legacy_automation_session_projects_title_without_source_metadata(
+    automation_db,
+) -> None:
+    memory, _store, user_id = automation_db
+    session_id = f"automation:{uuid4()}:run:{uuid4()}:attempt:1"
+    stored_title = (
+        "Dream profile consolidation · 2026-07-13 03:00 HKT · Attempt 1"
+    )
+
+    async with memory._connection() as conn:
+        await conn.execute(
+            """
+            INSERT INTO rag_session_meta (
+                session_id, user_id, title, title_status, title_source, updated_at
+            )
+            VALUES ($1, $2, $3, 'ready', 'auto', NOW())
+            """,
+            session_id,
+            user_id,
+            stored_title,
+        )
+
+    summaries = await memory.get_session_summaries(limit=10, user_id=user_id)
+    titles = await memory.get_session_titles_for_ids([session_id], user_id=user_id)
+    title_lookup, _statuses = await memory.get_session_title_lookup_for_ids(
+        [session_id],
+        user_id=user_id,
+    )
+
+    summary = next(row for row in summaries if row["session_id"] == session_id)
+    assert summary["automation_id"] is None
+    assert summary["title"] == "Dream profile consolidation"
+    assert titles[session_id] == "Dream profile consolidation"
+    assert title_lookup[session_id] == "Dream profile consolidation"
+
+    async with memory._connection() as conn:
+        raw_title = await conn.fetchval(
+            "SELECT title FROM rag_session_meta WHERE session_id = $1",
+            session_id,
+        )
+    assert raw_title == stored_title
+
+    await memory.upsert_session_title(
+        session_id,
+        "Dream profile consolidation · Personal",
+        user_id=user_id,
+    )
+    manually_renamed = await memory.get_session_titles_for_ids(
+        [session_id],
+        user_id=user_id,
+    )
+    assert manually_renamed[session_id] == "Dream profile consolidation · Personal"
 
 
 @pytest.mark.asyncio

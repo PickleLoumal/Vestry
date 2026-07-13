@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from scripts.backfill_session_titles import backfill_session_titles
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.session_history import MemorySessionHistoryBackend
+from vestry.application.services.session_read_state import SessionReadState
 from vestry.application.services.session_titles import (
     SessionTitleResult,
     SessionTitleService,
@@ -26,6 +27,7 @@ from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
     get_current_user,
+    get_session_read_state_service,
 )
 from vestry.presentation.routers import agents
 from vestry.presentation.schemas.agents import (
@@ -283,6 +285,7 @@ def test_sessions_route_serializes_session_summaries() -> None:
                     "last_activity_at": "2026-06-06T13:19:56.268272+00:00",
                     "proposal_kinds": ["budget_plan"],
                     "needs_input": True,
+                    "is_unread": True,
                 }
             ]
 
@@ -319,10 +322,58 @@ def test_sessions_route_serializes_session_summaries() -> None:
             "automation_name": None,
             "automation_run_id": None,
             "automation_attempt_id": None,
+            "is_processing": False,
             "automation_deleted": False,
+            "is_unread": True,
+            "is_pinned": False,
+            "archived_at": None,
         }
     ]
     assert SessionSummary.model_validate(response.json()[0]).session_id == "session-1"
+
+
+def test_session_read_state_route_advances_only_the_authenticated_owner() -> None:
+    class ReadStates:
+        async def mark_read(
+            self,
+            *,
+            session_id: str,
+            user_id: str,
+            through_global_seq: int | None = None,
+        ) -> SessionReadState:
+            assert session_id == "session-1"
+            assert user_id == "dev-token"
+            assert through_global_seq == 12
+            return SessionReadState(
+                session_id=session_id,
+                last_read_global_seq=12,
+                latest_attention_global_seq=14,
+            )
+
+    app = FastAPI()
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id="dev-token",  # type: ignore[arg-type]
+        username="dev-token",
+        display_name=None,
+        avatar_url=None,
+        is_admin=True,
+    )
+    app.dependency_overrides[get_session_read_state_service] = lambda: ReadStates()
+    app.include_router(agents.router, prefix="/agents")
+
+    response = TestClient(app).put(
+        "/agents/sessions/session-1/read-state",
+        headers={"Authorization": "Bearer dev-token"},
+        json={"through_global_seq": 12},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "session_id": "session-1",
+        "last_read_global_seq": 12,
+        "latest_attention_global_seq": 14,
+        "is_unread": True,
+    }
 
 
 @pytest.mark.asyncio
@@ -361,6 +412,55 @@ async def test_analysis_session_summaries_merge_live_pending_proposals() -> None
 
     assert summaries[0]["needs_input"] is True
     assert summaries[1]["needs_input"] is False
+
+
+@pytest.mark.asyncio
+async def test_analysis_session_summaries_merge_durable_read_state() -> None:
+    class History:
+        async def get_session_summaries(
+            self,
+            limit: int = 100,
+            *,
+            user_id: str | None = None,
+        ) -> list[dict[str, Any]]:
+            assert limit == 25
+            assert user_id == "user-1"
+            return [
+                {"session_id": "unread-session"},
+                {"session_id": "read-session"},
+            ]
+
+    class ReadStates:
+        async def get_states(
+            self,
+            session_ids: list[str],
+            *,
+            user_id: str,
+        ) -> dict[str, SessionReadState]:
+            assert session_ids == ["unread-session", "read-session"]
+            assert user_id == "user-1"
+            return {
+                "unread-session": SessionReadState(
+                    session_id="unread-session",
+                    last_read_global_seq=10,
+                    latest_attention_global_seq=12,
+                ),
+                "read-session": SessionReadState(
+                    session_id="read-session",
+                    last_read_global_seq=20,
+                    latest_attention_global_seq=20,
+                ),
+            }
+
+    service = AnalysisService(
+        history_service=History(),  # type: ignore[arg-type]
+        session_read_service=ReadStates(),  # type: ignore[arg-type]
+    )
+
+    summaries = await service.get_session_summaries(limit=25, user_id="user-1")
+
+    assert summaries[0]["is_unread"] is True
+    assert summaries[1]["is_unread"] is False
 
 
 @pytest.mark.asyncio
