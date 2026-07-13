@@ -9384,6 +9384,16 @@
             }
           },
           {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -9427,6 +9437,176 @@
                     "$ref": "#/components/schemas/SessionSummary"
                   },
                   "title": "Response Get Sessions Agents Sessions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/read-state": {
+      "put": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Update Session Read State",
+        "description": "Advance the authenticated user's cursor through rendered session activity.",
+        "operationId": "update_session_read_state_agents_sessions__session_id__read_state_put",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionReadStateUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionReadStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/organization": {
+      "put": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Update Session Organization",
+        "description": "Update pinned/archive state for an owner-scoped chat session.",
+        "operationId": "update_session_organization_agents_sessions__session_id__organization_put",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionOrganizationUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOrganizationResponse"
                 }
               }
             }
@@ -17565,6 +17745,11 @@
             ],
             "title": "Manual Close Updated At"
           },
+          "manual_close_actionable": {
+            "type": "boolean",
+            "title": "Manual Close Actionable",
+            "default": false
+          },
           "notes": {
             "anyOf": [
               {
@@ -25211,6 +25396,123 @@
         "title": "SessionDeleteResponse",
         "description": "Response for DELETE /agents/sessions/{session_id}."
       },
+      "SessionOrganizationResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "is_pinned": {
+            "type": "boolean",
+            "title": "Is Pinned"
+          },
+          "is_archived": {
+            "type": "boolean",
+            "title": "Is Archived"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "is_pinned",
+          "is_archived"
+        ],
+        "title": "SessionOrganizationResponse",
+        "description": "Persisted list organization for one owner-scoped session."
+      },
+      "SessionOrganizationUpdate": {
+        "properties": {
+          "is_pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Pinned"
+          },
+          "is_archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Archived"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SessionOrganizationUpdate",
+        "description": "Change the authenticated user's list organization for one session."
+      },
+      "SessionReadStateResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "last_read_global_seq": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Last Read Global Seq"
+          },
+          "latest_attention_global_seq": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Latest Attention Global Seq"
+          },
+          "is_unread": {
+            "type": "boolean",
+            "title": "Is Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "last_read_global_seq",
+          "latest_attention_global_seq",
+          "is_unread"
+        ],
+        "title": "SessionReadStateResponse",
+        "description": "Durable read state for one event-sourced session."
+      },
+      "SessionReadStateUpdate": {
+        "properties": {
+          "through_global_seq": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through Global Seq"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SessionReadStateUpdate",
+        "description": "Advance a session's read cursor through an already-rendered event."
+      },
       "SessionSummary": {
         "properties": {
           "session_id": {
@@ -25358,6 +25660,27 @@
             "type": "boolean",
             "title": "Automation Deleted",
             "default": false
+          },
+          "is_unread": {
+            "type": "boolean",
+            "title": "Is Unread",
+            "default": false
+          },
+          "is_pinned": {
+            "type": "boolean",
+            "title": "Is Pinned",
+            "default": false
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           }
         },
         "type": "object",

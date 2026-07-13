@@ -51,5 +51,6 @@ export interface CreditCardStatementResponse {
   manual_close_date?: CreditCardStatementResponseManualCloseDate
   manual_close_note?: CreditCardStatementResponseManualCloseNote
   manual_close_updated_at?: CreditCardStatementResponseManualCloseUpdatedAt
+  manual_close_actionable?: boolean
   notes?: CreditCardStatementResponseNotes
 }

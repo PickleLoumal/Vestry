@@ -1825,6 +1825,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/sessions/{session_id}/read-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Session Read State
+         * @description Advance the authenticated user's cursor through rendered session activity.
+         */
+        put: operations["update_session_read_state_agents_sessions__session_id__read_state_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/sessions/{session_id}/organization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Session Organization
+         * @description Update pinned/archive state for an owner-scoped chat session.
+         */
+        put: operations["update_session_organization_agents_sessions__session_id__organization_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/session-titles": {
         parameters: {
             query?: never;
@@ -4395,6 +4435,11 @@ export interface components {
             manual_close_note?: string | null;
             /** Manual Close Updated At */
             manual_close_updated_at?: string | null;
+            /**
+             * Manual Close Actionable
+             * @default false
+             */
+            manual_close_actionable: boolean;
             /** Notes */
             notes?: string | null;
         };
@@ -7343,6 +7388,52 @@ export interface components {
             deleted: number;
         };
         /**
+         * SessionOrganizationResponse
+         * @description Persisted list organization for one owner-scoped session.
+         */
+        SessionOrganizationResponse: {
+            /** Session Id */
+            session_id: string;
+            /** Is Pinned */
+            is_pinned: boolean;
+            /** Is Archived */
+            is_archived: boolean;
+            /** Archived At */
+            archived_at?: string | null;
+        };
+        /**
+         * SessionOrganizationUpdate
+         * @description Change the authenticated user's list organization for one session.
+         */
+        SessionOrganizationUpdate: {
+            /** Is Pinned */
+            is_pinned?: boolean | null;
+            /** Is Archived */
+            is_archived?: boolean | null;
+        };
+        /**
+         * SessionReadStateResponse
+         * @description Durable read state for one event-sourced session.
+         */
+        SessionReadStateResponse: {
+            /** Session Id */
+            session_id: string;
+            /** Last Read Global Seq */
+            last_read_global_seq: number;
+            /** Latest Attention Global Seq */
+            latest_attention_global_seq: number;
+            /** Is Unread */
+            is_unread: boolean;
+        };
+        /**
+         * SessionReadStateUpdate
+         * @description Advance a session's read cursor through an already-rendered event.
+         */
+        SessionReadStateUpdate: {
+            /** Through Global Seq */
+            through_global_seq?: number | null;
+        };
+        /**
          * SessionSummary
          * @description One row for the chat history session list.
          */
@@ -7396,6 +7487,18 @@ export interface components {
              * @default false
              */
             automation_deleted: boolean;
+            /**
+             * Is Unread
+             * @default false
+             */
+            is_unread: boolean;
+            /**
+             * Is Pinned
+             * @default false
+             */
+            is_pinned: boolean;
+            /** Archived At */
+            archived_at?: string | null;
         };
         /**
          * SessionTitleLookupRequest
@@ -13700,6 +13803,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                archived?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -13718,6 +13822,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_session_read_state_agents_sessions__session_id__read_state_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionReadStateUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionReadStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_session_organization_agents_sessions__session_id__organization_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionOrganizationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOrganizationResponse"];
                 };
             };
             /** @description Validation Error */

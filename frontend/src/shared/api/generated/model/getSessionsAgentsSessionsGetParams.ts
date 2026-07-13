@@ -8,4 +8,5 @@
 
 export type GetSessionsAgentsSessionsGetParams = {
   limit?: number
+  archived?: boolean
 }

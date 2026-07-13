@@ -37,6 +37,10 @@ import type {
   ProviderSelectionRequest,
   ProviderSelectionResponse,
   SessionDeleteResponse,
+  SessionOrganizationResponse,
+  SessionOrganizationUpdate,
+  SessionReadStateResponse,
+  SessionReadStateUpdate,
   SessionSummary,
   SessionTitleLookupRequest,
   SessionTitleLookupResponse,
@@ -1435,6 +1439,245 @@ export function useGetSessionsAgentsSessionsGet<
   return query
 }
 
+/**
+ * Advance the authenticated user's cursor through rendered session activity.
+ * @summary Update Session Read State
+ */
+export type updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse200 = {
+  data: SessionReadStateResponse
+  status: 200
+}
+
+export type updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseSuccess =
+  updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse200 & {
+    headers: Headers
+  }
+export type updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseError =
+  updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse422 & {
+    headers: Headers
+  }
+
+export type updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse =
+  | updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseSuccess
+  | updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseError
+
+export const getUpdateSessionReadStateAgentsSessionsSessionIdReadStatePutUrl = (
+  sessionId: string
+) => {
+  return `/agents/sessions/${sessionId}/read-state`
+}
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePut = async (
+  sessionId: string,
+  sessionReadStateUpdate: SessionReadStateUpdate,
+  options?: RequestInit
+): Promise<updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse> => {
+  return customFetch<updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse>(
+    getUpdateSessionReadStateAgentsSessionsSessionIdReadStatePutUrl(sessionId),
+    {
+      ...options,
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(sessionReadStateUpdate),
+    }
+  )
+}
+
+export const getUpdateSessionReadStateAgentsSessionsSessionIdReadStatePutMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSessionReadStateAgentsSessionsSessionIdReadStatePut>>,
+    TError,
+    { sessionId: string; data: SessionReadStateUpdate },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSessionReadStateAgentsSessionsSessionIdReadStatePut>>,
+  TError,
+  { sessionId: string; data: SessionReadStateUpdate },
+  TContext
+> => {
+  const mutationKey = ['updateSessionReadStateAgentsSessionsSessionIdReadStatePut']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSessionReadStateAgentsSessionsSessionIdReadStatePut>>,
+    { sessionId: string; data: SessionReadStateUpdate }
+  > = (props) => {
+    const { sessionId, data } = props ?? {}
+
+    return updateSessionReadStateAgentsSessionsSessionIdReadStatePut(sessionId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UpdateSessionReadStateAgentsSessionsSessionIdReadStatePutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSessionReadStateAgentsSessionsSessionIdReadStatePut>>
+>
+export type UpdateSessionReadStateAgentsSessionsSessionIdReadStatePutMutationBody =
+  SessionReadStateUpdate
+export type UpdateSessionReadStateAgentsSessionsSessionIdReadStatePutMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Update Session Read State
+ */
+export const useUpdateSessionReadStateAgentsSessionsSessionIdReadStatePut = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateSessionReadStateAgentsSessionsSessionIdReadStatePut>>,
+      TError,
+      { sessionId: string; data: SessionReadStateUpdate },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateSessionReadStateAgentsSessionsSessionIdReadStatePut>>,
+  TError,
+  { sessionId: string; data: SessionReadStateUpdate },
+  TContext
+> => {
+  const mutationOptions =
+    getUpdateSessionReadStateAgentsSessionsSessionIdReadStatePutMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Update pinned/archive state for an owner-scoped chat session.
+ * @summary Update Session Organization
+ */
+export type updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse200 = {
+  data: SessionOrganizationResponse
+  status: 200
+}
+
+export type updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponseSuccess =
+  updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse200 & {
+    headers: Headers
+  }
+export type updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponseError =
+  updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse422 & {
+    headers: Headers
+  }
+
+export type updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse =
+  | updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponseSuccess
+  | updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponseError
+
+export const getUpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPutUrl = (
+  sessionId: string
+) => {
+  return `/agents/sessions/${sessionId}/organization`
+}
+
+export const updateSessionOrganizationAgentsSessionsSessionIdOrganizationPut = async (
+  sessionId: string,
+  sessionOrganizationUpdate: SessionOrganizationUpdate,
+  options?: RequestInit
+): Promise<updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse> => {
+  return customFetch<updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse>(
+    getUpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPutUrl(sessionId),
+    {
+      ...options,
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(sessionOrganizationUpdate),
+    }
+  )
+}
+
+export const getUpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPutMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSessionOrganizationAgentsSessionsSessionIdOrganizationPut>>,
+    TError,
+    { sessionId: string; data: SessionOrganizationUpdate },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSessionOrganizationAgentsSessionsSessionIdOrganizationPut>>,
+  TError,
+  { sessionId: string; data: SessionOrganizationUpdate },
+  TContext
+> => {
+  const mutationKey = ['updateSessionOrganizationAgentsSessionsSessionIdOrganizationPut']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSessionOrganizationAgentsSessionsSessionIdOrganizationPut>>,
+    { sessionId: string; data: SessionOrganizationUpdate }
+  > = (props) => {
+    const { sessionId, data } = props ?? {}
+
+    return updateSessionOrganizationAgentsSessionsSessionIdOrganizationPut(sessionId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPutMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof updateSessionOrganizationAgentsSessionsSessionIdOrganizationPut>>
+  >
+export type UpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPutMutationBody =
+  SessionOrganizationUpdate
+export type UpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPutMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Update Session Organization
+ */
+export const useUpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPut = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateSessionOrganizationAgentsSessionsSessionIdOrganizationPut>>,
+      TError,
+      { sessionId: string; data: SessionOrganizationUpdate },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateSessionOrganizationAgentsSessionsSessionIdOrganizationPut>>,
+  TError,
+  { sessionId: string; data: SessionOrganizationUpdate },
+  TContext
+> => {
+  const mutationOptions =
+    getUpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPutMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
 /**
  * Return persisted custom titles for the requested session ids.
  * @summary Lookup Session Titles

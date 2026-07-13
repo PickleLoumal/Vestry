@@ -2314,6 +2314,7 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePayme
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCarryForwardDisabledDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManuallyClosedDefault = false
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManualCloseActionableDefault = false
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem = zod.object({
   id: zod.union([zod.string(), zod.null()]).optional(),
@@ -2365,6 +2366,7 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
   manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
   manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+  manual_close_actionable: zod.boolean().optional(),
   notes: zod.union([zod.string(), zod.null()]).optional(),
 })
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponse = zod.array(
@@ -2414,6 +2416,7 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCarryForwardDisabledDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManuallyClosedDefault = false
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManualCloseActionableDefault = false
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse =
   zod.object({
@@ -2467,6 +2470,7 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
       manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
       manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+      manual_close_actionable: zod.boolean().optional(),
       notes: zod.union([zod.string(), zod.null()]).optional(),
     }),
     transaction: zod.record(zod.string(), zod.unknown()),
@@ -2510,6 +2514,7 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
 
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManuallyClosedDefault = false
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManualCloseActionableDefault = false
 
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse =
   zod.object({
@@ -2562,6 +2567,7 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
     manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
     manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    manual_close_actionable: zod.boolean().optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
 
@@ -2604,6 +2610,7 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
 
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManuallyClosedDefault = false
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManualCloseActionableDefault = false
 
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse =
   zod.object({
@@ -2656,6 +2663,7 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
     manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
     manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    manual_close_actionable: zod.boolean().optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
 
@@ -8280,9 +8288,11 @@ Returns:
  * @summary Get Sessions
  */
 export const getSessionsAgentsSessionsGetQueryLimitDefault = 100
+export const getSessionsAgentsSessionsGetQueryArchivedDefault = false
 
 export const getSessionsAgentsSessionsGetQueryParams = zod.object({
   limit: zod.number().default(getSessionsAgentsSessionsGetQueryLimitDefault),
+  archived: zod.boolean().optional(),
 })
 
 export const getSessionsAgentsSessionsGetHeader = zod.object({
@@ -8294,6 +8304,8 @@ export const getSessionsAgentsSessionsGetResponseTitleSourceDefault = 'fallback'
 export const getSessionsAgentsSessionsGetResponseNeedsInputDefault = false
 export const getSessionsAgentsSessionsGetResponseIsProcessingDefault = false
 export const getSessionsAgentsSessionsGetResponseAutomationDeletedDefault = false
+export const getSessionsAgentsSessionsGetResponseIsUnreadDefault = false
+export const getSessionsAgentsSessionsGetResponseIsPinnedDefault = false
 
 export const getSessionsAgentsSessionsGetResponseItem = zod
   .object({
@@ -8317,11 +8329,88 @@ export const getSessionsAgentsSessionsGetResponseItem = zod
     automation_attempt_id: zod.union([zod.string(), zod.null()]).optional(),
     is_processing: zod.boolean().optional(),
     automation_deleted: zod.boolean().optional(),
+    is_unread: zod.boolean().optional(),
+    is_pinned: zod.boolean().optional(),
+    archived_at: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('One row for the chat history session list.')
 export const getSessionsAgentsSessionsGetResponse = zod.array(
   getSessionsAgentsSessionsGetResponseItem
 )
+
+/**
+ * Advance the authenticated user's cursor through rendered session activity.
+ * @summary Update Session Read State
+ */
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutParams = zod.object({
+  session_id: zod.string(),
+})
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutBodyThroughGlobalSeqMinOne = 0
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutBody = zod
+  .object({
+    through_global_seq: zod
+      .union([
+        zod
+          .number()
+          .min(updateSessionReadStateAgentsSessionsSessionIdReadStatePutBodyThroughGlobalSeqMinOne),
+        zod.null(),
+      ])
+      .optional(),
+  })
+  .describe("Advance a session's read cursor through an already-rendered event.")
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseLastReadGlobalSeqMin = 0
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseLatestAttentionGlobalSeqMin = 0
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse = zod
+  .object({
+    session_id: zod.string(),
+    last_read_global_seq: zod
+      .number()
+      .min(updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseLastReadGlobalSeqMin),
+    latest_attention_global_seq: zod
+      .number()
+      .min(
+        updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseLatestAttentionGlobalSeqMin
+      ),
+    is_unread: zod.boolean(),
+  })
+  .describe('Durable read state for one event-sourced session.')
+
+/**
+ * Update pinned/archive state for an owner-scoped chat session.
+ * @summary Update Session Organization
+ */
+export const updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutParams = zod.object({
+  session_id: zod.string(),
+})
+
+export const updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutBody = zod
+  .object({
+    is_pinned: zod.union([zod.boolean(), zod.null()]).optional(),
+    is_archived: zod.union([zod.boolean(), zod.null()]).optional(),
+  })
+  .describe("Change the authenticated user's list organization for one session.")
+
+export const updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse = zod
+  .object({
+    session_id: zod.string(),
+    is_pinned: zod.boolean(),
+    is_archived: zod.boolean(),
+    archived_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  })
+  .describe('Persisted list organization for one owner-scoped session.')
 
 /**
  * Return persisted custom titles for the requested session ids.
