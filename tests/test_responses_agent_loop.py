@@ -33,6 +33,256 @@ class _FakeResponsesClient:
 
 
 @pytest.mark.asyncio
+async def test_onboarding_route_closes_out_gracefully_at_total_tool_limit() -> None:
+    from vestry.orchestrator.responses_loop import (
+        ResponsesAgentLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
+
+    streams = [
+        [
+            ResponseToolCall(
+                call_id=f"call_{index}",
+                tool_name="onboarding_stage_review",
+                arguments="{}",
+            ),
+            ResponseCompleted(
+                response_id=f"resp_{index}",
+                usage={
+                    "input_tokens": 1,
+                    "output_tokens": 1,
+                    "reasoning_tokens": 0,
+                },
+                sources=[],
+            ),
+        ]
+        for index in range(7)
+    ]
+    streams.append(
+        [
+            ResponseTextDelta(
+                text="I saved the progress from this turn. Please continue."
+            ),
+            ResponseCompleted(
+                response_id="resp_closeout",
+                usage={
+                    "input_tokens": 1,
+                    "output_tokens": 8,
+                    "reasoning_tokens": 0,
+                },
+                sources=[],
+            ),
+        ]
+    )
+    client = _FakeResponsesClient(streams)
+    executed = 0
+
+    async def review(_arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal executed
+        executed += 1
+        return {"error": True, "summary": "invalid draft"}
+
+    loop = ResponsesAgentLoop(
+        client=client,
+        custom_tool_handlers={"onboarding_stage_review": review},
+    )
+
+    events = [
+        event
+        async for event in loop.run(
+            model="gemini-test",
+            input=[{"role": "user", "content": "30/50/20"}],
+            tools=[
+                {
+                    "type": "function",
+                    "name": "onboarding_stage_review",
+                    "description": "Review the current onboarding stage.",
+                    "parameters": {"type": "object", "properties": {}},
+                }
+            ],
+            metadata={"current_route": "/onboarding"},
+        )
+    ]
+
+    assert executed == 6
+    assert len(client.create_calls) == 8
+    closeout_call = client.create_calls[-1]
+    assert closeout_call["tools"] is None
+    assert closeout_call["tool_choice"] is None
+    assert closeout_call["max_tool_calls"] is None
+    assert closeout_call["parallel_tool_calls"] is None
+    assert closeout_call["previous_response_id"] == "resp_6"
+    assert isinstance(closeout_call["input"], list)
+    synthetic_output = closeout_call["input"][0]
+    assert synthetic_output["type"] == "function_call_output"
+    assert synthetic_output["call_id"] == "call_6"
+    assert json.loads(synthetic_output["output"]) == {
+        "kind": "onboarding_tool_limit_reached",
+        "status": "not_executed",
+        "summary": "No further onboarding actions were executed in this turn.",
+        "instruction": (
+            "Give the user a concise progress update and ask them to continue "
+            "in a new message. Do not call any more tools in this turn."
+        ),
+    }
+    assert RuntimeTextDelta(
+        text="I saved the progress from this turn. Please continue."
+    ) in events
+    assert isinstance(events[-1], RuntimeCompleted)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool_name", "tool_output"),
+    [
+        (
+            "onboarding_stage_review",
+            {"kind": "onboarding_stage_review", "reviewed_step": "baseline"},
+        ),
+        (
+            "onboarding_complete",
+            {"kind": "onboarding_completion", "state": {"status": "completed"}},
+        ),
+    ],
+)
+async def test_successful_onboarding_transition_forces_text_only_closeout(
+    tool_name: str,
+    tool_output: dict[str, object],
+) -> None:
+    from vestry.orchestrator.responses_loop import ResponsesAgentLoop
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_transition",
+                    tool_name=tool_name,
+                    arguments="{}",
+                ),
+                ResponseCompleted(
+                    response_id="resp_transition",
+                    usage={
+                        "input_tokens": 1,
+                        "output_tokens": 1,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="The stage is ready. Here is what comes next."),
+                ResponseCompleted(
+                    response_id="resp_closeout",
+                    usage={
+                        "input_tokens": 1,
+                        "output_tokens": 8,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+    executed = 0
+
+    async def handler(_arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal executed
+        executed += 1
+        return tool_output
+
+    loop = ResponsesAgentLoop(
+        client=client,
+        custom_tool_handlers={tool_name: handler},
+    )
+
+    _ = [
+        event
+        async for event in loop.run(
+            model="gemini-test",
+            input=[{"role": "user", "content": "Looks good"}],
+            tools=[
+                {
+                    "type": "function",
+                    "name": tool_name,
+                    "description": "Advance onboarding.",
+                    "parameters": {"type": "object", "properties": {}},
+                }
+            ],
+            metadata={"current_route": "/onboarding"},
+        )
+    ]
+
+    assert executed == 1
+    assert len(client.create_calls) == 2
+    assert client.create_calls[1]["tools"] is None
+    assert client.create_calls[1]["tool_choice"] is None
+    assert client.create_calls[1]["max_tool_calls"] is None
+    assert client.create_calls[1]["parallel_tool_calls"] is None
+    assert client.create_calls[1]["previous_response_id"] == "resp_transition"
+
+
+@pytest.mark.asyncio
+async def test_onboarding_review_validation_result_keeps_tools_available() -> None:
+    from vestry.orchestrator.responses_loop import ResponsesAgentLoop
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_validation",
+                    tool_name="onboarding_stage_review",
+                    arguments="{}",
+                ),
+                ResponseCompleted(
+                    response_id="resp_validation",
+                    usage={"input_tokens": 1, "output_tokens": 1},
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="One detail is still missing."),
+                ResponseCompleted(
+                    response_id="resp_followup",
+                    usage={"input_tokens": 1, "output_tokens": 5},
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    async def review(_arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "kind": "onboarding_stage_review_validation",
+            "reviewed": False,
+        }
+
+    tool = {
+        "type": "function",
+        "name": "onboarding_stage_review",
+        "description": "Review the current onboarding stage.",
+        "parameters": {"type": "object", "properties": {}},
+    }
+    loop = ResponsesAgentLoop(
+        client=client,
+        custom_tool_handlers={"onboarding_stage_review": review},
+    )
+
+    _ = [
+        event
+        async for event in loop.run(
+            model="gemini-test",
+            input=[{"role": "user", "content": "Looks good"}],
+            tools=[tool],
+            metadata={"current_route": "/onboarding"},
+        )
+    ]
+
+    assert client.create_calls[1]["tools"] == [tool]
+    assert client.create_calls[1]["tool_choice"] is None
+
+
+@pytest.mark.asyncio
 async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_response() -> None:
     from vestry.orchestrator.responses_loop import (
         ResponsesAgentLoop,

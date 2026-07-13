@@ -45,6 +45,38 @@ from vestry.orchestrator.tools import ResponseToolRegistry
 
 ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
 
+_ONBOARDING_TRANSITION_RESULT_KIND_BY_TOOL = {
+    "onboarding_stage_review": "onboarding_stage_review",
+    "onboarding_complete": "onboarding_completion",
+}
+
+
+def _successful_onboarding_transition(event: SchedulerToolResult) -> bool:
+    expected_kind = _ONBOARDING_TRANSITION_RESULT_KIND_BY_TOOL.get(event.tool_name)
+    if expected_kind is None:
+        return False
+    if not isinstance(event.output, dict):
+        return False
+    return (
+        event.output.get("error") is not True
+        and event.output.get("kind") == expected_kind
+    )
+
+
+def _onboarding_tool_limit_output(call: BufferedToolCall) -> dict[str, Any]:
+    return ToolOutcomeAdapter.function_call_output(
+        call_id=call.call_id,
+        output={
+            "kind": "onboarding_tool_limit_reached",
+            "status": "not_executed",
+            "summary": "No further onboarding actions were executed in this turn.",
+            "instruction": (
+                "Give the user a concise progress update and ask them to continue "
+                "in a new message. Do not call any more tools in this turn."
+            ),
+        },
+    )
+
 
 @dataclass(frozen=True, slots=True)
 class RuntimeReasoningDelta:
@@ -417,7 +449,16 @@ class ResponsesAgentLoop:
             "output_tokens": 0,
             "reasoning_tokens": 0,
         }
+        resolved_max_tool_calls = max_tool_calls
+        if (
+            resolved_max_tool_calls is None
+            and metadata is not None
+            and metadata.get("current_route") == "/onboarding"
+        ):
+            resolved_max_tool_calls = 6
+        executed_tool_call_count = 0
         turn_index = 0
+        onboarding_text_only_closeout = False
 
         while True:
             # Bootstrap sentinel: emitted before each provider call so
@@ -433,11 +474,27 @@ class ResponsesAgentLoop:
                 instructions if current_previous_response_id is None else None
             )
 
-            resolved_tools = self._resolved_tools(tools)
+            resolved_tools = (
+                None
+                if onboarding_text_only_closeout
+                else self._resolved_tools(tools)
+            )
+            resolved_tool_choice = (
+                None if onboarding_text_only_closeout else tool_choice
+            )
+            request_max_tool_calls = (
+                None
+                if onboarding_text_only_closeout
+                else resolved_max_tool_calls
+            )
             resolved_parallel_tool_calls = (
-                parallel_tool_calls
-                if parallel_tool_calls is not None
-                else (True if resolved_tools else None)
+                None
+                if onboarding_text_only_closeout
+                else (
+                    parallel_tool_calls
+                    if parallel_tool_calls is not None
+                    else (True if resolved_tools else None)
+                )
             )
             stream = await self._client.create(
                 model=model,
@@ -448,9 +505,9 @@ class ResponsesAgentLoop:
                 instructions=turn_instructions,
                 temperature=temperature,
                 max_output_tokens=max_output_tokens,
-                tool_choice=tool_choice,
+                tool_choice=resolved_tool_choice,
                 parallel_tool_calls=resolved_parallel_tool_calls,
-                max_tool_calls=max_tool_calls,
+                max_tool_calls=request_max_tool_calls,
                 metadata=metadata,
                 previous_response_id=current_previous_response_id,
                 extra_body=extra_body,
@@ -504,24 +561,44 @@ class ResponsesAgentLoop:
                 )
 
             if buffered_tool_calls:
-                session_id = (
-                    metadata.get("session_id") if metadata is not None else None
-                )
-                turn_result = await self._tool_scheduler.execute_turn(
-                    tuple(buffered_tool_calls),
-                    session_id=session_id,
-                )
-                pending_tool_outputs.extend(turn_result.pending_tool_outputs)
-                pending_permission_requests.extend(
-                    turn_result.pending_permission_requests
-                )
+                turn_result = None
+                if (
+                    resolved_max_tool_calls is not None
+                    and executed_tool_call_count + len(buffered_tool_calls)
+                    > resolved_max_tool_calls
+                ):
+                    if not (
+                        metadata is not None
+                        and metadata.get("current_route") == "/onboarding"
+                    ):
+                        raise RuntimeError("Tool call limit exceeded")
+                    pending_tool_outputs.extend(
+                        _onboarding_tool_limit_output(call)
+                        for call in buffered_tool_calls
+                    )
+                    onboarding_text_only_closeout = True
+                else:
+                    executed_tool_call_count += len(buffered_tool_calls)
+                    session_id = (
+                        metadata.get("session_id") if metadata is not None else None
+                    )
+                    turn_result = await self._tool_scheduler.execute_turn(
+                        tuple(buffered_tool_calls),
+                        session_id=session_id,
+                    )
+                    pending_tool_outputs.extend(turn_result.pending_tool_outputs)
+                    pending_permission_requests.extend(
+                        turn_result.pending_permission_requests
+                    )
 
-                for event in turn_result.events:
-                    if not isinstance(event, SchedulerToolResult):
-                        continue
-                    for fact in event.facts or ():
-                        if isinstance(fact, dict):
-                            accumulated_facts.append(dict(fact))
+                    for event in turn_result.events:
+                        if not isinstance(event, SchedulerToolResult):
+                            continue
+                        if _successful_onboarding_transition(event):
+                            onboarding_text_only_closeout = True
+                        for fact in event.facts or ():
+                            if isinstance(fact, dict):
+                                accumulated_facts.append(dict(fact))
 
                 if pending_permission_requests:
                     actor = metadata.get("actor") if metadata is not None else None
@@ -586,7 +663,7 @@ class ResponsesAgentLoop:
                             )
                         )
 
-                for event in turn_result.events:
+                for event in turn_result.events if turn_result is not None else ():
                     if isinstance(event, SchedulerPermissionResolved):
                         yield RuntimeToolPermissionResolved(
                             call_id=event.call_id,
@@ -680,6 +757,8 @@ class ResponsesAgentLoop:
                             )
                             continue
                         if isinstance(event, SchedulerToolResult):
+                            if _successful_onboarding_transition(event):
+                                onboarding_text_only_closeout = True
                             for fact in event.facts or ():
                                 if isinstance(fact, dict):
                                     accumulated_facts.append(dict(fact))

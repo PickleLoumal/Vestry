@@ -78,6 +78,55 @@ async def test_build_runtime_tool_handlers_dedupes_reused_fact_ids() -> None:
 
 
 @pytest.mark.asyncio
+async def test_runtime_tool_error_preserves_structured_validation_detail() -> None:
+    from vestry.application.services.facts import FactCollector
+    from vestry.onboarding.errors import InvalidStageDraftError
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.runtime.contracts import ToolResultEvent
+
+    async def invalid_review(_arguments):
+        raise InvalidStageDraftError(
+            "Onboarding stage draft is incomplete or invalid",
+            errors=[
+                {
+                    "loc": ("expense_tag_percentages",),
+                    "msg": "expense tag percentages must use the canonical tags",
+                    "type": "value_error",
+                }
+            ],
+        )
+
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={"onboarding_stage_review": invalid_review},
+        fact_collector=FactCollector(),
+    )
+
+    output = await handlers["onboarding_stage_review"]({})
+
+    assert output["error_detail"] == {
+        "code": "invalid_stage_draft",
+        "message": "Onboarding stage draft is incomplete or invalid",
+        "errors": [
+            {
+                "loc": ["expense_tag_percentages"],
+                "msg": "expense tag percentages must use the canonical tags",
+                "type": "value_error",
+            }
+        ],
+    }
+    event = ToolResultEvent(
+        run_id="run-1",
+        sequence=1,
+        node="synthesis",
+        call_id="call-1",
+        tool_name="onboarding_stage_review",
+        status="error",
+        output=output,
+    )
+    assert event.model_dump(mode="json")["output"] == output
+
+
+@pytest.mark.asyncio
 async def test_quant_deep_scan_handler_accepts_cashflow_months_alias(monkeypatch) -> None:
     from vestry.orchestrator.tools.handlers import quant as quant_handlers_module
 

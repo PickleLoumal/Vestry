@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from vestry.application.services.facts import FactCollector
+from vestry.orchestrator.langgraph.types import freeze_json_value, thaw_json_value
 from vestry.orchestrator.tool_contract import ToolHandler
 
 
@@ -27,12 +28,20 @@ def build_runtime_tool_handlers(
                 summary = (
                     f"Tool '{_name}' failed: {exc.__class__.__name__}: {exc}"
                 )
-                return {
+                error_output: dict[str, Any] = {
                     "error": True,
                     "error_type": exc.__class__.__name__,
                     "error_message": str(exc),
                     "summary": summary,
                 }
+                detail_builder = getattr(exc, "to_detail", None)
+                if callable(detail_builder):
+                    detail = detail_builder()
+                    if isinstance(detail, dict):
+                        error_output["error_detail"] = thaw_json_value(
+                            freeze_json_value(detail)
+                        )
+                return error_output
 
             if not isinstance(output, dict):
                 return {"value": output}
