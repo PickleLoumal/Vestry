@@ -2,6 +2,7 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
+  Archive03Icon,
   ArrowLeft01Icon,
   Bookmark02Icon,
   ChartHistogramIcon,
@@ -70,6 +71,16 @@ function buildSettingsSections(showTools: boolean): SettingsNavSection[] {
       title: 'Intelligence',
       items: intelligenceItems,
     },
+    {
+      title: 'Archived',
+      items: [
+        {
+          text: 'Archived chats',
+          href: '/settings/archived-chats',
+          icon: Archive03Icon,
+        },
+      ],
+    },
   ]
 }
 
@@ -135,7 +146,7 @@ export function SettingsLayout() {
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-3 pt-3">
             {sections.map((section) => (
               <div key={section.title} className="w-full">
-                <div className="mb-2.5 flex h-[13px] items-center px-2">
+                <div className="mb-2.5 flex h-4 items-center px-2">
                   <h3 className="globalnav-sidebar-section-title !mb-0 overflow-hidden whitespace-nowrap">
                     {section.title}
                   </h3>

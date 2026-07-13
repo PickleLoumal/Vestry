@@ -12,6 +12,7 @@
  * {@link ChatTranscriptStore.subscribe} / {@link ChatTranscriptStore.getSnapshot}.
  */
 
+import { isChatSessionAttentionEvent } from '@/features/chat/sessionListLifecycle'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import { buildChatHistoryFromEvents, mentionsFromRunStarted } from './chatHistoryFromEvents'
 import { type ChatPageAction, chatPageActions, chatPageReducer } from './chatPageReducer'
@@ -45,6 +46,8 @@ export interface ChatSessionSnapshot {
   hydrationSource: TranscriptHydrationSource
   /** run_id of the in-flight turn (bound on `run_started`), else null. */
   activeRunId: string | null
+  /** Highest persisted attention event this client has actually rendered. */
+  latestAttentionGlobalSeq: number
 }
 
 export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
@@ -53,6 +56,17 @@ export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
   historyReady: false,
   hydrationSource: 'pending',
   activeRunId: null,
+  latestAttentionGlobalSeq: 0,
+}
+
+function latestAttentionSeq(envelopes: RuntimeEnvelope[]): number {
+  let latest = 0
+  for (const envelope of envelopes) {
+    if (isChatSessionAttentionEvent(envelope.event.event)) {
+      latest = Math.max(latest, envelope.globalSeq)
+    }
+  }
+  return latest
 }
 
 interface ActiveTurn {
@@ -374,6 +388,7 @@ export class ChatTranscriptStore {
     runtime.replaying = false
     const buffer = runtime.replayBuffer
     runtime.replayBuffer = []
+    const replayAttentionSeq = latestAttentionSeq(buffer)
 
     if (buffer.length === 0) {
       if (transcriptSource === 'legacy') {
@@ -389,6 +404,7 @@ export class ChatTranscriptStore {
         hydrationSource: 'events',
         isProcessing: false,
         activeRunId: null,
+        latestAttentionGlobalSeq: replayAttentionSeq,
       })
       this.emit()
       return { needsLegacyHistory: false }
@@ -424,6 +440,7 @@ export class ChatTranscriptStore {
         hydrationSource: 'events',
         isProcessing: false,
         activeRunId: null,
+        latestAttentionGlobalSeq: replayAttentionSeq,
       })
       this.applyPendingSessionState(sessionId)
       this.emit()
@@ -435,6 +452,7 @@ export class ChatTranscriptStore {
       messages: result.messages,
       historyReady: true,
       hydrationSource: 'events',
+      latestAttentionGlobalSeq: replayAttentionSeq,
     })
 
     if (result.inflightRun) {
@@ -489,6 +507,7 @@ export class ChatTranscriptStore {
       historyReady: true,
       hydrationSource: 'events',
       activeRunId: null,
+      latestAttentionGlobalSeq: 0,
     })
     this.emit()
   }
@@ -559,6 +578,14 @@ export class ChatTranscriptStore {
     }
 
     const { globalSeq, event } = envelope
+
+    if (isChatSessionAttentionEvent(event.event)) {
+      const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
+      if (globalSeq > current.latestAttentionGlobalSeq) {
+        this.patch(sessionId, { latestAttentionGlobalSeq: globalSeq })
+        this.emit()
+      }
+    }
 
     if (event.event === 'run_started') {
       if (runtime.activeRun && runtime.activeRun.runId === null) {

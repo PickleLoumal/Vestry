@@ -170,6 +170,17 @@ describe('ChatTranscriptStore — startLocalTurn', () => {
 })
 
 describe('ChatTranscriptStore — live ingest', () => {
+  it('advances the rendered attention cursor only for user-attention events', () => {
+    store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
+
+    store.ingestEnvelope('sess-1', envelope(41, runStarted('run-attention', { input: 'Prompt' })))
+    store.ingestEnvelope('sess-1', envelope(42, answerDelta('run-attention', 'Answer')))
+    expect(store.getSnapshot('sess-1').latestAttentionGlobalSeq).toBe(0)
+
+    store.ingestEnvelope('sess-1', envelope(43, runCompleted('run-attention', 'Answer')))
+    expect(store.getSnapshot('sess-1').latestAttentionGlobalSeq).toBe(43)
+  })
+
   it('binds run_started, streams answer deltas, and finalizes on run_completed', () => {
     store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
 

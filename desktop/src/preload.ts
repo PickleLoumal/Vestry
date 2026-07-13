@@ -17,6 +17,14 @@ export interface BackendStatus {
   lastError: string | null
 }
 
+export type SessionContextMenuAction =
+  | 'open'
+  | 'rename'
+  | 'pin'
+  | 'unpin'
+  | 'archive'
+  | 'delete'
+
 const api = {
   getAppInfo: (): Promise<{ version: string; platform: string; packaged: boolean }> =>
     ipcRenderer.invoke('app:info'),
@@ -48,6 +56,12 @@ const api = {
 
   validateLicense: (accessToken: string | null): Promise<unknown> =>
     ipcRenderer.invoke('license:validate', accessToken),
+
+  showSessionContextMenu: (options: {
+    canModify: boolean
+    isPinned: boolean
+  }): Promise<SessionContextMenuAction | null> =>
+    ipcRenderer.invoke('session-context-menu:show', options),
 }
 
 export type VestryDesktopApi = typeof api

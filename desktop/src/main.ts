@@ -1,5 +1,6 @@
 import {
   BrowserWindow,
+  Menu,
   app,
   dialog,
   ipcMain,
@@ -212,6 +213,48 @@ function registerIpc(): void {
     platform: process.platform,
     packaged: app.isPackaged,
   }))
+
+  ipcMain.handle('session-context-menu:show', (event, options: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || window.isDestroyed()) return null
+
+    const canModify =
+      typeof options === 'object' &&
+      options !== null &&
+      'canModify' in options &&
+      options.canModify === true
+    const isPinned =
+      typeof options === 'object' &&
+      options !== null &&
+      'isPinned' in options &&
+      options.isPinned === true
+
+    type SessionMenuAction = 'open' | 'rename' | 'pin' | 'unpin' | 'archive' | 'delete'
+
+    return new Promise<SessionMenuAction | null>((resolve) => {
+      let resolved = false
+      const finish = (action: SessionMenuAction | null) => {
+        if (resolved) return
+        resolved = true
+        resolve(action)
+      }
+
+      const menu = Menu.buildFromTemplate([
+        { label: 'Open chat', click: () => finish('open') },
+        { label: 'Rename', enabled: canModify, click: () => finish('rename') },
+        { type: 'separator' },
+        {
+          label: isPinned ? 'Unpin' : 'Pin',
+          enabled: canModify,
+          click: () => finish(isPinned ? 'unpin' : 'pin'),
+        },
+        { label: 'Archive', enabled: canModify, click: () => finish('archive') },
+        { type: 'separator' },
+        { label: 'Delete', enabled: canModify, click: () => finish('delete') },
+      ])
+      menu.popup({ window, callback: () => finish(null) })
+    })
+  })
 }
 
 // ---------------------------------------------------------------------------

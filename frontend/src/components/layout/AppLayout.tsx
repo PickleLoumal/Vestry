@@ -15,21 +15,21 @@ import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
+  ArrowDown01Icon,
   Calendar03Icon,
   ChartHistogramIcon,
   CreditCardChangeIcon,
-  FilterIcon,
   Home03Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
   LeftToRightListBulletIcon,
   Logout03Icon,
   Menu01Icon,
+  MoreHorizontalIcon,
   PencilEdit02Icon,
   Settings02Icon,
   StarsIcon,
   Target02Icon,
-  Tick02Icon,
   WalletCardsIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
@@ -172,6 +172,45 @@ function readStoredSidebarWidth() {
   }
 }
 
+function ChatListMenuCheckmark() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 18 18" fill="none" aria-hidden className="shrink-0">
+      <title>Selected</title>
+      <path
+        d="M2 8.5L6.25 13.25L15.5 3.25"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function ChatListMenuOption({
+  label,
+  selected,
+  onSelect,
+}: {
+  label: string
+  selected: boolean
+  onSelect: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      className="-mx-2 flex h-7 w-[calc(100%+1rem)] items-center rounded-[8px] px-2 text-left text-[13px] font-medium tracking-[-0.01em] text-zinc-900 transition-colors hover:bg-zinc-100/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+      onClick={onSelect}
+    >
+      <span className="flex w-5 shrink-0 items-center justify-start" aria-hidden>
+        {selected ? <ChatListMenuCheckmark /> : null}
+      </span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+    </button>
+  )
+}
+
 function ChatListControlsPopover({
   groupMode,
   dateFilter,
@@ -187,10 +226,23 @@ function ChatListControlsPopover({
   onDateFilterChange: (value: ChatSessionDateFilter) => void
   onTagFilterChange: (value: string) => void
 }) {
+  const [open, setOpen] = useState(false)
   const hasActiveFilter = dateFilter !== 'all' || tagFilter !== 'all' || groupMode !== 'date'
+  const selectGroupMode = (value: ChatSessionGroupMode) => {
+    onGroupModeChange(value)
+    setOpen(false)
+  }
+  const selectDateFilter = (value: ChatSessionDateFilter) => {
+    onDateFilterChange(value)
+    setOpen(false)
+  }
+  const selectTagFilter = (value: string) => {
+    onTagFilterChange(value)
+    setOpen(false)
+  }
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -198,94 +250,76 @@ function ChatListControlsPopover({
           size="icon-xs"
           aria-label="Chat list group and filter"
           className={cn(
-            'size-7 shrink-0 rounded-[9px] text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900',
-            hasActiveFilter && 'bg-zinc-100 text-zinc-900'
+            'size-6 shrink-0 bg-transparent text-zinc-500 transition-[color,opacity] hover:bg-transparent hover:text-zinc-900',
+            hasActiveFilter
+              ? 'text-zinc-900'
+              : 'opacity-0 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100 data-[state=open]:opacity-100'
           )}
         >
-          <HugeiconsIcon icon={FilterIcon} size={15} strokeWidth={1.6} />
+          <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.7} />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-48 p-1.5" align="end" side="top" sideOffset={8}>
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-col gap-0.5">
-            <p className="px-1.5 py-1 text-[10px] font-medium text-zinc-400">Group</p>
+      <PopoverContent
+        className="w-[174px] rounded-[14px] border-zinc-200/90 bg-white px-3 py-2.5 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]"
+        align="end"
+        side="bottom"
+        sideOffset={6}
+      >
+        <div className="flex flex-col">
+          <div className="flex flex-col">
+            <p className="mb-1 text-[13px] font-medium leading-4 tracking-[-0.01em] text-zinc-400">
+              Group
+            </p>
             {(
               [
                 { value: 'date', label: 'Date' },
+                { value: 'tag', label: 'Tag' },
                 { value: 'none', label: 'None' },
               ] as const
             ).map((option) => (
-              <button
+              <ChatListMenuOption
                 key={option.value}
-                type="button"
-                className={cn(
-                  'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
-                  groupMode === option.value ? 'text-zinc-900' : 'text-zinc-500'
-                )}
-                onClick={() => onGroupModeChange(option.value)}
-              >
-                <span>{option.label}</span>
-                {groupMode === option.value ? (
-                  <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.8} aria-hidden />
-                ) : null}
-              </button>
+                label={option.label}
+                selected={groupMode === option.value}
+                onSelect={() => selectGroupMode(option.value)}
+              />
             ))}
           </div>
 
-          <div className="h-px bg-zinc-100" />
+          <div className="mt-2 mb-2.5 h-px bg-zinc-200/80" />
 
-          <div className="flex flex-col gap-0.5">
-            <p className="px-1.5 py-1 text-[10px] font-medium text-zinc-400">Date range</p>
+          <div className="flex flex-col">
+            <p className="mb-1 text-[13px] font-medium leading-4 tracking-[-0.01em] text-zinc-400">
+              Date range
+            </p>
             {CHAT_HISTORY_DATE_FILTERS.map((option) => (
-              <button
+              <ChatListMenuOption
                 key={option.value}
-                type="button"
-                className={cn(
-                  'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
-                  dateFilter === option.value ? 'text-zinc-900' : 'text-zinc-500'
-                )}
-                onClick={() => onDateFilterChange(option.value)}
-              >
-                <span>{option.label}</span>
-                {dateFilter === option.value ? (
-                  <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.8} aria-hidden />
-                ) : null}
-              </button>
+                label={option.label}
+                selected={dateFilter === option.value}
+                onSelect={() => selectDateFilter(option.value)}
+              />
             ))}
           </div>
 
-          <div className="h-px bg-zinc-100" />
+          <div className="mt-2 mb-2.5 h-px bg-zinc-200/80" />
 
-          <div className="flex flex-col gap-0.5">
-            <p className="px-1.5 py-1 text-[10px] font-medium text-zinc-400">Tag</p>
-            <button
-              type="button"
-              className={cn(
-                'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
-                tagFilter === 'all' ? 'text-zinc-900' : 'text-zinc-500'
-              )}
-              onClick={() => onTagFilterChange('all')}
-            >
-              <span>All</span>
-              {tagFilter === 'all' ? (
-                <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.8} aria-hidden />
-              ) : null}
-            </button>
+          <div className="flex flex-col">
+            <p className="mb-1 text-[13px] font-medium leading-4 tracking-[-0.01em] text-zinc-400">
+              Tag
+            </p>
+            <ChatListMenuOption
+              label="All"
+              selected={tagFilter === 'all'}
+              onSelect={() => selectTagFilter('all')}
+            />
             {CHAT_SESSION_TAG_FILTERS.map((option) => (
-              <button
+              <ChatListMenuOption
                 key={option.value}
-                type="button"
-                className={cn(
-                  'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-zinc-100',
-                  tagFilter === option.value ? 'text-zinc-900' : 'text-zinc-500'
-                )}
-                onClick={() => onTagFilterChange(option.value)}
-              >
-                <span>{option.label}</span>
-                {tagFilter === option.value ? (
-                  <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.8} aria-hidden />
-                ) : null}
-              </button>
+                label={option.label}
+                selected={tagFilter === option.value}
+                onSelect={() => selectTagFilter(option.value)}
+              />
             ))}
           </div>
         </div>
@@ -339,23 +373,9 @@ function buildSidebarSections({
 function SidebarProfileFooter({
   collapsed,
   onNavigate,
-  groupMode,
-  dateFilter,
-  tagFilter,
-  onGroupModeChange,
-  onDateFilterChange,
-  onTagFilterChange,
-  showChatControls,
 }: {
   collapsed: boolean
   onNavigate: () => void
-  groupMode: ChatSessionGroupMode
-  dateFilter: ChatSessionDateFilter
-  tagFilter: string
-  onGroupModeChange: (value: ChatSessionGroupMode) => void
-  onDateFilterChange: (value: ChatSessionDateFilter) => void
-  onTagFilterChange: (value: string) => void
-  showChatControls: boolean
 }) {
   const { me, logout, status } = useUserAuth()
   const navigate = useNavigate()
@@ -459,21 +479,10 @@ function SidebarProfileFooter({
     </div>
   )
 
-  const chatControls = showChatControls ? (
-    <ChatListControlsPopover
-      groupMode={groupMode}
-      dateFilter={dateFilter}
-      tagFilter={tagFilter}
-      onGroupModeChange={onGroupModeChange}
-      onDateFilterChange={onDateFilterChange}
-      onTagFilterChange={onTagFilterChange}
-    />
-  ) : null
-
   if (collapsed) {
     return (
       <div className="flex w-full shrink-0 flex-col gap-2 px-4 pt-3 pb-1">
-        <div className="relative flex h-9 items-center justify-between">
+        <div className="relative flex h-9 items-center">
           <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
             <PopoverTrigger asChild>
               <button
@@ -491,7 +500,6 @@ function SidebarProfileFooter({
               {accountMenuBody}
             </PopoverContent>
           </Popover>
-          {chatControls}
         </div>
       </div>
     )
@@ -514,12 +522,7 @@ function SidebarProfileFooter({
           </button>
         </PopoverTrigger>
         <PopoverContent
-          className={cn(
-            'rounded-[10px] p-0',
-            showChatControls
-              ? 'w-[calc(var(--radix-popover-trigger-width)_+_2.25rem)]'
-              : 'w-[var(--radix-popover-trigger-width)]'
-          )}
+          className="w-[var(--radix-popover-trigger-width)] rounded-[10px] p-0"
           align="start"
           side="top"
           sideOffset={8}
@@ -527,7 +530,6 @@ function SidebarProfileFooter({
           {accountMenuBody}
         </PopoverContent>
       </Popover>
-      {chatControls}
     </div>
   )
 }
@@ -624,7 +626,7 @@ function SidebarNavSections({
           {section.title ? (
             <div
               className={cn(
-                'mb-2.5 flex h-[13px] items-center px-2',
+                'mb-2.5 flex h-4 items-center px-2',
                 collapsed && 'w-9 justify-center px-0'
               )}
             >
@@ -996,6 +998,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const [chatGroupMode, setChatGroupMode] = useState<ChatSessionGroupMode>('date')
   const [chatDateFilter, setChatDateFilter] = useState<ChatSessionDateFilter>('all')
   const [chatTagFilter, setChatTagFilter] = useState('all')
+  const [chatListCollapsed, setChatListCollapsed] = useState(false)
   const sidebarResizeStartRef = useRef<{ startX: number; startWidth: number } | null>(null)
   /** Live width during drag — updated without React so Outlet does not re-render. */
   const liveSidebarWidthRef = useRef(sidebarWidth)
@@ -1096,6 +1099,52 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
 
   const activeSidebarSessionId =
     location.pathname === '/chat' ? (chatSessionApi?.sessionId ?? '') : ''
+
+  const chatListHeader = useMemo(
+    () => (
+      <div className="flex h-7 shrink-0 items-center gap-1 px-1.5" data-chat-list-header>
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[8px] px-1 py-1 text-left outline-none transition-colors hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-400"
+          aria-label={chatListCollapsed ? 'Expand chats' : 'Collapse chats'}
+          aria-controls="app-sidebar-chat-list"
+          aria-expanded={!chatListCollapsed}
+          onClick={() => setChatListCollapsed((collapsed) => !collapsed)}
+        >
+          <h3 className="globalnav-sidebar-section-title !mb-0 overflow-hidden whitespace-nowrap">
+            Chats
+          </h3>
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            size={12}
+            strokeWidth={1.8}
+            className={cn(
+              'shrink-0 text-zinc-400 opacity-0 transition-[transform,opacity] duration-150 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100',
+              chatListCollapsed && '-rotate-90'
+            )}
+            aria-hidden
+          />
+        </button>
+        <ChatListControlsPopover
+          groupMode={chatGroupMode}
+          dateFilter={chatDateFilter}
+          tagFilter={chatTagFilter}
+          onGroupModeChange={setChatGroupMode}
+          onDateFilterChange={setChatDateFilter}
+          onTagFilterChange={setChatTagFilter}
+        />
+        <button
+          type="button"
+          aria-label="Start new chat session"
+          className="flex size-6 shrink-0 items-center justify-center bg-transparent text-zinc-500 opacity-0 outline-none transition-[color,opacity] hover:text-zinc-900 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-zinc-400 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100"
+          onClick={handleSidebarNewSession}
+        >
+          <HugeiconsIcon icon={PencilEdit02Icon} size={15} strokeWidth={1.6} aria-hidden />
+        </button>
+      </div>
+    ),
+    [chatDateFilter, chatGroupMode, chatListCollapsed, chatTagFilter, handleSidebarNewSession]
+  )
 
   const toggleSidebarCollapsed = useCallback(() => {
     sidebarPeekApiRef.current?.close()
@@ -1398,12 +1447,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                   currentSessionId={activeSidebarSessionId}
                 />
                 {!(sidebarCollapsed && !isDesktopShell) ? (
-                  <div className="flex min-h-0 flex-1 flex-col px-2 pt-3">
-                    <div className="mb-1 flex h-[13px] shrink-0 items-center px-2.5">
-                      <h3 className="globalnav-sidebar-section-title !mb-0 overflow-hidden whitespace-nowrap">
-                        Chats
-                      </h3>
-                    </div>
+                  <div className="group/chat-list flex min-h-0 flex-1 flex-col px-2">
                     <StableChatSessionSidebar
                       variant="embedded"
                       groupMode={chatGroupMode}
@@ -1414,9 +1458,12 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                         (chatSessionApi?.sessionRefreshTrigger ?? 0) +
                         unreadAutomationRuns.dataUpdatedAt
                       }
+                      ordinaryListCollapsed={chatListCollapsed}
+                      ordinaryHeader={chatListHeader}
                       onSessionSelect={handleSidebarSessionSelect}
                       onNewSession={handleSidebarNewSession}
                       onSessionDeleted={handleSidebarSessionDeleted}
+                      onSessionArchived={handleSidebarSessionDeleted}
                       onAutomationSelect={handleSidebarAutomationSelect}
                     />
                   </div>
@@ -1424,13 +1471,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 <SidebarProfileFooter
                   collapsed={sidebarCollapsed && !isDesktopShell}
                   onNavigate={handlePrimaryNavigate}
-                  groupMode={chatGroupMode}
-                  dateFilter={chatDateFilter}
-                  tagFilter={chatTagFilter}
-                  onGroupModeChange={setChatGroupMode}
-                  onDateFilterChange={setChatDateFilter}
-                  onTagFilterChange={setChatTagFilter}
-                  showChatControls={!(sidebarCollapsed && !isDesktopShell)}
                 />
               </>
             ) : null}

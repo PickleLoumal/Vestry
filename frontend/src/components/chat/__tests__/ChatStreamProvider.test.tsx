@@ -1,3 +1,4 @@
+import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -9,20 +10,30 @@ const parseJson = <T,>(value: string): T => JSON.parse(value) as T
 const wsMocks = vi.hoisted(() => {
   class FakeChatWsClient {
     static latest: FakeChatWsClient | null = null
+    static instances: FakeChatWsClient[] = []
 
     handlers: Record<string, (...args: unknown[]) => void> = {}
+    status: 'idle' | 'connecting' | 'open' | 'closed' = 'idle'
 
     constructor() {
       FakeChatWsClient.latest = this
+      FakeChatWsClient.instances.push(this)
     }
 
     setHandlers(handlers: Record<string, (...args: unknown[]) => void>) {
       this.handlers = handlers
     }
 
-    connect = vi.fn(async () => {})
-    close = vi.fn()
+    connect = vi.fn(async () => {
+      this.status = 'open'
+      this.handlers.onStatusChange?.('open')
+    })
+    close = vi.fn(() => {
+      this.status = 'closed'
+      this.handlers.onStatusChange?.('closed')
+    })
     send = vi.fn()
+    getStatus = vi.fn(() => this.status)
     getLastSeq = vi.fn(() => 0)
     resetSessionSeq = vi.fn()
     resetAllSessionState = vi.fn()
@@ -33,6 +44,11 @@ const wsMocks = vi.hoisted(() => {
 
     replayComplete(seq = 0, source: 'events' | 'legacy' = 'events') {
       this.handlers.onReplayComplete?.(seq, source)
+    }
+
+    reconnecting() {
+      this.status = 'connecting'
+      this.handlers.onStatusChange?.('connecting')
     }
   }
 
@@ -74,16 +90,17 @@ const runCompleted = (runId: string): RuntimeStreamEvent =>
 describe('ChatStreamProvider (event-sourced store)', () => {
   beforeEach(() => {
     wsMocks.FakeChatWsClient.latest = null
+    wsMocks.FakeChatWsClient.instances = []
     seq = 0
   })
 
   it('does not treat a replayed completed run as active', () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
-    const client = wsMocks.FakeChatWsClient.latest
 
     act(() => {
       result.current.connect('session-1')
     })
+    const client = wsMocks.FakeChatWsClient.latest
 
     // Replayed (buffered) events: a completed run produces no active run.
     act(() => {
@@ -105,10 +122,12 @@ describe('ChatStreamProvider (event-sourced store)', () => {
 
   it('keeps a replayed run active when replay ends before a terminal event', () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
-    const client = wsMocks.FakeChatWsClient.latest
 
     act(() => {
       result.current.connect('session-1')
+    })
+    const client = wsMocks.FakeChatWsClient.latest
+    act(() => {
       client?.emitEnvelope(env(runStarted('in-flight-run')))
     })
 
@@ -123,12 +142,114 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(result.current.store.getSnapshot('session-1').isProcessing).toBe(true)
   })
 
-  it('falls back to legacy hydration when replay reports a legacy transcript', () => {
+  it('invalidates the shared session list when persisted attention arrives', () => {
+    const invalidated = vi.fn()
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated, { once: true })
     const { result } = renderHook(() => useChatStream(), { wrapper })
-    const client = wsMocks.FakeChatWsClient.latest
 
     act(() => {
       result.current.connect('session-1')
+    })
+    const client = wsMocks.FakeChatWsClient.latest
+    act(() => {
+      client?.replayComplete(0)
+      client?.emitEnvelope(env(runStarted('live-run')))
+      client?.emitEnvelope(env(runCompleted('live-run')))
+    })
+
+    expect(invalidated).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an in-flight session resident after switching and ingests its completion', () => {
+    const invalidated = vi.fn()
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+
+    act(() => {
+      result.current.connect('session-a')
+    })
+    const sessionAClient = wsMocks.FakeChatWsClient.instances[0]
+    act(() => {
+      sessionAClient.replayComplete(0)
+      sessionAClient.emitEnvelope(env(runStarted('background-run')))
+      result.current.connect('session-b')
+    })
+
+    expect(wsMocks.FakeChatWsClient.instances).toHaveLength(2)
+    expect(sessionAClient.close).not.toHaveBeenCalled()
+
+    act(() => {
+      sessionAClient.emitEnvelope(env(runCompleted('background-run')))
+    })
+
+    expect(result.current.store.getSnapshot('session-a').isProcessing).toBe(false)
+    expect(invalidated).toHaveBeenCalledTimes(1)
+    expect(sessionAClient.close).toHaveBeenCalledTimes(1)
+    window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
+  })
+
+  it('coalesces historical attention events into one invalidation after replay', () => {
+    const invalidated = vi.fn()
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+
+    act(() => {
+      result.current.connect('session-1')
+    })
+    const client = wsMocks.FakeChatWsClient.latest
+    act(() => {
+      client?.emitEnvelope(env(runStarted('historical-run-1')))
+      client?.emitEnvelope(env(runCompleted('historical-run-1')))
+      client?.emitEnvelope(env(runStarted('historical-run-2')))
+      client?.emitEnvelope(env(runCompleted('historical-run-2')))
+    })
+
+    expect(invalidated).not.toHaveBeenCalled()
+
+    act(() => {
+      client?.replayComplete(4)
+    })
+
+    expect(invalidated).toHaveBeenCalledTimes(1)
+    window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
+  })
+
+  it('coalesces missed attention events replayed by an automatic reconnect', () => {
+    const invalidated = vi.fn()
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+
+    act(() => {
+      result.current.connect('session-1')
+    })
+    const client = wsMocks.FakeChatWsClient.latest
+    act(() => {
+      client?.replayComplete(0)
+      client?.reconnecting()
+      client?.emitEnvelope(env(runStarted('missed-run-1')))
+      client?.emitEnvelope(env(runCompleted('missed-run-1')))
+      client?.emitEnvelope(env(runStarted('missed-run-2')))
+      client?.emitEnvelope(env(runCompleted('missed-run-2')))
+    })
+
+    expect(invalidated).not.toHaveBeenCalled()
+
+    act(() => {
+      client?.replayComplete(4)
+    })
+
+    expect(invalidated).toHaveBeenCalledTimes(1)
+    window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
+  })
+
+  it('falls back to legacy hydration when replay reports a legacy transcript', () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+
+    act(() => {
+      result.current.connect('session-1')
+    })
+    const client = wsMocks.FakeChatWsClient.latest
+    act(() => {
       client?.replayComplete(0, 'legacy')
     })
 

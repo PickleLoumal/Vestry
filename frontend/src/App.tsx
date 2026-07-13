@@ -17,6 +17,7 @@ import { useMarketData } from './hooks'
 import {
   AccountDetailPage,
   AccountsPage,
+  ArchivedChatsPage,
   ArticlesPage,
   AutomationDetailPage,
   AutomationsPage,
@@ -101,6 +102,7 @@ function AppContent() {
             <Route path="memory" element={<MemoryManagerPage />} />
             <Route path="memory/dream" element={<DreamMemoryPage />} />
             <Route path="tools" element={<ToolPlaygroundPage />} />
+            <Route path="archived-chats" element={<ArchivedChatsPage />} />
           </Route>
         </Route>
       </Route>

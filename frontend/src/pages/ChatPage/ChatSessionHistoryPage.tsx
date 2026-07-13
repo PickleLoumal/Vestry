@@ -77,6 +77,7 @@ export function ChatSessionHistoryPage() {
             searchQuery={searchQuery}
             onNewSession={handleNewSession}
             onSessionDeleted={handleSessionDeleted}
+            onSessionArchived={handleSessionDeleted}
             onSessionSelect={handleSessionSelect}
             onAutomationSelect={(automationId) => navigate(`/automations/${automationId}`)}
             headerClassName="px-0 pb-4 pt-0"
