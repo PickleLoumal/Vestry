@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { AccountCreateRequestSubtype } from './accountCreateRequestSubtype'
+import type { AccountCreateRequestOpeningBalanceAsOf } from './accountCreateRequestOpeningBalanceAsOf'
 import type { AccountCreateRequestNotes } from './accountCreateRequestNotes'
 import type { AccountCreateRequestCardNetwork } from './accountCreateRequestCardNetwork'
 import type { AccountCreateRequestCardLast4 } from './accountCreateRequestCardLast4'
@@ -31,6 +32,7 @@ export interface AccountCreateRequest {
    */
   currency_code?: string
   opening_balance?: number
+  opening_balance_as_of?: AccountCreateRequestOpeningBalanceAsOf
   include_net_worth?: boolean
   notes?: AccountCreateRequestNotes
   /** @minimum 0 */

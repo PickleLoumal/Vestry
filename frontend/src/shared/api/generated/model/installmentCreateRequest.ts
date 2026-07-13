@@ -13,6 +13,7 @@ import type { InstallmentCreateRequestNextDueDate } from './installmentCreateReq
 import type { InstallmentCreateRequestCategoryId } from './installmentCreateRequestCategoryId'
 import type { InstallmentCreateRequestSourceTransactionId } from './installmentCreateRequestSourceTransactionId'
 import type { InstallmentCreateRequestNotes } from './installmentCreateRequestNotes'
+import type { InstallmentCreateRequestOnboardingIdempotencyKey } from './installmentCreateRequestOnboardingIdempotencyKey'
 
 /**
  * Request payload for creating an installment plan.
@@ -39,6 +40,8 @@ export interface InstallmentCreateRequest {
    * @maximum 600
    */
   installments_total: number
+  /** @minimum 0 */
+  installments_paid?: number
   /**
    * Amount charged per period (principal + fee)
    */
@@ -59,4 +62,5 @@ export interface InstallmentCreateRequest {
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean
   notes?: InstallmentCreateRequestNotes
+  onboarding_idempotency_key?: InstallmentCreateRequestOnboardingIdempotencyKey
 }

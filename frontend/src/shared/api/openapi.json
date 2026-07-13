@@ -11923,6 +11923,229 @@
         }
       }
     },
+    "/onboarding/stages/{step}/review": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Review Onboarding Stage",
+        "operationId": "review_onboarding_stage_onboarding_stages__step__review_post",
+        "parameters": [
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OnboardingStep"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingConfirmRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStageReviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/onboarding/review": {
+      "get": {
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Get Onboarding Review Projection",
+        "operationId": "get_onboarding_review_projection_onboarding_review_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingReviewProjectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/onboarding/complete": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Complete Onboarding",
+        "operationId": "complete_onboarding_onboarding_complete_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingCompleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingCompleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/onboarding/stages/{step}/confirm": {
       "post": {
         "tags": [
@@ -13157,6 +13380,7 @@
                   "checking",
                   "savings",
                   "cash",
+                  "e_wallet",
                   "credit_card",
                   "loan",
                   "line_of_credit"
@@ -13180,6 +13404,18 @@
             "type": "number",
             "title": "Opening Balance",
             "default": 0.0
+          },
+          "opening_balance_as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Balance As Of"
           },
           "include_net_worth": {
             "type": "boolean",
@@ -13476,6 +13712,7 @@
                   "checking",
                   "savings",
                   "cash",
+                  "e_wallet",
                   "credit_card",
                   "loan",
                   "line_of_credit"
@@ -13521,6 +13758,18 @@
             ],
             "title": "Reporting Currency",
             "description": "Ledger reporting currency used for current_balance_reporting."
+          },
+          "opening_balance_as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Balance As Of"
           },
           "account_role": {
             "anyOf": [
@@ -13712,6 +13961,7 @@
                   "checking",
                   "savings",
                   "cash",
+                  "e_wallet",
                   "credit_card",
                   "loan",
                   "line_of_credit"
@@ -16641,6 +16891,47 @@
               }
             ],
             "title": "Default Funding Account Id"
+          },
+          "repayment_behavior": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "minimum",
+                  "custom"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repayment Behavior"
+          },
+          "apr": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apr"
+          },
+          "planned_monthly_payment": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Monthly Payment"
           }
         },
         "type": "object",
@@ -16765,6 +17056,47 @@
               }
             ],
             "title": "Default Funding Account Id"
+          },
+          "repayment_behavior": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "minimum",
+                  "custom"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repayment Behavior"
+          },
+          "apr": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apr"
+          },
+          "planned_monthly_payment": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Monthly Payment"
           },
           "installment_outstanding_amount": {
             "anyOf": [
@@ -20070,6 +20402,12 @@
             "exclusiveMinimum": 0.0,
             "title": "Installments Total"
           },
+          "installments_paid": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Installments Paid",
+            "default": 0
+          },
           "installment_amount": {
             "type": "number",
             "exclusiveMinimum": 0.0,
@@ -20179,6 +20517,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "onboarding_idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onboarding Idempotency Key"
           }
         },
         "type": "object",
@@ -22814,6 +23164,59 @@
         ],
         "title": "NetWorth"
       },
+      "OnboardingCompleteRequest": {
+        "properties": {
+          "stage_versions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/OnboardingStep"
+            },
+            "type": "object",
+            "title": "Stage Versions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage_versions"
+        ],
+        "title": "OnboardingCompleteRequest"
+      },
+      "OnboardingCompleteResponse": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/OnboardingStateResponse"
+          },
+          "entity_ids_by_type": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Entity Ids By Type"
+          },
+          "health_snapshot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Health Snapshot"
+          },
+          "idempotent_retry": {
+            "type": "boolean",
+            "title": "Idempotent Retry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "entity_ids_by_type",
+          "health_snapshot",
+          "idempotent_retry"
+        ],
+        "title": "OnboardingCompleteResponse"
+      },
       "OnboardingConfirmRequest": {
         "properties": {
           "expected_version": {
@@ -22887,6 +23290,56 @@
         ],
         "title": "OnboardingProfileFocus"
       },
+      "OnboardingReviewProjectionResponse": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/OnboardingStateResponse"
+          },
+          "stage_versions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/OnboardingStep"
+            },
+            "type": "object",
+            "title": "Stage Versions"
+          },
+          "drafts": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/OnboardingStep"
+            },
+            "type": "object",
+            "title": "Drafts"
+          },
+          "health_preview": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Health Preview"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "stage_versions",
+          "drafts",
+          "health_preview",
+          "warnings"
+        ],
+        "title": "OnboardingReviewProjectionResponse"
+      },
       "OnboardingStageResponse": {
         "properties": {
           "step": {
@@ -22922,11 +23375,33 @@
         ],
         "title": "OnboardingStageResponse"
       },
+      "OnboardingStageReviewResponse": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/OnboardingStateResponse"
+          },
+          "reviewed_step": {
+            "$ref": "#/components/schemas/OnboardingStep"
+          },
+          "idempotent_retry": {
+            "type": "boolean",
+            "title": "Idempotent Retry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "reviewed_step",
+          "idempotent_retry"
+        ],
+        "title": "OnboardingStageReviewResponse"
+      },
       "OnboardingStageStatus": {
         "type": "string",
         "enum": [
           "pending",
           "draft",
+          "reviewed",
           "confirmed"
         ],
         "title": "OnboardingStageStatus"
@@ -23026,6 +23501,28 @@
             },
             "type": "object",
             "title": "Section Completion"
+          },
+          "completion_entity_ids_by_type": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Completion Entity Ids By Type"
+          },
+          "initial_health_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Health Snapshot"
           }
         },
         "type": "object",
@@ -23049,10 +23546,13 @@
       "OnboardingStep": {
         "type": "string",
         "enum": [
+          "baseline",
+          "profile",
           "profile_goals",
           "accounts",
           "categories",
-          "budget"
+          "budget",
+          "review"
         ],
         "title": "OnboardingStep"
       },
@@ -26809,6 +27309,50 @@
               }
             ],
             "title": "Fx Rate Source"
+          },
+          "reference_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Fx Rate"
+          },
+          "reference_fx_rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Fx Rate Source"
+          },
+          "fx_gain_loss_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Gain Loss Amount"
+          },
+          "fx_gain_loss_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Gain Loss Currency"
           },
           "description": {
             "type": "string",

@@ -8,6 +8,7 @@
 import type { AccountResponseSubtype } from './accountResponseSubtype'
 import type { AccountResponseCurrentBalanceReporting } from './accountResponseCurrentBalanceReporting'
 import type { AccountResponseReportingCurrency } from './accountResponseReportingCurrency'
+import type { AccountResponseOpeningBalanceAsOf } from './accountResponseOpeningBalanceAsOf'
 import type { AccountResponseAccountRole } from './accountResponseAccountRole'
 import type { AccountResponseNotes } from './accountResponseNotes'
 import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
@@ -35,6 +36,7 @@ export interface AccountResponse {
   current_balance_reporting?: AccountResponseCurrentBalanceReporting
   /** Ledger reporting currency used for current_balance_reporting. */
   reporting_currency?: AccountResponseReportingCurrency
+  opening_balance_as_of?: AccountResponseOpeningBalanceAsOf
   /** Account role */
   account_role?: AccountResponseAccountRole
   /** Include in net worth */

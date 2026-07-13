@@ -13,6 +13,7 @@ export type AccountResponseSubtype =
   | 'checking'
   | 'savings'
   | 'cash'
+  | 'e_wallet'
   | 'credit_card'
   | 'loan'
   | 'line_of_credit'

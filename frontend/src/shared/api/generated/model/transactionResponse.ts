@@ -20,6 +20,10 @@ import type { TransactionResponseExecutedFxRate } from './transactionResponseExe
 import type { TransactionResponseFxFeeAmount } from './transactionResponseFxFeeAmount'
 import type { TransactionResponseFxFeeCurrency } from './transactionResponseFxFeeCurrency'
 import type { TransactionResponseFxRateSource } from './transactionResponseFxRateSource'
+import type { TransactionResponseReferenceFxRate } from './transactionResponseReferenceFxRate'
+import type { TransactionResponseReferenceFxRateSource } from './transactionResponseReferenceFxRateSource'
+import type { TransactionResponseFxGainLossAmount } from './transactionResponseFxGainLossAmount'
+import type { TransactionResponseFxGainLossCurrency } from './transactionResponseFxGainLossCurrency'
 import type { TransactionResponseSourceAccountId } from './transactionResponseSourceAccountId'
 import type { TransactionResponseDestinationAccountId } from './transactionResponseDestinationAccountId'
 import type { TransactionResponseCategory } from './transactionResponseCategory'
@@ -56,6 +60,10 @@ export interface TransactionResponse {
   fx_fee_amount?: TransactionResponseFxFeeAmount
   fx_fee_currency?: TransactionResponseFxFeeCurrency
   fx_rate_source?: TransactionResponseFxRateSource
+  reference_fx_rate?: TransactionResponseReferenceFxRate
+  reference_fx_rate_source?: TransactionResponseReferenceFxRateSource
+  fx_gain_loss_amount?: TransactionResponseFxGainLossAmount
+  fx_gain_loss_currency?: TransactionResponseFxGainLossCurrency
   description: string
   date: string
   source_account: string

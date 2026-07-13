@@ -13,5 +13,6 @@ export type OnboardingStageStatus =
 export const OnboardingStageStatus = {
   pending: 'pending',
   draft: 'draft',
+  reviewed: 'reviewed',
   confirmed: 'confirmed',
 } as const

@@ -2366,6 +2366,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/onboarding/stages/{step}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Onboarding Stage */
+        post: operations["review_onboarding_stage_onboarding_stages__step__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/onboarding/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Onboarding Review Projection */
+        get: operations["get_onboarding_review_projection_onboarding_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/onboarding/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete Onboarding */
+        post: operations["complete_onboarding_onboarding_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/onboarding/stages/{step}/confirm": {
         parameters: {
             query?: never;
@@ -2693,7 +2744,7 @@ export interface components {
              * Subtype
              * @description Optional semantic subtype for the account
              */
-            subtype?: ("checking" | "savings" | "cash" | "credit_card" | "loan" | "line_of_credit") | null;
+            subtype?: ("checking" | "savings" | "cash" | "e_wallet" | "credit_card" | "loan" | "line_of_credit") | null;
             /**
              * Currency Code
              * @default HKD
@@ -2704,6 +2755,8 @@ export interface components {
              * @default 0
              */
             opening_balance: number;
+            /** Opening Balance As Of */
+            opening_balance_as_of?: string | null;
             /**
              * Include Net Worth
              * @default true
@@ -2855,7 +2908,7 @@ export interface components {
              * Subtype
              * @description Optional semantic subtype for the account
              */
-            subtype?: ("checking" | "savings" | "cash" | "credit_card" | "loan" | "line_of_credit") | null;
+            subtype?: ("checking" | "savings" | "cash" | "e_wallet" | "credit_card" | "loan" | "line_of_credit") | null;
             /**
              * Currency Code
              * @description Currency code
@@ -2876,6 +2929,8 @@ export interface components {
              * @description Ledger reporting currency used for current_balance_reporting.
              */
             reporting_currency?: string | null;
+            /** Opening Balance As Of */
+            opening_balance_as_of?: string | null;
             /**
              * Account Role
              * @description Account role
@@ -2954,7 +3009,7 @@ export interface components {
              * Subtype
              * @description Optional semantic subtype for the account
              */
-            subtype?: ("checking" | "savings" | "cash" | "credit_card" | "loan" | "line_of_credit") | null;
+            subtype?: ("checking" | "savings" | "cash" | "e_wallet" | "credit_card" | "loan" | "line_of_credit") | null;
             /** @description Credit-card specific profile metadata */
             credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
         };
@@ -4133,6 +4188,12 @@ export interface components {
             minimum_payment_fixed_amount?: number | null;
             /** Default Funding Account Id */
             default_funding_account_id?: string | null;
+            /** Repayment Behavior */
+            repayment_behavior?: ("full" | "minimum" | "custom") | null;
+            /** Apr */
+            apr?: number | null;
+            /** Planned Monthly Payment */
+            planned_monthly_payment?: number | null;
         };
         /** CreditCardProfileResponse */
         CreditCardProfileResponse: {
@@ -4154,6 +4215,12 @@ export interface components {
             minimum_payment_fixed_amount?: number | null;
             /** Default Funding Account Id */
             default_funding_account_id?: string | null;
+            /** Repayment Behavior */
+            repayment_behavior?: ("full" | "minimum" | "custom") | null;
+            /** Apr */
+            apr?: number | null;
+            /** Planned Monthly Payment */
+            planned_monthly_payment?: number | null;
             /**
              * Installment Outstanding Amount
              * @description Remaining installment commitments not yet posted into the ledger balance
@@ -5496,6 +5563,11 @@ export interface components {
             /** Installments Total */
             installments_total: number;
             /**
+             * Installments Paid
+             * @default 0
+             */
+            installments_paid: number;
+            /**
              * Installment Amount
              * @description Amount charged per period (principal + fee)
              */
@@ -5546,6 +5618,8 @@ export interface components {
             exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
+            /** Onboarding Idempotency Key */
+            onboarding_idempotency_key?: string | null;
         };
         /**
          * InstallmentDeleteResponse
@@ -6461,6 +6535,27 @@ export interface components {
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
             financial_structure?: components["schemas"]["FinancialStructure"] | null;
         };
+        /** OnboardingCompleteRequest */
+        OnboardingCompleteRequest: {
+            /** Stage Versions */
+            stage_versions: {
+                [key: string]: number;
+            };
+        };
+        /** OnboardingCompleteResponse */
+        OnboardingCompleteResponse: {
+            state: components["schemas"]["OnboardingStateResponse"];
+            /** Entity Ids By Type */
+            entity_ids_by_type: {
+                [key: string]: string[];
+            };
+            /** Health Snapshot */
+            health_snapshot: {
+                [key: string]: unknown;
+            };
+            /** Idempotent Retry */
+            idempotent_retry: boolean;
+        };
         /** OnboardingConfirmRequest */
         OnboardingConfirmRequest: {
             /** Expected Version */
@@ -6489,6 +6584,28 @@ export interface components {
          * @enum {string}
          */
         OnboardingProfileFocus: "about_me" | "style" | "goals" | "profile_ready";
+        /** OnboardingReviewProjectionResponse */
+        OnboardingReviewProjectionResponse: {
+            state: components["schemas"]["OnboardingStateResponse"];
+            /** Stage Versions */
+            stage_versions: {
+                [key: string]: number;
+            };
+            /** Drafts */
+            drafts: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Health Preview */
+            health_preview: {
+                [key: string]: unknown;
+            };
+            /** Warnings */
+            warnings: {
+                [key: string]: unknown;
+            }[];
+        };
         /** OnboardingStageResponse */
         OnboardingStageResponse: {
             step: components["schemas"]["OnboardingStep"];
@@ -6502,11 +6619,18 @@ export interface components {
             /** Confirmed Entity Ids */
             confirmed_entity_ids: string[];
         };
+        /** OnboardingStageReviewResponse */
+        OnboardingStageReviewResponse: {
+            state: components["schemas"]["OnboardingStateResponse"];
+            reviewed_step: components["schemas"]["OnboardingStep"];
+            /** Idempotent Retry */
+            idempotent_retry: boolean;
+        };
         /**
          * OnboardingStageStatus
          * @enum {string}
          */
-        OnboardingStageStatus: "pending" | "draft" | "confirmed";
+        OnboardingStageStatus: "pending" | "draft" | "reviewed" | "confirmed";
         /** OnboardingStateResponse */
         OnboardingStateResponse: {
             status: components["schemas"]["OnboardingStatus"];
@@ -6534,6 +6658,14 @@ export interface components {
             section_completion?: {
                 [key: string]: number;
             };
+            /** Completion Entity Ids By Type */
+            completion_entity_ids_by_type?: {
+                [key: string]: string[];
+            };
+            /** Initial Health Snapshot */
+            initial_health_snapshot?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * OnboardingStatus
@@ -6544,7 +6676,7 @@ export interface components {
          * OnboardingStep
          * @enum {string}
          */
-        OnboardingStep: "profile_goals" | "accounts" | "categories" | "budget";
+        OnboardingStep: "baseline" | "profile" | "profile_goals" | "accounts" | "categories" | "budget" | "review";
         /** OnboardingWelcomeRequest */
         OnboardingWelcomeRequest: {
             /**
@@ -8034,6 +8166,14 @@ export interface components {
             fx_fee_currency?: string | null;
             /** Fx Rate Source */
             fx_rate_source?: string | null;
+            /** Reference Fx Rate */
+            reference_fx_rate?: number | null;
+            /** Reference Fx Rate Source */
+            reference_fx_rate_source?: string | null;
+            /** Fx Gain Loss Amount */
+            fx_gain_loss_amount?: number | null;
+            /** Fx Gain Loss Currency */
+            fx_gain_loss_currency?: string | null;
             /** Description */
             description: string;
             /**
@@ -14757,6 +14897,115 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OnboardingStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_onboarding_stage_onboarding_stages__step__review_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                step: components["schemas"]["OnboardingStep"];
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingStageReviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_onboarding_review_projection_onboarding_review_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingReviewProjectionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_onboarding_onboarding_complete_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingCompleteResponse"];
                 };
             };
             /** @description Validation Error */
