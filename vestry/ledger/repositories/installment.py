@@ -83,6 +83,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         currency: str,
         frequency: str = "monthly",
         installments_total: int,
+        installments_paid: int = 0,
         installment_amount: Decimal,
         start_date: date,
         next_due_date: date | None,
@@ -97,10 +98,27 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         exclude_from_budget: bool = False,
         exclude_from_ei: bool = False,
         notes: str | None = None,
+        onboarding_idempotency_key: str | None = None,
+        create_adjustment_transaction: bool = True,
     ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            if onboarding_idempotency_key:
+                existing = await session.scalar(
+                    select(InstallmentModel).where(
+                        InstallmentModel.ledger_id == ledger_id,
+                        InstallmentModel.onboarding_idempotency_key
+                        == onboarding_idempotency_key,
+                    )
+                )
+                if existing is not None:
+                    return self._to_dict(existing)
             validated_tenor = validate_installment_tenor(installments_total)
+            validated_paid = int(installments_paid)
+            if validated_paid < 0 or validated_paid >= validated_tenor:
+                raise ValueError(
+                    "installments_paid must be between 0 and installments_total - 1"
+                )
             normalized_frequency = normalize_frequency(frequency)
             derived_fee_total, derived_fee_per_period = derive_fee_inputs(
                 installments_total=validated_tenor,
@@ -130,7 +148,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 currency=currency.upper(),
                 frequency=normalized_frequency,
                 installments_total=validated_tenor,
-                installments_paid=0,
+                installments_paid=validated_paid,
                 installment_amount=installment_amount,
                 fee_total=derived_fee_total,
                 fee_per_period=derived_fee_per_period,
@@ -145,6 +163,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 exclude_from_budget=exclude_from_budget,
                 exclude_from_ei=exclude_from_ei,
                 notes=notes,
+                onboarding_idempotency_key=onboarding_idempotency_key,
             )
             session.add(row)
             await session.flush()
@@ -152,24 +171,26 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             if account is None or account.ledger_id != ledger_id:
                 raise ValueError("Account not found in ledger")
 
-            adjustment_payload = build_installment_creation_adjustment_payload(
-                installment_id=self._uuid_str(row.id) or "",
-                name=row.name,
-                total_amount=row.total_amount,
-                currency=row.currency,
-                card_account_id=self._uuid_str(account.id) or account_id,
-                posted_date=row.start_date,
-            )
-            adjustment_result = await self._get_write_service().create_transaction(
-                adjustment_payload,
-                session=session,
-                ledger_id=ledger_id,
-            )
-
             payload = self._to_dict(row)
-            payload["adjustment_transaction_id"] = adjustment_result["transaction"][
-                "id"
-            ]
+            if create_adjustment_transaction:
+                adjustment_payload = build_installment_creation_adjustment_payload(
+                    installment_id=self._uuid_str(row.id) or "",
+                    name=row.name,
+                    total_amount=row.total_amount,
+                    currency=row.currency,
+                    card_account_id=self._uuid_str(account.id) or account_id,
+                    posted_date=row.start_date,
+                )
+                adjustment_result = await self._get_write_service().create_transaction(
+                    adjustment_payload,
+                    session=session,
+                    ledger_id=ledger_id,
+                )
+                payload["adjustment_transaction_id"] = adjustment_result["transaction"][
+                    "id"
+                ]
+            else:
+                payload["adjustment_transaction_id"] = None
             return payload
 
     async def update(

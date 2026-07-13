@@ -1,4 +1,4 @@
-"""Domain values for the four-step onboarding state machine."""
+"""Domain values for the recoverable onboarding state machine."""
 
 from __future__ import annotations
 
@@ -15,23 +15,31 @@ class OnboardingStatus(StrEnum):
 
 
 class OnboardingStep(StrEnum):
+    BASELINE = "baseline"
+    PROFILE = "profile"
+    # Kept solely so existing completed rows remain readable. New sessions never
+    # include this stage and no migration rewrites historical onboarding state.
     PROFILE_GOALS = "profile_goals"
     ACCOUNTS = "accounts"
     CATEGORIES = "categories"
     BUDGET = "budget"
+    REVIEW = "review"
 
 
 ONBOARDING_STEP_ORDER: tuple[OnboardingStep, ...] = (
-    OnboardingStep.PROFILE_GOALS,
+    OnboardingStep.BASELINE,
+    OnboardingStep.PROFILE,
     OnboardingStep.ACCOUNTS,
     OnboardingStep.CATEGORIES,
     OnboardingStep.BUDGET,
+    OnboardingStep.REVIEW,
 )
 
 
 class OnboardingStageStatus(StrEnum):
     PENDING = "pending"
     DRAFT = "draft"
+    REVIEWED = "reviewed"
     CONFIRMED = "confirmed"
 
 
@@ -168,13 +176,15 @@ class OnboardingState:
     locale: str | None = None
     welcome_completed: bool = False
     profile_focus: OnboardingProfileFocus = OnboardingProfileFocus.ABOUT_ME
+    completion_entity_ids_by_type: dict[str, list[str]] = field(default_factory=dict)
+    initial_health_snapshot: dict[str, Any] | None = None
 
     @classmethod
     def not_started(cls, owner_user_id: str) -> OnboardingState:
         return cls(
             owner_user_id=owner_user_id,
             status=OnboardingStatus.NOT_STARTED,
-            current_step=OnboardingStep.PROFILE_GOALS,
+            current_step=OnboardingStep.BASELINE,
             session_id=None,
             steps=[OnboardingStage(step=step) for step in ONBOARDING_STEP_ORDER],
         )
@@ -193,7 +203,7 @@ class OnboardingState:
         return cls(
             owner_user_id=owner_user_id,
             status=OnboardingStatus.IN_PROGRESS,
-            current_step=OnboardingStep.PROFILE_GOALS,
+            current_step=OnboardingStep.BASELINE,
             session_id=session_id,
             steps=stages,
             created_at=timestamp,
@@ -207,7 +217,15 @@ class OnboardingState:
         def serialize_timestamp(value: datetime | None) -> str | None:
             return value.isoformat() if value is not None else None
 
-        profile_draft = self.stage(OnboardingStep.PROFILE_GOALS).draft
+        profile_stage = next(
+            (
+                stage
+                for stage in self.steps
+                if stage.step in {OnboardingStep.PROFILE, OnboardingStep.PROFILE_GOALS}
+            ),
+            None,
+        )
+        profile_draft = profile_stage.draft if profile_stage is not None else {}
         return {
             "status": self.status.value,
             "current_step": self.current_step.value if self.current_step else None,
@@ -220,4 +238,9 @@ class OnboardingState:
             "welcome_completed": self.welcome_completed,
             "profile_focus": self.profile_focus.value,
             "section_completion": profile_section_completion(profile_draft),
+            "completion_entity_ids_by_type": {
+                key: list(values)
+                for key, values in self.completion_entity_ids_by_type.items()
+            },
+            "initial_health_snapshot": self.initial_health_snapshot,
         }

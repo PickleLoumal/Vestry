@@ -111,6 +111,7 @@ class AccountModel(Base):
     opening_balance: Mapped[Decimal] = mapped_column(
         Numeric(18, 2), nullable=False, default=Decimal("0")
     )
+    opening_balance_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
     include_in_net_worth: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True
     )
@@ -196,6 +197,11 @@ class CreditCardProfileModel(Base):
     autopay_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
     minimum_payment_rule: Mapped[str | None] = mapped_column(String(64), nullable=True)
     minimum_payment_fixed_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 2), nullable=True
+    )
+    repayment_behavior: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    apr: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), nullable=True)
+    planned_monthly_payment: Mapped[Decimal | None] = mapped_column(
         Numeric(18, 2), nullable=True
     )
     default_funding_account_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -953,6 +959,9 @@ class InstallmentModel(Base):
         default=False,
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    onboarding_idempotency_key: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, unique=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

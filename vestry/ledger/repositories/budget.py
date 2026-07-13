@@ -126,6 +126,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         currency: str = "HKD",
         allocations: list[dict[str, Any]] | None = None,
         tag_allocations: list[dict[str, Any]] | None = None,
+        allow_nested_category_allocations: bool = False,
     ) -> dict[str, Any]:
         """Save a complete global monthly budget snapshot.
 
@@ -157,15 +158,31 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
             )
-            root_ids = {self._uuid_str(row.id) for row in root_categories}
+            allocation_categories = root_categories
+            if allow_nested_category_allocations:
+                allocation_categories = list(
+                    (
+                        await session.execute(
+                            select(CategoryModel).where(
+                                CategoryModel.ledger_id == ledger_id,
+                                CategoryModel.type == "expense",
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+            allowed_category_ids = {
+                self._uuid_str(row.id) for row in allocation_categories
+            }
             allocation_by_category: dict[str, Decimal] = {}
             for allocation in normalized_allocations:
                 category_id = str(allocation.get("category_id") or "").strip()
                 if not category_id:
                     raise ValueError("allocation category_id is required")
-                if category_id not in root_ids:
+                if category_id not in allowed_category_ids:
                     raise ValueError(
-                        "allocations may only target budgetable root expense categories"
+                        "allocations may only target expense categories"
                     )
                 amount = self._to_decimal(allocation.get("amount"))
                 if amount < 0:
@@ -212,7 +229,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     scope_type="total",
                 )
             )
-            for category in root_categories:
+            for category in allocation_categories:
                 category_id = self._uuid_str(category.id)
                 if category_id is None:
                     continue
@@ -613,12 +630,50 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
         as_of_date = date.fromisoformat(initial_pacing["as_of_date"])
         allocation_by_category: dict[str, Decimal] = {}
+        leaf_allocations: list[dict[str, Any]] = []
         allocation_by_tag: dict[str, Decimal] = {}
+        all_categories = list(
+            (
+                await session.execute(
+                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        category_by_id = {row.id: row for row in all_categories}
+
+        def root_id_for(category_id):
+            current = category_by_id.get(category_id)
+            visited = set()
+            while current is not None and current.parent_id is not None:
+                if current.id in visited:
+                    return current.id
+                visited.add(current.id)
+                current = category_by_id.get(current.parent_id)
+            return current.id if current is not None else category_id
+
         for row in plan_rows:
             if row.scope_type == "category":
-                ref_id = self._uuid_str(row.scope_ref_id or row.category_id)
+                raw_category_id = row.scope_ref_id or row.category_id
+                ref_id = self._uuid_str(root_id_for(raw_category_id))
                 if ref_id is not None:
-                    allocation_by_category[ref_id] = Decimal(str(row.amount or 0))
+                    amount = Decimal(str(row.amount or 0))
+                    allocation_by_category[ref_id] = (
+                        allocation_by_category.get(ref_id, Decimal("0")) + amount
+                    )
+                    category = category_by_id.get(raw_category_id)
+                    if category is not None and category.parent_id is not None:
+                        leaf_allocations.append(
+                            {
+                                "category_id": self._uuid_str(category.id),
+                                "parent_category_id": self._uuid_str(
+                                    category.parent_id
+                                ),
+                                "name": category.name,
+                                "amount": round(float(amount), 2),
+                            }
+                        )
             elif row.scope_type == "tag" and row.scope_value:
                 allocation_by_tag[self._normalize_plan_tag(row.scope_value)] = Decimal(
                     str(row.amount or 0)
@@ -776,6 +831,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             **pacing,
             "pace": pace,
             "categories": categories,
+            "leaf_allocations": leaf_allocations,
             "tags": tags,
             "fixed_category_suggestions": fixed_category_suggestions,
         }

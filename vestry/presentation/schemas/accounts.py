@@ -19,6 +19,7 @@ AccountSubtype = Literal[
     "checking",
     "savings",
     "cash",
+    "e_wallet",
     "credit_card",
     "loan",
     "line_of_credit",
@@ -57,6 +58,9 @@ class CreditCardProfileInput(BaseModel):
     minimum_payment_rule: MinimumPaymentRule | None = Field(None)
     minimum_payment_fixed_amount: float | None = Field(None, ge=0)
     default_funding_account_id: str | None = Field(None)
+    repayment_behavior: Literal["full", "minimum", "custom"] | None = None
+    apr: float | None = Field(None, ge=0, le=100)
+    planned_monthly_payment: float | None = Field(None, gt=0)
 
 
 class CreditCardProfileResponse(CreditCardProfileInput):
@@ -250,6 +254,7 @@ class AccountCreateRequest(BaseModel):
     )
     currency_code: str = Field(default="HKD", min_length=3, max_length=3)
     opening_balance: float = Field(default=0.0)
+    opening_balance_as_of: date | None = Field(default=None)
     include_net_worth: bool = Field(default=True)
     notes: str | None = Field(default=None)
     display_order: int = Field(default=0, ge=0)
@@ -319,6 +324,7 @@ class AccountResponse(BaseModel):
         None,
         description="Ledger reporting currency used for current_balance_reporting.",
     )
+    opening_balance_as_of: date | None = None
     account_role: str | None = Field(None, description="Account role")
     include_net_worth: bool = Field(..., description="Include in net worth")
     notes: str | None = Field(None, description="Account notes")

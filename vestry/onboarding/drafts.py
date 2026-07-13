@@ -36,6 +36,46 @@ class _DraftModel(BaseModel):
     model_config = ConfigDict(strict=False, extra="allow")
 
 
+class BaselineDraft(_DraftModel):
+    reporting_currency: str = Field(min_length=3, max_length=3)
+    preferred_name: str = Field(min_length=1, max_length=100)
+    average_monthly_take_home_income: float = Field(ge=0)
+    average_monthly_all_in_expenses: float = Field(ge=0)
+    income_stability: Literal["stable", "somewhat_variable", "highly_variable"]
+    expense_tag_percentages: dict[str, float]
+
+    @model_validator(mode="after")
+    def validate_tag_percentages(self) -> BaselineDraft:
+        required = {
+            "Fixed Expenses",
+            "Daily Expenses",
+            "Unexpected Expenses",
+        }
+        if set(self.expense_tag_percentages) != required:
+            raise ValueError("expense tag percentages must use the canonical tags")
+        if any(
+            value < 0 or value > 100 for value in self.expense_tag_percentages.values()
+        ):
+            raise ValueError("expense tag percentages must be between 0 and 100")
+        if abs(sum(self.expense_tag_percentages.values()) - 100) > 0.01:
+            raise ValueError("expense tag percentages must total 100")
+        return self
+
+
+class ProfileDraft(_DraftModel):
+    age_band: Literal["under_25", "25_34", "35_44", "45_54", "55_64", "65_plus"]
+    employment_status: Literal[
+        "employed",
+        "self_employed",
+        "freelance_contract",
+        "student",
+        "not_working",
+        "retired",
+    ]
+    risk_posture: Literal["conservative", "balanced", "growth"]
+    primary_financial_goal: str = Field(min_length=1, max_length=2000)
+
+
 class ProfilePreferencesDraft(_DraftModel):
     language: str = Field(
         min_length=2,
@@ -115,12 +155,12 @@ class AccountDraft(_DraftModel):
         }
 
 
-class AccountsDraft(_DraftModel):
+class LegacyAccountsDraft(_DraftModel):
     reporting_currency: str = Field(min_length=3, max_length=3)
     accounts: list[AccountDraft] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def unique_accounts(self) -> AccountsDraft:
+    def unique_accounts(self) -> LegacyAccountsDraft:
         draft_ids = [account.draft_id for account in self.accounts]
         if len(draft_ids) != len(set(draft_ids)):
             raise ValueError("account draft_id values must be unique")
@@ -136,6 +176,113 @@ class AccountsDraft(_DraftModel):
         }
 
 
+class CashAccountDraft(_DraftModel):
+    draft_id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=255)
+    subtype: Literal["cash", "checking", "savings", "e_wallet"]
+    currency_code: str = Field(min_length=3, max_length=3)
+    balance: float
+    balance_as_of: date
+
+
+class CreditCardDraft(_DraftModel):
+    draft_id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=255)
+    card_network: CardNetwork
+    card_last4: str = Field(pattern=r"^\d{4}$")
+    currency_code: str = Field(min_length=3, max_length=3)
+    bank_total_exposure: float = Field(ge=0)
+    credit_limit: float = Field(gt=0)
+    statement_day: int = Field(ge=1, le=31)
+    payment_due_day: int = Field(ge=1, le=31)
+    repayment_behavior: Literal["full", "minimum", "custom"]
+    apr: float | None = Field(default=None, ge=0, le=100)
+    planned_monthly_payment: float | None = Field(default=None, gt=0)
+    default_funding_cash_account_draft_id: str | None = Field(
+        default=None,
+        max_length=128,
+    )
+
+    @model_validator(mode="after")
+    def validate_revolving_fields(self) -> CreditCardDraft:
+        if self.repayment_behavior in {"minimum", "custom"} and (
+            self.apr is None or self.planned_monthly_payment is None
+        ):
+            raise ValueError(
+                "APR and planned monthly payment are required for revolving cards"
+            )
+        return self
+
+
+class InstallmentDraft(_DraftModel):
+    draft_id: str = Field(min_length=1, max_length=128)
+    credit_card_draft_id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=255)
+    original_total_repayment_amount: float = Field(gt=0)
+    installments_total: int = Field(gt=0, le=600)
+    installments_paid: int = Field(ge=0)
+    next_due_date: date
+
+    @model_validator(mode="after")
+    def validate_progress(self) -> InstallmentDraft:
+        if self.installments_paid >= self.installments_total:
+            raise ValueError("an onboarding installment must have payments remaining")
+        return self
+
+    def to_application_payload(self) -> dict[str, Any]:
+        installment_amount = (
+            self.original_total_repayment_amount / self.installments_total
+        )
+        return {
+            **self.model_dump(mode="json"),
+            "installment_amount": installment_amount,
+            "remaining_amount": installment_amount
+            * (self.installments_total - self.installments_paid),
+        }
+
+
+class AccountsDraft(_DraftModel):
+    cash_accounts: list[CashAccountDraft] = Field(min_length=1)
+    has_credit_cards: bool
+    credit_cards: list[CreditCardDraft] = Field(default_factory=list)
+    installments: list[InstallmentDraft] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_accounts(self) -> AccountsDraft:
+        all_rows = [*self.cash_accounts, *self.credit_cards, *self.installments]
+        draft_ids = [row.draft_id for row in all_rows]
+        if len(draft_ids) != len(set(draft_ids)):
+            raise ValueError("account and installment draft_id values must be unique")
+        names = [row.name.strip().casefold() for row in self.cash_accounts]
+        names += [row.name.strip().casefold() for row in self.credit_cards]
+        if len(names) != len(set(names)):
+            raise ValueError("account names must be unique")
+        if self.has_credit_cards != bool(self.credit_cards):
+            raise ValueError("has_credit_cards must match the credit card list")
+        cash_ids = {row.draft_id for row in self.cash_accounts}
+        card_ids = {row.draft_id for row in self.credit_cards}
+        for card in self.credit_cards:
+            funding = card.default_funding_cash_account_draft_id
+            if funding is not None and funding not in cash_ids:
+                raise ValueError(
+                    "default funding account must reference a cash account"
+                )
+        for installment in self.installments:
+            if installment.credit_card_draft_id not in card_ids:
+                raise ValueError("installment must reference an onboarding credit card")
+        return self
+
+    def to_application_payload(self) -> dict[str, Any]:
+        return {
+            "cash_accounts": [
+                row.model_dump(mode="json") for row in self.cash_accounts
+            ],
+            "has_credit_cards": self.has_credit_cards,
+            "credit_cards": [row.model_dump(mode="json") for row in self.credit_cards],
+            "installments": [row.to_application_payload() for row in self.installments],
+        }
+
+
 class CategoryDraft(_DraftModel):
     draft_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=255)
@@ -146,6 +293,7 @@ class CategoryDraft(_DraftModel):
 
 
 class CategoriesDraft(_DraftModel):
+    hierarchy_mode: Literal["single", "multi"] = "multi"
     categories: list[CategoryDraft] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -231,11 +379,51 @@ class BudgetDraft(_DraftModel):
         return self
 
 
+class OnboardingBudgetAllocationDraft(_DraftModel):
+    category_draft_id: str = Field(min_length=1, max_length=128)
+    amount: float = Field(ge=0)
+
+
+class OnboardingBudgetDraft(_DraftModel):
+    month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    currency: str = Field(min_length=3, max_length=3)
+    planned_monthly_savings: float = Field(ge=0)
+    ordinary_expense_budget: float = Field(ge=0)
+    category_allocations: list[OnboardingBudgetAllocationDraft] = Field(min_length=1)
+    tag_allocations: list[BudgetTagAllocationDraft] = Field(min_length=3, max_length=3)
+    negative_cash_flow_confirmed: bool = False
+
+    @model_validator(mode="after")
+    def validate_closed_allocations(self) -> OnboardingBudgetDraft:
+        category_ids = [row.category_draft_id for row in self.category_allocations]
+        if len(category_ids) != len(set(category_ids)):
+            raise ValueError("category allocation IDs must be unique")
+        tags = [row.tag for row in self.tag_allocations]
+        if len(tags) != len(set(tags)):
+            raise ValueError("tag allocation tags must be unique")
+        if set(tags) != {
+            "Fixed Expenses",
+            "Daily Expenses",
+            "Unexpected Expenses",
+        }:
+            raise ValueError("tag allocations must use the three canonical tags")
+        category_total = sum(row.amount for row in self.category_allocations)
+        tag_total = sum(row.amount for row in self.tag_allocations)
+        if abs(category_total - self.ordinary_expense_budget) > 0.01:
+            raise ValueError("category allocations must close to the ordinary budget")
+        if abs(tag_total - self.ordinary_expense_budget) > 0.01:
+            raise ValueError("tag allocations must close to the ordinary budget")
+        return self
+
+
 _MODEL_BY_STEP: dict[OnboardingStep, type[_DraftModel]] = {
+    OnboardingStep.BASELINE: BaselineDraft,
+    OnboardingStep.PROFILE: ProfileDraft,
     OnboardingStep.PROFILE_GOALS: ProfileGoalsDraft,
     OnboardingStep.ACCOUNTS: AccountsDraft,
     OnboardingStep.CATEGORIES: CategoriesDraft,
-    OnboardingStep.BUDGET: BudgetDraft,
+    OnboardingStep.BUDGET: OnboardingBudgetDraft,
+    OnboardingStep.REVIEW: _DraftModel,
 }
 
 
@@ -250,6 +438,6 @@ def validate_stage_draft(
             "Onboarding stage draft is incomplete or invalid",
             errors=exc.errors(include_url=False, include_context=False),
         ) from exc
-    if isinstance(validated, ProfileGoalsDraft | AccountsDraft):
+    if isinstance(validated, ProfileGoalsDraft | AccountsDraft | LegacyAccountsDraft):
         return validated.to_application_payload()
     return validated.model_dump(mode="json")

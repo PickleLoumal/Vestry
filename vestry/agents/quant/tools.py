@@ -148,6 +148,12 @@ async def _resolve_base_financials(agent: "QuantAgent") -> dict[str, float | str
     net_worth, total_assets, total_liabilities, reporting_currency.
     """
     cash_flow = await agent.sql_repo.get_monthly_cashflow(months=6)
+    from vestry.onboarding.baseline_resolver import FinancialBaselineResolver
+
+    baseline = await FinancialBaselineResolver().resolve(
+        owner_user_id=getattr(agent.sql_repo, "_owner_user_id", None),
+        cash_flow=cash_flow,
+    )
     avg_expense = (
         sum(cf.get("expense", 0.0) for cf in cash_flow) / len(cash_flow)
         if cash_flow
@@ -158,11 +164,16 @@ async def _resolve_base_financials(agent: "QuantAgent") -> dict[str, float | str
 
     incomes = [float(cf.get("income", 0.0)) for cf in cash_flow]
     expenses = [float(cf.get("expense", 0.0)) for cf in cash_flow]
+    monthly_income = sum(incomes) / len(incomes) if incomes else 0.0
+    monthly_expense = sum(expenses) / len(expenses) if expenses else 0.0
+    if baseline is not None:
+        monthly_income = float(baseline["monthly_income"])
+        monthly_expense = float(baseline["monthly_expense"])
 
     return {
         "liquid_assets": float(fs.get("liquid_assets", 0.0)),
-        "monthly_income": sum(incomes) / len(incomes) if incomes else 0.0,
-        "monthly_expense": sum(expenses) / len(expenses) if expenses else 0.0,
+        "monthly_income": monthly_income,
+        "monthly_expense": monthly_expense,
         "net_worth": float(net_worth_data.get("net_worth", 0.0)),
         "total_assets": float(net_worth_data.get("total_assets", 0.0)),
         "total_liabilities": float(net_worth_data.get("total_liabilities", 0.0)),

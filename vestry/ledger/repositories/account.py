@@ -40,7 +40,15 @@ from vestry.ledger.services.installment_exposure import (
 
 _CARD_NETWORKS = frozenset({"generic", "visa", "mastercard", "unionpay"})
 _ACCOUNT_SUBTYPES = frozenset(
-    {"checking", "savings", "cash", "credit_card", "loan", "line_of_credit"}
+    {
+        "checking",
+        "savings",
+        "cash",
+        "e_wallet",
+        "credit_card",
+        "loan",
+        "line_of_credit",
+    }
 )
 _AUTOPAY_MODES = frozenset({"off", "minimum_due", "statement_balance", "full_balance"})
 _MINIMUM_PAYMENT_RULES = frozenset({"issuer_default", "fixed_amount"})
@@ -232,6 +240,9 @@ def _normalize_credit_card_payload(
         "default_funding_account_id": _normalize_optional_uuid(
             payload.get("default_funding_account_id")
         ),
+        "repayment_behavior": payload.get("repayment_behavior"),
+        "apr": payload.get("apr"),
+        "planned_monthly_payment": payload.get("planned_monthly_payment"),
     }
     if normalized["credit_limit"] is not None and normalized["credit_limit"] != "":
         limit = Decimal(str(normalized["credit_limit"]))
@@ -253,6 +264,14 @@ def _normalize_credit_card_payload(
         normalized["minimum_payment_fixed_amount"] = amount.quantize(Decimal("0.01"))
     else:
         normalized["minimum_payment_fixed_amount"] = None
+    if normalized["repayment_behavior"] not in {None, "full", "minimum", "custom"}:
+        raise ValueError("repayment_behavior must be full, minimum, or custom")
+    for field in ("apr", "planned_monthly_payment"):
+        value = normalized[field]
+        if value is not None and value != "":
+            normalized[field] = Decimal(str(value))
+        else:
+            normalized[field] = None
     return normalized
 
 
@@ -317,6 +336,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         subtype: str | None = None,
         currency_code: str = "HKD",
         opening_balance: float = 0.0,
+        opening_balance_as_of: date | None = None,
         include_net_worth: bool = True,
         notes: str | None = None,
         display_order: int = 0,
@@ -357,6 +377,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 subtype=normalized_subtype,
                 currency=currency_code.upper(),
                 opening_balance=self._to_decimal(opening_balance),
+                opening_balance_as_of=opening_balance_as_of,
                 include_in_net_worth=include_net_worth,
                 notes=notes,
                 display_order=display_order,
@@ -994,6 +1015,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "subtype": account.subtype,
             "currency_code": account.currency,
             "current_balance": effective_current_balance,
+            "opening_balance_as_of": account.opening_balance_as_of,
             "account_role": account.type,
             "include_net_worth": account.include_in_net_worth,
             "notes": account.notes,
@@ -1068,6 +1090,17 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "default_funding_account_id": (
                 self._uuid_str(profile.default_funding_account_id)
                 if profile and profile.default_funding_account_id is not None
+                else None
+            ),
+            "repayment_behavior": profile.repayment_behavior if profile else None,
+            "apr": (
+                float(profile.apr)
+                if profile and profile.apr is not None
+                else None
+            ),
+            "planned_monthly_payment": (
+                float(profile.planned_monthly_payment)
+                if profile and profile.planned_monthly_payment is not None
                 else None
             ),
             "installment_outstanding_amount": installment_commitment,

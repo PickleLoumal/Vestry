@@ -1142,6 +1142,8 @@ class QuantAgent:
                     income_1m_raw,
                     income_mtd_raw,
                     necessary_cash_flow,
+                    daily_cash_flow,
+                    unexpected_cash_flow,
                     resilience_floor_inputs,
                 ) = await asyncio.gather(
                     _timed("monthly_cashflow", repo.get_monthly_cashflow(cash_flow_months, tag=tag_norm)),
@@ -1156,6 +1158,20 @@ class QuantAgent:
                         repo.get_monthly_cashflow(cash_flow_months, tag="Fixed Expenses"),
                     ),
                     _timed(
+                        "daily_cashflow",
+                        repo.get_monthly_cashflow(
+                            cash_flow_months,
+                            tag="Daily Expenses",
+                        ),
+                    ),
+                    _timed(
+                        "unexpected_cashflow",
+                        repo.get_monthly_cashflow(
+                            cash_flow_months,
+                            tag="Unexpected Expenses",
+                        ),
+                    ),
+                    _timed(
                         "resilience_floor_inputs",
                         repo.get_resilience_floor_inputs(as_of=overview_anchor, horizon_days=30),
                     ),
@@ -1163,12 +1179,29 @@ class QuantAgent:
                 parallel_elapsed_ms = int((time.time() - query_start) * 1000)
                 logger.info("quant_parallel_block_complete", elapsed_ms=parallel_elapsed_ms)
 
+                from vestry.onboarding.baseline_resolver import (
+                    FinancialBaselineResolver,
+                )
+
+                baseline_resolution = await FinancialBaselineResolver().resolve(
+                    owner_user_id=getattr(repo, "_owner_user_id", None),
+                    cash_flow=cash_flow,
+                    tagged_cash_flow={
+                        "Fixed Expenses": necessary_cash_flow,
+                        "Daily Expenses": daily_cash_flow,
+                        "Unexpected Expenses": unexpected_cash_flow,
+                    },
+                    as_of=overview_anchor,
+                )
+
                 # Calculate avg_expense for net_worth calculation
                 count = len(cash_flow)
                 if count > 0:
                     avg_expense = sum(cf["expense"] for cf in cash_flow) / count
                 else:
                     avg_expense = 0.0
+                if baseline_resolution is not None:
+                    avg_expense = float(baseline_resolution["monthly_expense"])
 
                 # Now fetch net_worth with avg_expense for financial_structure calculation
                 net_worth_start = time.time()
@@ -1205,6 +1238,8 @@ class QuantAgent:
                     avg_income = sum(cf["income"] for cf in cash_flow) / count
                 else:
                     avg_income = 0.0
+                if baseline_resolution is not None:
+                    avg_income = float(baseline_resolution["monthly_income"])
 
                 avg_net = avg_income - avg_expense
                 cash_flow_periods = [str(row.get("period") or "") for row in cash_flow]
@@ -1222,6 +1257,12 @@ class QuantAgent:
                     )
                 else:
                     necessary_monthly_expense = 0.0
+                if baseline_resolution is not None:
+                    percentages = baseline_resolution["expense_tag_percentages"]
+                    necessary_monthly_expense = avg_expense * (
+                        float(percentages["Fixed Expenses"])
+                        + float(percentages["Daily Expenses"])
+                    ) / 100
 
                 target_months = resilience_floor_inputs.get("target_months")
                 resilience_floor = None
@@ -1457,6 +1498,7 @@ class QuantAgent:
                     income_overview_1m=income_1m_raw,
                     income_mtd_month=income_mtd_raw,
                     resilience_floor=resilience_floor,
+                    baseline_resolution=baseline_resolution,
                 )
 
             except Exception as e:

@@ -58,6 +58,7 @@ class InstallmentCreateRequest(BaseModel):
     currency: str = Field(default="HKD", min_length=3, max_length=3)
     frequency: InstallmentFrequency = Field(default="monthly")
     installments_total: int = Field(..., gt=0, le=600)
+    installments_paid: int = Field(default=0, ge=0)
     installment_amount: float = Field(..., gt=0, description="Amount charged per period (principal + fee)")
     fee_total: float | None = Field(default=None, ge=0, description="Total handling fee across all periods")
     fee_per_period: float | None = Field(default=None, ge=0, description="Handling fee per period")
@@ -71,6 +72,7 @@ class InstallmentCreateRequest(BaseModel):
     exclude_from_budget: bool = Field(default=False)
     exclude_from_ei: bool = Field(default=False)
     notes: str | None = None
+    onboarding_idempotency_key: str | None = Field(default=None, max_length=255)
 
     @field_validator("currency")
     @classmethod
@@ -80,6 +82,8 @@ class InstallmentCreateRequest(BaseModel):
     @model_validator(mode="after")
     def validate_policy(self) -> "InstallmentCreateRequest":
         validate_installment_tenor(self.installments_total)
+        if self.installments_paid >= self.installments_total:
+            raise ValueError("installments_paid must be less than installments_total")
         derive_fee_inputs(
             installments_total=self.installments_total,
             fee_total=self.fee_total,
