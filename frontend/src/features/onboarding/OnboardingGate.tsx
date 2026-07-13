@@ -86,8 +86,12 @@ export function OnboardingGate() {
     setPaused(false)
   }, [userId])
   const refresh = useCallback(async () => {
-    await stateQuery.refetch()
-  }, [stateQuery.refetch])
+    const next = await onboardingApi.getState()
+    if (next.status === 'completed' && location.pathname === '/onboarding') {
+      setCompletedInThisVisit(true)
+    }
+    queryClient.setQueryData(onboardingQueryKey(userId), next)
+  }, [location.pathname, queryClient, userId])
   const updateState = useCallback(
     (state: OnboardingState) => {
       queryClient.setQueryData(onboardingQueryKey(userId), state)

@@ -1,9 +1,12 @@
 import { userClient } from '@/lib/userClient'
 import type {
+  OnboardingCompleteResult,
   OnboardingConfirmResult,
   OnboardingConfirmResultWire,
   OnboardingDraft,
+  OnboardingHealthSnapshot,
   OnboardingLocale,
+  OnboardingReviewResult,
   OnboardingState,
   OnboardingStateWire,
   OnboardingStep,
@@ -35,6 +38,8 @@ export function normalizeOnboardingState(wire: OnboardingStateWire): OnboardingS
       categories: 0,
       budget: 0,
     },
+    completionEntityIdsByType: wire.completion_entity_ids_by_type ?? {},
+    initialHealthSnapshot: wire.initial_health_snapshot ?? null,
   }
 }
 
@@ -71,6 +76,32 @@ export const onboardingApi = {
       state: normalizeOnboardingState(wire.state),
       confirmedStep: wire.confirmed_step,
       createdEntityIds: wire.created_entity_ids,
+      idempotentRetry: wire.idempotent_retry,
+    }
+  },
+  async review(step: OnboardingStep, expectedVersion: number): Promise<OnboardingReviewResult> {
+    const wire = await userClient.post<{
+      state: OnboardingStateWire
+      reviewed_step: OnboardingStep
+      idempotent_retry: boolean
+    }>(`/onboarding/stages/${step}/review`, { expected_version: expectedVersion })
+    return {
+      state: normalizeOnboardingState(wire.state),
+      reviewedStep: wire.reviewed_step,
+      idempotentRetry: wire.idempotent_retry,
+    }
+  },
+  async complete(stageVersions: Record<OnboardingStep, number>): Promise<OnboardingCompleteResult> {
+    const wire = await userClient.post<{
+      state: OnboardingStateWire
+      entity_ids_by_type: Record<string, string[]>
+      health_snapshot: OnboardingHealthSnapshot
+      idempotent_retry: boolean
+    }>('/onboarding/complete', { stage_versions: stageVersions })
+    return {
+      state: normalizeOnboardingState(wire.state),
+      entityIdsByType: wire.entity_ids_by_type,
+      healthSnapshot: wire.health_snapshot,
       idempotentRetry: wire.idempotent_retry,
     }
   },

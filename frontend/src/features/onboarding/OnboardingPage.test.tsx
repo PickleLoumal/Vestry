@@ -55,14 +55,14 @@ vi.mock('./api', () => ({
 
 const profileState = (welcomeCompleted: boolean): OnboardingState => ({
   status: 'in_progress',
-  currentStep: 'profile_goals',
+  currentStep: 'baseline',
   sessionId: 'onboarding-session-1',
   locale: welcomeCompleted ? 'zh-Hans' : null,
   welcomeCompleted,
   profileFocus: 'about_me',
   sectionCompletion: {
     about_me: 0,
-    style: welcomeCompleted ? 0.75 : 0,
+    style: 0,
     goals: 0,
     accounts: 0,
     categories: 0,
@@ -70,20 +70,26 @@ const profileState = (welcomeCompleted: boolean): OnboardingState => ({
   },
   steps: [
     {
-      step: 'profile_goals',
+      step: 'baseline',
       status: 'draft',
       draft: welcomeCompleted
         ? {
-            about_me: {},
-            preferences: {
-              language: 'zh-Hans',
-              tone: 'balanced',
-              explanation_depth: 'standard',
-            },
-            goals: [],
+            reporting_currency: 'HKD',
+            preferred_name: '',
+            average_monthly_take_home_income: 0,
+            average_monthly_all_in_expenses: 0,
+            income_stability: 'stable',
+            expense_tag_percentages: {},
           }
         : {},
       version: welcomeCompleted ? 1 : 0,
+      confirmedEntityIds: [],
+    },
+    {
+      step: 'profile',
+      status: 'pending',
+      draft: {},
+      version: 0,
       confirmedEntityIds: [],
     },
     {
@@ -102,6 +108,13 @@ const profileState = (welcomeCompleted: boolean): OnboardingState => ({
     },
     {
       step: 'budget',
+      status: 'pending',
+      draft: {},
+      version: 0,
+      confirmedEntityIds: [],
+    },
+    {
+      step: 'review',
       status: 'pending',
       draft: {},
       version: 0,

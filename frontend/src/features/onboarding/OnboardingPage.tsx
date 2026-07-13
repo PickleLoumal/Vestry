@@ -20,8 +20,8 @@ export function OnboardingPage() {
   const [profilePauseRequestKey, setProfilePauseRequestKey] = useState(0)
   const formX = useMotionValue(0)
   const formY = useMotionValue(0)
-  const profileVersion = state.steps.find((step) => step.step === 'profile_goals')?.version ?? 0
-  const profileResetKey = `${profileVersion}:${state.profileFocus}`
+  const activeVersion = state.steps.find((step) => step.step === state.currentStep)?.version ?? 0
+  const profileResetKey = `${state.currentStep}:${activeVersion}:${state.profileFocus}`
   const handleProfileFollowUpdatesChange = useCallback((following: boolean) => {
     setProfileFollowPaused(!following)
   }, [])

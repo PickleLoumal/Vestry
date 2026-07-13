@@ -1,8 +1,15 @@
-export const ONBOARDING_STEPS = ['profile_goals', 'accounts', 'categories', 'budget'] as const
+export const ONBOARDING_STEPS = [
+  'baseline',
+  'profile',
+  'accounts',
+  'categories',
+  'budget',
+  'review',
+] as const
 
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 export type OnboardingStatus = 'not_started' | 'in_progress' | 'completed'
-export type OnboardingStepStatus = 'pending' | 'draft' | 'confirmed'
+export type OnboardingStepStatus = 'pending' | 'draft' | 'reviewed' | 'confirmed'
 export type OnboardingLocale =
   | 'en'
   | 'zh-Hans'
@@ -43,6 +50,8 @@ export interface OnboardingState {
   welcomeCompleted: boolean
   profileFocus: OnboardingProfileFocus
   sectionCompletion: Record<OnboardingSection, number>
+  completionEntityIdsByType?: Record<string, string[]>
+  initialHealthSnapshot?: OnboardingHealthSnapshot | null
 }
 
 export interface OnboardingStateWire {
@@ -63,6 +72,34 @@ export interface OnboardingStateWire {
   welcome_completed?: boolean
   profile_focus?: OnboardingProfileFocus
   section_completion?: Record<OnboardingSection, number>
+  completion_entity_ids_by_type?: Record<string, string[]>
+  initial_health_snapshot?: OnboardingHealthSnapshot | null
+}
+
+export interface OnboardingHealthMetric {
+  value: number | null
+  status: string
+  source: string
+}
+
+export interface OnboardingHealthSnapshot {
+  metrics: Record<string, OnboardingHealthMetric>
+  risks: Array<{ risk: string; severity: number }>
+  first_action: { risk: string; severity: number }
+  source_legend: Record<string, string>
+}
+
+export interface OnboardingReviewResult {
+  state: OnboardingState
+  reviewedStep: OnboardingStep
+  idempotentRetry: boolean
+}
+
+export interface OnboardingCompleteResult {
+  state: OnboardingState
+  entityIdsByType: Record<string, string[]>
+  healthSnapshot: OnboardingHealthSnapshot
+  idempotentRetry: boolean
 }
 
 export interface OnboardingConfirmResult {

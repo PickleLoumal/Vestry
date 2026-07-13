@@ -22,7 +22,7 @@ vi.mock('./api', () => ({
 
 const inProgressState: OnboardingState = {
   status: 'in_progress',
-  currentStep: 'profile_goals',
+  currentStep: 'baseline',
   sessionId: 'onboarding-session-1',
   locale: null,
   welcomeCompleted: false,
@@ -37,7 +37,7 @@ const inProgressState: OnboardingState = {
   },
   steps: [
     {
-      step: 'profile_goals',
+      step: 'baseline',
       status: 'pending',
       draft: null,
       version: 0,
