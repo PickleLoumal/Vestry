@@ -556,6 +556,14 @@ class FxExecutionContextModel(Base):
     fee_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
     fee_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reference_rate: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 10), nullable=True
+    )
+    reference_rate_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    gain_loss_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 6), nullable=True
+    )
+    gain_loss_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

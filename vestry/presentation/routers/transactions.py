@@ -255,6 +255,18 @@ async def list_transactions(
                     ),
                     fx_fee_currency=tx.fx_fee_currency,
                     fx_rate_source=tx.fx_rate_source,
+                    reference_fx_rate=(
+                        float(tx.reference_fx_rate)
+                        if tx.reference_fx_rate is not None
+                        else None
+                    ),
+                    reference_fx_rate_source=tx.reference_fx_rate_source,
+                    fx_gain_loss_amount=(
+                        float(tx.fx_gain_loss_amount)
+                        if tx.fx_gain_loss_amount is not None
+                        else None
+                    ),
+                    fx_gain_loss_currency=tx.fx_gain_loss_currency,
                     description=tx.description,
                     transaction_date=tx.date,
                     source_account=tx.source_account or "",

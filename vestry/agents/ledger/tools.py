@@ -331,7 +331,63 @@ def _build_transaction_display_details(
         "category_display": category_line,
         "tags_display": tags_line,
         "posting_date_display": date_line,
+        "original_amount": resolved.get("amount"),
+        "original_currency": str(resolved.get("currency") or "HKD"),
+        "settled_amount": resolved.get("settled_amount"),
+        "settled_currency": resolved.get("settled_currency"),
     }
+
+
+def _normalize_cross_currency_transfer_settlement(
+    resolved: dict[str, Any],
+    *,
+    accounts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    if str(resolved.get("type") or "").strip().lower() != "transfer":
+        return resolved
+
+    source_id = str(resolved.get("source_account_id") or "").strip()
+    destination_id = str(resolved.get("destination_account_id") or "").strip()
+    if not source_id or not destination_id:
+        return resolved
+
+    accounts_by_id = {str(row.get("id") or ""): row for row in accounts}
+    source = accounts_by_id.get(source_id)
+    destination = accounts_by_id.get(destination_id)
+    if source is None or destination is None:
+        return resolved
+
+    source_currency = (
+        str(source.get("currency_code") or source.get("currency") or "").strip().upper()
+    )
+    destination_currency = (
+        str(destination.get("currency_code") or destination.get("currency") or "")
+        .strip()
+        .upper()
+    )
+    if not source_currency or not destination_currency:
+        return resolved
+    if source_currency == destination_currency:
+        return resolved
+
+    if resolved.get("settled_amount") is None:
+        raise ValueError(
+            "Cross-currency transfer requires the actual amount received in the "
+            "destination account. Call ask_user_question before proposing it."
+        )
+    if float(resolved["settled_amount"]) <= 0:
+        raise ValueError("settled_amount must be positive")
+
+    settled_currency = (
+        str(resolved.get("settled_currency") or destination_currency).strip().upper()
+    )
+    if settled_currency != destination_currency:
+        raise ValueError("settled_currency must match the destination account currency")
+
+    normalized = dict(resolved)
+    normalized["currency"] = source_currency
+    normalized["settled_currency"] = destination_currency
+    return normalized
 
 
 async def _resolve_transaction_references(
@@ -474,6 +530,8 @@ TRANSACTION_EDITABLE_FIELDS: tuple[str, ...] = (
     "description",
     "amount",
     "currency",
+    "settled_amount",
+    "settled_currency",
     "category_id",
     "source_account_id",
     "destination_account_id",
@@ -1136,8 +1194,12 @@ async def _goal_revision_content(
 
 
 async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    resolved_arguments, _accounts, _categories = await _resolve_transaction_references(
+    resolved_arguments, accounts, _categories = await _resolve_transaction_references(
         payload
+    )
+    resolved_arguments = _normalize_cross_currency_transfer_settlement(
+        resolved_arguments,
+        accounts=accounts,
     )
     if float(resolved_arguments.get("amount", 0)) <= 0:
         raise ValueError("amount must be positive")
@@ -1813,6 +1875,10 @@ def create_ledger_proposal_tools(
             description=(
                 "Prepare one or more transaction write proposals in a single batch. "
                 "Requires one user approval gate to commit all rows atomically. "
+                "For a transfer whose account currencies differ, settled_amount is the actual "
+                "amount received in the destination account and settled_currency is that account's "
+                "currency. If the user did not provide it, call ask_user_question first; do not "
+                "silently substitute a market estimate. "
                 "After success, do not narrate each row in the assistant message—the UI shows the table; "
                 "give only a one-line pointer to review/approve below."
             ),
@@ -1839,6 +1905,17 @@ def create_ledger_proposal_tools(
                                 },
                                 "amount": {"type": "number"},
                                 "currency": {"type": "string", "default": "HKD"},
+                                "settled_amount": {
+                                    "type": "number",
+                                    "description": (
+                                        "Actual amount received by the destination account. "
+                                        "Required only for cross-currency transfers."
+                                    ),
+                                },
+                                "settled_currency": {
+                                    "type": "string",
+                                    "description": "Destination account currency for settled_amount.",
+                                },
                                 "description": {"type": "string"},
                                 "date": {"type": "string"},
                                 "source_account_id": {"type": "string"},
@@ -1874,6 +1951,9 @@ def create_ledger_proposal_tools(
             name="propose_transaction",
             description=(
                 "Prepare a transaction write proposal that requires explicit user approval before execution. "
+                "For a transfer whose source and destination account currencies differ, settled_amount "
+                "must be the actual amount received in the destination account and settled_currency must "
+                "be the destination account currency. If it is missing, call ask_user_question first. "
                 "After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough."
             ),
             parameters={
@@ -1885,6 +1965,17 @@ def create_ledger_proposal_tools(
                     },
                     "amount": {"type": "number"},
                     "currency": {"type": "string", "default": "HKD"},
+                    "settled_amount": {
+                        "type": "number",
+                        "description": (
+                            "Actual amount received by the destination account. "
+                            "Required only for cross-currency transfers."
+                        ),
+                    },
+                    "settled_currency": {
+                        "type": "string",
+                        "description": "Destination account currency for settled_amount.",
+                    },
                     "description": {"type": "string"},
                     "date": {"type": "string"},
                     "source_account_id": {
@@ -2370,6 +2461,10 @@ def create_ledger_proposal_tools(
             accounts,
             categories,
         ) = await _resolve_transaction_references(txn_arguments)
+        resolved_arguments = _normalize_cross_currency_transfer_settlement(
+            resolved_arguments,
+            accounts=accounts,
+        )
         if float(resolved_arguments.get("amount", 0)) <= 0:
             raise ValueError("amount must be positive")
         account_id = str(resolved_arguments.get("source_account_id") or "")

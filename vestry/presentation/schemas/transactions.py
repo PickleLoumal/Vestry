@@ -236,6 +236,10 @@ class TransactionResponse(BaseModel):
     fx_fee_amount: float | None = None
     fx_fee_currency: str | None = None
     fx_rate_source: str | None = None
+    reference_fx_rate: float | None = None
+    reference_fx_rate_source: str | None = None
+    fx_gain_loss_amount: float | None = None
+    fx_gain_loss_currency: str | None = None
     description: str
     transaction_date: Annotated[date_type, Field(alias="date")]
     source_account: str

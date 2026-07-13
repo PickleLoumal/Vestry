@@ -555,7 +555,7 @@ function impliedBalanceAtMonthStart(
 
 const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
-function TransactionTableRow({
+export function TransactionTableRow({
   transaction,
   onEdit,
 }: {
@@ -580,6 +580,33 @@ function TransactionTableRow({
       : type === 'income'
         ? `+${formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)}`
         : formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)
+
+  const isCrossCurrencyTransfer =
+    type === 'transfer' &&
+    transaction.original_amount != null &&
+    transaction.original_currency != null &&
+    transaction.settled_amount != null &&
+    transaction.settled_currency != null &&
+    transaction.original_currency.toUpperCase() !== transaction.settled_currency.toUpperCase()
+
+  const sentAmountDisplay = isCrossCurrencyTransfer
+    ? formatCurrency(transaction.original_amount!, transaction.original_currency!, TX_LIST_DECIMALS)
+    : null
+  const receivedAmountDisplay = isCrossCurrencyTransfer
+    ? formatCurrency(transaction.settled_amount!, transaction.settled_currency!, TX_LIST_DECIMALS)
+    : null
+  const fxGainLossAmount = transaction.fx_gain_loss_amount ?? null
+  const fxGainLossDisplay =
+    isCrossCurrencyTransfer &&
+    fxGainLossAmount != null &&
+    fxGainLossAmount !== 0 &&
+    transaction.fx_gain_loss_currency
+      ? formatCurrency(
+          Math.abs(fxGainLossAmount),
+          transaction.fx_gain_loss_currency,
+          TX_LIST_DECIMALS
+        )
+      : null
 
   const shouldShowOriginalAmount =
     transaction.original_amount != null &&
@@ -669,11 +696,29 @@ function TransactionTableRow({
       </TableCell>
       <TableCell className="text-right">
         <div className="flex flex-col items-end whitespace-nowrap tabular-nums">
-          <div className={cn('font-normal tracking-tight', amountColor)}>{displayAmount}</div>
-          {originalAmountDisplay && (
-            <div className="mt-1 text-[11px] font-mono tracking-tight text-zinc-400">
-              Original {originalAmountDisplay}
-            </div>
+          {sentAmountDisplay && receivedAmountDisplay ? (
+            <>
+              <div className={cn('font-normal tracking-tight', amountColor)}>
+                Sent {sentAmountDisplay}
+              </div>
+              <div className="mt-1 text-[11px] font-mono tracking-tight text-zinc-500">
+                Received {receivedAmountDisplay}
+              </div>
+              {fxGainLossDisplay ? (
+                <div className="mt-1 text-[11px] font-mono tracking-tight text-zinc-400">
+                  FX {fxGainLossAmount! < 0 ? 'loss' : 'gain'} {fxGainLossDisplay}
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <div className={cn('font-normal tracking-tight', amountColor)}>{displayAmount}</div>
+              {originalAmountDisplay && (
+                <div className="mt-1 text-[11px] font-mono tracking-tight text-zinc-400">
+                  Original {originalAmountDisplay}
+                </div>
+              )}
+            </>
           )}
         </div>
       </TableCell>

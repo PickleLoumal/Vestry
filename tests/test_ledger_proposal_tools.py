@@ -2370,6 +2370,108 @@ async def test_all_tools_register_proposal_transaction_flow(
 
 
 @pytest.mark.asyncio
+async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    source_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    destination_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+    same_currency_destination_id = "cccccccc-dddd-eeee-ffff-aaaaaaaaaaaa"
+    accounts = [
+        {"id": source_id, "name": "HSBC", "currency_code": "HKD"},
+        {"id": destination_id, "name": "ICBC", "currency_code": "CNY"},
+        {
+            "id": same_currency_destination_id,
+            "name": "BOC HKD",
+            "currency_code": "HKD",
+        },
+    ]
+
+    async def _resolve(args):
+        return dict(args), accounts, []
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _resolve)
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    proposal_service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={"create_transaction": lambda _payload: None},
+    )
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    tool = next(
+        candidate
+        for candidate in registry.tools
+        if candidate.get("name") == "propose_transaction"
+    )
+    assert "ask_user_question" in str(tool["description"])
+    assert "settled_amount" in tool["parameters"]["properties"]
+    assert "settled_currency" in tool["parameters"]["properties"]
+
+    same_currency_result = await registry.custom_tool_handlers["propose_transaction"](
+        {
+            "type": "transfer",
+            "amount": 100,
+            "currency": "HKD",
+            "description": "转账至中银",
+            "date": "2026-07-13",
+            "source_account_id": source_id,
+            "destination_account_id": same_currency_destination_id,
+        },
+        session_id="sess-fx-same-currency",
+        actor="dev-token",
+    )
+    same_currency_payload = same_currency_result["proposal_group"]["items"][0][
+        "current_revision"
+    ]["payload"]
+    assert "settled_amount" not in same_currency_payload
+
+    with pytest.raises(ValueError, match="ask_user_question"):
+        await registry.custom_tool_handlers["propose_transaction"](
+            {
+                "type": "transfer",
+                "amount": 2350,
+                "currency": "HKD",
+                "description": "转账至工商银行",
+                "date": "2026-07-13",
+                "source_account_id": source_id,
+                "destination_account_id": destination_id,
+            },
+            session_id="sess-fx",
+            actor="dev-token",
+        )
+
+    result = await registry.custom_tool_handlers["propose_transaction"](
+        {
+            "type": "transfer",
+            "amount": 2350,
+            "currency": "HKD",
+            "settled_amount": 2168.42,
+            "settled_currency": "CNY",
+            "description": "转账至工商银行",
+            "date": "2026-07-13",
+            "source_account_id": source_id,
+            "destination_account_id": destination_id,
+        },
+        session_id="sess-fx",
+        actor="dev-token",
+    )
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert payload["settled_amount"] == 2168.42
+    assert payload["settled_currency"] == "CNY"
+
+
+@pytest.mark.asyncio
 async def test_budget_get_plan_reads_effective_plan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

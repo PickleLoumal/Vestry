@@ -271,6 +271,10 @@ def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:
                         fx_fee_amount=Decimal("2.5"),
                         fx_fee_currency="HKD",
                         fx_rate_source="statement",
+                        reference_fx_rate=Decimal("0.0535"),
+                        reference_fx_rate_source="fx_rates",
+                        fx_gain_loss_amount=Decimal("-1.68"),
+                        fx_gain_loss_currency="HKD",
                     )
                 ],
                 1,
@@ -304,3 +308,7 @@ def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:
     assert tx["settled_currency"] == "HKD"
     assert tx["executed_fx_rate"] == 0.0525
     assert tx["fx_fee_amount"] == 2.5
+    assert tx["reference_fx_rate"] == 0.0535
+    assert tx["reference_fx_rate_source"] == "fx_rates"
+    assert tx["fx_gain_loss_amount"] == -1.68
+    assert tx["fx_gain_loss_currency"] == "HKD"

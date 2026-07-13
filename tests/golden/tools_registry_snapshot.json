@@ -2745,7 +2745,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
+        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. For a transfer whose source and destination account currencies differ, settled_amount must be the actual amount received in the destination account and settled_currency must be the destination account currency. If it is missing, call ask_user_question first. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
         "name": "propose_transaction",
         "parameters": {
           "additionalProperties": true,
@@ -2773,6 +2773,14 @@
             },
             "memo": {
               "description": "1-3 short English sentences for the proposal card Memo (CFO-style): what this entry does, assumptions, budget-tag rationale, or what to verify. Do not repeat the line-item table.",
+              "type": "string"
+            },
+            "settled_amount": {
+              "description": "Actual amount received by the destination account. Required only for cross-currency transfers.",
+              "type": "number"
+            },
+            "settled_currency": {
+              "description": "Destination account currency for settled_amount.",
               "type": "string"
             },
             "source_account_id": {
@@ -2836,7 +2844,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. After success, do not narrate each row in the assistant message—the UI shows the table; give only a one-line pointer to review/approve below.",
+        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table; give only a one-line pointer to review/approve below.",
         "name": "propose_transactions",
         "parameters": {
           "additionalProperties": false,
@@ -2862,6 +2870,14 @@
                     "type": "string"
                   },
                   "destination_account_id": {
+                    "type": "string"
+                  },
+                  "settled_amount": {
+                    "description": "Actual amount received by the destination account. Required only for cross-currency transfers.",
+                    "type": "number"
+                  },
+                  "settled_currency": {
+                    "description": "Destination account currency for settled_amount.",
                     "type": "string"
                   },
                   "source_account_id": {

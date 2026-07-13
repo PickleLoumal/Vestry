@@ -32,6 +32,8 @@ DEFAULT_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
         "description",
         "amount",
         "currency",
+        "settled_amount",
+        "settled_currency",
         "category_id",
         "source_account_id",
         "destination_account_id",

@@ -45,6 +45,13 @@ export interface TransactionResponse {
   settled_amount?: number | null
   settled_currency?: string | null
   executed_fx_rate?: number | null
+  fx_fee_amount?: number | null
+  fx_fee_currency?: string | null
+  fx_rate_source?: string | null
+  reference_fx_rate?: number | null
+  reference_fx_rate_source?: string | null
+  fx_gain_loss_amount?: number | null
+  fx_gain_loss_currency?: string | null
   description: string
   date: string // ISO date string
   source_account: string

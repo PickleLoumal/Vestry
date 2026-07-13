@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -176,6 +176,10 @@ class TransactionWriteService(LedgerRepositoryBase):
                         fee_amount=fx.fee_amount,
                         fee_currency=fx.fee_currency,
                         source=fx.source,
+                        reference_rate=fx.reference_rate,
+                        reference_rate_source=fx.reference_rate_source,
+                        gain_loss_amount=fx.gain_loss_amount,
+                        gain_loss_currency=fx.gain_loss_currency,
                     )
                 )
 
@@ -281,6 +285,10 @@ class TransactionWriteService(LedgerRepositoryBase):
                     fee_amount=fx.fee_amount,
                     fee_currency=fx.fee_currency,
                     source=fx.source,
+                    reference_rate=fx.reference_rate,
+                    reference_rate_source=fx.reference_rate_source,
+                    gain_loss_amount=fx.gain_loss_amount,
+                    gain_loss_currency=fx.gain_loss_currency,
                 )
             )
 
@@ -455,11 +463,6 @@ class TransactionWriteService(LedgerRepositoryBase):
         source_row: AccountModel,
         destination_row: AccountModel | None,
     ) -> dict[str, Any]:
-        if payload.get("executed_fx_rate") is not None:
-            return payload
-        if payload.get("settled_amount") is not None:
-            return payload
-
         amount = self._to_decimal(
             payload.get("original_amount") or payload.get("amount")
         )
@@ -479,6 +482,17 @@ class TransactionWriteService(LedgerRepositoryBase):
         if original_currency == settlement_currency:
             return payload
 
+        if (
+            transaction_type == "transfer"
+            and destination_row is not None
+            and source_row.currency.upper() != destination_row.currency.upper()
+            and payload.get("settled_amount") is None
+        ):
+            raise ValueError(
+                "Cross-currency transfer requires the actual received amount in "
+                "the destination account"
+            )
+
         occurred_at = self._to_date(
             payload.get("date") or payload.get("transaction_date")
         )
@@ -489,14 +503,47 @@ class TransactionWriteService(LedgerRepositoryBase):
             session=session,
             ledger_id=ledger_id,
         )
-        settled_amount = (amount * rate).quantize(Decimal("0.01"))
+        explicit_settled_amount = payload.get("settled_amount")
+        if explicit_settled_amount is None:
+            executed_rate = (
+                self._to_decimal(payload["executed_fx_rate"])
+                if payload.get("executed_fx_rate") is not None
+                else rate
+            )
+            settled_amount = (amount * executed_rate).quantize(
+                Decimal("0.01"),
+                rounding=ROUND_HALF_UP,
+            )
+            executed_rate_source = payload.get("fx_rate_source") or "fx_rates"
+        else:
+            settled_amount = self._to_decimal(explicit_settled_amount)
+            executed_rate = (settled_amount / amount).quantize(
+                Decimal("0.0000000001"),
+                rounding=ROUND_HALF_UP,
+            )
+            executed_rate_source = (
+                payload.get("fx_rate_source") or "actual_received_amount"
+            )
+
+        expected_settlement = (amount * rate).quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP,
+        )
+        gain_loss_amount = (settled_amount - expected_settlement).quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP,
+        )
         next_payload = dict(payload)
         next_payload.setdefault("original_amount", amount)
         next_payload.setdefault("original_currency", original_currency)
         next_payload["settled_amount"] = settled_amount
         next_payload["settled_currency"] = settlement_currency
-        next_payload["executed_fx_rate"] = rate
-        next_payload.setdefault("fx_rate_source", "fx_rates")
+        next_payload["executed_fx_rate"] = executed_rate
+        next_payload["fx_rate_source"] = executed_rate_source
+        next_payload["reference_fx_rate"] = rate
+        next_payload["reference_fx_rate_source"] = "fx_rates"
+        next_payload["fx_gain_loss_amount"] = gain_loss_amount
+        next_payload["fx_gain_loss_currency"] = settlement_currency
         if transaction_type == "expense" and not next_payload.get("entry_kind"):
             next_payload["entry_kind"] = "foreign_purchase"
         elif transaction_type == "transfer" and not next_payload.get("entry_kind"):
@@ -544,6 +591,14 @@ class TransactionWriteService(LedgerRepositoryBase):
                 amount=self._to_decimal(payload.get("fx_fee_amount")),
                 currency=payload.get("fx_fee_currency") or settled_money.currency,
             )
+        fx_gain_loss_money = None
+        if payload.get("fx_gain_loss_amount") is not None:
+            fx_gain_loss_money = Money(
+                amount=self._to_decimal(payload["fx_gain_loss_amount"]),
+                currency=(
+                    payload.get("fx_gain_loss_currency") or settled_money.currency
+                ),
+            )
         source_type, source_id = _source_identity_from_payload(payload)
 
         return JournalCommand(
@@ -569,6 +624,13 @@ class TransactionWriteService(LedgerRepositoryBase):
             source_id=source_id,
             external_ref=payload.get("external_ref"),
             status=str(payload.get("status") or "posted"),
+            reference_fx_rate=(
+                self._to_decimal(payload["reference_fx_rate"])
+                if payload.get("reference_fx_rate") is not None
+                else None
+            ),
+            reference_fx_rate_source=payload.get("reference_fx_rate_source"),
+            fx_gain_loss_money=fx_gain_loss_money,
         )
 
     def _resolve_original_money(
@@ -815,6 +877,12 @@ class TransactionWriteService(LedgerRepositoryBase):
                     payload["fx_fee_amount"] = float(fx_row.fee_amount)
                     payload["fx_fee_currency"] = fx_row.fee_currency
                 payload["fx_rate_source"] = fx_row.source
+                if fx_row.reference_rate is not None:
+                    payload["reference_fx_rate"] = float(fx_row.reference_rate)
+                payload["reference_fx_rate_source"] = fx_row.reference_rate_source
+                if fx_row.gain_loss_amount is not None:
+                    payload["fx_gain_loss_amount"] = float(fx_row.gain_loss_amount)
+                payload["fx_gain_loss_currency"] = fx_row.gain_loss_currency
         return payload
 
     async def _build_response(
@@ -904,6 +972,18 @@ class TransactionWriteService(LedgerRepositoryBase):
             else None,
             "fx_fee_currency": fx_row.fee_currency if fx_row is not None else None,
             "fx_rate_source": fx_row.source if fx_row is not None else None,
+            "reference_fx_rate": float(fx_row.reference_rate)
+            if fx_row is not None and fx_row.reference_rate is not None
+            else None,
+            "reference_fx_rate_source": (
+                fx_row.reference_rate_source if fx_row is not None else None
+            ),
+            "fx_gain_loss_amount": float(fx_row.gain_loss_amount)
+            if fx_row is not None and fx_row.gain_loss_amount is not None
+            else None,
+            "fx_gain_loss_currency": (
+                fx_row.gain_loss_currency if fx_row is not None else None
+            ),
             "description": tx_row.description,
             "date": tx_row.date.isoformat(),
             "source_account": source_account.name if source_account is not None else "",
