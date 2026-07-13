@@ -123,6 +123,7 @@ type CreditCardStatement = {
   manual_close_date?: string | null
   manual_close_note?: string | null
   manual_close_updated_at?: string | null
+  manual_close_actionable?: boolean
   notes?: string | null
 }
 
@@ -155,7 +156,7 @@ type MinimumPaymentRule = 'issuer_default' | 'fixed_amount'
 type PaymentMode = 'minimum' | 'full' | 'custom'
 type OverUnderDecision = 'carry' | 'overpay' | 'reconcile'
 type PaymentProgressKind = 'paid' | 'overpaid'
-type StatementDisplayStatus = 'open' | 'current' | 'paid'
+type StatementDisplayStatus = 'open' | 'paid' | 'overdue' | 'unpaid' | 'partially paid'
 type TimelineState = 'pending' | 'active' | 'inactive'
 type CardNetworkOption = 'generic' | 'visa' | 'mastercard' | 'unionpay'
 
@@ -366,17 +367,16 @@ function statementRemainingDue(statement: CreditCardStatement): number {
   return Math.max(statement.statement_balance - statement.paid_amount, 0)
 }
 
-function resolveStatementDisplayStatus(
-  statement: CreditCardStatement,
-  todayIso: string
-): StatementDisplayStatus {
+function resolveStatementDisplayStatus(statement: CreditCardStatement): StatementDisplayStatus {
+  if (statement.is_open) return 'open'
   if (statementRemainingDue(statement) <= 0.005 || statement.status === 'paid') return 'paid'
-  if (statement.is_open || todayIso < statement.closing_date) return 'open'
-  return 'current'
+  if (statement.status === 'overdue') return 'overdue'
+  if (statement.status === 'partially_paid') return 'partially paid'
+  return 'unpaid'
 }
 
 function statementStatusBadgeClassName(status: StatementDisplayStatus): string {
-  if (status === 'current') return 'bg-zinc-900 text-white'
+  if (status === 'overdue') return 'bg-zinc-900 text-white'
   if (status === 'paid') return 'bg-zinc-200 text-zinc-700'
   return 'bg-zinc-100 text-zinc-600'
 }
@@ -1231,8 +1231,6 @@ export function AccountDetailPage() {
     typeof creditCard?.utilization_pct === 'number'
       ? Math.max(0, Math.min(100, creditCard.utilization_pct))
       : null
-  const todayIso = localIsoDate(new Date())
-
   const formattedBalanceParts = new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: account.currency_code,
@@ -1732,10 +1730,7 @@ export function AccountDetailPage() {
                   }
                 >
                   {statementGroups.map(({ statement, credits, charges }, index) => {
-                    const statementDisplayStatus = resolveStatementDisplayStatus(
-                      statement,
-                      todayIso
-                    )
+                    const statementDisplayStatus = resolveStatementDisplayStatus(statement)
                     const isLastStatement = index >= statementGroups.length - 1
                     const segmentClassName = isLastStatement
                       ? null
@@ -2012,20 +2007,24 @@ export function AccountDetailPage() {
                                                 : 'Manual'}
                                             </dd>
                                           </div>
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
-                                            disabled={manualCloseBusy || !statement.id}
-                                            onClick={() =>
-                                              void updateStatementManualClose(statement, false)
-                                            }
-                                          >
-                                            {manualCloseBusy ? 'Reopening...' : 'Reopen statement'}
-                                          </Button>
+                                          {statement.manual_close_actionable ? (
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="sm"
+                                              className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
+                                              disabled={manualCloseBusy || !statement.id}
+                                              onClick={() =>
+                                                void updateStatementManualClose(statement, false)
+                                              }
+                                            >
+                                              {manualCloseBusy
+                                                ? 'Reopening...'
+                                                : 'Reopen statement'}
+                                            </Button>
+                                          ) : null}
                                         </div>
-                                      ) : (
+                                      ) : statement.manual_close_actionable ? (
                                         <div className="border-t border-zinc-200/70 pt-1">
                                           <Button
                                             type="button"
@@ -2040,7 +2039,7 @@ export function AccountDetailPage() {
                                             {manualCloseBusy ? 'Closing...' : 'Close statement'}
                                           </Button>
                                         </div>
-                                      )
+                                      ) : null
                                     })()}
                                     {manualCloseError?.statementId === statement.id ? (
                                       <div className="border-t border-zinc-200/70 pt-1 text-[11px] leading-4 text-red-600">

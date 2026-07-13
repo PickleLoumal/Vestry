@@ -216,6 +216,98 @@ describe('AccountDetailPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('shows an empty open cycle as open and preserves overdue history', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'Alipay Huabei',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'CNY',
+      current_balance: -1723.48,
+      account_role: 'liability',
+      credit_card: {
+        credit_limit: 5000,
+        next_statement_amount: 0,
+        next_statement_new_charges: 0,
+        next_statement_cycle_start: '2026-07-01',
+        next_statement_cycle_end: '2026-08-01',
+      },
+    })
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([
+          statementFixture({
+            id: 'stmt-august',
+            cycle_start_date: '2026-07-01',
+            closing_date: '2026-08-01',
+            due_date: '2026-08-08',
+            statement_balance: 0,
+            paid_amount: 0,
+            status: 'open',
+            is_open: true,
+          }),
+          statementFixture({
+            id: 'stmt-april',
+            cycle_start_date: '2026-03-01',
+            closing_date: '2026-04-01',
+            due_date: '2026-04-08',
+            statement_balance: 3075.66,
+            paid_amount: 0,
+            status: 'overdue',
+            is_open: false,
+          }),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    expect(await screen.findByText('open')).toBeInTheDocument()
+    expect(await screen.findByText('overdue')).toBeInTheDocument()
+    expect(screen.queryByText('current')).not.toBeInTheDocument()
+  })
+
+  it('does not offer manual close for an expired historical statement', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'Alipay Huabei',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'CNY',
+      current_balance: -1723.48,
+      account_role: 'liability',
+      credit_card: {
+        credit_limit: 5000,
+        next_statement_amount: 0,
+        next_statement_new_charges: 0,
+        next_statement_cycle_start: '2026-07-01',
+        next_statement_cycle_end: '2026-08-01',
+      },
+    })
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([
+          statementFixture({
+            id: 'stmt-april',
+            cycle_start_date: '2026-03-01',
+            closing_date: '2026-04-01',
+            due_date: '2026-04-08',
+            statement_balance: 3075.66,
+            paid_amount: 0,
+            status: 'overdue',
+            is_open: false,
+            manual_close_actionable: false,
+          }),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    expect(await screen.findByRole('heading', { name: 'Statement April 2026' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Close statement' })).not.toBeInTheDocument()
+  })
+
   it('manually closes a statement from statement details', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
@@ -462,6 +554,7 @@ function statementFixture(
     manual_close_date: null,
     manual_close_note: null,
     manual_close_updated_at: null,
+    manual_close_actionable: true,
     notes: null,
     ...overrides,
   }
