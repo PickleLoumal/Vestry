@@ -68,6 +68,17 @@ class OnboardingService:
             session_id=self._session_id_factory(),
         )
 
+    async def save_welcome(self, owner_user_id: str, locale: str) -> OnboardingState:
+        state = await self.get_state(owner_user_id)
+        if state.status == OnboardingStatus.NOT_STARTED:
+            raise OnboardingNotStartedError("Start onboarding before saving welcome")
+        if state.status == OnboardingStatus.COMPLETED:
+            raise OnboardingCompletedError("Completed onboarding cannot be changed")
+        return await self._repository.save_welcome(
+            owner_user_id=owner_user_id,
+            locale=locale,
+        )
+
     async def replace_stage_draft(
         self,
         owner_user_id: str,
@@ -164,9 +175,7 @@ class OnboardingService:
                     invalid_category_ids=sorted(invalid_category_ids),
                 )
             reporting_currency = str(
-                state.stage(OnboardingStep.ACCOUNTS).draft.get(
-                    "reporting_currency", ""
-                )
+                state.stage(OnboardingStep.ACCOUNTS).draft.get("reporting_currency", "")
             ).upper()
             if validated_draft.get("currency", "").upper() != reporting_currency:
                 raise InvalidStageDraftError(
@@ -211,9 +220,7 @@ class OnboardingService:
                     **stage.draft,
                     "categories": [
                         {**row, "entity_id": entity_id}
-                        for row, entity_id in zip(
-                            rows, created_entity_ids, strict=True
-                        )
+                        for row, entity_id in zip(rows, created_entity_ids, strict=True)
                     ],
                 }
                 next_stage_draft = budget_draft_from_confirmed_categories(

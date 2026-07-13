@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from vestry.onboarding.models import (
+    OnboardingProfileFocus,
     OnboardingStageStatus,
     OnboardingStatus,
     OnboardingStep,
@@ -34,6 +35,14 @@ class OnboardingStateResponse(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     completed_at: datetime | None = None
+    locale: str | None = None
+    welcome_completed: bool = False
+    profile_focus: OnboardingProfileFocus = OnboardingProfileFocus.ABOUT_ME
+    section_completion: dict[str, float] = Field(default_factory=dict)
+
+
+class OnboardingWelcomeRequest(BaseModel):
+    locale: Literal["en", "zh-Hans", "zh-Hant", "es", "fr", "de", "pt", "ja", "ko"]
 
 
 class OnboardingDraftReplaceRequest(BaseModel):

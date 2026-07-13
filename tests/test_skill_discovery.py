@@ -471,3 +471,43 @@ async def test_bootstrap_node_launches_skill_discovery(monkeypatch) -> None:
     assert calls == [("run-boot", "evaluate AAPL")]
     # Bootstrap still returns a healthy running state regardless of discovery.
     assert result["status"].value == "running"
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_node_skips_skill_discovery_during_onboarding(
+    monkeypatch,
+) -> None:
+    from vestry.orchestrator.langgraph import graph as graph_mod
+    from vestry.orchestrator.langgraph.graph import GraphNodeServices, LangGraphApp
+    from vestry.orchestrator.langgraph.types import GraphRunRequest, ProviderName
+
+    calls: list[tuple[str, str]] = []
+
+    def _fake_start(*, run_id: str, query: str, **_kwargs: Any):
+        calls.append((run_id, query))
+        return None
+
+    monkeypatch.setattr(graph_mod, "start_skill_discovery", _fake_start)
+
+    async def _noop(_ctx: Any) -> Any:  # pragma: no cover - never executed here
+        return {}
+
+    services = GraphNodeServices(
+        planning=_noop,
+        retrieval=_noop,
+        tool_execution=_noop,
+        synthesis=_noop,
+        verification=_noop,
+    )
+    app = LangGraphApp(node_services=services)
+    request = GraphRunRequest(
+        run_id="run-onboarding",
+        query="My name is Jacky",
+        provider=ProviderName.XAI,
+        metadata={"onboarding_active": True},
+    )
+
+    result = await app._bootstrap_node({"request": request, "sequence": 0})
+
+    assert result["status"].value == "running"
+    assert calls == []

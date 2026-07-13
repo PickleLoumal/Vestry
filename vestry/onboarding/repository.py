@@ -12,10 +12,12 @@ from vestry.onboarding.errors import (
 )
 from vestry.onboarding.models import (
     ONBOARDING_STEP_ORDER,
+    OnboardingProfileFocus,
     OnboardingStageStatus,
     OnboardingState,
     OnboardingStatus,
     OnboardingStep,
+    profile_focus_for_draft,
 )
 
 
@@ -27,6 +29,13 @@ class OnboardingRepository(Protocol):
         *,
         owner_user_id: str,
         session_id: str,
+    ) -> OnboardingState: ...
+
+    async def save_welcome(
+        self,
+        *,
+        owner_user_id: str,
+        locale: str,
     ) -> OnboardingState: ...
 
     async def replace_stage_draft(
@@ -87,6 +96,34 @@ class InMemoryOnboardingRepository:
             self._states[owner_user_id] = existing
         return deepcopy(existing)
 
+    async def save_welcome(self, *, owner_user_id: str, locale: str) -> OnboardingState:
+        state = self._states[owner_user_id]
+        stage = state.stage(OnboardingStep.PROFILE_GOALS)
+        preferences = dict(stage.draft.get("preferences") or {})
+        desired = {
+            **stage.draft,
+            "about_me": dict(stage.draft.get("about_me") or {}),
+            "preferences": {
+                "tone": "balanced",
+                "explanation_depth": "standard",
+                **preferences,
+                "language": locale,
+            },
+            "goals": list(stage.draft.get("goals") or []),
+        }
+        if (
+            not state.welcome_completed
+            or state.locale != locale
+            or stage.draft != desired
+        ):
+            stage.draft = desired
+            stage.version += 1
+            state.updated_at = datetime.now(UTC)
+        state.locale = locale
+        state.welcome_completed = True
+        state.profile_focus = OnboardingProfileFocus.ABOUT_ME
+        return deepcopy(state)
+
     async def replace_stage_draft(
         self,
         *,
@@ -110,8 +147,8 @@ class InMemoryOnboardingRepository:
             )
         stage.draft = deepcopy(draft)
         stage.version += 1
-        from datetime import UTC, datetime
-
+        if step == OnboardingStep.PROFILE_GOALS:
+            state.profile_focus = profile_focus_for_draft(stage.draft)
         state.updated_at = datetime.now(UTC)
         return deepcopy(state)
 

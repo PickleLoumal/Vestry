@@ -56,6 +56,99 @@ def test_start_is_idempotent_and_get_resumes_the_same_session() -> None:
     }
 
 
+def test_welcome_language_is_saved_idempotently_and_initializes_profile_draft() -> None:
+    client = _client()
+    client.post("/onboarding/start")
+
+    first = client.put("/onboarding/welcome", json={"locale": "zh-Hant"})
+    resumed = client.get("/onboarding/state")
+    retry = client.put("/onboarding/welcome", json={"locale": "zh-Hant"})
+
+    assert first.status_code == 200
+    assert resumed.json() == retry.json()
+    assert resumed.json()["locale"] == "zh-Hant"
+    assert resumed.json()["welcome_completed"] is True
+    assert resumed.json()["profile_focus"] == "about_me"
+    assert resumed.json()["steps"][0]["draft"] == {
+        "about_me": {},
+        "preferences": {
+            "language": "zh-Hant",
+            "tone": "balanced",
+            "explanation_depth": "standard",
+        },
+        "goals": [],
+    }
+
+
+def test_profile_draft_focus_advances_from_about_me_to_profile_ready() -> None:
+    client = _client()
+    client.post("/onboarding/start")
+    welcomed = client.put("/onboarding/welcome", json={"locale": "en"}).json()
+
+    about_me = client.put(
+        "/onboarding/stages/profile_goals/draft",
+        json={
+            "expected_version": welcomed["steps"][0]["version"],
+            "draft": {
+                **welcomed["steps"][0]["draft"],
+                "about_me": {
+                    "preferred_name": "Jacky",
+                    "age": 23,
+                    "gender": "male",
+                    "occupation": "student",
+                },
+            },
+        },
+    ).json()
+    assert about_me["profile_focus"] == "style"
+    assert about_me["section_completion"] == {
+        "about_me": 1.0,
+        "style": 0.75,
+        "goals": 0.0,
+        "accounts": 0.0,
+        "categories": 0.0,
+        "budget": 0.0,
+    }
+
+    styled_draft = about_me["steps"][0]["draft"]
+    styled_draft["preferences"]["risk_posture"] = "balanced"
+    styled = client.put(
+        "/onboarding/stages/profile_goals/draft",
+        json={
+            "expected_version": about_me["steps"][0]["version"],
+            "draft": styled_draft,
+        },
+    ).json()
+    assert styled["profile_focus"] == "goals"
+
+    goals_draft = styled["steps"][0]["draft"]
+    goals_draft["goals"] = [
+        {
+            "draft_id": "goal-home",
+            "title": "Build a home deposit",
+            "priority": "critical",
+            "target_date": "2028-12-31",
+            "primary_metric": {
+                "metric_id": "home_deposit",
+                "operator": "gte",
+                "target_value": 500000,
+                "unit": "HKD",
+            },
+        }
+    ]
+    ready = client.put(
+        "/onboarding/stages/profile_goals/draft",
+        json={
+            "expected_version": styled["steps"][0]["version"],
+            "draft": goals_draft,
+        },
+    ).json()
+
+    assert ready["profile_focus"] == "profile_ready"
+    assert sum(ready["section_completion"].values()) == 3.0
+    assert client.get("/onboarding/state").json()["profile_focus"] == "profile_ready"
+
+
 def test_current_stage_draft_can_be_replaced_with_optimistic_version() -> None:
     client = _client()
     client.post("/onboarding/start")
@@ -76,9 +169,7 @@ def test_current_stage_draft_can_be_replaced_with_optimistic_version() -> None:
     assert response.status_code == 200
     stage = response.json()["steps"][0]
     assert stage["version"] == 1
-    assert stage["draft"] == {
-        "preferences": {"language": "zh-HK", "tone": "direct"}
-    }
+    assert stage["draft"] == {"preferences": {"language": "zh-HK", "tone": "direct"}}
 
 
 def test_stale_draft_write_returns_409_with_latest_state() -> None:
@@ -99,9 +190,7 @@ def test_stale_draft_write_returns_409_with_latest_state() -> None:
     assert detail["code"] == "draft_version_conflict"
     assert detail["expected_version"] == 0
     assert detail["current_version"] == 1
-    assert detail["state"]["steps"][0]["draft"] == {
-        "preferences": {"tone": "direct"}
-    }
+    assert detail["state"]["steps"][0]["draft"] == {"preferences": {"tone": "direct"}}
 
 
 def test_confirm_profile_goals_advances_to_accounts_and_returns_entities() -> None:

@@ -17,16 +17,19 @@ from vestry.onboarding.errors import (
 )
 from vestry.onboarding.models import (
     ONBOARDING_STEP_ORDER,
+    OnboardingProfileFocus,
     OnboardingStage,
     OnboardingStageStatus,
     OnboardingState,
     OnboardingStatus,
     OnboardingStep,
+    profile_focus_for_draft,
 )
 
 _SELECT_STATE = text(
     """
     SELECT owner_user_id, status, current_step, session_id, steps,
+           locale, welcome_completed, profile_focus,
            applying_step, apply_token, apply_started_at,
            created_at, updated_at, completed_at
     FROM user_onboarding
@@ -68,6 +71,7 @@ class PostgresOnboardingRepository:
                 updated_at = NOW()
             WHERE user_onboarding.status = 'not_started'
             RETURNING owner_user_id, status, current_step, session_id, steps,
+                      locale, welcome_completed, profile_focus,
                       applying_step, apply_token, apply_started_at,
                       created_at, updated_at, completed_at
             """
@@ -89,6 +93,63 @@ class PostgresOnboardingRepository:
                         {"owner_user_id": owner_user_id},
                     )
                     row = result.mappings().one()
+        return self._from_mapping(row)
+
+    async def save_welcome(self, *, owner_user_id: str, locale: str) -> OnboardingState:
+        with ledger_owner_scope(owner_user_id):
+            async with session_scope() as session:
+                current = await self._get_in_session(session, owner_user_id)
+                if current is None:
+                    raise LookupError("onboarding state not found")
+                stage = current.stage(OnboardingStep.PROFILE_GOALS)
+                preferences = dict(stage.draft.get("preferences") or {})
+                desired = {
+                    **stage.draft,
+                    "about_me": dict(stage.draft.get("about_me") or {}),
+                    "preferences": {
+                        "tone": "balanced",
+                        "explanation_depth": "standard",
+                        **preferences,
+                        "language": locale,
+                    },
+                    "goals": list(stage.draft.get("goals") or []),
+                }
+                if (
+                    current.welcome_completed
+                    and current.locale == locale
+                    and current.profile_focus == OnboardingProfileFocus.ABOUT_ME
+                    and stage.draft == desired
+                ):
+                    return current
+                stage.draft = desired
+                stage.version += 1
+                statement = text(
+                    """
+                    UPDATE user_onboarding
+                    SET locale = :locale,
+                        welcome_completed = TRUE,
+                        profile_focus = 'about_me',
+                        steps = :steps,
+                        updated_at = NOW()
+                    WHERE owner_user_id = :owner_user_id
+                      AND status = 'in_progress'
+                      AND current_step = 'profile_goals'
+                      AND apply_token IS NULL
+                    RETURNING owner_user_id, status, current_step, session_id, steps,
+                              locale, welcome_completed, profile_focus,
+                              applying_step, apply_token, apply_started_at,
+                              created_at, updated_at, completed_at
+                    """
+                ).bindparams(bindparam("steps", type_=JSONB))
+                result = await session.execute(
+                    statement,
+                    {
+                        "owner_user_id": owner_user_id,
+                        "locale": locale,
+                        "steps": [item.to_dict() for item in current.steps],
+                    },
+                )
+                row = result.mappings().one()
         return self._from_mapping(row)
 
     async def replace_stage_draft(
@@ -166,6 +227,7 @@ class PostgresOnboardingRepository:
                     OR apply_started_at < NOW() - make_interval(secs => 300)
                   )
             RETURNING owner_user_id, status, current_step, session_id, steps,
+                      locale, welcome_completed, profile_focus,
                       applying_step, apply_token, apply_started_at,
                       created_at, updated_at, completed_at
             """
@@ -340,6 +402,7 @@ class PostgresOnboardingRepository:
             SET steps = :steps,
                 status = :status,
                 current_step = :current_step,
+                profile_focus = :profile_focus,
                 completed_at = {completed_at_sql},
                 updated_at = NOW(){claim_set_sql}
             WHERE owner_user_id = :owner_user_id
@@ -349,6 +412,7 @@ class PostgresOnboardingRepository:
               AND steps -> {index} ->> 'status' = :expected_stage_status
               {claim_where_sql}
             RETURNING owner_user_id, status, current_step, session_id, steps,
+                      locale, welcome_completed, profile_focus,
                       applying_step, apply_token, apply_started_at,
                       created_at, updated_at, completed_at
             """
@@ -359,6 +423,7 @@ class PostgresOnboardingRepository:
                 "steps": [stage.to_dict() for stage in steps],
                 "status": status.value,
                 "current_step": current_step.value if current_step else None,
+                "profile_focus": profile_focus_for_draft(steps[0].draft).value,
                 "completed_at": completed_at,
                 "owner_user_id": owner_user_id,
                 "expected_current_step": step.value,
@@ -414,4 +479,9 @@ class PostgresOnboardingRepository:
             ),
             apply_token=(str(row["apply_token"]) if row.get("apply_token") else None),
             apply_started_at=row.get("apply_started_at"),
+            locale=(str(row["locale"]) if row.get("locale") else None),
+            welcome_completed=bool(row.get("welcome_completed", False)),
+            profile_focus=OnboardingProfileFocus(
+                row.get("profile_focus") or OnboardingProfileFocus.ABOUT_ME.value
+            ),
         )

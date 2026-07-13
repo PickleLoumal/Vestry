@@ -30,10 +30,9 @@ ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME = (
     "onboarding_profile_goals_draft_update"
 )
 ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME = "onboarding_accounts_draft_update"
-ONBOARDING_CATEGORIES_DRAFT_UPDATE_TOOL_NAME = (
-    "onboarding_categories_draft_update"
-)
+ONBOARDING_CATEGORIES_DRAFT_UPDATE_TOOL_NAME = "onboarding_categories_draft_update"
 ONBOARDING_BUDGET_DRAFT_UPDATE_TOOL_NAME = "onboarding_budget_draft_update"
+ONBOARDING_STAGE_CONFIRM_TOOL_NAME = "onboarding_stage_confirm"
 
 _DRAFT_TOOL_BY_STEP = {
     "profile_goals": ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME,
@@ -59,6 +58,13 @@ class OnboardingRuntimeFacade(Protocol):
         owner_user_id: str,
         step: str,
         draft: Mapping[str, Any],
+        expected_version: int,
+    ) -> object: ...
+
+    async def confirm(
+        self,
+        owner_user_id: str,
+        step: str,
         expected_version: int,
     ) -> object: ...
 
@@ -193,6 +199,14 @@ def _goal_metric_schema(*, guardrail: bool = False) -> dict[str, Any]:
 
 _PROFILE_GOALS_DRAFT_SCHEMA = _draft_object_schema(
     {
+        "about_me": _draft_object_schema(
+            {
+                "preferred_name": {"type": "string", "minLength": 1, "maxLength": 120},
+                "age": {"type": "integer", "minimum": 1, "maximum": 120},
+                "gender": {"type": "string", "maxLength": 64},
+                "occupation": {"type": "string", "maxLength": 120},
+            }
+        ),
         "preferences": _draft_object_schema(
             {
                 "language": {
@@ -235,11 +249,17 @@ _PROFILE_GOALS_DRAFT_SCHEMA = _draft_object_schema(
                     "target_date": {
                         "type": "string",
                         "pattern": r"^\d{4}-\d{2}-\d{2}$",
-                        "description": "Optional ISO date (YYYY-MM-DD).",
+                        "description": "Required ISO target date (YYYY-MM-DD).",
                     },
                     "rationale": {"type": "string"},
                 },
-                required=("draft_id", "title", "priority", "primary_metric"),
+                required=(
+                    "draft_id",
+                    "title",
+                    "priority",
+                    "primary_metric",
+                    "target_date",
+                ),
             ),
         },
     }
@@ -448,6 +468,7 @@ def _tool_def(
     input_schema: dict[str, Any],
     handler: Callable[..., Any],
     read_only: bool,
+    summary_label: str,
 ) -> ToolDef:
     return ToolDef(
         name=name,
@@ -460,18 +481,21 @@ def _tool_def(
             is_concurrent_safe=lambda _request: read_only,
         ),
         # Draft writes are reversible and intentionally bypass the normal
-        # formal-ledger permission card. Only the UI confirm endpoint may land
-        # the draft in goals/memory/ledger data.
+        # formal-ledger permission card. Only the dedicated confirmation tool may
+        # land the draft in goals/memory/ledger data.
         permissions=ToolPermissionSpec(
             check_permissions=lambda _context: PermissionDecision.allow()
         ),
         results=ToolResultSpec(never_persist=True),
         display=ToolDisplaySpec(
-            user_facing_name="Onboarding setup",
+            user_facing_name="onboarding setup",
             group="onboarding",
             collapse_kind="read" if read_only else "default",
             result_kind="table",
             search_hint=description,
+            activity_description=lambda _context: summary_label,
+            tool_use_summary=lambda _context: summary_label,
+            result_summary=lambda _context: summary_label,
         ),
     )
 
@@ -496,9 +520,11 @@ def make_onboarding_tool_defs(
             input_schema=_object_schema({}),
             handler=_read,
             read_only=True,
+            summary_label="understanding your answer",
         )
     ]
     for step, name in _DRAFT_TOOL_BY_STEP.items():
+
         async def _update(
             arguments: dict[str, Any],
             *,
@@ -523,8 +549,69 @@ def make_onboarding_tool_defs(
                 input_schema=_draft_update_input_schema(step),
                 handler=_update,
                 read_only=False,
+                summary_label="writing to your profile",
             )
         )
+
+    async def _confirm(arguments: dict[str, Any]) -> dict[str, Any]:
+        return await confirm_onboarding_stage_for_runtime(
+            arguments=arguments,
+            facade_factory=facade_factory,
+        )
+
+    defs.append(
+        ToolDef(
+            name=ONBOARDING_STAGE_CONFIRM_TOOL_NAME,
+            input_schema=_object_schema(
+                {
+                    "step": {
+                        "type": "string",
+                        "enum": list(_DRAFT_TOOL_BY_STEP),
+                        "description": "The current server-owned onboarding step.",
+                    },
+                    "expected_version": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": (
+                            "Latest version returned by onboarding_state_read."
+                        ),
+                    },
+                    "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 600,
+                        "description": (
+                            "A concise user-facing summary of what will be confirmed "
+                            "before moving to the next onboarding stage."
+                        ),
+                    },
+                },
+                required=("step", "expected_version", "summary"),
+            ),
+            handler=_confirm,
+            description_builder=(
+                "Present the completed current onboarding draft as an in-chat "
+                "confirmation card. Run only after every required field for the "
+                "current stage is present. Approval commits the draft and advances "
+                "the server-owned onboarding state to the next stage."
+            ),
+            semantics=ToolSemanticsSpec(
+                is_enabled=_onboarding_tool_enabled(ONBOARDING_STAGE_CONFIRM_TOOL_NAME),
+                is_read_only=lambda _request: False,
+                is_concurrent_safe=lambda _request: False,
+                requires_user_interaction=True,
+            ),
+            permissions=ToolPermissionSpec(),
+            results=ToolResultSpec(never_persist=True),
+            display=ToolDisplaySpec(
+                user_facing_name="onboarding confirmation",
+                group="onboarding",
+                collapse_kind="default",
+                result_kind="approval",
+                search_hint="Confirm this onboarding stage and continue",
+            ),
+        )
+    )
     return tuple(defs)
 
 
@@ -568,6 +655,40 @@ async def replace_onboarding_draft_for_runtime(
     return _state_payload(updated)
 
 
+async def confirm_onboarding_stage_for_runtime(
+    *,
+    arguments: Mapping[str, Any],
+    facade_factory: OnboardingFacadeFactory = build_onboarding_runtime_facade,
+) -> dict[str, Any]:
+    step = arguments.get("step")
+    if not isinstance(step, str) or step not in _DRAFT_TOOL_BY_STEP:
+        raise ValueError("step must be a supported onboarding step")
+    expected_version = arguments.get("expected_version")
+    if isinstance(expected_version, bool) or not isinstance(expected_version, int):
+        raise ValueError("expected_version must be an integer")
+    if expected_version < 0:
+        raise ValueError("expected_version must be non-negative")
+
+    facade, _payload, user_id = await _active_runtime_state(
+        facade_factory=facade_factory,
+        expected_step=step,
+    )
+    confirmation = await facade.confirm(
+        owner_user_id=user_id,
+        step=step,
+        expected_version=expected_version,
+    )
+    confirmed_step = getattr(confirmation, "confirmed_step", step)
+    confirmed_step_value = getattr(confirmed_step, "value", confirmed_step)
+    return {
+        "kind": "onboarding_stage_confirmation",
+        "confirmed_step": str(confirmed_step_value),
+        "created_entity_ids": list(getattr(confirmation, "created_entity_ids", ())),
+        "idempotent_retry": bool(getattr(confirmation, "idempotent_retry", False)),
+        "state": _state_payload(confirmation.state),
+    }
+
+
 async def _active_runtime_state(
     *,
     facade_factory: OnboardingFacadeFactory,
@@ -599,7 +720,7 @@ async def _active_runtime_state(
         raise PermissionError("Onboarding has no actionable current step")
     if expected_step is not None and current_step != expected_step:
         raise PermissionError(
-            f"Cannot update {expected_step} while the current step is {current_step}"
+            f"Cannot use {expected_step} while the current step is {current_step}"
         )
     return facade, payload, user_id
 
@@ -694,6 +815,8 @@ def render_onboarding_system_prompt(
     state = {str(key): value for key, value in raw_state.items()}
     status = str(state.get("status") or "unknown")
     current_step = str(state.get("current_step") or "none")
+    profile_focus = str(state.get("profile_focus") or "about_me")
+    selected_locale = str(state.get("locale") or "en")
     draft_tool = _DRAFT_TOOL_BY_STEP.get(current_step)
     snapshot = json.dumps(
         state,
@@ -714,11 +837,45 @@ def render_onboarding_system_prompt(
         )
 
     stage_guidance = {
-        "profile_goals": (
-            "Collect the user's BCP-47 language, tone, explanation depth, risk "
-            "posture, optional notes, and 1-3 quantified financial goals. Ask a "
-            "targeted follow-up instead of inventing a metric or target."
-        ),
+        "profile_goals": {
+            "about_me": (
+                "Extract about_me.preferred_name from the user's natural-language "
+                "introduction. Age, gender, and occupation are optional. If no "
+                "preferred_name was supplied, ask only how to address the user. "
+                "After saving a preferred name, proactively begin style with the "
+                "risk trade-off question in the same assistant response."
+            ),
+            "style": (
+                "Keep the selected language and the default balanced tone and standard "
+                "explanation depth unless the user explicitly asks to change them. "
+                "For risk posture, you MUST call AskQuestion instead of writing a "
+                "numbered list in assistant prose. Ask one localized three-option "
+                "question. The visible option labels must contain only these scenarios "
+                "translated into the selected locale: (1) prefer keeping money safe "
+                "and avoiding losses, even if it means lower returns; (2) accept some "
+                "market ups and downs for moderate growth over time; (3) maximize "
+                "long-term growth and accept significant balance fluctuations. Never "
+                "show the internal words conservative, balanced, or growth in the "
+                "question, option labels, descriptions, or follow-up response. Map the "
+                "three options internally, in order, to conservative, balanced, and "
+                "growth. After saving the answer, proactively begin the first goal in "
+                "the same assistant response."
+            ),
+            "goals": (
+                "Build one goal completely before offering another, with no more than "
+                "three. Every goal needs a title, numeric target, currency unit, and "
+                "ISO target "
+                "date. The first is critical and later goals are standard unless the "
+                "user says otherwise. Never invent an amount or date. Once the first "
+                "goal is complete, ask whether the user wants to add a second goal; "
+                "repeat once for an optional third goal."
+            ),
+            "profile_ready": (
+                "The profile portion is complete. Briefly say so and remain available "
+                "for conversational corrections. Do not confirm the stage or advance "
+                "into accounts in this development slice."
+            ),
+        }.get(profile_focus, "Collect the next missing profile field."),
         "accounts": (
             "Confirm reporting currency, then translate natural-language account "
             "descriptions into editable account rows with type, currency, opening "
@@ -737,24 +894,29 @@ def render_onboarding_system_prompt(
     }[current_step]
     return (
         "## AI onboarding runtime (authoritative)\n\n"
-        f"Status: {status}. Current step: {current_step}.\n"
+        f"Status: {status}. Current step: {current_step}. "
+        f"Profile focus: {profile_focus}.\n"
         "Stage order: profile_goals → accounts → categories → budget.\n\n"
+        "Profile focus order: about_me → style → goals → profile_ready.\n\n"
         "### Hard rules\n\n"
-        "- Treat normal ChatInput text as the user's natural-language onboarding "
-        "answer. Ask only the next material question and keep the exchange "
-        "conversational.\n"
-        "- Never skip, confirm, or apply a stage. Never create or update formal "
-        "memory, goals, accounts, categories, budgets, or proposals from this "
-        "runtime.\n"
-        "- Only the user's UI confirm action may commit the current draft and advance "
-        "to the next stage. Chat and tools can only prepare reversible drafts.\n"
+        f"- Reply in the selected onboarding locale `{selected_locale}`.\n"
+        "- Treat ChatInput as the user's natural-language onboarding answer. Use an "
+        "ordinary assistant message by default. Ask only the next material question. "
+        "AskQuestion is optional only for a genuinely bounded choice; it must not "
+        "replace open conversation or proactive assistant messages.\n"
+        "- Never call Skill during onboarding.\n"
+        "- Draft tools may only prepare reversible state. Never use another formal "
+        "write/proposal tool during onboarding.\n"
         f"- Call `{ONBOARDING_STATE_READ_TOOL_NAME}` before changing the draft. Then "
         f"call only `{draft_tool}` with the latest expected_version and the complete "
         "replacement draft. Preserve every field and row the user did not ask to "
         "change.\n"
         "- If the user's answer is incomplete or ambiguous, update only facts they "
         "actually supplied or ask a focused follow-up; never guess financial "
-        "values.\n\n"
+        "values.\n"
+        "- Do not call the stage confirmation tool. This slice only builds a "
+        "reversible profile draft. It must not write formal profile, memory, goal, or "
+        "ledger data.\n\n"
         "### Current-step guidance\n\n"
         f"{stage_guidance}\n\n"
         "### Server snapshot (authoritative)\n\n"
@@ -767,9 +929,7 @@ def render_onboarding_profile_preferences_prompt(
 ) -> str | None:
     """Render confirmed communication preferences without exposing draft fields."""
 
-    raw_preferences = turn_context.extra_metadata.get(
-        "onboarding_profile_preferences"
-    )
+    raw_preferences = turn_context.extra_metadata.get("onboarding_profile_preferences")
     if not isinstance(raw_preferences, Mapping):
         return None
     preferences = {
@@ -799,10 +959,12 @@ __all__ = [
     "ONBOARDING_BUDGET_DRAFT_UPDATE_TOOL_NAME",
     "ONBOARDING_CATEGORIES_DRAFT_UPDATE_TOOL_NAME",
     "ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME",
+    "ONBOARDING_STAGE_CONFIRM_TOOL_NAME",
     "ONBOARDING_STATE_READ_TOOL_NAME",
     "OnboardingFacadeFactory",
     "OnboardingRuntimeFacade",
     "build_onboarding_runtime_facade",
+    "confirm_onboarding_stage_for_runtime",
     "fail_closed_onboarding_turn_context",
     "is_onboarding_route",
     "make_onboarding_tool_defs",

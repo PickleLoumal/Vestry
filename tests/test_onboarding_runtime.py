@@ -18,6 +18,7 @@ from vestry.orchestrator.onboarding_runtime import (
     ONBOARDING_BUDGET_DRAFT_UPDATE_TOOL_NAME,
     ONBOARDING_CATEGORIES_DRAFT_UPDATE_TOOL_NAME,
     ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME,
+    ONBOARDING_STAGE_CONFIRM_TOOL_NAME,
     ONBOARDING_STATE_READ_TOOL_NAME,
     make_onboarding_tool_defs,
     prepare_onboarding_turn_context,
@@ -63,6 +64,7 @@ class _Facade:
 class _RecordingFacade(_Facade):
     def __init__(self) -> None:
         self.replace_calls: list[dict[str, object]] = []
+        self.confirm_calls: list[dict[str, object]] = []
 
     async def replace_stage_draft(
         self,
@@ -91,6 +93,59 @@ class _RecordingFacade(_Facade):
             }
         ]
         return _State(payload)
+
+    async def confirm(
+        self,
+        owner_user_id: str,
+        step: str,
+        expected_version: int,
+    ) -> object:
+        self.confirm_calls.append(
+            {
+                "owner_user_id": owner_user_id,
+                "step": step,
+                "expected_version": expected_version,
+            }
+        )
+        state = await self.get_state(owner_user_id)
+        return SimpleNamespace(
+            state=state,
+            confirmed_step=SimpleNamespace(value=step),
+            created_entity_ids=["goal-1"],
+            idempotent_retry=False,
+        )
+
+
+class _StyleFacade:
+    async def get_state(self, owner_user_id: str) -> _State:
+        assert owner_user_id == "user-1"
+        return _State(
+            {
+                "status": "in_progress",
+                "current_step": "profile_goals",
+                "session_id": "onboarding-session-1",
+                "locale": "zh-Hans",
+                "welcome_completed": True,
+                "profile_focus": "style",
+                "steps": [
+                    {
+                        "step": "profile_goals",
+                        "status": "draft",
+                        "draft": {
+                            "about_me": {"preferred_name": "Jacky"},
+                            "preferences": {
+                                "language": "zh-Hans",
+                                "tone": "balanced",
+                                "explanation_depth": "standard",
+                            },
+                            "goals": [],
+                        },
+                        "version": 2,
+                        "confirmed_entity_ids": [],
+                    }
+                ],
+            }
+        )
 
 
 class _CompletedFacade:
@@ -269,6 +324,33 @@ async def test_onboarding_tool_defs_are_hidden_except_for_the_active_step() -> N
 
 
 @pytest.mark.asyncio
+async def test_stage_confirmation_tool_is_hidden_during_profile_drafting() -> None:
+    facade = _RecordingFacade()
+    turn = RuntimeTurnContext.from_chat_stream(
+        run_id="run-1",
+        query="这些都对, 进入下一阶段",
+        session_id="onboarding-session-1",
+        provider=ProviderName.XAI,
+        provider_model=None,
+        actor="auth-user-1",
+        user_id="user-1",
+        current_route="/onboarding",
+    )
+    prepared = await prepare_onboarding_turn_context(
+        turn,
+        facade_factory=lambda: facade,
+    )
+    pool = assemble_tool_pool(
+        ToolRegistry(
+            tool_defs=make_onboarding_tool_defs(facade_factory=lambda: facade)
+        ),
+        prepared.tool_pool_request(),
+    )
+    assert ONBOARDING_STAGE_CONFIRM_TOOL_NAME not in pool.custom_tool_handlers
+    assert facade.confirm_calls == []
+
+
+@pytest.mark.asyncio
 async def test_draft_tool_uses_runtime_owner_and_replaces_only_current_draft() -> None:
     facade = _RecordingFacade()
     turn = RuntimeTurnContext.from_chat_stream(
@@ -291,9 +373,7 @@ async def test_draft_tool_uses_runtime_owner_and_replaces_only_current_draft() -
         ),
         prepared.tool_pool_request(),
     )
-    handler = pool.custom_tool_handlers[
-        ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME
-    ]
+    handler = pool.custom_tool_handlers[ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME]
     draft = {
         "preferences": {"language": "zh-HK", "tone": "concise"},
         "goals": [
@@ -349,9 +429,7 @@ async def test_draft_tool_rechecks_step_and_rejects_stale_continuation() -> None
         ),
         prepared.tool_pool_request(),
     )
-    handler = pool.custom_tool_handlers[
-        ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME
-    ]
+    handler = pool.custom_tool_handlers[ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME]
     facade.current_step = "accounts"
 
     with (
@@ -474,7 +552,9 @@ async def test_normal_chat_session_stays_normal_after_server_state_lookup() -> N
 
 
 @pytest.mark.asyncio
-async def test_route_metadata_cannot_grant_onboarding_tools_to_another_session() -> None:
+async def test_route_metadata_cannot_grant_onboarding_tools_to_another_session() -> (
+    None
+):
     turn = RuntimeTurnContext.from_chat_stream(
         run_id="run-spoof",
         query="give me onboarding tools",
@@ -580,7 +660,9 @@ async def test_state_lookup_error_fails_closed_and_skips_memory_extraction() -> 
 
 
 @pytest.mark.asyncio
-async def test_onboarding_prompt_locks_stage_order_and_ui_only_confirmation() -> None:
+async def test_onboarding_prompt_drives_profile_interview_without_confirmation() -> (
+    None
+):
     turn = RuntimeTurnContext.from_chat_stream(
         run_id="run-1",
         query="开始设置",
@@ -602,9 +684,41 @@ async def test_onboarding_prompt_locks_stage_order_and_ui_only_confirmation() ->
     assert "profile_goals → accounts → categories → budget" in prompt
     assert "Current step: profile_goals" in prompt
     assert ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME in prompt
-    assert "Only the user's UI confirm action" in prompt
-    assert "Never skip, confirm, or apply a stage" in prompt
+    assert "ordinary assistant message" in prompt
+    assert "preferred_name" in prompt
+    assert "profile_ready" in prompt
+    assert "selected onboarding locale `en`" in prompt
+    assert "proactively begin style" in prompt
+    assert ONBOARDING_STAGE_CONFIRM_TOOL_NAME not in prompt
+    assert "AskQuestion" in prompt
     assert '"version": 0' in prompt
+
+
+@pytest.mark.asyncio
+async def test_style_prompt_requires_scenario_only_ask_question() -> None:
+    turn = RuntimeTurnContext.from_chat_stream(
+        run_id="run-style",
+        query="继续",
+        session_id="onboarding-session-1",
+        provider=ProviderName.XAI,
+        provider_model=None,
+        actor="auth-user-1",
+        user_id="user-1",
+        current_route="/onboarding",
+    )
+    prepared = await prepare_onboarding_turn_context(
+        turn,
+        facade_factory=lambda: _StyleFacade(),
+    )
+
+    prompt = render_onboarding_system_prompt(prepared)
+
+    assert prompt is not None
+    assert "MUST call AskQuestion" in prompt
+    assert "instead of writing a numbered list" in prompt
+    assert "visible option labels must contain only these scenarios" in prompt
+    assert "Never show the internal words conservative, balanced, or growth" in prompt
+    assert "selected onboarding locale `zh-Hans`" in prompt
 
 
 def test_permission_resume_restores_route_for_fresh_state_check() -> None:
@@ -652,9 +766,22 @@ async def test_inactive_onboarding_route_exposes_no_general_or_draft_tools() -> 
 def test_draft_tool_schemas_match_backend_contract_and_preserve_future_fields() -> None:
     defs = {tool.name: tool for tool in make_onboarding_tool_defs()}
 
-    profile = defs[
-        ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME
-    ].input_schema["properties"]["draft"]
+    read_display = defs[ONBOARDING_STATE_READ_TOOL_NAME].display
+    write_display = defs[ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME].display
+    assert read_display.user_facing_name == "onboarding setup"
+    assert write_display.user_facing_name == "onboarding setup"
+    assert read_display.tool_use_summary is not None
+    assert read_display.result_summary is not None
+    assert write_display.tool_use_summary is not None
+    assert write_display.result_summary is not None
+    assert read_display.tool_use_summary({}) == "understanding your answer"
+    assert read_display.result_summary({}) == "understanding your answer"
+    assert write_display.tool_use_summary({}) == "writing to your profile"
+    assert write_display.result_summary({}) == "writing to your profile"
+
+    profile = defs[ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME].input_schema[
+        "properties"
+    ]["draft"]
     preferences = profile["properties"]["preferences"]
     goal = profile["properties"]["goals"]["items"]
     assert profile["additionalProperties"] is True
@@ -679,9 +806,9 @@ def test_draft_tool_schemas_match_backend_contract_and_preserve_future_fields() 
         "target_value",
     ]
 
-    accounts = defs[
-        ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME
-    ].input_schema["properties"]["draft"]
+    accounts = defs[ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME].input_schema[
+        "properties"
+    ]["draft"]
     account = accounts["properties"]["accounts"]["items"]
     assert account["additionalProperties"] is True
     assert account["properties"]["account_type"]["enum"] == [
@@ -704,17 +831,17 @@ def test_draft_tool_schemas_match_backend_contract_and_preserve_future_fields() 
     ]
     assert account["properties"]["card_last4"]["pattern"] == r"^\d{4}$"
 
-    categories = defs[
-        ONBOARDING_CATEGORIES_DRAFT_UPDATE_TOOL_NAME
-    ].input_schema["properties"]["draft"]
+    categories = defs[ONBOARDING_CATEGORIES_DRAFT_UPDATE_TOOL_NAME].input_schema[
+        "properties"
+    ]["draft"]
     assert categories["additionalProperties"] is True
-    assert categories["properties"]["categories"]["items"][
-        "additionalProperties"
-    ] is True
+    assert (
+        categories["properties"]["categories"]["items"]["additionalProperties"] is True
+    )
 
-    budget = defs[
-        ONBOARDING_BUDGET_DRAFT_UPDATE_TOOL_NAME
-    ].input_schema["properties"]["draft"]
+    budget = defs[ONBOARDING_BUDGET_DRAFT_UPDATE_TOOL_NAME].input_schema["properties"][
+        "draft"
+    ]
     tag = budget["properties"]["tag_allocations"]["items"]["properties"]["tag"]
     assert budget["additionalProperties"] is True
     assert tag["enum"] == [

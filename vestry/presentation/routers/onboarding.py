@@ -15,6 +15,7 @@ from vestry.presentation.schemas.onboarding import (
     OnboardingConfirmResponse,
     OnboardingDraftReplaceRequest,
     OnboardingStateResponse,
+    OnboardingWelcomeRequest,
 )
 
 router = APIRouter()
@@ -46,6 +47,19 @@ async def start_onboarding(
     service: OnboardingServiceDep,
 ) -> OnboardingStateResponse:
     return _state_response(await service.start(current_user.actor))
+
+
+@router.put("/welcome", response_model=OnboardingStateResponse)
+async def save_onboarding_welcome(
+    request: OnboardingWelcomeRequest,
+    current_user: CurrentUserDep,
+    service: OnboardingServiceDep,
+) -> OnboardingStateResponse:
+    try:
+        state = await service.save_welcome(current_user.actor, request.locale)
+    except OnboardingError as exc:
+        raise HTTPException(status_code=409, detail=exc.to_detail()) from exc
+    return _state_response(state)
 
 
 @router.put(
