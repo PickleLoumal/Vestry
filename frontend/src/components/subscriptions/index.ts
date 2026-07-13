@@ -1,6 +1,11 @@
 export { SubscriptionCard } from './SubscriptionCard'
 export { SubscriptionForm } from './SubscriptionForm'
 export { SubscriptionBrandMark } from './SubscriptionBrandMark'
+export {
+  SubscriptionAmountStack,
+  resolveSubscriptionAmountDisplay,
+  type SubscriptionAmountDisplay,
+} from './SubscriptionAmountStack'
 export { SubscriptionStatRail } from './SubscriptionStatRail'
 export { SubscriptionCalendarView } from './SubscriptionCalendarView'
 export {
@@ -51,5 +56,4 @@ export {
   summarizeConvertedSubscriptionPeriod,
   type ConvertedMoneySummary,
 } from './currency'
-export { SubscriptionInsights } from './SubscriptionInsights'
 export { SubscriptionsTable } from './SubscriptionsTable'

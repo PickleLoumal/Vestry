@@ -1,41 +1,37 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
-  type ConvertedMoneySummary,
   FREQUENCY_LABEL,
   FREQUENCY_ORDER,
   SubscriptionCalendarView,
   SubscriptionForm,
-  SubscriptionInsights,
-  SubscriptionPreviewDialog,
   SubscriptionStatRail,
   SubscriptionsTable,
   classifyDue,
   daysUntil,
-  formatMoney,
   normalizeMonthlyAmount,
   summarizeConvertedSubscriptionPeriod,
-  useDeleteSubscription,
   useRunAutoPost,
-  useSubscriptionChargeStats,
   useSubscriptions,
 } from '@/components/subscriptions'
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-} from '@/components/ui/alert-dialog'
+import { MetricCard } from '@/components/ui/MetricCard'
+import { CompactTabs } from '@/components/ui/compact-tabs'
+import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { useListLedgersLedgersGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
-import type { LedgerResponse, SubscriptionResponse } from '@/shared/api/generated/model'
-import { Loader2, Plus, Zap } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { useNavigate, useOutletContext } from 'react-router-dom'
+import type {
+  AccountOption,
+  LedgerResponse,
+  SubscriptionResponse,
+} from '@/shared/api/generated/model'
+import { FlashIcon, Loading03Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { type ReactNode, useMemo, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 
 type FilterMode = 'all' | 'active' | 'due-soon' | 'paused'
 
@@ -45,6 +41,29 @@ const FILTERS: Array<{ value: FilterMode; label: string }> = [
   { value: 'paused', label: 'Paused' },
   { value: 'all', label: 'All' },
 ]
+
+function StatusNote({
+  tone,
+  children,
+}: {
+  tone: 'danger' | 'success' | 'warning'
+  children: ReactNode
+}) {
+  return (
+    <div className="flex items-start gap-2.5 rounded-[10px] border border-zinc-200/70 bg-zinc-50/70 px-3 py-2.5 text-[12px] leading-relaxed text-zinc-600">
+      <span
+        aria-hidden
+        className={cn(
+          'mt-[5px] size-1.5 shrink-0 rounded-full',
+          tone === 'danger' && 'bg-rose-500',
+          tone === 'success' && 'bg-emerald-500',
+          tone === 'warning' && 'bg-amber-500'
+        )}
+      />
+      <span>{children}</span>
+    </div>
+  )
+}
 
 function getTodayISO(): string {
   const now = new Date()
@@ -150,17 +169,9 @@ function groupSubscriptions(
   return groups
 }
 
-function formatConvertedSubtotal(summary: ConvertedMoneySummary, currency: string): string {
-  if (summary.totalCount > 0 && summary.convertedCount === 0) return 'FX pending'
-  const suffix = summary.convertedCount === summary.totalCount ? '' : '+'
-  return `${formatMoney(summary.amount, currency)}${suffix}`
-}
-
 export function SubscriptionsPage() {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editing, setEditing] = useState<SubscriptionResponse | null>(null)
-  const [previewing, setPreviewing] = useState<SubscriptionResponse | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<SubscriptionResponse | null>(null)
   const [filter, setFilter] = useState<FilterMode>('active')
   const [actionError, setActionError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
@@ -168,23 +179,18 @@ export function SubscriptionsPage() {
   const { data, isLoading, isError } = useSubscriptions(false)
   const { data: accountsData } = useAccountsForType('expense')
   const { data: ledgersRes } = useListLedgersLedgersGet()
-  const deleteSubscription = useDeleteSubscription()
   const runAutoPost = useRunAutoPost()
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
-  const navigate = useNavigate()
-  const { stats: previewStats, isLoading: isPreviewStatsLoading } =
-    useSubscriptionChargeStats(previewing)
 
   const subscriptions = useMemo(() => data?.items ?? [], [data])
   const ledgers = useMemo(() => extractArray<LedgerResponse>(ledgersRes), [ledgersRes])
   const reportingCurrency = getCanonicalLedger(ledgers)?.reporting_currency ?? 'HKD'
   const fxRates = layoutContext?.marketData?.fx_rates
 
-  /** Map account_id → display name for the row chips. */
-  const accountNameById = useMemo(() => {
-    const map = new Map<string, string>()
+  const accountsById = useMemo(() => {
+    const map = new Map<string, AccountOption>()
     for (const account of accountsData?.source_accounts ?? []) {
-      map.set(account.id, account.name)
+      map.set(account.id, account)
     }
     return map
   }, [accountsData])
@@ -210,32 +216,8 @@ export function SubscriptionsPage() {
   const openEdit = (subscription: SubscriptionResponse) => {
     setActionError(null)
     setSuccessMessage(null)
-    setPreviewing(null)
     setEditing(subscription)
     setIsFormOpen(true)
-  }
-
-  const openPreview = (subscription: SubscriptionResponse) => {
-    setActionError(null)
-    setSuccessMessage(null)
-    setPreviewing(subscription)
-  }
-
-  const handleDelete = (subscription: SubscriptionResponse) => {
-    setActionError(null)
-    setSuccessMessage(null)
-    setDeleteTarget(subscription)
-  }
-
-  const confirmDelete = async () => {
-    if (!deleteTarget) return
-    try {
-      await deleteSubscription.mutateAsync({ id: deleteTarget.id })
-      setSuccessMessage(`Deleted ${deleteTarget.name}.`)
-      setDeleteTarget(null)
-    } catch {
-      setActionError('Delete failed. Please try again.')
-    }
   }
 
   const handleAutoPost = async () => {
@@ -266,12 +248,18 @@ export function SubscriptionsPage() {
       >
         {runAutoPost.isPending ? (
           <>
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <HugeiconsIcon
+              icon={Loading03Icon}
+              size={14}
+              strokeWidth={1.7}
+              className="animate-spin"
+              aria-hidden
+            />
             Posting…
           </>
         ) : (
           <>
-            <Zap data-icon="inline-start" className="size-3.5" />
+            <HugeiconsIcon icon={FlashIcon} size={14} strokeWidth={1.7} aria-hidden />
             Run auto-post
           </>
         )}
@@ -282,7 +270,7 @@ export function SubscriptionsPage() {
         onClick={openCreate}
         className="h-8 px-2.5 text-[13px] font-medium shadow-none"
       >
-        <Plus data-icon="inline-start" className="size-3.5" />
+        <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
         New subscription
       </Button>
     </>
@@ -294,40 +282,44 @@ export function SubscriptionsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex w-full flex-col gap-12 p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="flex w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Subscriptions"
         >
-          {/* Status notes — flat, no banner chrome */}
-          {(actionError || isError) && (
-            <p className="border-l-2 border-rose-300 pl-4 text-[13px] leading-relaxed text-rose-700">
-              {actionError ?? 'Failed to load subscriptions. Please refresh and retry.'}
-            </p>
-          )}
+          {(actionError || isError || successMessage || (!isError && overdueCount > 0)) && (
+            <div className="flex flex-col gap-2" aria-label="Subscription status">
+              {(actionError || isError) && (
+                <StatusNote tone="danger">
+                  {actionError ?? 'Failed to load subscriptions. Please refresh and retry.'}
+                </StatusNote>
+              )}
 
-          {!actionError && !isError && successMessage && (
-            <p className="border-l-2 border-emerald-300 pl-4 text-[13px] leading-relaxed text-emerald-700">
-              {successMessage}
-            </p>
-          )}
+              {!actionError && !isError && successMessage && (
+                <StatusNote tone="success">{successMessage}</StatusNote>
+              )}
 
-          {!isError && overdueCount > 0 && (
-            <p className="border-l-2 border-amber-300 pl-4 text-[13px] leading-relaxed text-zinc-600">
-              <span className="text-zinc-900">
-                {overdueCount} overdue {overdueCount === 1 ? 'subscription' : 'subscriptions'}.
-              </span>{' '}
-              Run auto-post or update the billing anchor from the row.
-            </p>
+              {!isError && overdueCount > 0 && (
+                <StatusNote tone="warning">
+                  <span className="font-medium text-zinc-900">
+                    {overdueCount} overdue {overdueCount === 1 ? 'subscription' : 'subscriptions'}.
+                  </span>{' '}
+                  Run auto-post or update the billing anchor from the row.
+                </StatusNote>
+              )}
+            </div>
           )}
 
           {/* KPI band */}
           {isLoading ? (
-            <section className="grid grid-cols-2 gap-x-10 gap-y-8 lg:grid-cols-4">
+            <section className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {[0, 1, 2, 3].map((index) => (
-                <div key={index} className="flex flex-col gap-2.5">
-                  <Skeleton className="h-3 w-20 rounded bg-zinc-100" />
-                  <Skeleton className="h-7 w-28 rounded bg-zinc-100" />
-                  <Skeleton className="h-3 w-32 rounded bg-zinc-100" />
-                </div>
+                <MetricCard
+                  key={index}
+                  layout="kpi"
+                  label={<Skeleton className="h-3 w-20 rounded-full bg-zinc-200/70" />}
+                >
+                  <Skeleton className="h-7 w-28 rounded-md bg-zinc-100" />
+                  <Skeleton className="h-2.5 w-32 rounded-full bg-zinc-100" />
+                </MetricCard>
               ))}
             </section>
           ) : (
@@ -338,6 +330,8 @@ export function SubscriptionsPage() {
             />
           )}
 
+          <Separator className="bg-zinc-200/70" decorative />
+
           {/* Billing calendar */}
           {isLoading ? (
             <section>
@@ -345,52 +339,28 @@ export function SubscriptionsPage() {
                 <Skeleton className="h-3.5 w-28 rounded bg-zinc-100" />
                 <Skeleton className="h-3 w-36 rounded bg-zinc-100" />
               </div>
-              <Skeleton className="mt-6 min-h-[460px] rounded-lg bg-zinc-50" />
+              <Skeleton className="mt-6 min-h-[460px] rounded-[18px] bg-zinc-50" />
             </section>
           ) : (
             <SubscriptionCalendarView
               subscriptions={subscriptions}
+              accountsById={accountsById}
               baseCurrency={reportingCurrency}
               fxRates={fxRates}
-              onEdit={openPreview}
-            />
-          )}
-
-          {/* Insights — cadence mix · 6mo trend */}
-          {!isLoading && !isEmpty && (
-            <SubscriptionInsights
-              subscriptions={subscriptions}
-              baseCurrency={reportingCurrency}
-              fxRates={fxRates}
+              onEdit={openEdit}
             />
           )}
 
           {/* Roster */}
           <section className="flex flex-col gap-6">
-            <div className="flex items-baseline justify-between gap-4 border-b border-zinc-100">
-              <div className="flex gap-6" role="tablist" aria-label="Filter subscriptions">
-                {FILTERS.map((option) => {
-                  const isActive = filter === option.value
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => setFilter(option.value)}
-                      className={cn(
-                        '-mb-px border-b pb-2.5 text-[12px] transition-colors',
-                        isActive
-                          ? 'border-zinc-900 text-zinc-900'
-                          : 'border-transparent text-zinc-400 hover:text-zinc-600'
-                      )}
-                    >
-                      {option.label}
-                    </button>
-                  )
-                })}
-              </div>
-              <span className="pb-2.5 text-[11px] tabular-nums text-zinc-400">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <CompactTabs
+                value={filter}
+                onValueChange={(value) => setFilter(value as FilterMode)}
+                options={FILTERS}
+                ariaLabel="Filter subscriptions"
+              />
+              <span className="text-[11px] tabular-nums text-zinc-400">
                 {totalShown} of {subscriptions.length} shown
               </span>
             </div>
@@ -410,7 +380,15 @@ export function SubscriptionsPage() {
               </div>
             ) : isEmpty ? (
               <div className="flex flex-col items-center gap-5 py-24 text-center">
-                <div className="h-px w-12 bg-zinc-200" aria-hidden />
+                <div className="flex size-10 items-center justify-center rounded-[12px] bg-zinc-50 ring-1 ring-zinc-200/70">
+                  <HugeiconsIcon
+                    icon={PlusSignIcon}
+                    size={17}
+                    strokeWidth={1.6}
+                    className="text-zinc-400"
+                    aria-hidden
+                  />
+                </div>
                 <div className="flex max-w-md flex-col gap-1.5">
                   <p className="text-sm text-foreground">No subscriptions yet</p>
                   <p className="text-[13px] text-muted-foreground">
@@ -424,7 +402,7 @@ export function SubscriptionsPage() {
                   onClick={openCreate}
                   className="h-8 px-3 text-[13px] shadow-none"
                 >
-                  <Plus data-icon="inline-start" className="size-3.5" />
+                  <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
                   Add subscription
                 </Button>
               </div>
@@ -445,18 +423,27 @@ export function SubscriptionsPage() {
                     'monthly'
                   )
                   const subtotal =
-                    !group.isPaused && monthlySubtotal.convertedCount > 0
-                      ? `${formatConvertedSubtotal(monthlySubtotal, reportingCurrency)} /mo equiv.`
-                      : undefined
+                    !group.isPaused && monthlySubtotal.convertedCount > 0 ? (
+                      <span className="flex items-baseline gap-1 tabular-nums">
+                        <MoneyParts
+                          amount={monthlySubtotal.amount}
+                          currency={reportingCurrency}
+                          options={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
+                        />
+                        {monthlySubtotal.convertedCount < monthlySubtotal.totalCount ? '+' : null}
+                        <span className="text-zinc-400">/ mo equiv.</span>
+                      </span>
+                    ) : undefined
                   return (
                     <SubscriptionsTable
                       key={group.frequency}
                       label={group.label}
                       subtotal={subtotal}
                       subscriptions={group.items}
-                      accountNameById={accountNameById}
+                      accountsById={accountsById}
+                      baseCurrency={reportingCurrency}
+                      fxRates={fxRates}
                       onEdit={openEdit}
-                      onDelete={handleDelete}
                     />
                   )
                 })}
@@ -467,62 +454,6 @@ export function SubscriptionsPage() {
       </div>
 
       <SubscriptionForm open={isFormOpen} editing={editing} onClose={() => setIsFormOpen(false)} />
-      <SubscriptionPreviewDialog
-        open={previewing !== null}
-        subscription={previewing}
-        stats={previewStats}
-        isLoadingCharges={isPreviewStatsLoading}
-        accountName={previewing ? accountNameById.get(previewing.account_id) : null}
-        onOpenChange={(open) => {
-          if (!open) setPreviewing(null)
-        }}
-        onOpenDetail={() => {
-          if (previewing) navigate(`/subscriptions/${previewing.id}`)
-        }}
-      />
-
-      <AlertDialog
-        open={deleteTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null)
-        }}
-      >
-        <AlertDialogContent className="max-w-md border-0 shadow-xl sm:max-w-md">
-          <div className="flex flex-col gap-3">
-            <h2 className="text-lg font-medium tracking-tight">Delete subscription?</h2>
-            <AlertDialogDescription>
-              <span className="text-foreground">{deleteTarget?.name}</span> will be permanently
-              removed.
-            </AlertDialogDescription>
-            <p className="text-xs text-muted-foreground">This action cannot be undone.</p>
-          </div>
-          <div className="flex justify-end gap-2">
-            <AlertDialogCancel asChild>
-              <Button variant="ghost" size="sm">
-                Cancel
-              </Button>
-            </AlertDialogCancel>
-            <AlertDialogAction asChild>
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={confirmDelete}
-                disabled={deleteSubscription.isPending}
-                aria-busy={deleteSubscription.isPending}
-              >
-                {deleteSubscription.isPending ? (
-                  <>
-                    <Loader2 data-icon="inline-start" className="animate-spin" />
-                    Deleting…
-                  </>
-                ) : (
-                  'Delete'
-                )}
-              </Button>
-            </AlertDialogAction>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

@@ -1,16 +1,15 @@
-import { ChevronRight, HelpCircle } from 'lucide-react'
-
-import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
+import { MoneyParts } from '@/components/common/MoneyParts'
+import { MetricCard } from '@/components/ui/MetricCard'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import type { InstallmentResponse } from '@/shared/api/generated/model'
-import { formatMoney, getCurrencySymbol } from './utils'
+import { HelpCircleIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 
 interface InstallmentCardsProps {
   installments: InstallmentResponse[]
   accountNameById: Map<string, string>
-  onEdit?: (installment: InstallmentResponse) => void
+  onEdit: (installment: InstallmentResponse) => void
 }
 
 /**
@@ -33,47 +32,37 @@ export function InstallmentCards({ installments, accountNameById, onEdit }: Inst
           plan.installments_total > 0 ? (plan.installments_paid / plan.installments_total) * 100 : 0
 
         return (
-          <Card
+          <MetricCard
             key={plan.id}
             className={cn(
-              'flex flex-col gap-4 border-zinc-200 bg-white p-5 shadow-none transition-opacity hover:border-zinc-300 sm:p-6',
+              'cursor-pointer overflow-visible transition-[opacity,box-shadow] hover:shadow-[0_0_0_1px_rgba(0,0,0,0.035),0_2px_4px_-2px_rgba(0,0,0,0.06),0_14px_28px_-20px_rgba(0,0,0,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2',
               !isActive && 'opacity-60'
             )}
+            contentClassName="relative flex flex-col gap-4 p-5 sm:p-6"
           >
+            <button
+              type="button"
+              aria-label={`Edit ${plan.name}`}
+              className="absolute inset-0 z-0 rounded-[18px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2"
+              onClick={() => onEdit(plan)}
+            />
+
             {/* Header */}
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <h3 className="truncate text-base font-medium tracking-tight text-zinc-900">
-                  {plan.name}
-                </h3>
-                <p className="text-[13px] text-zinc-600">Installment plan</p>
-              </div>
-              {onEdit ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 px-2 text-xs shadow-none"
-                  onClick={() => onEdit(plan)}
-                >
-                  Edit
-                </Button>
-              ) : null}
-            </div>
+            <h3 className="pointer-events-none relative z-10 truncate text-base font-medium tracking-tight text-zinc-900">
+              {plan.name}
+            </h3>
 
             {/* Account Info */}
-            <div className="flex items-center gap-3 py-2">
-              <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
+            <div className="pointer-events-none relative z-10 flex items-center gap-3 py-2">
+              <div className="flex min-w-0 flex-1 items-center">
                 <span className="truncate text-[14px] font-medium text-zinc-900">
                   {accountName}
                 </span>
-                <span className="truncate text-[13px] text-zinc-500">Balance installment</span>
               </div>
-              <ChevronRight className="h-6 w-6 shrink-0 text-zinc-400" />
             </div>
 
             {/* Progress Section */}
-            <div className="flex flex-col gap-2.5 mt-2">
+            <div className="pointer-events-none relative z-10 mt-2 flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-[14px] font-medium text-zinc-800">
                   Progress
@@ -82,9 +71,15 @@ export function InstallmentCards({ installments, accountNameById, onEdit }: Inst
                       <TooltipTrigger asChild>
                         <button
                           type="button"
-                          className="text-zinc-500 hover:text-zinc-700 outline-none"
+                          aria-label="Show progress details"
+                          className="pointer-events-auto text-zinc-500 outline-none hover:text-zinc-700"
                         >
-                          <HelpCircle className="h-4 w-4" />
+                          <HugeiconsIcon
+                            icon={HelpCircleIcon}
+                            size={14}
+                            strokeWidth={1.6}
+                            aria-hidden
+                          />
                         </button>
                       </TooltipTrigger>
                       <TooltipContent side="top">
@@ -108,29 +103,29 @@ export function InstallmentCards({ installments, accountNameById, onEdit }: Inst
             </div>
 
             {/* Amount Summary */}
-            <div className="flex items-center justify-between pt-4 mt-1">
+            <div className="pointer-events-none relative z-10 mt-1 flex items-center justify-between pt-4">
               <div className="flex flex-col gap-2">
                 <span className="text-[13px] font-medium text-zinc-500">Booked amount</span>
                 <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                  {formatMoney(billedAmount, currency, 2).replace(
-                    `${getCurrencySymbol(currency)} `,
-                    ''
-                  )}{' '}
-                  {currency}
+                  <MoneyParts
+                    amount={billedAmount}
+                    currency={currency}
+                    options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                  />
                 </span>
               </div>
               <div className="flex flex-col items-end gap-2">
                 <span className="text-[13px] font-medium text-zinc-500">Remaining amount</span>
                 <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                  {formatMoney(remainingAmount, currency, 2).replace(
-                    `${getCurrencySymbol(currency)} `,
-                    ''
-                  )}{' '}
-                  {currency}
+                  <MoneyParts
+                    amount={remainingAmount}
+                    currency={currency}
+                    options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                  />
                 </span>
               </div>
             </div>
-          </Card>
+          </MetricCard>
         )
       })}
     </div>
