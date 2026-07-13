@@ -99,7 +99,17 @@ def test_create_access_request_duplicate_is_idempotent(monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     "bad_email",
-    ["not-an-email", "", "   ", "foo@bar", "a@b.", "@example.com", "two@@at.com"],
+    [
+        "not-an-email",
+        "",
+        "   ",
+        "foo@bar",
+        "a@b.",
+        "@example.com",
+        "two@@at.com",
+        "nul\x00byte@example.com",
+        "line\nbreak@example.com",
+    ],
 )
 def test_create_access_request_rejects_invalid_email(monkeypatch, bad_email) -> None:
     create_mock = AsyncMock()
@@ -107,6 +117,23 @@ def test_create_access_request_rejects_invalid_email(monkeypatch, bad_email) -> 
 
     client = TestClient(_app())
     response = client.post("/landing/access-requests", json={"email": bad_email})
+
+    assert response.status_code == 422, response.text
+    create_mock.assert_not_awaited()
+
+
+@pytest.mark.parametrize("bad_source", ["hero\x00poison", "hero\nforged"])
+def test_create_access_request_rejects_control_characters_in_source(
+    monkeypatch, bad_source
+) -> None:
+    create_mock = AsyncMock()
+    monkeypatch.setattr(landing.LandingAccessRequestRepository, "create", create_mock)
+
+    client = TestClient(_app())
+    response = client.post(
+        "/landing/access-requests",
+        json={"email": _email("founder"), "source": bad_source},
+    )
 
     assert response.status_code == 422, response.text
     create_mock.assert_not_awaited()
