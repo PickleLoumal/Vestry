@@ -314,7 +314,10 @@ class CreditCardPaymentService(LedgerRepositoryBase):
     def _statement_payment_response(
         statement: CreditCardStatementModel,
         transaction: dict[str, Any],
+        *,
+        as_of: date | None = None,
     ) -> dict[str, Any]:
+        today = as_of or date.today()
         progress = payment_progress(
             paid_amount=statement.paid_amount,
             statement_balance=statement.statement_balance,
@@ -340,13 +343,35 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 "status": statement.status,
                 "source": statement.source,
                 "is_confirmed": bool(statement.is_confirmed),
-                "is_open": statement.closing_date > date.today(),
+                "is_open": statement.closing_date > today
+                and (
+                    statement.manual_close_date is None
+                    or statement.manual_close_date > today
+                ),
                 "carry_forward_disabled": bool(statement.carry_forward_disabled),
                 "carry_forward_note": statement.carry_forward_note,
                 "carry_forward_updated_at": (
                     statement.carry_forward_updated_at.isoformat()
                     if statement.carry_forward_updated_at is not None
                     else None
+                ),
+                "manually_closed": statement.manual_close_date is not None,
+                "manual_close_date": (
+                    statement.manual_close_date.isoformat()
+                    if statement.manual_close_date is not None
+                    else None
+                ),
+                "manual_close_note": statement.manual_close_note,
+                "manual_close_updated_at": (
+                    statement.manual_close_updated_at.isoformat()
+                    if statement.manual_close_updated_at is not None
+                    else None
+                ),
+                "manual_close_actionable": (
+                    CreditCardStatementRepository._manual_close_actionable(
+                        statement,
+                        today,
+                    )
                 ),
                 "notes": statement.notes,
             },

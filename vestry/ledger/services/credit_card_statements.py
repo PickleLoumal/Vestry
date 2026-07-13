@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import calendar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
@@ -441,4 +441,33 @@ def build_statement_drafts(
             else remaining_balance
         )
 
-    return drafts
+    # A card payment made after a statement's grace window is date-owned by a
+    # later cycle, but it still settles debt carried from older statements.
+    # Apply later-cycle inflows FIFO to every statement whose balance remained
+    # in the carry chain. ``payments_credits`` stays date-owned so the cash-flow
+    # audit remains exact; ``paid_amount`` becomes the effective amount applied
+    # to that statement and prevents a settled historical balance being paid
+    # again. A disabled carry boundary deliberately stops this look-ahead.
+    effective_drafts: list[DraftStatement] = []
+    for index, draft in enumerate(drafts):
+        carry_horizon = len(drafts) - 1
+        for candidate_index in range(index, len(drafts)):
+            if drafts[candidate_index].cycle.closing_date in no_carry_closings:
+                carry_horizon = candidate_index
+                break
+        later_payments = sum(
+            (
+                candidate.payments_credits
+                for candidate in drafts[index : carry_horizon + 1]
+            ),
+            Decimal("0.00"),
+        )
+        applied_to_statement = min(draft.statement_balance, _q2(later_payments))
+        effective_drafts.append(
+            replace(
+                draft,
+                paid_amount=max(draft.paid_amount, applied_to_statement),
+            )
+        )
+
+    return effective_drafts

@@ -129,6 +129,44 @@ def test_validate_manual_close_date_rejects_after_due_date() -> None:
         )
 
 
+def test_statement_payload_limits_manual_close_actions_to_active_window() -> None:
+    row = _persisted_statement_row(
+        date(2026, 7, 14),
+        due_date=date(2026, 8, 8),
+        statement_balance=Decimal("1000.00"),
+    )
+    repo = CreditCardStatementRepository()
+
+    actionable = repo._statement_to_dict(
+        row,
+        is_open=True,
+        as_of=date(2026, 7, 20),
+    )
+    expired = repo._statement_to_dict(
+        row,
+        is_open=False,
+        as_of=date(2026, 8, 9),
+    )
+
+    assert actionable["manual_close_actionable"] is True
+    assert expired["manual_close_actionable"] is False
+
+
+def test_manual_close_rejects_backdating_an_expired_statement() -> None:
+    row = _persisted_statement_row(
+        date(2026, 4, 1),
+        due_date=date(2026, 4, 8),
+        statement_balance=Decimal("3075.66"),
+    )
+
+    with pytest.raises(ValueError, match="active billing window"):
+        CreditCardStatementRepository._validate_manual_close_date(
+            row,
+            date(2026, 4, 8),
+            as_of=date(2026, 7, 14),
+        )
+
+
 def test_validate_confirmed_statement_input_rejects_negative_amounts() -> None:
     with pytest.raises(ValueError, match="Statement balance cannot be negative"):
         CreditCardStatementRepository._validate_confirmed_statement_input(

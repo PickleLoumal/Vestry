@@ -51,7 +51,9 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 row = await self._upsert_statement(session, account, draft, today)
                 rows.append(row)
             await session.flush()
-            return [self._statement_to_dict(row, is_open=False) for row in rows]
+            return [
+                self._statement_to_dict(row, is_open=False, as_of=today) for row in rows
+            ]
 
     async def list_statements(
         self,
@@ -102,6 +104,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                     is_open=self._row_is_open(row, today),
                     timeline_node_state=timeline_node_states[index],
                     timeline_segment_state=timeline_segment_states[index],
+                    as_of=today,
                 )
                 for index, row in enumerate(kept)
             ]
@@ -155,7 +158,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             )
             session.add(row)
             await session.flush()
-            return self._statement_to_dict(row, is_open=False)
+            return self._statement_to_dict(row, is_open=False, as_of=date.today())
 
     async def update_carry_forward(
         self,
@@ -195,6 +198,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             return self._statement_to_dict(
                 row,
                 is_open=self._row_is_open(row, today),
+                as_of=today,
             )
 
     async def update_manual_close(
@@ -228,8 +232,16 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             )
             if row is None:
                 raise ValueError("Credit card statement not found")
+            if not self._manual_close_actionable(row, today):
+                raise ValueError(
+                    "Manual close can only be changed during the active billing window"
+                )
             if closed:
-                self._validate_manual_close_date(row, effective_close_date)
+                self._validate_manual_close_date(
+                    row,
+                    effective_close_date,
+                    as_of=today,
+                )
                 row.manual_close_date = effective_close_date
                 row.manual_close_note = (note or "").strip() or None
             else:
@@ -240,13 +252,21 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             return self._statement_to_dict(
                 row,
                 is_open=self._row_is_open(row, today),
+                as_of=today,
             )
 
     @staticmethod
     def _validate_manual_close_date(
         row: CreditCardStatementModel,
         close_date: date,
+        *,
+        as_of: date | None = None,
     ) -> None:
+        actionable = CreditCardStatementRepository._manual_close_actionable
+        if as_of is not None and not actionable(row, as_of):
+            raise ValueError(
+                "Manual close can only be changed during the active billing window"
+            )
         if close_date < row.cycle_start_date:
             raise ValueError("Manual close date cannot precede cycle start")
         if close_date > row.due_date:
@@ -502,6 +522,13 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         return row.closing_date > as_of
 
     @staticmethod
+    def _manual_close_actionable(
+        row: CreditCardStatementModel,
+        as_of: date,
+    ) -> bool:
+        return row.cycle_start_date <= as_of <= row.due_date
+
+    @staticmethod
     def _timeline_segment_states(
         rows: list[CreditCardStatementModel],
         as_of: date,
@@ -613,7 +640,9 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         is_open: bool,
         timeline_node_state: str | None = None,
         timeline_segment_state: str | None = None,
+        as_of: date | None = None,
     ) -> dict[str, Any]:
+        today = as_of or date.today()
         progress = payment_progress(
             paid_amount=row.paid_amount,
             statement_balance=row.statement_balance,
@@ -660,5 +689,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 if row.manual_close_updated_at is not None
                 else None
             ),
+            "manual_close_actionable": self._manual_close_actionable(row, today),
             "notes": row.notes,
         }

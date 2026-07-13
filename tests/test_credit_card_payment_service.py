@@ -42,19 +42,21 @@ def test_payment_service_response_wraps_statement_and_transaction() -> None:
         id=uuid.uuid4(),
         account_id=uuid.uuid4(),
         ledger_id=uuid.uuid4(),
-        cycle_start_date=date(2026, 4, 16),
-        closing_date=date(2026, 5, 16),
-        due_date=date(2026, 6, 8),
+        cycle_start_date=date(2026, 7, 1),
+        closing_date=date(2026, 8, 1),
+        due_date=date(2026, 8, 8),
         previous_balance=Decimal("0.00"),
         statement_balance=Decimal("2000.00"),
         minimum_payment_due=Decimal("500.00"),
         paid_amount=Decimal("500.00"),
         status="partially_paid",
+        manual_close_date=date(2026, 7, 18),
     )
 
     response = CreditCardPaymentService._statement_payment_response(
         statement,
         {"id": "tx-1"},
+        as_of=date(2026, 7, 20),
     )
 
     assert response["statement"]["id"] == str(statement.id)
@@ -64,6 +66,9 @@ def test_payment_service_response_wraps_statement_and_transaction() -> None:
     assert response["statement"]["payment_progress_paid_percent"] == 25
     assert response["statement"]["payment_progress_overpaid_percent"] == 0
     assert response["statement"]["status"] == "partially_paid"
+    assert response["statement"]["is_open"] is False
+    assert response["statement"]["manually_closed"] is True
+    assert response["statement"]["manual_close_actionable"] is True
     assert response["transaction"]["id"] == "tx-1"
 
 

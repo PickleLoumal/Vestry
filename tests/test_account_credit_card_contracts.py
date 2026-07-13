@@ -172,6 +172,7 @@ def test_credit_card_statement_api_schemas() -> None:
         carry_forward_disabled=True,
         carry_forward_note="Bank treats this as external balance only",
         carry_forward_updated_at="2026-06-14T10:00:00",
+        manual_close_actionable=True,
     )
     carry_request = CreditCardStatementCarryForwardRequest(
         disabled=True,
@@ -187,6 +188,7 @@ def test_credit_card_statement_api_schemas() -> None:
     assert statement.statement_balance == 2000
     assert statement.carry_forward_disabled is True
     assert statement.carry_forward_note == "Bank treats this as external balance only"
+    assert statement.manual_close_actionable is True
     assert carry_request.disabled is True
     assert payment.mode == "custom"
     assert payment.over_under_decision == "carry"

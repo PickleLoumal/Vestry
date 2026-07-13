@@ -148,6 +148,7 @@ class CreditCardStatementResponse(BaseModel):
     manual_close_date: date | None = None
     manual_close_note: str | None = None
     manual_close_updated_at: str | None = None
+    manual_close_actionable: bool = False
     notes: str | None = None
 
 
