@@ -1,11 +1,13 @@
 import { CircleCheck, Info, LoaderCircle, OctagonX, TriangleAlert } from 'lucide-react'
 import { useTheme } from 'next-themes'
+import type { CSSProperties } from 'react'
 import { Toaster as Sonner } from 'sonner'
 
 type ToasterProps = React.ComponentProps<typeof Sonner>
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = 'system' } = useTheme()
+  const { style, ...sonnerProps } = props
 
   return (
     <Sonner
@@ -27,7 +29,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
           cancelButton: 'group-[.toast]:bg-muted group-[.toast]:text-muted-foreground',
         },
       }}
-      {...props}
+      {...sonnerProps}
+      style={{ '--border-radius': '16px', ...style } as CSSProperties}
       position="bottom-right"
       offset={{ bottom: '48px', right: '48px' }}
       mobileOffset={{ bottom: '28px', right: '24px' }}
