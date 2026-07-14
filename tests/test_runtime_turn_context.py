@@ -214,6 +214,68 @@ def test_permission_resume_context_preserves_resume_payload_and_runtime_state() 
     }
 
 
+def test_permission_resume_restores_complete_original_turn_context() -> None:
+    original = RuntimeTurnContext.from_chat_stream(
+        run_id="run-branch-1",
+        query="Compare @Checking with current market evidence",
+        session_id="sess-branch-1",
+        provider="glm",
+        provider_model="glm-5.2",
+        provider_options={"thinking": True, "reasoning_effort": "max"},
+        actor="tenant-1",
+        user_id="tenant-1",
+        current_route="/accounts",
+        active_ledger_id="ledger-1",
+        enable_web_search=True,
+        mentions=[
+            {
+                "type": "account",
+                "id": "account-1",
+                "label_snapshot": "Checking",
+                "currency_code": "HKD",
+            }
+        ],
+        surface="agents.ws.edit",
+        parent_interaction_id="parent-1",
+        branch_id="branch-1",
+        branch_origin_id="origin-1",
+        extra_metadata={"actor_role": "owner", "custom_scope": "private"},
+    )
+
+    resumed = RuntimeTurnContext.from_tool_permission_resume(
+        run_id=original.run_id,
+        query=original.query,
+        session_id=original.session_id or "",
+        provider=original.provider,
+        provider_model=original.provider_model,
+        actor="tenant-1",
+        user_id="tenant-1",
+        tool_runtime_state={"discovered_tool_names": ["market_data"]},
+        extra_metadata=original.to_resume_snapshot(),
+    )
+
+    assert resumed.provider_options == {
+        "thinking": True,
+        "reasoning_effort": "max",
+    }
+    assert resumed.user_id == "tenant-1"
+    assert resumed.surface == "agents.ws.edit"
+    assert resumed.current_route == "/accounts"
+    assert resumed.active_ledger_id == "ledger-1"
+    assert resumed.native_web_search_enabled is True
+    assert resumed.mentioned_account_ids == ("account-1",)
+    assert resumed.branch_id == "branch-1"
+    assert resumed.parent_interaction_id == "parent-1"
+    assert resumed.branch_origin_id == "origin-1"
+    assert resumed.extra_metadata == {
+        "actor_role": "owner",
+        "custom_scope": "private",
+    }
+    assert resumed.tool_runtime_state == {
+        "discovered_tool_names": ["market_data"]
+    }
+
+
 def test_turn_context_helpers_build_tool_pool_and_skill_activation_scope() -> None:
     context = RuntimeTurnContext.from_chat_stream(
         run_id="run-3",

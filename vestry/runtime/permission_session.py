@@ -3,12 +3,15 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
 from vestry.logging import get_logger
 from vestry.orchestrator.langgraph.types import thaw_json_object
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
+    PendingToolInvocation,
     PendingToolPermission,
+    ToolPermissionResolution,
 )
 from vestry.runtime.contracts import (
     RuntimeStreamEvent,
@@ -20,13 +23,25 @@ logger = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
+class DurableToolContinuationState:
+    call_id: str
+    run_id: str | None
+    status: str
+    recoverable: bool
+    retry_after_seconds: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PermissionResolutionResult:
     session_id: str
     call_id: str
     live_waiter_notified: bool
+    continuation_already_claimed: bool = False
 
     @property
     def status(self) -> str:
+        if self.continuation_already_claimed:
+            return "continuation_already_claimed"
         return (
             "live_waiter_notified"
             if self.live_waiter_notified
@@ -52,6 +67,36 @@ class PermissionSession:
     ) -> None:
         self._store = store
         self._memory_service = memory_service
+        self._claims: dict[tuple[str, str, str], str] = {}
+        self._claimed_resolutions: dict[
+            tuple[str, str, str], ToolPermissionResolution
+        ] = {}
+
+    @staticmethod
+    def _key(*, session_id: str, call_id: str, actor: str) -> tuple[str, str, str]:
+        return (actor, session_id, call_id)
+
+    @staticmethod
+    def _resolution_from_payload(
+        payload: object,
+    ) -> ToolPermissionResolution | None:
+        if not isinstance(payload, Mapping):
+            return None
+        raw_resolution = payload.get("resolution")
+        if not isinstance(raw_resolution, Mapping) or not isinstance(
+            raw_resolution.get("approved"), bool
+        ):
+            return None
+        raw_answers = raw_resolution.get("answers")
+        answers = (
+            {str(key): str(value) for key, value in sorted(raw_answers.items())}
+            if isinstance(raw_answers, Mapping) and raw_answers
+            else None
+        )
+        return ToolPermissionResolution(
+            approved=raw_resolution["approved"],
+            answers=answers,
+        )
 
     @staticmethod
     def serialize_pending(pending: PendingToolPermission) -> dict[str, Any]:
@@ -64,8 +109,22 @@ class PermissionSession:
             "previous_response_id": pending.previous_response_id,
             "provider": pending.provider,
             "provider_model": pending.provider_model,
+            "continuation_state": (
+                thaw_json_object(pending.continuation_state)
+                if pending.continuation_state is not None
+                else None
+            ),
             "prepared_outputs": [
                 thaw_json_object(output) for output in pending.prepared_outputs
+            ],
+            "deferred_calls": [
+                {
+                    "index": call.index,
+                    "call_id": call.call_id,
+                    "tool_name": call.tool_name,
+                    "arguments": thaw_json_object(call.arguments),
+                }
+                for call in pending.deferred_calls
             ],
             "collected_facts": [
                 thaw_json_object(fact) for fact in pending.collected_facts
@@ -78,6 +137,8 @@ class PermissionSession:
             payload["runtime_metadata"] = thaw_json_object(
                 pending.runtime_metadata
             )
+        if pending.loop_state:
+            payload["loop_state"] = thaw_json_object(pending.loop_state)
         return payload
 
     @staticmethod
@@ -101,11 +162,14 @@ class PermissionSession:
         previous_response_id = payload.get("previous_response_id")
         provider = payload.get("provider")
         provider_model = payload.get("provider_model")
+        continuation_state = payload.get("continuation_state")
         prepared_outputs = payload.get("prepared_outputs")
+        deferred_calls = payload.get("deferred_calls")
         collected_facts = payload.get("collected_facts")
         original_query = payload.get("original_query")
         run_id = payload.get("run_id")
         runtime_metadata = payload.get("runtime_metadata")
+        loop_state = payload.get("loop_state")
         if not (
             isinstance(tool_name, str)
             and tool_name.strip()
@@ -125,10 +189,31 @@ class PermissionSession:
             previous_response_id=previous_response_id,
             provider=provider,
             provider_model=provider_model if isinstance(provider_model, str) else None,
+            continuation_state=(
+                thaw_json_object(continuation_state)
+                if isinstance(continuation_state, Mapping)
+                else None
+            ),
             prepared_outputs=(
                 tuple(thaw_json_object(item) for item in prepared_outputs)
                 if isinstance(prepared_outputs, list)
                 else ()
+            ),
+            deferred_calls=tuple(
+                PendingToolInvocation(
+                    index=int(item.get("index", index)),
+                    call_id=str(item.get("call_id", "")),
+                    tool_name=str(item.get("tool_name", "")),
+                    arguments=thaw_json_object(item.get("arguments", {})),
+                )
+                for index, item in enumerate(deferred_calls)
+                if isinstance(deferred_calls, list)
+                and isinstance(item, Mapping)
+                and isinstance(item.get("call_id"), str)
+                and item.get("call_id")
+                and isinstance(item.get("tool_name"), str)
+                and item.get("tool_name")
+                and isinstance(item.get("arguments", {}), Mapping)
             ),
             collected_facts=(
                 tuple(thaw_json_object(item) for item in collected_facts)
@@ -142,35 +227,12 @@ class PermissionSession:
                 if isinstance(runtime_metadata, Mapping)
                 else None
             ),
+            loop_state=(
+                thaw_json_object(loop_state)
+                if isinstance(loop_state, Mapping)
+                else None
+            ),
         )
-
-    def pending_snapshots_for_events(
-        self,
-        events: Iterable[RuntimeStreamEvent],
-        *,
-        session_id: str,
-        actor: str,
-    ) -> list[dict[str, Any]] | None:
-        if self._store is None:
-            return None
-        snapshots: list[dict[str, Any]] = []
-        seen: set[str] = set()
-        for event in events:
-            if not isinstance(event, ToolPermissionRequestEvent):
-                continue
-            if event.call_id in seen:
-                continue
-            try:
-                pending = self._store.get(
-                    session_id=session_id,
-                    call_id=event.call_id,
-                    actor=actor,
-                )
-            except KeyError:
-                continue
-            snapshots.append(self.serialize_pending(pending))
-            seen.add(event.call_id)
-        return snapshots or None
 
     async def restore_pending(
         self,
@@ -179,7 +241,67 @@ class PermissionSession:
         call_id: str,
         actor: str,
         user_id: str | None = None,
+        claim: bool = False,
     ) -> PendingToolPermission | None:
+        owner = user_id or actor
+        durable_method_name = (
+            "claim_tool_continuation" if claim else "load_tool_continuation"
+        )
+        durable_method = getattr(self._memory_service, durable_method_name, None)
+        if callable(durable_method):
+            kwargs: dict[str, Any] = {
+                "session_id": session_id,
+                "call_id": call_id,
+                "user_id": owner,
+            }
+            if claim:
+                key = self._key(
+                    session_id=session_id,
+                    call_id=call_id,
+                    actor=actor,
+                )
+                lease_id = self._claims.setdefault(key, str(uuid4()))
+                kwargs["lease_id"] = lease_id
+            try:
+                payload = await durable_method(**kwargs)
+            except Exception as exc:
+                logger.warning(
+                    "langgraph_private_continuation_restore_failed",
+                    error=str(exc),
+                    session_id=session_id,
+                    call_id=call_id,
+                )
+                return None
+            pending = self.pending_from_payload(
+                payload,
+                session_id=session_id,
+                call_id=call_id,
+                actor=actor,
+            )
+            if pending is not None and claim:
+                resolution = self._resolution_from_payload(payload)
+                if resolution is not None:
+                    self._claimed_resolutions[
+                        self._key(
+                            session_id=session_id,
+                            call_id=call_id,
+                            actor=actor,
+                        )
+                    ] = resolution
+            if pending is None and claim:
+                self._claims.pop(
+                    self._key(
+                        session_id=session_id,
+                        call_id=call_id,
+                        actor=actor,
+                    ),
+                    None,
+                )
+            return pending
+
+        # Backward-compatible restore for records created before the private
+        # continuation table existed. New checkpoints are never written into
+        # interaction metadata because that metadata is returned by history APIs.
         retrieve_session_history = getattr(
             self._memory_service,
             "retrieve_session_history",
@@ -229,22 +351,188 @@ class PermissionSession:
     ) -> PendingToolPermission:
         if self._store is None:
             raise RuntimeError("Tool permission session store is not configured")
+        existing: PendingToolPermission | None = None
         try:
-            return self._store.get(
+            existing = self._store.get(
                 session_id=session_id,
                 call_id=call_id,
                 actor=actor,
             )
         except KeyError:
-            restored_pending = await self.restore_pending(
+            pass
+
+        has_durable_claim = callable(
+            getattr(self._memory_service, "claim_tool_continuation", None)
+        )
+        if existing is not None and not has_durable_claim:
+            return existing
+
+        restored_pending = await self.restore_pending(
+            session_id=session_id,
+            call_id=call_id,
+            actor=actor,
+            user_id=user_id,
+            claim=has_durable_claim,
+        )
+        if restored_pending is None:
+            raise KeyError(f"Pending tool permission {call_id!r} was not found")
+        return self._store.put(restored_pending)
+
+    async def persist_pending_for_events(
+        self,
+        events: Iterable[RuntimeStreamEvent],
+        *,
+        session_id: str,
+        actor: str,
+        user_id: str | None = None,
+    ) -> None:
+        persist = getattr(self._memory_service, "persist_tool_continuation", None)
+        if not callable(persist) or self._store is None:
+            return
+        seen: set[str] = set()
+        for event in events:
+            if not isinstance(event, ToolPermissionRequestEvent):
+                continue
+            if event.call_id in seen:
+                continue
+            try:
+                pending = self._store.get(
+                    session_id=session_id,
+                    call_id=event.call_id,
+                    actor=actor,
+                )
+            except KeyError:
+                continue
+            await persist(
+                snapshot=self.serialize_pending(pending),
+                session_id=session_id,
+                call_id=event.call_id,
+                user_id=user_id or actor,
+                run_id=pending.run_id,
+            )
+            seen.add(event.call_id)
+
+    async def list_durable_states(
+        self,
+        *,
+        session_id: str,
+        user_id: str,
+    ) -> tuple[DurableToolContinuationState, ...]:
+        """Return safe recovery identities without exposing private snapshots."""
+
+        list_states = getattr(
+            self._memory_service,
+            "list_tool_continuation_states",
+            None,
+        )
+        if not callable(list_states):
+            return ()
+        payloads = await list_states(session_id=session_id, user_id=user_id)
+        states: list[DurableToolContinuationState] = []
+        for payload in payloads:
+            if not isinstance(payload, Mapping):
+                continue
+            call_id = payload.get("call_id")
+            run_id = payload.get("run_id")
+            status = payload.get("status")
+            recoverable = payload.get("recoverable")
+            raw_retry_after = payload.get("retry_after_seconds")
+            if not (
+                isinstance(call_id, str)
+                and call_id
+                and status in {"pending", "resolved", "claimed"}
+                and isinstance(recoverable, bool)
+            ):
+                continue
+            states.append(
+                DurableToolContinuationState(
+                    call_id=call_id,
+                    run_id=run_id if isinstance(run_id, str) and run_id else None,
+                    status=status,
+                    recoverable=recoverable,
+                    retry_after_seconds=(
+                        max(0.0, float(raw_retry_after))
+                        if isinstance(raw_retry_after, int | float)
+                        and not isinstance(raw_retry_after, bool)
+                        else None
+                    ),
+                )
+            )
+        return tuple(states)
+
+    async def complete_pending(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        actor: str,
+        user_id: str | None = None,
+    ) -> None:
+        complete = getattr(self._memory_service, "complete_tool_continuation", None)
+        key = self._key(session_id=session_id, call_id=call_id, actor=actor)
+        lease_id = self._claims.pop(key, None)
+        self._claimed_resolutions.pop(key, None)
+        if callable(complete):
+            await complete(
+                session_id=session_id,
+                call_id=call_id,
+                user_id=user_id or actor,
+                lease_id=lease_id,
+            )
+
+    async def release_pending(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        actor: str,
+        user_id: str | None = None,
+    ) -> None:
+        key = self._key(session_id=session_id, call_id=call_id, actor=actor)
+        lease_id = self._claims.pop(key, None)
+        self._claimed_resolutions.pop(key, None)
+        release = getattr(self._memory_service, "release_tool_continuation", None)
+        if callable(release) and lease_id is not None:
+            await release(
+                session_id=session_id,
+                call_id=call_id,
+                user_id=user_id or actor,
+                lease_id=lease_id,
+            )
+
+    async def complete_resolved_for_events(
+        self,
+        events: Iterable[RuntimeStreamEvent],
+        *,
+        session_id: str,
+        actor: str,
+        user_id: str | None = None,
+    ) -> None:
+        requested: set[str] = set()
+        resolved: set[str] = set()
+        for event in events:
+            if isinstance(event, ToolPermissionRequestEvent):
+                requested.add(event.call_id)
+            elif isinstance(event, ToolPermissionResolvedEvent):
+                resolved.add(event.call_id)
+        for call_id in requested & resolved:
+            await self.complete_pending(
                 session_id=session_id,
                 call_id=call_id,
                 actor=actor,
                 user_id=user_id,
             )
-            if restored_pending is None:
-                raise
-            return self._store.put(restored_pending)
+
+    def claimed_resolution(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        actor: str,
+    ) -> ToolPermissionResolution | None:
+        return self._claimed_resolutions.get(
+            self._key(session_id=session_id, call_id=call_id, actor=actor)
+        )
 
     def put_pending(self, pending: PendingToolPermission) -> PendingToolPermission:
         if self._store is None:
@@ -296,13 +584,103 @@ class PermissionSession:
     ) -> PermissionResolutionResult:
         if self._store is None:
             raise RuntimeError("Tool permission resolution is not configured")
+        normalized_answers = (
+            {str(key): str(value) for key, value in sorted(answers.items())}
+            if answers
+            else None
+        )
+        requested_resolution = ToolPermissionResolution(
+            approved=approved,
+            answers=normalized_answers,
+        )
+        key = self._key(session_id=session_id, call_id=call_id, actor=actor)
+        durable_resolve = getattr(
+            self._memory_service,
+            "resolve_tool_continuation",
+            None,
+        )
+        if callable(durable_resolve):
+            durable_claim = getattr(
+                self._memory_service,
+                "claim_tool_continuation",
+                None,
+            )
+            if not callable(durable_claim):
+                raise RuntimeError(
+                    "Durable tool continuation resolution requires an execution claim"
+                )
+            resolved = await durable_resolve(
+                session_id=session_id,
+                call_id=call_id,
+                user_id=user_id or actor,
+                approved=approved,
+                answers=normalized_answers,
+            )
+            if not resolved:
+                raise KeyError(f"Pending tool permission {call_id!r} was not found")
+
+            already_owned_locally = key in self._claims
+            lease_id = self._claims.get(key) or str(uuid4())
+            claimed_payload = await durable_claim(
+                session_id=session_id,
+                call_id=call_id,
+                user_id=user_id or actor,
+                lease_id=lease_id,
+            )
+            if claimed_payload is None:
+                # Another warm waiter or detached worker won the same durable
+                # lease. Do not notify this process's waiter: doing so would let
+                # two schedulers execute the same mutating call concurrently.
+                self._claims.pop(key, None)
+                self._claimed_resolutions.pop(key, None)
+                return PermissionResolutionResult(
+                    session_id=session_id,
+                    call_id=call_id,
+                    live_waiter_notified=False,
+                    continuation_already_claimed=True,
+                )
+
+            claimed_pending = self.pending_from_payload(
+                claimed_payload,
+                session_id=session_id,
+                call_id=call_id,
+                actor=actor,
+            )
+            claimed_resolution = self._resolution_from_payload(claimed_payload)
+            if (
+                claimed_pending is None
+                or claimed_resolution is None
+                or claimed_resolution != requested_resolution
+            ):
+                self._claims[key] = lease_id
+                await self.release_pending(
+                    session_id=session_id,
+                    call_id=call_id,
+                    actor=actor,
+                    user_id=user_id,
+                )
+                raise RuntimeError("Claimed tool continuation payload is inconsistent")
+
+            self._claims[key] = lease_id
+            self._claimed_resolutions[key] = claimed_resolution
+            if already_owned_locally:
+                return PermissionResolutionResult(
+                    session_id=session_id,
+                    call_id=call_id,
+                    live_waiter_notified=False,
+                    continuation_already_claimed=True,
+                )
+            # Durable storage is authoritative. Refresh the process-local item
+            # before releasing its waiter so a stale registry can never change
+            # what the claimed worker executes.
+            self._store.put(claimed_pending)
         try:
             live_waiter_notified = self._store.resolve(
                 session_id=session_id,
                 call_id=call_id,
                 actor=actor,
                 approved=approved,
-                answers=answers,
+                answers=normalized_answers,
             )
         except KeyError:
             restored_pending = await self.restore_pending(

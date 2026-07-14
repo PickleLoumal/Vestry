@@ -34,6 +34,7 @@ _GRAPH_PROVIDER_METADATA_KEYS = frozenset(
 )
 _AUTOMATION_NATIVE_WEB_TOOL_NAMES = ("web_search", "x_search")
 _ONBOARDING_INACTIVE_TOOL_SENTINEL = "__onboarding_inactive__"
+_TURN_RESUME_SCHEMA_VERSION = 1
 
 
 def _normalize_optional_str(value: object) -> str | None:
@@ -213,11 +214,22 @@ class RuntimeTurnContext:
         tool_permission_resume: Mapping[str, Any] | None = None,
         extra_metadata: Mapping[str, Any] | None = None,
     ) -> RuntimeTurnContext:
-        normalized_extra = _coerce_json_object(extra_metadata) or {}
-        current_route = _normalize_optional_str(
-            normalized_extra.pop("current_route", None)
+        snapshot = _coerce_json_object(extra_metadata) or {}
+        restored = cls.from_graph_request(
+            GraphRunRequest(
+                run_id=run_id,
+                query=query,
+                provider=_provider_to_str(provider) or ProviderName.XAI.value,
+                provider_model=_normalize_optional_str(provider_model),
+                thread_id=session_id,
+                metadata=snapshot,
+            )
         )
-        return cls(
+        # Durable snapshots are data, never authority.  Identity and provider
+        # routing come from the authenticated continuation request / pending
+        # row key; the snapshot restores the rest of the original turn shape.
+        return replace(
+            restored,
             run_id=run_id,
             query=query,
             provider=_provider_to_str(provider) or ProviderName.XAI.value,
@@ -225,14 +237,17 @@ class RuntimeTurnContext:
             session_id=session_id,
             actor=actor,
             user_id=user_id or actor,
-            surface=surface,
-            current_route=current_route,
-            tool_runtime_state=_coerce_json_object(tool_runtime_state),
+            surface=restored.surface or surface,
+            tool_runtime_state=(
+                _coerce_json_object(tool_runtime_state)
+                if tool_runtime_state is not None
+                else restored.tool_runtime_state
+            ),
             tool_permission_resume=_coerce_json_object(tool_permission_resume),
-            extra_metadata=normalized_extra,
             include_provider_in_graph_metadata=True,
             graph_metadata_provider=_provider_to_str(provider)
             or ProviderName.XAI.value,
+            graph_metadata_keys=None,
         )
 
     @classmethod
@@ -264,6 +279,9 @@ class RuntimeTurnContext:
             "native_web_search_enabled",
             "tool_runtime_state",
             "tool_permission_resume",
+            "turn_resume_schema_version",
+            "provider_model",
+            "original_query",
         }
         extra_metadata = {
             key: value for key, value in metadata.items() if key not in known_keys
@@ -373,6 +391,17 @@ class RuntimeTurnContext:
             thread_id=self.session_id,
             metadata=self.to_graph_metadata(),
         )
+
+    def to_resume_snapshot(self) -> dict[str, JsonValue]:
+        """Serialize the complete non-transient context needed after a pause."""
+
+        snapshot = self.to_graph_metadata()
+        snapshot["turn_resume_schema_version"] = _TURN_RESUME_SCHEMA_VERSION
+        snapshot["provider"] = self.provider
+        if self.provider_model is not None:
+            snapshot["provider_model"] = self.provider_model
+        snapshot["original_query"] = self.query
+        return snapshot
 
     def to_provider_metadata(
         self,

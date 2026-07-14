@@ -61,7 +61,7 @@ class ToolDisplaySpec:
     user_facing_name: str = ""
     group: str = "custom"
     search_hint: str = ""
-    collapse_kind: Literal["default", "search", "read", "list"] = "default"
+    collapse_kind: Literal["default", "search", "read", "list", "skill"] = "default"
     result_kind: Literal["text", "metric", "table", "document", "artifact_ref", "approval"] = "text"
     transparent_wrapper: bool = False
     render_grouped: bool = False

@@ -61,6 +61,7 @@ def test_build_tool_call_display_skill_uses_skill_id_in_row_title() -> None:
     )
     assert display["user_facing_name"] == "fact citation"
     assert display["label"] == "Calling fact citation"
+    assert display["collapse_kind"] == "skill"
     assert display["hidden"] is True
 
 
@@ -83,6 +84,7 @@ def test_build_tool_result_display_skill_success_uses_manifest_title_and_omits_l
         status="success",
     )
     assert display["user_facing_name"] == "Fact citation & ref markers"
+    assert display["collapse_kind"] == "skill"
     assert "label" not in display
     assert display["hidden"] is True
 

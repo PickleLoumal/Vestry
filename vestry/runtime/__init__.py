@@ -1,10 +1,18 @@
 """Public runtime contracts for LangGraph-first streaming."""
 
+from .chat_run_events import (
+    ChatRunEventRecord,
+    ChatRunEventStore,
+)
 from .contracts import (
     AnswerDeltaEvent,
     AnswerPayload,
     ArtifactEvent,
     ArtifactPayload,
+    AssistantMessageDeltaEvent,
+    AssistantMessageEvent,
+    AssistantMessagePhase,
+    AssistantMessageStartedEvent,
     EvidencePayload,
     EvidenceRecord,
     JsonValue,
@@ -24,17 +32,14 @@ from .contracts import (
     TokenUsage,
     ToolCallEvent,
     ToolDisplayPayload,
+    ToolExecutionGroup,
     ToolPermissionDecision,
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
     ToolResultEvent,
     VerificationEvent,
-    VerifiedClaim,
     VerificationIssue,
-)
-from .chat_run_events import (
-    ChatRunEventRecord,
-    ChatRunEventStore,
+    VerifiedClaim,
 )
 
 __all__ = [
@@ -42,6 +47,10 @@ __all__ = [
     "AnswerPayload",
     "ArtifactEvent",
     "ArtifactPayload",
+    "AssistantMessageDeltaEvent",
+    "AssistantMessageEvent",
+    "AssistantMessagePhase",
+    "AssistantMessageStartedEvent",
     "ChatRunEventRecord",
     "ChatRunEventStore",
     "EvidencePayload",
@@ -63,11 +72,12 @@ __all__ = [
     "TokenUsage",
     "ToolCallEvent",
     "ToolDisplayPayload",
+    "ToolExecutionGroup",
     "ToolPermissionDecision",
     "ToolPermissionRequestEvent",
     "ToolPermissionResolvedEvent",
     "ToolResultEvent",
     "VerificationEvent",
-    "VerifiedClaim",
     "VerificationIssue",
+    "VerifiedClaim",
 ]

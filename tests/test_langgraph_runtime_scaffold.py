@@ -833,6 +833,21 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
     assert any(isinstance(event, ToolCallEvent) for event in result.events)
     assert any(isinstance(event, ToolResultEvent) for event in result.events)
     assert any(isinstance(event, VerificationEvent) for event in result.events)
+
+    last_tool_result_index = max(
+        index for index, event in enumerate(result.events) if isinstance(event, ToolResultEvent)
+    )
+    last_artifact_index = max(
+        index for index, event in enumerate(result.events) if isinstance(event, ArtifactEvent)
+    )
+    verification_index = next(
+        index for index, event in enumerate(result.events) if isinstance(event, VerificationEvent)
+    )
+    completed_index = next(
+        index for index, event in enumerate(result.events) if isinstance(event, RunCompletedEvent)
+    )
+    assert last_tool_result_index < verification_index < completed_index
+    assert last_artifact_index < verification_index
     verification_event = next(
         event for event in result.events if isinstance(event, VerificationEvent)
     )

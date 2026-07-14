@@ -33,6 +33,7 @@ RUNTIME_MODEL_CONFIG = ConfigDict(
 
 AnswerFormat = Literal["markdown", "text"]
 AnswerVisibility = Literal["user", "transient"]
+AssistantMessagePhase = Literal["commentary"]
 ArtifactKind = Literal[
     "table",
     "chart",
@@ -74,7 +75,7 @@ RetrievalSourceKind = Literal[
     "other",
 ]
 ToolPermissionDecision = Literal["allow", "ask", "deny", "passthrough"]
-ToolDisplayCollapseKind = Literal["default", "search", "read", "list"]
+ToolDisplayCollapseKind = Literal["default", "search", "read", "list", "skill"]
 ToolDisplayResultKind = Literal[
     "text",
     "metric",
@@ -489,6 +490,21 @@ class ToolDisplayPayload(RuntimeModel):
     artifact_ref: ToolArtifactRef | None = Field(default=None)
 
 
+class ToolExecutionGroup(RuntimeModel):
+    """Scheduler-authored identity for one parallel or sequential tool batch."""
+
+    id: str = Field(min_length=1)
+    mode: Literal["parallel", "sequential"]
+    index: int = Field(ge=0)
+    size: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def validate_index_within_group(self) -> ToolExecutionGroup:
+        if self.index >= self.size:
+            raise ValueError("ToolExecutionGroup.index must be smaller than size")
+        return self
+
+
 class ToolCallEvent(RuntimeEventBase):
     """Tool invocation envelope."""
 
@@ -497,6 +513,7 @@ class ToolCallEvent(RuntimeEventBase):
     tool_name: str = Field(min_length=1)
     arguments: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
     display: ToolDisplayPayload | None = Field(default=None)
+    execution_group: ToolExecutionGroup | None = Field(default=None)
 
 
 class ToolPermissionRequestEvent(RuntimeEventBase):
@@ -537,6 +554,7 @@ class ToolResultEvent(RuntimeEventBase):
     artifacts: ArtifactTuple = Field(default_factory=tuple)
     duration_ms: int | None = Field(default=None, ge=0)
     display: ToolDisplayPayload | None = Field(default=None)
+    execution_group: ToolExecutionGroup | None = Field(default=None)
 
     @model_validator(mode="after")
     def validate_provenance_references(self) -> "ToolResultEvent":
@@ -641,6 +659,50 @@ class ReasoningEvent(RuntimeEventBase):
     reasoning_tokens: int = Field(default=0, ge=0)
 
 
+class AssistantMessageStartedEvent(RuntimeEventBase):
+    """Lifecycle start for one user-visible commentary item."""
+
+    event: Literal["assistant_message_started"] = "assistant_message_started"
+    item_id: str = Field(min_length=1)
+    phase: AssistantMessagePhase
+    output_index: int = Field(ge=0)
+
+
+class AssistantMessageDeltaEvent(RuntimeEventBase):
+    """Incremental visible text for one identified commentary item."""
+
+    event: Literal["assistant_message_delta"] = "assistant_message_delta"
+    item_id: str = Field(min_length=1)
+    phase: AssistantMessagePhase
+    output_index: int = Field(ge=0)
+    delta: PreservedText
+
+
+class AssistantMessageEvent(RuntimeEventBase):
+    """Completed user-visible assistant message item within an active run.
+
+    Commentary is intentionally distinct from provider reasoning. It is safe to
+    render in the conversation between tool lifecycle items and is persisted as
+    an ordinary runtime event for replay. Final answer text is deliberately not
+    accepted here: it must continue through verification and ``AnswerDeltaEvent``.
+    """
+
+    event: Literal["assistant_message"] = "assistant_message"
+    item_id: str = Field(min_length=1)
+    phase: AssistantMessagePhase
+    text: PreservedText = Field(min_length=1)
+    output_index: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def validate_meaningful_text(self) -> AssistantMessageEvent:
+        if self.text.strip() == "":
+            raise ValueError(
+                "AssistantMessageEvent.text must contain at least one "
+                "non-whitespace character"
+            )
+        return self
+
+
 class AnswerDeltaEvent(RuntimeEventBase):
     """Streaming answer delta envelope."""
 
@@ -696,6 +758,9 @@ RuntimeStreamEvent = Annotated[
     | VerificationEvent
     | ReasoningDeltaEvent
     | ReasoningEvent
+    | AssistantMessageStartedEvent
+    | AssistantMessageDeltaEvent
+    | AssistantMessageEvent
     | AnswerDeltaEvent
     | ArtifactEvent
     | RunCompletedEvent
@@ -709,6 +774,10 @@ __all__ = [
     "AnswerPayload",
     "ArtifactEvent",
     "ArtifactPayload",
+    "AssistantMessageDeltaEvent",
+    "AssistantMessageEvent",
+    "AssistantMessagePhase",
+    "AssistantMessageStartedEvent",
     "EvidencePayload",
     "EvidenceRecord",
     "JsonValue",
@@ -727,11 +796,12 @@ __all__ = [
     "RuntimeStreamEvent",
     "TokenUsage",
     "ToolCallEvent",
+    "ToolExecutionGroup",
     "ToolPermissionDecision",
     "ToolPermissionRequestEvent",
     "ToolPermissionResolvedEvent",
     "ToolResultEvent",
     "VerificationEvent",
-    "VerifiedClaim",
     "VerificationIssue",
+    "VerifiedClaim",
 ]

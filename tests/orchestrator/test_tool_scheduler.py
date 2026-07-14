@@ -58,6 +58,78 @@ def _buffered_call(
 
 
 @pytest.mark.asyncio
+async def test_parallel_results_stream_in_completion_order_but_provider_outputs_stay_call_order(
+) -> None:
+    from vestry.orchestrator.tool_scheduler import (
+        SchedulerToolResult,
+        ToolSchedulerV2,
+    )
+
+    release_slow = asyncio.Event()
+    fast_finished = asyncio.Event()
+    live_results: list[str] = []
+
+    async def _slow(_arguments: dict[str, object]) -> dict[str, object]:
+        await release_slow.wait()
+        return {"summary": "slow done"}
+
+    async def _fast(_arguments: dict[str, object]) -> dict[str, object]:
+        fast_finished.set()
+        return {"summary": "fast done"}
+
+    scheduler = ToolSchedulerV2(
+        tool_runtime_state=ToolRuntimeState(),
+        max_concurrency=2,
+    )
+    task = asyncio.create_task(
+        scheduler.execute_turn(
+            (
+                _buffered_call(
+                    index=0,
+                    call_id="call_slow",
+                    tool_name="slow_tool",
+                    handler=_slow,
+                    permission=PermissionDecision.allow(),
+                ),
+                _buffered_call(
+                    index=1,
+                    call_id="call_fast",
+                    tool_name="fast_tool",
+                    handler=_fast,
+                    permission=PermissionDecision.allow(),
+                ),
+            ),
+            session_id=None,
+            event_sink=lambda event: (
+                live_results.append(event.call_id)
+                if isinstance(event, SchedulerToolResult)
+                else None
+            ),
+        )
+    )
+
+    await asyncio.wait_for(fast_finished.wait(), timeout=0.5)
+    for _ in range(20):
+        if live_results:
+            break
+        await asyncio.sleep(0)
+    assert live_results == ["call_fast"]
+    release_slow.set()
+    result = await asyncio.wait_for(task, timeout=0.5)
+
+    assert live_results == ["call_fast", "call_slow"]
+    assert [
+        event.call_id
+        for event in result.events
+        if isinstance(event, SchedulerToolResult)
+    ] == ["call_fast", "call_slow"]
+    assert [output["call_id"] for output in result.pending_tool_outputs] == [
+        "call_slow",
+        "call_fast",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_scheduler_runs_safe_batches_with_cap_and_stable_order() -> None:
     from vestry.orchestrator.tool_scheduler import (
         SchedulerToolResult,
@@ -127,6 +199,32 @@ async def test_scheduler_runs_safe_batches_with_cap_and_stable_order() -> None:
         for event in result.events
         if isinstance(event, SchedulerToolResult)
     ] == ["call_1", "call_2", "call_3"]
+    grouped_events = [
+        event
+        for event in result.events
+        if isinstance(event, SchedulerToolStart | SchedulerToolResult)
+    ]
+    assert all(event.execution_group is not None for event in grouped_events)
+    assert {
+        event.execution_group.id  # type: ignore[union-attr]
+        for event in grouped_events
+    } == {"tool-group:call_1"}
+    assert {
+        event.execution_group.mode  # type: ignore[union-attr]
+        for event in grouped_events
+    } == {"parallel"}
+    assert {
+        (
+            event.call_id,
+            event.execution_group.index,  # type: ignore[union-attr]
+            event.execution_group.size,  # type: ignore[union-attr]
+        )
+        for event in grouped_events
+    } == {
+        ("call_1", 0, 3),
+        ("call_2", 1, 3),
+        ("call_3", 2, 3),
+    }
 
 
 @pytest.mark.asyncio
@@ -314,7 +412,7 @@ async def test_scheduler_allows_blocking_tools_before_permission_pause() -> None
 
 
 @pytest.mark.asyncio
-async def test_scheduler_stops_execution_after_first_permission_request() -> None:
+async def test_scheduler_suspends_remaining_calls_after_first_permission_request() -> None:
     from vestry.orchestrator.tool_scheduler import (
         SchedulerPermissionRequest,
         SchedulerToolResult,
@@ -376,6 +474,7 @@ async def test_scheduler_stops_execution_after_first_permission_request() -> Non
         pending_output["call_id"] != "call_ready_2"
         for pending_output in result.pending_tool_outputs
     )
+    assert [call.call_id for call in result.deferred_calls] == ["call_ready_2"]
 
 
 @pytest.mark.asyncio

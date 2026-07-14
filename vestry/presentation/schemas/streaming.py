@@ -180,6 +180,8 @@ class FactRow(BaseModel):
 
     confidence: float | None = Field(
         default=None,
+        ge=0.0,
+        le=1.0,
         description="Optional confidence score for non-deterministic facts",
     )
 

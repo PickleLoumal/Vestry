@@ -449,7 +449,7 @@
     {
       "aliases": [],
       "display": {
-        "collapse_kind": "read",
+        "collapse_kind": "skill",
         "group": "skills",
         "result_kind": "document",
         "user_facing_name": "Skill"

@@ -6,7 +6,7 @@ import re
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
 from contextlib import suppress
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -35,13 +35,18 @@ from vestry.orchestrator.onboarding_runtime import (
 )
 from vestry.orchestrator.tool_display import (
     build_tool_call_display,
+    build_tool_permission_request_display,
     build_tool_permission_resolved_display,
     build_tool_result_display,
 )
 from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
+    PendingToolInvocation,
+    PendingToolPermission,
     PermissionDecision,
+    ToolPermissionContext,
+    build_default_tool_policy_engine,
 )
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tool_result_store import (
@@ -53,6 +58,8 @@ from vestry.orchestrator.tool_runtime_state import (
 )
 from vestry.orchestrator.tool_scheduler import (
     BufferedToolCall,
+    SchedulerEvent,
+    SchedulerPermissionRequest,
     SchedulerToolResult,
     SchedulerToolStart,
     ToolSchedulerV2,
@@ -71,13 +78,17 @@ from vestry.runtime import (
     RunFailedEvent,
     RuntimeStreamEvent,
     ToolCallEvent,
+    ToolExecutionGroup,
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
     ToolResultEvent,
     VerificationEvent,
 )
 from vestry.runtime.graph_service import GraphRuntimeService
-from vestry.runtime.permission_session import PermissionSession
+from vestry.runtime.permission_session import (
+    DurableToolContinuationState,
+    PermissionSession,
+)
 from vestry.runtime.turn_context import RuntimeTurnContext
 
 if TYPE_CHECKING:
@@ -97,6 +108,19 @@ _FACT_TOKEN_RE = re.compile(r"\{\{FACT:([^}]+)\}\}")
 _FACT_SOURCE_VALUES = {"quant", "calc", "scout"}
 _FACT_KIND_VALUES = {"metric", "price", "ratio", "cashflow", "simulation", "derived"}
 _FACT_SCOPE_VALUES = {"user_financial", "external_market", "derived"}
+
+
+@dataclass(frozen=True, slots=True)
+class _ResumedToolCallCompleted:
+    pending_tool_outputs: tuple[dict[str, Any], ...]
+    pending_permission_requests: tuple[dict[str, Any], ...] = ()
+    deferred_calls: tuple[BufferedToolCall, ...] = ()
+    collected_facts: tuple[dict[str, Any], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _ResumedToolCallFailed:
+    error: BaseException
 
 
 def _automation_session_registration(
@@ -759,6 +783,36 @@ def _upsert_fact_row(
     return [*existing, next_fact]
 
 
+def _merge_collected_fact_rows(
+    *groups: Iterable[Mapping[str, Any]],
+) -> tuple[dict[str, Any], ...]:
+    merged: list[dict[str, Any]] = []
+    index_by_id: dict[str, int] = {}
+    for group in groups:
+        for raw_fact in group:
+            fact = dict(raw_fact)
+            fact_id = fact.get("id")
+            if isinstance(fact_id, str) and fact_id:
+                existing_index = index_by_id.get(fact_id)
+                if existing_index is not None:
+                    merged[existing_index] = {**merged[existing_index], **fact}
+                    continue
+                index_by_id[fact_id] = len(merged)
+            merged.append(fact)
+    return tuple(merged)
+
+
+def _loop_state_with_facts(
+    loop_state: Mapping[str, Any] | None,
+    facts: Iterable[Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    if loop_state is None:
+        return None
+    updated = dict(loop_state)
+    updated["accumulated_facts"] = [dict(fact) for fact in facts]
+    return updated
+
+
 def _facts_from_events(
     events: Iterable[RuntimeStreamEvent],
     result: GraphRunResult,
@@ -888,7 +942,7 @@ def _tool_permissions_from_events(
             out_any = thaw_json_value(out_raw)
             if not isinstance(out_any, dict):
                 continue
-            answers_any = out_any.get("answers")
+            answers_any = out_any.get("answers_by_id", out_any.get("answers"))
             if not isinstance(answers_any, dict):
                 continue
             previous = snapshots.get(event.call_id)
@@ -1208,6 +1262,22 @@ class LangGraphChatService:
                                 branch_id=_branch_id,
                                 branch_origin_id=_branch_origin_id,
                             )
+                            # Reaching a later blocker proves every earlier
+                            # resolved blocker in this event prefix was
+                            # consumed. Retire those leases before the new
+                            # request becomes public, so a crash cannot replay
+                            # the already-executed predecessor after expiry.
+                            await self._permission_session.complete_resolved_for_events(
+                                tuple(emitted_events),
+                                session_id=session_id,
+                                actor=actor,
+                                user_id=data_user_id,
+                            )
+                            self._permission_session.clear_resolved(
+                                tuple(emitted_events),
+                                session_id=session_id,
+                                actor=actor,
+                            )
                         yield event
                     if update.result is not None:
                         final_result = update.result
@@ -1266,12 +1336,6 @@ class LangGraphChatService:
                 tuple(emitted_events) if emitted_events else final_result.events
             )
 
-            if final_result.status is GraphRunStatus.COMPLETED:
-                self._permission_session.clear_resolved(
-                    stream_events,
-                    session_id=session_id,
-                    actor=actor,
-                )
             await self._persist_interaction(
                 request,
                 final_result,
@@ -1280,6 +1344,18 @@ class LangGraphChatService:
                 branch_id=_branch_id,
                 branch_origin_id=_branch_origin_id,
             )
+            if final_result.status is GraphRunStatus.COMPLETED:
+                await self._permission_session.complete_resolved_for_events(
+                    stream_events,
+                    session_id=session_id,
+                    actor=actor,
+                    user_id=data_user_id,
+                )
+                self._permission_session.clear_resolved(
+                    stream_events,
+                    session_id=session_id,
+                    actor=actor,
+                )
 
             if not is_onboarding_route(turn_context.current_route):
                 self._maybe_schedule_memory_extraction(
@@ -1402,6 +1478,14 @@ class LangGraphChatService:
             actor=actor,
             user_id=data_user_id,
         )
+        durable_resolution = self._permission_session.claimed_resolution(
+            session_id=session_id,
+            call_id=call_id,
+            actor=actor,
+        )
+        if durable_resolution is not None:
+            approved = durable_resolution.approved
+            answers = durable_resolution.answers
         query = pending.original_query or _tool_permission_history_query(
             pending.tool_name,
             approved=approved,
@@ -1481,30 +1565,17 @@ class LangGraphChatService:
         emitted_events.append(resolved_event)
         yield resolved_event
         sequence += 1
+        collected_facts = tuple(dict(fact) for fact in pending.collected_facts)
+        loop_state = (
+            dict(pending.loop_state) if pending.loop_state is not None else None
+        )
 
         try:
-            if approved:
-                if not _has_call_output(prepared_outputs, call_id=pending.call_id):
-                    tool_events, tool_outputs = await self._execute_resumed_tool_call(
-                        pending=pending,
-                        tool_registry=tool_registry,
-                        tool_runtime_state=tool_runtime_state,
-                        session_id=session_id,
-                        answers=answers,
-                        run_id=run_id,
-                        sequence=sequence,
-                    )
-                    prepared_outputs.extend(tool_outputs)
-                    for event in tool_events:
-                        emitted_events.append(event)
-                        yield event
-                        sequence = max(sequence, event.sequence + 1)
-                else:
-                    _merge_discovered_tool_names_from_prepared_outputs(
-                        tool_runtime_state,
-                        prepared_outputs,
-                    )
-            else:
+            execute_current = approved and not _has_call_output(
+                prepared_outputs,
+                call_id=pending.call_id,
+            )
+            if not approved:
                 denial = PermissionDecision.deny(
                     reason=resolved_reason,
                     rule_id="user-decision",
@@ -1519,16 +1590,148 @@ class LangGraphChatService:
                             ),
                         )
                     )
+            elif not execute_current:
+                _merge_discovered_tool_names_from_prepared_outputs(
+                    tool_runtime_state,
+                    prepared_outputs,
+                )
+
+            resumed_batch: _ResumedToolCallCompleted | None = None
+            if execute_current or pending.deferred_calls:
+                async for tool_update in self._execute_resumed_tool_call(
+                    pending=pending,
+                    tool_registry=tool_registry,
+                    tool_runtime_state=tool_runtime_state,
+                    session_id=session_id,
+                    answers=answers,
+                    run_id=run_id,
+                    sequence=sequence,
+                    execute_current=execute_current,
+                ):
+                    if isinstance(tool_update, _ResumedToolCallCompleted):
+                        resumed_batch = tool_update
+                        prepared_outputs.extend(
+                            dict(output)
+                            for output in tool_update.pending_tool_outputs
+                        )
+                        continue
+                    emitted_events.append(tool_update)
+                    yield tool_update
+                    sequence = max(sequence, tool_update.sequence + 1)
+
+            collected_facts = _merge_collected_fact_rows(
+                pending.collected_facts,
+                resumed_batch.collected_facts if resumed_batch is not None else (),
+            )
+            loop_state = _loop_state_with_facts(
+                pending.loop_state,
+                collected_facts,
+            )
+
+            if resumed_batch is not None and resumed_batch.pending_permission_requests:
+                next_request = resumed_batch.pending_permission_requests[0]
+                next_call_id = str(next_request["call_id"])
+                next_tool_name = str(next_request["tool_name"])
+                next_arguments = dict(next_request["arguments"])
+                next_pending = PendingToolPermission(
+                    session_id=session_id,
+                    actor=actor,
+                    call_id=next_call_id,
+                    tool_name=next_tool_name,
+                    arguments=next_arguments,
+                    previous_response_id=pending.previous_response_id,
+                    provider=pending.provider,
+                    provider_model=pending.provider_model,
+                    continuation_state=pending.continuation_state,
+                    prepared_outputs=tuple(prepared_outputs),
+                    deferred_calls=tuple(
+                        PendingToolInvocation(
+                            index=call.index,
+                            call_id=call.call_id,
+                            tool_name=call.tool_name,
+                            arguments=dict(call.arguments),
+                        )
+                        for call in resumed_batch.deferred_calls
+                    ),
+                    collected_facts=collected_facts,
+                    original_query=pending.original_query,
+                    run_id=run_id,
+                    runtime_metadata={
+                        **(pending.runtime_metadata or {}),
+                        "tool_runtime_state": tool_runtime_state.to_dict(),
+                    },
+                    loop_state=loop_state,
+                )
+                self._permission_session.put_pending(next_pending)
+                with suppress(KeyError):
+                    self._permission_session.pop_pending(
+                        session_id=session_id,
+                        call_id=pending.call_id,
+                        actor=actor,
+                    )
+                next_tool_def = tool_registry.get_tool_def(next_tool_name)
+                next_permission_event = ToolPermissionRequestEvent(
+                    run_id=run_id,
+                    sequence=sequence,
+                    node="tool_permission",
+                    call_id=next_call_id,
+                    tool_name=next_tool_name,
+                    arguments=next_arguments,
+                    reason=(
+                        str(next_request["reason"])
+                        if next_request.get("reason") is not None
+                        else None
+                    ),
+                    matched_rule=(
+                        str(next_request["matched_rule"])
+                        if next_request.get("matched_rule") is not None
+                        else None
+                    ),
+                    display=build_tool_permission_request_display(
+                        next_tool_def,
+                        tool_name=next_tool_name,
+                        arguments=next_arguments,
+                        reason=(
+                            str(next_request["reason"])
+                            if next_request.get("reason") is not None
+                            else None
+                        ),
+                    ),
+                )
+                emitted_events.append(next_permission_event)
+                request = turn_context.to_graph_request()
+                await self._persist_pending_interaction(
+                    request,
+                    events=_public_runtime_events(emitted_events),
+                    parent_interaction_id=turn_context.parent_interaction_id,
+                    branch_id=turn_context.branch_id,
+                    branch_origin_id=turn_context.branch_origin_id,
+                )
+                # The private continuation checkpoint must exist before this
+                # permission request can become observable.  If the process
+                # dies after the actor publishes the event, a restarted actor
+                # can therefore recover the exact next blocker instead of
+                # replaying the already-executed tool batch.
+                await self._permission_session.complete_pending(
+                    session_id=session_id,
+                    call_id=pending.call_id,
+                    actor=actor,
+                    user_id=data_user_id,
+                )
+                yield next_permission_event
+                return
 
             resume_payload = {
                 "call_id": pending.call_id,
                 "tool_name": pending.tool_name,
                 "approved": approved,
                 "previous_response_id": pending.previous_response_id,
+                "continuation_state": pending.continuation_state,
                 "prepared_outputs": prepared_outputs,
                 "collected_facts_before_permission": [
-                    dict(fact) for fact in pending.collected_facts
+                    dict(fact) for fact in collected_facts
                 ],
+                "loop_state": loop_state,
             }
             resumed_context = turn_context.with_tool_permission_resume(
                 resume_payload,
@@ -1547,6 +1750,30 @@ class LangGraphChatService:
                             if int(event.sequence) != sequence:
                                 event = event.model_copy(update={"sequence": sequence})
                             emitted_events.append(event)
+                            if isinstance(event, ToolPermissionRequestEvent):
+                                await self._persist_pending_interaction(
+                                    request,
+                                    events=_public_runtime_events(emitted_events),
+                                    parent_interaction_id=(
+                                        resumed_context.parent_interaction_id
+                                    ),
+                                    branch_id=resumed_context.branch_id,
+                                    branch_origin_id=resumed_context.branch_origin_id,
+                                )
+                                await (
+                                    self._permission_session
+                                    .complete_resolved_for_events(
+                                        tuple(emitted_events),
+                                        session_id=session_id,
+                                        actor=actor,
+                                        user_id=data_user_id,
+                                    )
+                                )
+                                self._permission_session.clear_resolved(
+                                    tuple(emitted_events),
+                                    session_id=session_id,
+                                    actor=actor,
+                                )
                             yield event
                             sequence += 1
                         if update.result is not None:
@@ -1620,13 +1847,32 @@ class LangGraphChatService:
                     replace(
                         pending,
                         prepared_outputs=tuple(prepared_outputs),
+                        collected_facts=collected_facts,
+                        loop_state=loop_state,
                     )
                 )
             await self._persist_interaction(
                 request,
                 final_result,
                 events=stream_events,
+                parent_interaction_id=resumed_context.parent_interaction_id,
+                branch_id=resumed_context.branch_id,
+                branch_origin_id=resumed_context.branch_origin_id,
             )
+            if final_result.status is GraphRunStatus.COMPLETED:
+                await self._permission_session.complete_pending(
+                    session_id=session_id,
+                    call_id=pending.call_id,
+                    actor=actor,
+                    user_id=data_user_id,
+                )
+            else:
+                await self._permission_session.release_pending(
+                    session_id=session_id,
+                    call_id=pending.call_id,
+                    actor=actor,
+                    user_id=data_user_id,
+                )
             if not is_onboarding_route(resumed_context.current_route):
                 self._maybe_schedule_memory_extraction(
                     user_id=actor,
@@ -1639,7 +1885,15 @@ class LangGraphChatService:
                 replace(
                     pending,
                     prepared_outputs=tuple(prepared_outputs),
+                    collected_facts=collected_facts,
+                    loop_state=loop_state,
                 )
+            )
+            await self._permission_session.release_pending(
+                session_id=session_id,
+                call_id=pending.call_id,
+                actor=actor,
+                user_id=data_user_id,
             )
             raise
 
@@ -1711,7 +1965,8 @@ class LangGraphChatService:
         answers: dict[str, str] | None,
         run_id: str,
         sequence: int,
-    ) -> tuple[list[RuntimeStreamEvent], list[dict[str, Any]]]:
+        execute_current: bool = True,
+    ) -> AsyncGenerator[RuntimeStreamEvent | _ResumedToolCallCompleted, None]:
         handler = tool_registry.custom_tool_handlers.get(pending.tool_name)
         if handler is None:
             raise KeyError(f"No handler registered for tool {pending.tool_name!r}")
@@ -1734,52 +1989,188 @@ class LangGraphChatService:
             handler=handler,
             permission=None,
         )
-        turn_result = await scheduler.execute_turn((call,), session_id=session_id)
-        events: list[RuntimeStreamEvent] = []
-        for scheduler_event in turn_result.events:
-            if isinstance(scheduler_event, SchedulerToolStart):
-                events.append(
-                    ToolCallEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        node="tool_permission",
-                        call_id=scheduler_event.call_id,
-                        tool_name=scheduler_event.tool_name,
-                        arguments=dict(scheduler_event.arguments),
-                        display=build_tool_call_display(
-                            tool_def,
-                            tool_name=scheduler_event.tool_name,
-                            arguments=dict(scheduler_event.arguments),
-                        ),
+        calls: list[BufferedToolCall] = [call] if execute_current else []
+        policy_engine = build_default_tool_policy_engine()
+        request_ctx = tool_registry.request_ctx or ToolPoolRequest()
+        for deferred in pending.deferred_calls:
+            deferred_handler = tool_registry.custom_tool_handlers.get(
+                deferred.tool_name
+            )
+            if deferred_handler is None:
+                raise KeyError(
+                    f"No handler registered for tool {deferred.tool_name!r}"
+                )
+            deferred_tool_def = tool_registry.get_tool_def(deferred.tool_name)
+            deferred_permission = None
+            is_concurrent_safe = True
+            interrupt_behavior = "block"
+            deadline_seconds = None
+            if deferred_tool_def is not None:
+                deferred_permission = policy_engine.evaluate(
+                    ToolPermissionContext(
+                        call_id=deferred.call_id,
+                        tool_name=deferred.tool_name,
+                        arguments=dict(deferred.arguments),
+                        tool_def=deferred_tool_def,
+                        request_ctx=request_ctx,
                     )
                 )
-                sequence += 1
-                continue
-            if isinstance(scheduler_event, SchedulerToolResult):
-                status = _tool_result_status(scheduler_event.output)
-                events.append(
-                    ToolResultEvent(
+                is_concurrent_safe = bool(
+                    deferred_tool_def.semantics.is_concurrent_safe(request_ctx)
+                )
+                interrupt_behavior = deferred_tool_def.semantics.interrupt_behavior
+                deadline_seconds = deferred_tool_def.semantics.deadline_seconds
+            calls.append(
+                BufferedToolCall(
+                    index=deferred.index,
+                    call_id=deferred.call_id,
+                    tool_name=deferred.tool_name,
+                    arguments=dict(deferred.arguments),
+                    tool_def=deferred_tool_def,
+                    handler=deferred_handler,
+                    permission=deferred_permission,
+                    is_concurrent_safe=is_concurrent_safe,
+                    interrupt_behavior=interrupt_behavior,
+                    deadline_seconds=deadline_seconds,
+                )
+            )
+        queue: asyncio.Queue[
+            SchedulerEvent | _ResumedToolCallCompleted | _ResumedToolCallFailed
+        ] = asyncio.Queue()
+
+        async def _execute() -> None:
+            def _publish(event: SchedulerEvent) -> None:
+                # Persist the next resumable snapshot before exposing another
+                # user-actionable blocker.
+                if isinstance(event, SchedulerPermissionRequest):
+                    return
+                queue.put_nowait(event)
+
+            try:
+                result = await scheduler.execute_turn(
+                    tuple(calls),
+                    session_id=session_id,
+                    event_sink=_publish,
+                )
+            except BaseException as exc:
+                queue.put_nowait(_ResumedToolCallFailed(error=exc))
+                return
+            queue.put_nowait(
+                _ResumedToolCallCompleted(
+                    pending_tool_outputs=tuple(result.pending_tool_outputs),
+                    pending_permission_requests=tuple(
+                        result.pending_permission_requests
+                    ),
+                    deferred_calls=tuple(result.deferred_calls),
+                    collected_facts=tuple(
+                        dict(fact)
+                        for event in result.events
+                        if isinstance(event, SchedulerToolResult)
+                        for fact in event.facts or ()
+                        if isinstance(fact, Mapping)
+                    ),
+                )
+            )
+
+        task = asyncio.create_task(_execute())
+        try:
+            while True:
+                scheduler_update = await queue.get()
+                if isinstance(scheduler_update, _ResumedToolCallFailed):
+                    raise scheduler_update.error
+                if isinstance(scheduler_update, _ResumedToolCallCompleted):
+                    yield scheduler_update
+                    return
+                if isinstance(scheduler_update, SchedulerToolStart):
+                    update_tool_def = tool_registry.get_tool_def(
+                        scheduler_update.tool_name
+                    )
+                    yield ToolCallEvent(
                         run_id=run_id,
                         sequence=sequence,
                         node="tool_permission",
-                        call_id=scheduler_event.call_id,
-                        tool_name=scheduler_event.tool_name,
+                        call_id=scheduler_update.call_id,
+                        tool_name=scheduler_update.tool_name,
+                        arguments=dict(scheduler_update.arguments),
+                        display=build_tool_call_display(
+                            update_tool_def,
+                            tool_name=scheduler_update.tool_name,
+                            arguments=dict(scheduler_update.arguments),
+                        ),
+                        execution_group=(
+                            ToolExecutionGroup(
+                                id=scheduler_update.execution_group.id,
+                                mode=scheduler_update.execution_group.mode,
+                                index=scheduler_update.execution_group.index,
+                                size=scheduler_update.execution_group.size,
+                            )
+                            if scheduler_update.execution_group is not None
+                            else None
+                        ),
+                    )
+                    sequence += 1
+                    continue
+                if isinstance(scheduler_update, SchedulerPermissionRequest):
+                    update_tool_def = tool_registry.get_tool_def(
+                        scheduler_update.tool_name
+                    )
+                    yield ToolPermissionRequestEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        node="tool_permission",
+                        call_id=scheduler_update.call_id,
+                        tool_name=scheduler_update.tool_name,
+                        arguments=dict(scheduler_update.arguments),
+                        reason=scheduler_update.reason,
+                        matched_rule=scheduler_update.matched_rule,
+                        display=build_tool_permission_request_display(
+                            update_tool_def,
+                            tool_name=scheduler_update.tool_name,
+                            arguments=dict(scheduler_update.arguments),
+                            reason=scheduler_update.reason,
+                        ),
+                    )
+                    sequence += 1
+                    continue
+                if isinstance(scheduler_update, SchedulerToolResult):
+                    update_tool_def = tool_registry.get_tool_def(
+                        scheduler_update.tool_name
+                    )
+                    status = _tool_result_status(scheduler_update.output)
+                    yield ToolResultEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        node="tool_permission",
+                        call_id=scheduler_update.call_id,
+                        tool_name=scheduler_update.tool_name,
                         status=status,
-                        summary=scheduler_event.summary,
-                        output=scheduler_event.output,
-                        duration_ms=scheduler_event.duration_ms,
+                        summary=scheduler_update.summary,
+                        output=scheduler_update.output,
+                        duration_ms=scheduler_update.duration_ms,
                         display=build_tool_result_display(
-                            tool_def,
-                            tool_name=scheduler_event.tool_name,
-                            summary=scheduler_event.summary,
-                            output=scheduler_event.output,
+                            update_tool_def,
+                            tool_name=scheduler_update.tool_name,
+                            summary=scheduler_update.summary,
+                            output=scheduler_update.output,
                             status=status,
                         ),
+                        execution_group=(
+                            ToolExecutionGroup(
+                                id=scheduler_update.execution_group.id,
+                                mode=scheduler_update.execution_group.mode,
+                                index=scheduler_update.execution_group.index,
+                                size=scheduler_update.execution_group.size,
+                            )
+                            if scheduler_update.execution_group is not None
+                            else None
+                        ),
                     )
-                )
-                sequence += 1
-                continue
-        return events, [dict(output) for output in turn_result.pending_tool_outputs]
+                    sequence += 1
+        finally:
+            if not task.done():
+                task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
     # ------------------------------------------------------------------
     # Post-stream memory extraction (PR3)
@@ -2044,13 +2435,12 @@ class LangGraphChatService:
         if turn_context.user_id is not None:
             interaction_metadata["user_id"] = turn_context.user_id
         if turn_context.actor is not None and turn_context.session_id is not None:
-            pending_permissions = self._permission_session.pending_snapshots_for_events(
+            await self._permission_session.persist_pending_for_events(
                 events,
                 session_id=turn_context.session_id,
                 actor=turn_context.actor,
+                user_id=turn_context.user_id,
             )
-            if pending_permissions:
-                interaction_metadata["pending_tool_permissions"] = pending_permissions
         if turn_context.mentions:
             interaction_metadata["mentions"] = [
                 dict(mention) for mention in turn_context.mentions
@@ -2291,6 +2681,19 @@ class LangGraphChatService:
             answers=answers,
         )
         return result.to_response_payload()
+
+    async def list_tool_continuation_states(
+        self,
+        *,
+        session_id: str,
+        user_id: str,
+    ) -> tuple[DurableToolContinuationState, ...]:
+        """Return private continuation identities used by cold actor recovery."""
+
+        return await self._permission_session.list_durable_states(
+            session_id=session_id,
+            user_id=user_id,
+        )
 
 
 __all__ = ["LangGraphChatService"]

@@ -178,7 +178,7 @@ def create_tool_registry(
                 display=replace(
                     _skill_tool_base.display,
                     user_facing_name="Skill",
-                    collapse_kind="read",
+                    collapse_kind="skill",
                     result_kind="document",
                 ),
             )

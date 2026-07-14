@@ -28,12 +28,35 @@ def _sample_questions_arg() -> dict:
 
 
 def test_normalize_strips_and_requires_shape() -> None:
-    normalized = normalize_ask_user_question_arguments(_sample_questions_arg())
+    normalized = normalize_ask_user_question_arguments(
+        _sample_questions_arg(),
+        request_id="call-question-1",
+    )
     assert normalized["questions"][0]["question"] == "Which account?"
+    assert normalized["request_id"] == "call-question-1"
+    assert normalized["questions"][0]["question_id"].startswith("question_")
     assert "answers" not in normalized
 
     with pytest.raises(ValueError, match="non-empty questions array"):
         normalize_ask_user_question_arguments({"questions": []})
+
+
+def test_normalize_assigns_stable_question_ids_scoped_to_request() -> None:
+    first = normalize_ask_user_question_arguments(
+        _sample_questions_arg(),
+        request_id="call-question-1",
+    )
+    replay = normalize_ask_user_question_arguments(first)
+    other_request = normalize_ask_user_question_arguments(
+        _sample_questions_arg(),
+        request_id="call-question-2",
+    )
+
+    assert replay == first
+    assert (
+        other_request["questions"][0]["question_id"]
+        != first["questions"][0]["question_id"]
+    )
 
 
 def test_merge_requires_all_questions_and_valid_options() -> None:
@@ -47,14 +70,27 @@ def test_merge_requires_all_questions_and_valid_options() -> None:
     with pytest.raises(ValueError, match="Unknown question"):
         merge_user_answers_into_arguments(base, {"Which account?": "A", "Other?": "x"})
 
-    merged = merge_user_answers_into_arguments(base, {"Which account?": "A"})
-    assert merged["answers"] == {"Which account?": "A"}
+    normalized = normalize_ask_user_question_arguments(
+        base,
+        request_id="call-question-1",
+    )
+    question_id = normalized["questions"][0]["question_id"]
+    merged = merge_user_answers_into_arguments(normalized, {question_id: "A"})
+    assert merged["answers"] == {question_id: "A"}
+
+    legacy_merged = merge_user_answers_into_arguments(base, {"Which account?": "A"})
+    legacy_question_id = legacy_merged["questions"][0]["question_id"]
+    assert legacy_merged["answers"] == {legacy_question_id: "A"}
 
 
 def test_merge_allows_free_text_for_single_select_other() -> None:
     base = _sample_questions_arg()
-    merged = merge_user_answers_into_arguments(base, {"Which account?": "Custom corp card"})
-    assert merged["answers"]["Which account?"] == "Custom corp card"
+    merged = merge_user_answers_into_arguments(
+        base,
+        {"Which account?": "Custom corp card"},
+    )
+    question_id = merged["questions"][0]["question_id"]
+    assert merged["answers"][question_id] == "Custom corp card"
 
 
 def test_normalize_rejects_compound_question_text() -> None:
@@ -171,7 +207,8 @@ def test_merge_multi_select_comma_separated_labels() -> None:
         ]
     }
     merged = merge_user_answers_into_arguments(arg, {"Pick tags": "food, travel"})
-    assert merged["answers"] == {"Pick tags": "food, travel"}
+    question_id = merged["questions"][0]["question_id"]
+    assert merged["answers"] == {question_id: "food, travel"}
 
     with pytest.raises(ValueError, match="Invalid option"):
         merge_user_answers_into_arguments(arg, {"Pick tags": "food, bogus"})
@@ -192,4 +229,13 @@ async def test_handler_returns_summary() -> None:
     out = await ask_user_question_handler(args)
     assert out["kind"] == "ask_user_question_result"
     assert out["answers"] == {"Which account?": "B"}
+    question_id = out["questions"][0]["question_id"]
+    assert out["answers_by_id"] == {question_id: "B"}
+    assert out["answer_records"] == [
+        {
+            "question_id": question_id,
+            "question": "Which account?",
+            "answer": "B",
+        }
+    ]
     assert out["summary"] == "Processing User's answer"

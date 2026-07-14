@@ -9,9 +9,10 @@ fanned out to subscribers, so a reconnecting WS client can replay from
 ``after_seq`` without gaps (mirrors Codex ``send_event_raw``).
 
 The :class:`SessionManager` keeps actors resident by ``session_id``, lazily
-rebuilds them on cache miss (marking stale RUNNING turns aborted), and evicts
-idle actors after a configurable grace window. Single-process assumption,
-matching the existing ``InMemoryToolPermissionStore``.
+rebuilds them on cache miss, takes over durable permission continuations via
+database leases, and evicts idle actors after a configurable grace window.
+Warm waiters remain process-local; private checkpoints make their continuation
+recoverable after a worker restart.
 """
 
 from __future__ import annotations
@@ -106,6 +107,9 @@ class ToolPermissionOp:
     actor: str
     user_id: str | None = None
     answers: dict[str, str] | None = None
+    # Internal cold-recovery ops may queue behind an unrelated live turn.
+    # Client-originated ops keep False to preserve the live waiter race guard.
+    recovery: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +172,9 @@ class SessionActor:
         self._active_turn: asyncio.Task[None] | None = None
         self._active_run_id: str | None = None
         self._deferred_turns: deque[UserTurnOp] = deque()
+        self._deferred_permission_continuations: deque[ToolPermissionOp] = deque()
+        self._active_permission_call_id: str | None = None
+        self._continuation_recovery_task: asyncio.Task[None] | None = None
         self._pending: list[RuntimeStreamEvent] = []
         self._flush_lock = asyncio.Lock()
         self._last_seq = 0
@@ -203,7 +210,14 @@ class SessionActor:
     def is_evictable(self, *, now: float | None = None) -> bool:
         if self._closed:
             return True
-        if self._subscribers or self.has_active_turn:
+        if (
+            self._subscribers
+            or self.has_active_turn
+            or (
+                self._continuation_recovery_task is not None
+                and not self._continuation_recovery_task.done()
+            )
+        ):
             return False
         reference = now if now is not None else time.monotonic()
         return (reference - self.last_active_at) >= self.grace_seconds
@@ -214,6 +228,11 @@ class SessionActor:
             self._active_turn.cancel()
         if self._loop_task is not None and not self._loop_task.done():
             self._loop_task.cancel()
+        if (
+            self._continuation_recovery_task is not None
+            and not self._continuation_recovery_task.done()
+        ):
+            self._continuation_recovery_task.cancel()
         self._subscribers.clear()
 
     # -- subscribers ----------------------------------------------------
@@ -436,7 +455,11 @@ class SessionActor:
             self._active_turn = None
             self._active_run_id = None
             self.last_active_at = time.monotonic()
-            if self._deferred_turns and not self._closed:
+            if self._deferred_permission_continuations and not self._closed:
+                self._start_tool_permission_continuation(
+                    self._deferred_permission_continuations.popleft()
+                )
+            elif self._deferred_turns and not self._closed:
                 self._start_turn(self._deferred_turns.popleft())
 
     def _open_turn_stream(
@@ -579,12 +602,36 @@ class SessionActor:
 
     def _start_tool_permission_continuation(self, op: ToolPermissionOp) -> None:
         if self.has_active_turn:
+            # A normal turn may be in the narrow publish-before-wait window.
+            # Its durable decision is already latched and the live loop will
+            # consume it; queuing a detached replay here would execute the same
+            # approved call twice after the live turn exits.  Only chain behind
+            # an already-detached continuation (cold recovery / another
+            # decided blocker).
+            if self._active_permission_call_id is None and not op.recovery:
+                logger.info(
+                    "session_actor_permission_continuation_rejected_live_turn",
+                    session_id=self.session_id,
+                    call_id=op.call_id,
+                )
+                return
+            already_scheduled = (
+                self._active_permission_call_id == op.call_id
+                or any(
+                    pending.call_id == op.call_id
+                    for pending in self._deferred_permission_continuations
+                )
+            )
+            if not already_scheduled:
+                self._deferred_permission_continuations.append(op)
             logger.info(
-                "session_actor_permission_continuation_rejected_active",
+                "session_actor_permission_continuation_deferred",
                 session_id=self.session_id,
                 call_id=op.call_id,
+                duplicate=already_scheduled,
             )
             return
+        self._active_permission_call_id = op.call_id
         self._active_turn = asyncio.create_task(
             self._run_tool_permission_continuation(op),
             name=f"session-permission-continuation-{self.session_id}",
@@ -599,9 +646,12 @@ class SessionActor:
         from vestry.agents.ledger import proposal_runtime_context
 
         try:
-            with proposal_runtime_context(
-                session_id=self.session_id,
-                actor=op.actor,
+            with (
+                ledger_owner_scope(op.user_id or self.owner_user_id),
+                proposal_runtime_context(
+                    session_id=self.session_id,
+                    actor=op.actor,
+                ),
             ):
                 stream = self._chat_service.stream_tool_permission_continuation(
                     session_id=self.session_id,
@@ -636,7 +686,8 @@ class SessionActor:
         except asyncio.CancelledError:
             if run_id is not None:
                 await self._flush(run_id)
-                await self._emit_aborted(run_id, reason="interrupted")
+                if not self._closed:
+                    await self._emit_aborted(run_id, reason="interrupted")
             raise
         except Exception as exc:
             logger.warning(
@@ -651,7 +702,14 @@ class SessionActor:
         finally:
             self._active_turn = None
             self._active_run_id = None
+            self._active_permission_call_id = None
             self.last_active_at = time.monotonic()
+            if self._deferred_permission_continuations and not self._closed:
+                self._start_tool_permission_continuation(
+                    self._deferred_permission_continuations.popleft()
+                )
+            elif self._deferred_turns and not self._closed:
+                self._start_turn(self._deferred_turns.popleft())
 
     async def _decide_proposal(self, op: ProposalDecisionOp) -> None:
         service = self._proposal_service
@@ -791,12 +849,26 @@ class SessionActor:
         )
 
     async def _reconcile_running_turns(self) -> None:
-        """On cold rebuild/restart, mark never-terminated turns aborted (Q7)."""
+        """Recover durable continuations before aborting stale running turns."""
         try:
-            run_ids = await self._store.running_run_ids(
-                self.session_id,
-                user_id=self.owner_user_id,
+            list_states = getattr(
+                self._chat_service,
+                "list_tool_continuation_states",
+                None,
             )
+            with ledger_owner_scope(self.owner_user_id):
+                durable_states = (
+                    await list_states(
+                        session_id=self.session_id,
+                        user_id=self.owner_user_id,
+                    )
+                    if callable(list_states)
+                    else ()
+                )
+                run_ids = await self._store.running_run_ids(
+                    self.session_id,
+                    user_id=self.owner_user_id,
+                )
         except Exception as exc:
             logger.warning(
                 "session_actor_reconcile_failed",
@@ -804,16 +876,96 @@ class SessionActor:
                 error=str(exc),
             )
             return
-        for run_id in run_ids:
-            if await self._has_unresolved_tool_permission(run_id):
-                logger.info(
-                    "session_actor_reconcile_pending_permission_preserved",
-                    session_id=self.session_id,
-                    run_id=run_id,
+        with ledger_owner_scope(self.owner_user_id):
+            protected_run_ids = {
+                state.run_id for state in durable_states if state.run_id is not None
+            }
+            has_unscoped_durable_continuation = any(
+                state.run_id is None for state in durable_states
+            )
+            for run_id in run_ids:
+                if (
+                    run_id in protected_run_ids
+                    or has_unscoped_durable_continuation
+                ):
+                    logger.info(
+                        "session_actor_reconcile_durable_continuation_preserved",
+                        session_id=self.session_id,
+                        run_id=run_id,
+                    )
+                    continue
+                if await self._has_unresolved_tool_permission(run_id):
+                    logger.info(
+                        "session_actor_reconcile_pending_permission_preserved",
+                        session_id=self.session_id,
+                        run_id=run_id,
+                    )
+                    continue
+                self._next_abort_seq = await self._next_seq_for_run(run_id)
+                await self._emit_aborted(run_id, reason="server_restart")
+
+            for state in durable_states:
+                if not state.recoverable:
+                    continue
+                self._start_tool_permission_continuation(
+                    ToolPermissionOp(
+                        kind="tool_permission",
+                        call_id=state.call_id,
+                        # The durable first-write-wins decision is loaded after
+                        # this worker acquires the checkpoint lease. These values
+                        # are inert placeholders and cannot override the stored
+                        # resolution.
+                        approved=False,
+                        actor=self.owner_user_id,
+                        user_id=self.owner_user_id,
+                        recovery=True,
+                    )
                 )
-                continue
-            self._next_abort_seq = await self._next_seq_for_run(run_id)
-            await self._emit_aborted(run_id, reason="server_restart")
+
+            retry_delays = [
+                state.retry_after_seconds
+                for state in durable_states
+                if state.status == "claimed"
+                and not state.recoverable
+                and state.retry_after_seconds is not None
+            ]
+            if retry_delays:
+                self._schedule_continuation_recovery(min(retry_delays))
+            else:
+                self._cancel_continuation_recovery_timer()
+
+    def _schedule_continuation_recovery(self, retry_after_seconds: float) -> None:
+        """Wake once at lease expiry; this is lease scheduling, not polling."""
+
+        self._cancel_continuation_recovery_timer()
+        delay = max(0.05, float(retry_after_seconds) + 0.05)
+
+        async def _recover_after_lease() -> None:
+            try:
+                await asyncio.sleep(delay)
+                self._continuation_recovery_task = None
+                if not self._closed:
+                    await self._reconcile_running_turns()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "session_actor_lease_recovery_failed",
+                    session_id=self.session_id,
+                    error=str(exc),
+                )
+
+        self._continuation_recovery_task = asyncio.create_task(
+            _recover_after_lease(),
+            name=f"session-continuation-lease-{self.session_id}",
+        )
+
+    def _cancel_continuation_recovery_timer(self) -> None:
+        task = self._continuation_recovery_task
+        if task is not None and task is not asyncio.current_task() and not task.done():
+            task.cancel()
+        if task is not asyncio.current_task():
+            self._continuation_recovery_task = None
 
     async def _has_unresolved_tool_permission(self, run_id: str) -> bool:
         records = await self._store.list_events(

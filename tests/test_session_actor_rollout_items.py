@@ -15,6 +15,7 @@ from vestry.runtime.contracts import (
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
 )
+from vestry.runtime.permission_session import DurableToolContinuationState
 from vestry.runtime.session_actor import SessionActor, ToolPermissionOp, UserTurnOp
 
 
@@ -121,9 +122,24 @@ class _FakeChatService:
 
 
 class _FakeContinuationChatService:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        run_id: str = "run-permission-1",
+        durable_states: tuple[DurableToolContinuationState, ...] = (),
+    ) -> None:
         self.resolve_calls: list[dict[str, Any]] = []
         self.continuation_calls: list[dict[str, Any]] = []
+        self.run_id = run_id
+        self.durable_states = durable_states
+        self.active_continuations = 0
+        self.max_active_continuations = 0
+
+    async def list_tool_continuation_states(
+        self,
+        **_kwargs: Any,
+    ) -> tuple[DurableToolContinuationState, ...]:
+        return self.durable_states
 
     async def resolve_tool_permission(self, **kwargs: Any) -> dict[str, str]:
         self.resolve_calls.append(kwargs)
@@ -135,21 +151,29 @@ class _FakeContinuationChatService:
 
     async def stream_tool_permission_continuation(self, **kwargs: Any):
         self.continuation_calls.append(kwargs)
-        run_id = "run-permission-1"
-        yield RunStartedEvent(
-            run_id=run_id,
-            sequence=0,
-            input="Approved tool permission for remember.",
-            thread_id=str(kwargs["session_id"]),
+        run_id = self.run_id
+        self.active_continuations += 1
+        self.max_active_continuations = max(
+            self.max_active_continuations,
+            self.active_continuations,
         )
-        yield RunCompletedEvent(
-            run_id=run_id,
-            sequence=1,
-            output=RunOutput(
-                answer=AnswerPayload(format="markdown", text="已保存记忆。"),
-                duration_ms=10,
-            ),
-        )
+        try:
+            yield RunStartedEvent(
+                run_id=run_id,
+                sequence=0,
+                input="Approved tool permission for remember.",
+                thread_id=str(kwargs["session_id"]),
+            )
+            yield RunCompletedEvent(
+                run_id=run_id,
+                sequence=1,
+                output=RunOutput(
+                    answer=AnswerPayload(format="markdown", text="已保存记忆。"),
+                    duration_ms=10,
+                ),
+            )
+        finally:
+            self.active_continuations -= 1
 
 
 class _PendingPermissionChatService:
@@ -380,6 +404,34 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
 
 
 @pytest.mark.asyncio
+async def test_live_turn_permission_race_does_not_queue_duplicate_continuation() -> None:
+    store = _FakeStore()
+    actor = SessionActor(
+        "session-1",
+        owner_user_id="dev-token",
+        chat_service=_FakeContinuationChatService(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    live_turn_gate = asyncio.Event()
+    actor._active_turn = asyncio.create_task(live_turn_gate.wait())
+
+    actor._start_tool_permission_continuation(
+        ToolPermissionOp(
+            kind="tool_permission",
+            call_id="call-live-race",
+            approved=True,
+            actor="dev-token",
+            user_id="dev-token",
+        )
+    )
+
+    assert list(actor._deferred_permission_continuations) == []
+    actor._active_turn.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await actor._active_turn
+
+
+@pytest.mark.asyncio
 async def test_reconcile_preserves_run_with_unresolved_tool_permission() -> None:
     store = _FakeStore()
     run_id = "automation-attempt:pending-1"
@@ -466,6 +518,198 @@ async def test_reconcile_aborts_run_after_permission_was_resolved() -> None:
         event for _run_id, _session_id, batch in store.batches for event in batch
     ]
     assert persisted_events[-1].event == "run_failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["resolved", "claimed"])
+async def test_reconcile_auto_recovers_a_durable_resolved_or_expired_claim(
+    status: str,
+) -> None:
+    store = _FakeStore()
+    run_id = f"run-recover-{status}"
+    call_id = f"call-recover-{status}"
+    store.running_ids = [run_id]
+    await store.append_batch(
+        run_id=run_id,
+        session_id="session-1",
+        user_id="dev-token",
+        events=[
+            RunStartedEvent(
+                run_id=run_id,
+                sequence=0,
+                input="Remember this.",
+                thread_id="session-1",
+            ),
+            ToolPermissionRequestEvent(
+                run_id=run_id,
+                sequence=1,
+                call_id=call_id,
+                tool_name="remember",
+                arguments={},
+                reason="Approval required.",
+            ),
+            ToolPermissionResolvedEvent(
+                run_id=run_id,
+                sequence=2,
+                call_id=call_id,
+                tool_name="remember",
+                decision="allow",
+            ),
+        ],
+    )
+    chat_service = _FakeContinuationChatService(
+        run_id=run_id,
+        durable_states=(
+            DurableToolContinuationState(
+                call_id=call_id,
+                run_id=run_id,
+                status=status,
+                recoverable=True,
+            ),
+        ),
+    )
+    actor = SessionActor(
+        "session-1",
+        owner_user_id="dev-token",
+        chat_service=chat_service,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._reconcile_running_turns()
+    recovery = actor._active_turn
+    assert recovery is not None
+    await asyncio.wait_for(recovery, timeout=1)
+
+    assert [call["call_id"] for call in chat_service.continuation_calls] == [
+        call_id
+    ]
+    persisted_events = [
+        event for _run_id, _session_id, batch in store.batches for event in batch
+    ]
+    assert not any(
+        event.event == "run_failed"
+        and event.error.details == {"reason": "server_restart"}
+        for event in persisted_events
+    )
+
+
+@pytest.mark.asyncio
+async def test_reconcile_preserves_valid_claim_without_duplicate_execution() -> None:
+    store = _FakeStore()
+    run_id = "run-valid-claim"
+    store.running_ids = [run_id]
+    chat_service = _FakeContinuationChatService(
+        run_id=run_id,
+        durable_states=(
+            DurableToolContinuationState(
+                call_id="call-valid-claim",
+                run_id=run_id,
+                status="claimed",
+                recoverable=False,
+            ),
+        ),
+    )
+    actor = SessionActor(
+        "session-1",
+        owner_user_id="dev-token",
+        chat_service=chat_service,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._reconcile_running_turns()
+
+    assert actor._active_turn is None
+    assert chat_service.continuation_calls == []
+    assert store.batches == []
+
+
+@pytest.mark.asyncio
+async def test_valid_claim_wakes_once_at_lease_expiry_then_recovers() -> None:
+    class _LeaseAwareChatService(_FakeContinuationChatService):
+        def __init__(self) -> None:
+            super().__init__(run_id="run-lease-expiry")
+            self.list_calls = 0
+
+        async def list_tool_continuation_states(
+            self,
+            **_kwargs: Any,
+        ) -> tuple[DurableToolContinuationState, ...]:
+            self.list_calls += 1
+            return (
+                DurableToolContinuationState(
+                    call_id="call-lease-expiry",
+                    run_id="run-lease-expiry",
+                    status="claimed",
+                    recoverable=self.list_calls > 1,
+                    retry_after_seconds=(0.01 if self.list_calls == 1 else None),
+                ),
+            )
+
+    store = _FakeStore()
+    chat_service = _LeaseAwareChatService()
+    actor = SessionActor(
+        "session-1",
+        owner_user_id="dev-token",
+        chat_service=chat_service,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._reconcile_running_turns()
+    assert chat_service.continuation_calls == []
+    assert actor._continuation_recovery_task is not None
+
+    for _ in range(20):
+        if chat_service.continuation_calls and not actor.has_active_turn:
+            break
+        await asyncio.sleep(0.01)
+
+    assert chat_service.list_calls == 2
+    assert [call["call_id"] for call in chat_service.continuation_calls] == [
+        "call-lease-expiry"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_reconcile_serializes_multiple_recoverable_continuations() -> None:
+    store = _FakeStore()
+    chat_service = _FakeContinuationChatService(
+        run_id="run-multiple-recovery",
+        durable_states=(
+            DurableToolContinuationState(
+                call_id="call-recovery-1",
+                run_id="run-multiple-recovery",
+                status="resolved",
+                recoverable=True,
+            ),
+            DurableToolContinuationState(
+                call_id="call-recovery-2",
+                run_id="run-multiple-recovery",
+                status="claimed",
+                recoverable=True,
+            ),
+        ),
+    )
+    actor = SessionActor(
+        "session-1",
+        owner_user_id="dev-token",
+        chat_service=chat_service,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._reconcile_running_turns()
+    first = actor._active_turn
+    assert first is not None
+    await asyncio.wait_for(first, timeout=1)
+    for _ in range(10):
+        if len(chat_service.continuation_calls) == 2 and not actor.has_active_turn:
+            break
+        await asyncio.sleep(0)
+
+    assert [call["call_id"] for call in chat_service.continuation_calls] == [
+        "call-recovery-1",
+        "call-recovery-2",
+    ]
+    assert chat_service.max_active_continuations == 1
 
 
 @pytest.mark.asyncio

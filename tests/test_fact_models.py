@@ -100,6 +100,10 @@ def test_fact_row_contract_shape() -> None:
     with pytest.raises(ValidationError):
         FactRow(**_fact_row_payload(fact_scope="portfolio"))  # type: ignore[arg-type]
 
+    for invalid_confidence in (-0.01, 1.01):
+        with pytest.raises(ValidationError):
+            FactRow(**_fact_row_payload(confidence=invalid_confidence))
+
 
 def test_analysis_part_v2_shape() -> None:
     text = AnalysisTextPart(text="Liquidity remains healthy.")

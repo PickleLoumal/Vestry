@@ -260,8 +260,9 @@ class ToolPermissionDecisionRequest(BaseModel):
     answers: dict[str, str] | None = Field(
         default=None,
         description=(
-            "For ask_user_question only: map of question text -> selected answer "
-            "(multi-select: comma-separated labels). Ignored for other tools."
+            "For ask_user_question only: map of stable question_id -> selected "
+            "answer (legacy question-text keys remain accepted; multi-select uses "
+            "comma-separated labels). Ignored for other tools."
         ),
     )
 
@@ -271,7 +272,11 @@ class ToolPermissionDecisionResponse(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
-    status: Literal["live_waiter_notified", "continuation_required"]
+    status: Literal[
+        "live_waiter_notified",
+        "continuation_required",
+        "continuation_already_claimed",
+    ]
     session_id: str
     call_id: str
 

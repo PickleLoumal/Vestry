@@ -55,10 +55,13 @@ def _base_payload(
     tag: str | None,
 ) -> dict[str, Any]:
     display = tool_def.display if tool_def is not None else None
+    collapse_kind = display.collapse_kind if display is not None else "default"
+    if tool_name == SKILL_TOOL_NAME:
+        collapse_kind = "skill"
     payload: dict[str, Any] = {
         "user_facing_name": _display_name(tool_def, tool_name),
         "group": display.group if display is not None else "custom",
-        "collapse_kind": display.collapse_kind if display is not None else "default",
+        "collapse_kind": collapse_kind,
         "result_kind": display.result_kind if display is not None else "text",
         "transparent_wrapper": display.transparent_wrapper if display is not None else False,
         "render_grouped": display.render_grouped if display is not None else False,
