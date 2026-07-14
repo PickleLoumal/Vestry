@@ -14,6 +14,7 @@ from vestry.infrastructure.rag.memory import (
 )
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
+    PendingToolInvocation,
     PendingToolPermission,
 )
 from vestry.runtime import ToolPermissionRequestEvent, ToolPermissionResolvedEvent
@@ -98,6 +99,43 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
         is None
     )
 
+
+def test_permission_snapshot_round_trips_provider_item_identity() -> None:
+    pending = _pending(
+        item_id="fc-current",
+        output_index=2,
+        provider_turn=4,
+        raw_arguments='{"amount":88.2}',
+        deferred_calls=(
+            PendingToolInvocation(
+                index=3,
+                call_id="call-next",
+                tool_name="read_after_approval",
+                arguments={"scope": "ledger"},
+                item_id="fc-next",
+                output_index=3,
+                provider_turn=4,
+                raw_arguments='{"scope":"ledger"}',
+            ),
+        ),
+    )
+
+    snapshot = PermissionSession.serialize_pending(pending)
+    restored = PermissionSession.pending_from_payload(
+        snapshot,
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+    )
+
+    assert restored == pending
+    assert restored is not None
+    assert restored.item_id == "fc-current"
+    assert restored.output_index == 2
+    assert restored.provider_turn == 4
+    assert restored.deferred_calls[0].item_id == "fc-next"
+    assert restored.deferred_calls[0].output_index == 3
+    assert restored.deferred_calls[0].provider_turn == 4
 
 def test_permission_session_preserves_automation_resume_boundary() -> None:
     pending = _pending(

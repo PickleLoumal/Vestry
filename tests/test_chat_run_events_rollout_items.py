@@ -8,9 +8,11 @@ import pytest
 
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_CONTEXT_CHECKPOINT,
+    ITEM_KIND_EMITTED_EVENT,
     ITEM_KIND_RESPONSE_ITEM,
     ChatRunEventStore,
 )
+from vestry.runtime.contracts import AnswerPayload, RunCompletedEvent, RunOutput
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     response_item_from_message,
@@ -21,31 +23,69 @@ class _FakeConnection:
     def __init__(self) -> None:
         self.fetch_calls: list[tuple[str, tuple[Any, ...]]] = []
         self.fetchval_calls: list[tuple[str, tuple[Any, ...]]] = []
+        self.execute_calls: list[tuple[str, tuple[Any, ...]]] = []
+        self.transaction_depth = 0
+        self.transaction_count = 0
+        self._global_seq = 0
+        self.terminal_exists = False
+        self.max_insert_rows: int | None = None
 
     async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+        assert self.transaction_depth > 0 or "append_completed_rollout" not in sql
         self.fetch_calls.append((sql, args))
         run_id = str(args[0])
         session_id = str(args[1])
         user_id = args[2]
         item_kind = str(args[3])
         seqs = list(args[4])
-        return [
-            {
-                "global_seq": index + 1,
-                "run_id": run_id,
-                "session_id": session_id,
-                "user_id": user_id,
-                "seq": seq,
-                "item_kind": item_kind,
-                "event": payload,
-                "created_at": datetime(2026, 5, 30, tzinfo=UTC),
-            }
-            for index, (seq, payload) in enumerate(zip(seqs, args[5], strict=True))
-        ]
+        rows: list[dict[str, Any]] = []
+        pairs = list(zip(seqs, args[5], strict=True))
+        if self.max_insert_rows is not None:
+            pairs = pairs[: self.max_insert_rows]
+        for seq, payload in pairs:
+            self._global_seq += 1
+            rows.append(
+                {
+                    "global_seq": self._global_seq,
+                    "run_id": run_id,
+                    "session_id": session_id,
+                    "user_id": user_id,
+                    "seq": seq,
+                    "item_kind": item_kind,
+                    "event": payload,
+                    "created_at": datetime(2026, 5, 30, tzinfo=UTC),
+                }
+            )
+        return rows
 
     async def fetchval(self, sql: str, *args: Any) -> int:
         self.fetchval_calls.append((sql, args))
+        if "EXISTS" in sql:
+            return int(self.terminal_exists)
         return 3
+
+    async def execute(self, sql: str, *args: Any) -> None:
+        self.execute_calls.append((sql, args))
+
+    def transaction(self) -> _TransactionContext:
+        return _TransactionContext(self)
+
+
+class _TransactionContext:
+    def __init__(self, conn: _FakeConnection) -> None:
+        self._conn = conn
+
+    async def __aenter__(self) -> None:
+        self._conn.transaction_depth += 1
+        self._conn.transaction_count += 1
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self._conn.transaction_depth -= 1
 
 
 class _ConnectionContext:
@@ -125,3 +165,99 @@ async def test_append_context_checkpoint_uses_context_checkpoint_kind() -> None:
     sql, args = memory.conn.fetch_calls[-1]
     assert "ON CONFLICT (run_id, item_kind, seq) DO NOTHING" in sql
     assert args[3] == ITEM_KIND_CONTEXT_CHECKPOINT
+
+
+@pytest.mark.asyncio
+async def test_append_completed_rollout_commits_items_before_terminal_atomically() -> (
+    None
+):
+    memory = _FakeMemory()
+    store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
+    items = [
+        response_item_from_message(role="user", content="u1", run_id="run-1"),
+        response_item_from_message(
+            role="assistant",
+            content="a1",
+            run_id="run-1",
+            phase="final_answer",
+        ),
+    ]
+    terminal = RunCompletedEvent(
+        run_id="run-1",
+        sequence=9,
+        output=RunOutput(
+            answer=AnswerPayload(format="markdown", text="a1"),
+            duration_ms=12,
+        ),
+    )
+
+    records = await store.append_completed_rollout(
+        run_id="run-1",
+        session_id="session-1",
+        items=items,
+        terminal=terminal,
+    )
+
+    assert memory.conn.transaction_count == 1
+    assert [record.item_kind for record in records] == [
+        ITEM_KIND_RESPONSE_ITEM,
+        ITEM_KIND_RESPONSE_ITEM,
+        ITEM_KIND_EMITTED_EVENT,
+    ]
+    assert [record.global_seq for record in records] == [1, 2, 3]
+    assert records[-1].event["event"] == "run_completed"
+    assert memory.conn.execute_calls
+    assert "pg_advisory_xact_lock" in memory.conn.execute_calls[0][0]
+
+
+@pytest.mark.asyncio
+async def test_append_completed_rollout_is_idempotent_after_terminal_commit() -> None:
+    memory = _FakeMemory()
+    memory.conn.terminal_exists = True
+    store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
+    terminal = RunCompletedEvent(
+        run_id="run-1",
+        sequence=9,
+        output=RunOutput(
+            answer=AnswerPayload(format="markdown", text="done"),
+            duration_ms=12,
+        ),
+    )
+
+    records = await store.append_completed_rollout(
+        run_id="run-1",
+        session_id="session-1",
+        items=[response_item_from_message(role="user", content="u1")],
+        terminal=terminal,
+    )
+
+    assert records == []
+    assert memory.conn.fetch_calls == []
+
+
+@pytest.mark.asyncio
+async def test_append_completed_rollout_rejects_partial_response_item_insert() -> None:
+    memory = _FakeMemory()
+    memory.conn.max_insert_rows = 1
+    store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
+    terminal = RunCompletedEvent(
+        run_id="run-1",
+        sequence=9,
+        output=RunOutput(
+            answer=AnswerPayload(format="markdown", text="done"),
+            duration_ms=12,
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="response-item insert was incomplete"):
+        await store.append_completed_rollout(
+            run_id="run-1",
+            session_id="session-1",
+            items=[
+                response_item_from_message(role="user", content="u1"),
+                response_item_from_message(role="assistant", content="a1"),
+            ],
+            terminal=terminal,
+        )
+
+    assert memory.conn.transaction_depth == 0

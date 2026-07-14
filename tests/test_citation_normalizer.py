@@ -62,9 +62,36 @@ def _graph_context(*, context: dict[str, object] | None = None):
 
 
 def _empty_tool_registry():
+    from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
     from vestry.orchestrator.tools import ResponseToolRegistry
 
-    return ResponseToolRegistry(tools=[], custom_tool_handlers={})
+    tool_defs = tuple(
+        ToolDef(
+            name=name,
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+            handler=None,
+            description_builder=f"Test fixture for {name}.",
+            display=ToolDisplaySpec(
+                user_facing_name=name.replace("_", " ").title(),
+                capability_kind="analysis",
+            ),
+        )
+        for name in (
+            "market_snapshot",
+            "quant_deep_scan",
+            "quant_get_balance",
+            "quant_get_expenses",
+        )
+    )
+    return ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={},
+        tool_defs=tool_defs,
+    )
 
 
 def test_citation_normalizer_module_exists() -> None:
@@ -641,7 +668,7 @@ async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_request
 
 
 @pytest.mark.asyncio
-async def test_synthesis_node_service_completes_tool_only_proposal_turn(
+async def test_synthesis_fails_tool_only_proposal_without_positioned_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
@@ -675,6 +702,7 @@ async def test_synthesis_node_service_completes_tool_only_proposal_turn(
                         "group_id": "pg_budget_1",
                         "kind": "budget_plan",
                     },
+                    "answer_token": "{{PROPOSAL:pg_budget_1}}",
                 },
                 duration_ms=12,
                 facts=[],
@@ -713,6 +741,10 @@ async def test_synthesis_node_service_completes_tool_only_proposal_turn(
                 display=ToolDisplaySpec(
                     user_facing_name="Propose Budget Plan",
                     group="proposal",
+                    capability_kind="action",
+                    interaction_kind="proposal",
+                    activity_surface="work",
+                    result_surface="answer_body",
                     result_kind="approval",
                 ),
             ),
@@ -723,14 +755,12 @@ async def test_synthesis_node_service_completes_tool_only_proposal_turn(
         system_prompt_builder=lambda **_: "You are helpful.",
     )
 
-    result = await service(_graph_context())
+    with pytest.raises(
+        ValueError,
+        match="Synthesis completed without emitting answer text",
+    ):
+        await service(_graph_context())
 
-    assert result.final_answer is not None
-    assert result.final_answer.text == (
-        "Please review the proposal below, edit fields there if needed, and approve or "
-        "reject using those controls."
-    )
-    assert result.pending_answer_chunks == (result.final_answer.text,)
     assert [getattr(event, "event", None) for event in written_events] == [
         "tool_result"
     ]
@@ -832,6 +862,10 @@ async def test_synthesis_node_service_emits_structured_display_metadata_for_tool
                 display=ToolDisplaySpec(
                     user_facing_name="Tool Search",
                     group="runtime",
+                    capability_kind="search",
+                    interaction_kind="none",
+                    activity_surface="work",
+                    result_surface="work",
                     collapse_kind="search",
                 ),
             ),
@@ -843,6 +877,10 @@ async def test_synthesis_node_service_emits_structured_display_metadata_for_tool
                 display=ToolDisplaySpec(
                     user_facing_name="Propose Transaction",
                     group="proposal",
+                    capability_kind="action",
+                    interaction_kind="proposal",
+                    activity_surface="work",
+                    result_surface="answer_body",
                     result_kind="approval",
                 ),
             ),

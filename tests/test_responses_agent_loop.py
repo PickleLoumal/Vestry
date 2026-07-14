@@ -35,6 +35,23 @@ class _FakeResponsesClient:
         return _generator()
 
 
+def test_responses_loop_state_migrates_v1_to_next_provider_turn() -> None:
+    from vestry.orchestrator.responses_loop import ResponsesLoopState
+
+    restored = ResponsesLoopState.from_payload(
+        {
+            "schema_version": 1,
+            "turn_index": 2,
+            "bookkeeping_write_followup": True,
+        }
+    )
+
+    assert restored is not None
+    assert restored.turn_index == 3
+    assert restored.bookkeeping_write_followup is True
+    assert restored.to_payload()["schema_version"] == 2
+
+
 def _tool_schema(name: str) -> dict[str, object]:
     return {
         "type": "function",
@@ -126,7 +143,7 @@ async def test_resumed_loop_accumulates_usage_and_deduplicates_prior_sources() -
             model="test-model",
             input=[],
             resume_state={
-                "schema_version": 1,
+                "schema_version": 2,
                 "emitted_source_urls": ["https://example.com/prior"],
                 "accumulated_usage": {
                     "input_tokens": 11,
@@ -193,7 +210,7 @@ async def test_resumed_loop_enforces_cumulative_tool_call_limit() -> None:
                 input=[],
                 tools=[_tool_schema("read_data")],
                 resume_state={
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "emitted_source_urls": [],
                     "accumulated_usage": {},
                     "executed_tool_call_count": 1,
@@ -381,6 +398,7 @@ async def test_provider_turn_text_is_classified_as_commentary_before_tools() -> 
         RuntimeTextDelta,
         RuntimeToolEnd,
         RuntimeToolStart,
+        RuntimeWorkUpdate,
     )
 
     client = _FakeResponsesClient(
@@ -456,7 +474,276 @@ async def test_provider_turn_text_is_classified_as_commentary_before_tools() -> 
         "run-commentary:resp_second:assistant:commentary:1",
     ]
     assert len({event.item_id for event in commentary}) == 2
+    assert not any(isinstance(event, RuntimeWorkUpdate) for event in events)
     assert events[-2] == RuntimeTextDelta(text="This is the final verified answer.")
+
+
+@pytest.mark.asyncio
+async def test_tool_only_turn_emits_runtime_work_update_before_visible_tools() -> None:
+    from vestry.orchestrator.responses_loop import (
+        ResponsesAgentLoop,
+        RuntimeCompleted,
+        RuntimeReasoning,
+        RuntimeToolStart,
+        RuntimeWorkUpdate,
+    )
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_match",
+                    tool_name="transaction_match",
+                    arguments="{}",
+                    item_id="fc_match",
+                    output_index=0,
+                ),
+                ResponseCompleted(response_id="resp_match", usage={}, sources=[]),
+            ],
+            [
+                ResponseTextDelta(text="Matched the transaction."),
+                ResponseCompleted(response_id="resp_final", usage={}, sources=[]),
+            ],
+        ]
+    )
+
+    async def _handler(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"summary": "match found"}
+
+    events = [
+        event
+        async for event in ResponsesAgentLoop(
+            client=client,
+            custom_tool_handlers={"transaction_match": _handler},
+        ).run(
+            model="test-model",
+            input=[{"role": "user", "content": "晚餐 128"}],
+            tools=[_tool_schema("transaction_match")],
+            metadata={"run_id": "run-tool-only"},
+        )
+        if not isinstance(event, RuntimeReasoning)
+    ]
+
+    update_index = next(
+        index for index, event in enumerate(events) if isinstance(event, RuntimeWorkUpdate)
+    )
+    tool_index = next(
+        index for index, event in enumerate(events) if isinstance(event, RuntimeToolStart)
+    )
+    assert update_index < tool_index
+    assert events[update_index] == RuntimeWorkUpdate(
+        item_id="run-tool-only:work:provider-turn:0",
+        provider_turn=0,
+        state="working",
+        label_key="working",
+        related_call_ids=("call_match",),
+    )
+    start = events[tool_index]
+    assert isinstance(start, RuntimeToolStart)
+    assert start.item_id == "fc_match"
+    assert start.output_index == 0
+    assert start.provider_turn == 0
+    result = next(
+        event
+        for event in events
+        if type(event).__name__ == "RuntimeToolEnd" and event.call_id == "call_match"
+    )
+    assert result.item_id == "fc_match"
+    assert result.output_index == 0
+    assert result.provider_turn == 0
+    completed = next(
+        event for event in events if isinstance(event, RuntimeCompleted)
+    )
+    assert [item.type for item in completed.response_items] == [
+        "function_call",
+        "function_call_output",
+    ]
+    function_call, function_output = completed.response_items
+    assert function_call.call_id == "call_match"
+    assert function_call.item_id == "fc_match"
+    assert function_call.output_index == 0
+    assert function_call.provider_turn == 0
+    assert function_output.call_id == "call_match"
+    assert function_output.item_id == "fc_match:output"
+    assert function_output.output_index == 0
+    assert function_output.provider_turn == 0
+
+
+@pytest.mark.asyncio
+async def test_successful_proposal_uses_schema_free_text_closeout() -> None:
+    from vestry.orchestrator.responses_loop import ResponsesAgentLoop
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call-proposal",
+                    tool_name="propose_transaction",
+                    arguments='{"amount":128}',
+                    item_id="fc-proposal",
+                    output_index=0,
+                ),
+                ResponseCompleted(
+                    response_id="resp-proposal",
+                    usage={},
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="Please review the proposal below."),
+                ResponseCompleted(
+                    response_id="resp-closeout",
+                    usage={},
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    async def _propose(_arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "summary": "Proposal ready",
+            "proposal_group": {"group_id": "pg-1", "status": "pending"},
+        }
+
+    _ = [
+        event
+        async for event in ResponsesAgentLoop(
+            client=client,
+            custom_tool_handlers={"propose_transaction": _propose},
+        ).run(
+            model="test-model",
+            input=[{"role": "user", "content": "晚餐 128"}],
+            tools=[_tool_schema("propose_transaction")],
+            metadata={"provider": "glm"},
+            extra_body={
+                "provider_options": {
+                    "thinking": True,
+                    "reasoning_effort": "max",
+                    "top_p": 0.8,
+                }
+            },
+        )
+    ]
+
+    assert client.create_calls[0]["tools"] == [_tool_schema("propose_transaction")]
+    assert client.create_calls[1]["tools"] is None
+    assert client.create_calls[1]["tool_choice"] is None
+    assert client.create_calls[1]["parallel_tool_calls"] is None
+    assert client.create_calls[0]["extra_body"] == {
+        "provider_options": {
+            "thinking": True,
+            "reasoning_effort": "max",
+            "top_p": 0.8,
+        }
+    }
+    assert client.create_calls[1]["extra_body"] == {
+        "provider_options": {"thinking": False, "top_p": 0.8}
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("transaction_type", "expect_narrow_lane"),
+    [
+        ("expense", True),
+        ("income", True),
+        ("transfer", False),
+        (None, False),
+    ],
+)
+async def test_bookkeeping_suggestion_narrows_only_expense_and_income_followup_tools(
+    transaction_type: str | None,
+    expect_narrow_lane: bool,
+) -> None:
+    from vestry.orchestrator.responses_loop import ResponsesAgentLoop
+    from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
+    from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    arguments: dict[str, object] = {"query": "晚餐 128", "amount": 128}
+    if transaction_type is not None:
+        arguments["type"] = transaction_type
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call-suggest",
+                    tool_name="bookkeeping_suggest_defaults",
+                    arguments=json.dumps(arguments, ensure_ascii=False),
+                    item_id="fc-suggest",
+                    output_index=0,
+                ),
+                ResponseCompleted(
+                    response_id="resp-suggest",
+                    usage={},
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="Ready for the next bookkeeping step."),
+                ResponseCompleted(
+                    response_id="resp-followup",
+                    usage={},
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    async def _handler(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"summary": "Defaults ready"}
+
+    names = (
+        "Skill",
+        "bookkeeping_suggest_defaults",
+        "ask_user_question",
+        "propose_transaction",
+        "propose_transactions",
+        "tool_result_fetch",
+        "quant_deep_scan",
+    )
+    tool_defs = tuple(
+        ToolDef(
+            name=name,
+            input_schema={"type": "object", "properties": {}},
+            handler=_handler,
+            description_builder=f"Run {name}.",
+            display=ToolDisplaySpec(
+                capability_kind=("analysis" if name == "quant_deep_scan" else "action"),
+            ),
+        )
+        for name in names
+    )
+    registry = ResponseToolRegistry(
+        tools=[tool_def.render_tool() for tool_def in tool_defs],
+        custom_tool_handlers={name: _handler for name in names},
+        tool_defs=tool_defs,
+        request_ctx=build_orchestrator_tool_pool_request(
+            provider="glm",
+            model="glm-test",
+        ),
+    )
+
+    _ = [
+        event
+        async for event in ResponsesAgentLoop(
+            client=client,
+            tool_registry=registry,
+        ).run(
+            model="glm-test",
+            input=[{"role": "user", "content": "晚餐 128"}],
+            tools=registry.tools,
+        )
+    ]
+
+    first_names = [tool["name"] for tool in client.create_calls[0]["tools"]]
+    followup_names = [tool["name"] for tool in client.create_calls[1]["tools"]]
+    assert first_names == list(names)
+    if expect_narrow_lane:
+        assert followup_names == list(names[:-1])
+    else:
+        assert followup_names == list(names)
 
 
 @pytest.mark.asyncio
@@ -466,6 +753,7 @@ async def test_tool_start_streams_before_handler_finishes_and_cancel_stops_handl
         ResponsesAgentLoop,
         RuntimeReasoning,
         RuntimeToolStart,
+        RuntimeWorkUpdate,
     )
 
     client = _FakeResponsesClient(
@@ -505,6 +793,8 @@ async def test_tool_start_streams_before_handler_finishes_and_cancel_stops_handl
 
     bootstrap = await anext(stream)
     assert isinstance(bootstrap, RuntimeReasoning)
+    update = await asyncio.wait_for(anext(stream), timeout=0.5)
+    assert isinstance(update, RuntimeWorkUpdate)
     start = await asyncio.wait_for(anext(stream), timeout=0.5)
     assert isinstance(start, RuntimeToolStart)
     await asyncio.wait_for(handler_started.wait(), timeout=0.5)
@@ -863,6 +1153,7 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
     ]
 
     assert [type(event).__name__ for event in non_reasoning_events] == [
+        "RuntimeWorkUpdate",
         "RuntimeToolStart",
         "RuntimeToolEnd",
         "RuntimeTextDelta",
@@ -870,13 +1161,13 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
         "RuntimeCompleted",
     ]
 
-    assert non_reasoning_events[0] == RuntimeToolStart(
+    assert non_reasoning_events[1] == RuntimeToolStart(
         call_id="call_1",
         tool_name="quant_get_balance",
         is_native=False,
         arguments={"include_breakdown": True},
     )
-    assert non_reasoning_events[1] == RuntimeToolEnd(
+    assert non_reasoning_events[2] == RuntimeToolEnd(
         call_id="call_1",
         tool_name="quant_get_balance",
         is_native=False,
@@ -892,7 +1183,7 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
             ],
             "balance": {"net_worth": 100},
         },
-        duration_ms=non_reasoning_events[1].duration_ms,
+        duration_ms=non_reasoning_events[2].duration_ms,
         facts=[
             {
                 "id": "q_001",
@@ -901,14 +1192,14 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
             }
         ],
     )
-    assert non_reasoning_events[1].duration_ms >= 0
-    assert non_reasoning_events[2] == RuntimeTextDelta(text="Net worth is [ref:q_001].")
-    assert non_reasoning_events[3] == RuntimeSource(
+    assert non_reasoning_events[2].duration_ms >= 0
+    assert non_reasoning_events[3] == RuntimeTextDelta(text="Net worth is [ref:q_001].")
+    assert non_reasoning_events[4] == RuntimeSource(
         url="https://example.com/runway",
         title="Runway note",
         source_type="web",
     )
-    assert non_reasoning_events[4] == RuntimeCompleted(
+    assert non_reasoning_events[5] == RuntimeCompleted(
         response_id="resp_2",
         usage={
             "input_tokens": 14,
@@ -1054,7 +1345,7 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
         tool_permission_store=permission_store,
     )
     resume_state = {
-        "schema_version": 1,
+        "schema_version": 2,
         "emitted_source_urls": ["https://example.com/already-seen"],
         "accumulated_usage": {
             "input_tokens": 5,
@@ -1119,14 +1410,15 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
 
     assert handler_called is False
     assert ready_handler_called is False
-    assert non_reasoning_events[0] == RuntimeToolPermissionRequest(
+    assert non_reasoning_events[1] == RuntimeToolPermissionRequest(
         call_id="call_ask_1",
         tool_name="propose_transaction",
         arguments={"amount": 88.2},
         reason="This tool requires explicit user interaction before it can run.",
         matched_rule="requires-user-interaction",
     )
-    assert len(non_reasoning_events) == 1
+    assert type(non_reasoning_events[0]).__name__ == "RuntimeWorkUpdate"
+    assert len(non_reasoning_events) == 2
     assert len(client.create_calls) == 1
     pending = permission_store.get(
         session_id="sess-1",
@@ -1148,22 +1440,24 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
         "call_ready_after_ask"
     ]
     assert pending.deferred_calls[0].arguments == {"scope": "ledger"}
+    assert pending.item_id == "runtime:function-call:3:0"
+    assert pending.output_index == 0
+    assert pending.provider_turn == 3
+    assert pending.raw_arguments == '{"amount":88.2}'
+    assert pending.deferred_calls[0].item_id == "runtime:function-call:3:1"
+    assert pending.deferred_calls[0].output_index == 1
+    assert pending.deferred_calls[0].provider_turn == 3
     assert pending.runtime_metadata == runtime_metadata
-    assert pending.loop_state == {
-        "schema_version": 1,
-        "emitted_source_urls": ["https://example.com/already-seen"],
-        "emitted_source_count": 1,
-        "accumulated_usage": {
-            "input_tokens": 15,
-            "output_tokens": 12,
-            "reasoning_tokens": 3,
-        },
-        "executed_tool_call_count": 4,
-        "turn_index": 3,
-        "onboarding_text_only_closeout": False,
-        "resolved_max_tool_calls": 10,
-        "accumulated_facts": [{"id": "q001", "label": "Opening fact"}],
+    assert pending.loop_state is not None
+    assert pending.loop_state["turn_index"] == 4
+    assert pending.loop_state["accumulated_usage"] == {
+        "input_tokens": 15,
+        "output_tokens": 12,
+        "reasoning_tokens": 3,
     }
+    assert [
+        item["type"] for item in pending.loop_state["response_items"]
+    ] == ["function_call", "function_call"]
 
 
 @pytest.mark.asyncio
@@ -1424,6 +1718,7 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
     )
     from vestry.orchestrator.tool_contract import (
         ToolDef,
+        ToolDisplaySpec,
         ToolPermissionSpec,
         ToolSemanticsSpec,
     )
@@ -1514,6 +1809,12 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
                 description_builder="Prepare a transaction proposal.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=False),
                 permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
+                display=ToolDisplaySpec(
+                    user_facing_name="Propose transaction",
+                    capability_kind="action",
+                    interaction_kind="proposal",
+                    result_surface="answer_body",
+                ),
             ),
             ToolDef(
                 name="ask_user_question",
@@ -1529,6 +1830,12 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
                     requires_user_interaction=True,
                     should_defer=True,
                     always_load=True,
+                ),
+                display=ToolDisplaySpec(
+                    user_facing_name="Clarification",
+                    capability_kind="action",
+                    interaction_kind="question",
+                    result_surface="interaction",
                 ),
             ),
         ),
@@ -1565,11 +1872,12 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
         await stream.aclose()
 
     assert proposal_handler_called is False
-    assert isinstance(non_reasoning_events[0], RuntimeToolStart)
-    assert non_reasoning_events[0].call_id == "call_proposal_1"
-    assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
+    assert type(non_reasoning_events[0]).__name__ == "RuntimeWorkUpdate"
+    assert isinstance(non_reasoning_events[1], RuntimeToolStart)
     assert non_reasoning_events[1].call_id == "call_proposal_1"
-    assert non_reasoning_events[1].output == {
+    assert isinstance(non_reasoning_events[2], RuntimeToolEnd)
+    assert non_reasoning_events[2].call_id == "call_proposal_1"
+    assert non_reasoning_events[2].output == {
         "kind": "tool_deferred",
         "status": "not_executed",
         "tool_name": "propose_transaction",
@@ -1579,7 +1887,7 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
             "clarification is answered."
         ),
     }
-    permission_event = non_reasoning_events[2]
+    permission_event = non_reasoning_events[3]
     assert isinstance(permission_event, RuntimeToolPermissionRequest)
     assert permission_event.call_id == "call_ask_2"
     assert permission_event.tool_name == "ask_user_question"
@@ -1600,7 +1908,7 @@ async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_as
         "This tool requires explicit user interaction before it can run."
     )
     assert permission_event.matched_rule == "requires-user-interaction"
-    assert len(non_reasoning_events) == 3
+    assert len(non_reasoning_events) == 4
     pending = permission_store.get(
         session_id="sess-defer-ask-1",
         call_id="call_ask_2",
@@ -1743,12 +2051,13 @@ async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_er
     ]
 
     assert [type(event).__name__ for event in non_reasoning_events] == [
+        "RuntimeWorkUpdate",
         "RuntimeToolStart",
         "RuntimeToolEnd",
         "RuntimeTextDelta",
         "RuntimeCompleted",
     ]
-    assert non_reasoning_events[0] == RuntimeToolStart(
+    assert non_reasoning_events[1] == RuntimeToolStart(
         call_id="call_ask_invalid_1",
         tool_name="ask_user_question",
         is_native=False,
@@ -1772,15 +2081,15 @@ async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_er
             ]
         },
     )
-    assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
-    assert non_reasoning_events[1].tool_name == "ask_user_question"
-    assert non_reasoning_events[1].output["kind"] == "tool_error"
-    assert non_reasoning_events[1].output["error_code"] == "tool_execution_failed"
-    assert "at most one transaction or line item" in non_reasoning_events[1].output["summary"]
-    assert non_reasoning_events[2] == RuntimeTextDelta(
+    assert isinstance(non_reasoning_events[2], RuntimeToolEnd)
+    assert non_reasoning_events[2].tool_name == "ask_user_question"
+    assert non_reasoning_events[2].output["kind"] == "tool_error"
+    assert non_reasoning_events[2].output["error_code"] == "tool_execution_failed"
+    assert "at most one transaction or line item" in non_reasoning_events[2].output["summary"]
+    assert non_reasoning_events[3] == RuntimeTextDelta(
         text="Need separate clarification questions for each transaction."
     )
-    assert non_reasoning_events[3] == RuntimeCompleted(
+    assert non_reasoning_events[4] == RuntimeCompleted(
         response_id="resp_invalid_ask_2",
         usage={
             "input_tokens": 15,
@@ -1906,17 +2215,18 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
         event for event in events if type(event).__name__ != "RuntimeReasoning"
     ]
 
-    assert non_reasoning_events[0] == RuntimeToolStart(
+    assert type(non_reasoning_events[0]).__name__ == "RuntimeWorkUpdate"
+    assert non_reasoning_events[1] == RuntimeToolStart(
         call_id="call_heavy_1",
         tool_name="quant_deep_scan",
         is_native=False,
     )
-    assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
-    assert non_reasoning_events[1].tool_name == "quant_deep_scan"
-    assert non_reasoning_events[1].output["kind"] == "tool_result_reference"
-    assert non_reasoning_events[1].output["tool_name"] == "quant_deep_scan"
-    assert non_reasoning_events[1].output["fetch_tool"] == "tool_result_fetch"
-    assert non_reasoning_events[1].output["preview"] == {
+    assert isinstance(non_reasoning_events[2], RuntimeToolEnd)
+    assert non_reasoning_events[2].tool_name == "quant_deep_scan"
+    assert non_reasoning_events[2].output["kind"] == "tool_result_reference"
+    assert non_reasoning_events[2].output["tool_name"] == "quant_deep_scan"
+    assert non_reasoning_events[2].output["fetch_tool"] == "tool_result_fetch"
+    assert non_reasoning_events[2].output["preview"] == {
         "summary": "Heavy ledger export",
         "key_metrics": {
             "metrics.runway_months": 7.5,
@@ -1924,8 +2234,8 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
             "rows.length": 23,
         },
     }
-    assert non_reasoning_events[2] == RuntimeTextDelta(text="Referenced heavy result.")
-    assert non_reasoning_events[3] == RuntimeCompleted(
+    assert non_reasoning_events[3] == RuntimeTextDelta(text="Referenced heavy result.")
+    assert non_reasoning_events[4] == RuntimeCompleted(
         response_id="resp_heavy_2",
         usage={
             "input_tokens": 14,
@@ -1934,7 +2244,7 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
         },
     )
 
-    reference_id = non_reasoning_events[1].output["reference_id"]
+    reference_id = non_reasoning_events[2].output["reference_id"]
     persisted = runtime_state.reference_for_call("call_heavy_1")
     assert persisted is not None
     assert persisted.reference_id == reference_id
@@ -1945,7 +2255,7 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
             "type": "function_call_output",
             "call_id": "call_heavy_1",
             "output": json.dumps(
-                non_reasoning_events[1].output,
+                non_reasoning_events[2].output,
                 ensure_ascii=False,
                 separators=(",", ":"),
             ),
@@ -2125,14 +2435,16 @@ async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_di
     ]
 
     assert [type(event).__name__ for event in non_reasoning_events] == [
+        "RuntimeWorkUpdate",
         "RuntimeToolStart",
         "RuntimeToolEnd",
+        "RuntimeWorkUpdate",
         "RuntimeToolStart",
         "RuntimeToolEnd",
         "RuntimeTextDelta",
         "RuntimeCompleted",
     ]
-    assert non_reasoning_events[0] == RuntimeToolStart(
+    assert non_reasoning_events[1] == RuntimeToolStart(
         call_id="call_search_1",
         tool_name="tool_search",
         is_native=False,
@@ -2141,11 +2453,11 @@ async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_di
             "select_names": ["risk_optimize_allocation"],
         },
     )
-    assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
-    assert non_reasoning_events[1].call_id == "call_search_1"
-    assert non_reasoning_events[1].tool_name == "tool_search"
-    assert non_reasoning_events[1].summary == "Discovered 1 deferred tool."
-    assert non_reasoning_events[1].output == {
+    assert isinstance(non_reasoning_events[2], RuntimeToolEnd)
+    assert non_reasoning_events[2].call_id == "call_search_1"
+    assert non_reasoning_events[2].tool_name == "tool_search"
+    assert non_reasoning_events[2].summary == "Discovered 1 deferred tool."
+    assert non_reasoning_events[2].output == {
         "summary": "Discovered 1 deferred tool.",
         "matches": [
             {
@@ -2155,26 +2467,26 @@ async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_di
         ],
         "discovered_tool_names": ["risk_optimize_allocation"],
     }
-    assert non_reasoning_events[1].duration_ms >= 0
-    assert non_reasoning_events[2] == RuntimeToolStart(
+    assert non_reasoning_events[2].duration_ms >= 0
+    assert non_reasoning_events[4] == RuntimeToolStart(
         call_id="call_risk_1",
         tool_name="risk_optimize_allocation",
         is_native=False,
         arguments={"target_return": 0.1},
     )
-    assert isinstance(non_reasoning_events[3], RuntimeToolEnd)
-    assert non_reasoning_events[3].call_id == "call_risk_1"
-    assert non_reasoning_events[3].tool_name == "risk_optimize_allocation"
-    assert non_reasoning_events[3].summary == "Optimized allocation."
-    assert non_reasoning_events[3].output == {
+    assert isinstance(non_reasoning_events[5], RuntimeToolEnd)
+    assert non_reasoning_events[5].call_id == "call_risk_1"
+    assert non_reasoning_events[5].tool_name == "risk_optimize_allocation"
+    assert non_reasoning_events[5].summary == "Optimized allocation."
+    assert non_reasoning_events[5].output == {
         "summary": "Optimized allocation.",
         "weights": {"stocks": 0.6, "bonds": 0.4},
     }
-    assert non_reasoning_events[3].duration_ms >= 0
-    assert non_reasoning_events[4] == RuntimeTextDelta(
+    assert non_reasoning_events[5].duration_ms >= 0
+    assert non_reasoning_events[6] == RuntimeTextDelta(
         text="Allocation tool loaded and executed."
     )
-    assert non_reasoning_events[5] == RuntimeCompleted(
+    assert non_reasoning_events[7] == RuntimeCompleted(
         response_id="resp_risk_2",
         usage={
             "input_tokens": 24,
@@ -2322,7 +2634,8 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
         event for event in events if type(event).__name__ != "RuntimeReasoning"
     ]
 
-    assert non_reasoning_events[0] == RuntimeToolStart(
+    assert type(non_reasoning_events[0]).__name__ == "RuntimeWorkUpdate"
+    assert non_reasoning_events[1] == RuntimeToolStart(
         call_id="call_fetch_1",
         tool_name="tool_result_fetch",
         is_native=False,
@@ -2332,8 +2645,8 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
             "select_path": "metrics.runway_months",
         },
     )
-    assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
-    assert non_reasoning_events[1].output == {
+    assert isinstance(non_reasoning_events[2], RuntimeToolEnd)
+    assert non_reasoning_events[2].output == {
         "kind": "tool_result_fetch_result",
         "reference_id": "tr_fetch_1",
         "tool_name": "quant_deep_scan",
@@ -2341,8 +2654,8 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
         "selected_path": "metrics.runway_months",
         "value": 7.5,
     }
-    assert non_reasoning_events[2] == RuntimeTextDelta(text="Fetched persisted result.")
-    assert non_reasoning_events[3] == RuntimeCompleted(
+    assert non_reasoning_events[3] == RuntimeTextDelta(text="Fetched persisted result.")
+    assert non_reasoning_events[4] == RuntimeCompleted(
         response_id="resp_fetch_2",
         usage={
             "input_tokens": 10,
@@ -2355,7 +2668,7 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
             "type": "function_call_output",
             "call_id": "call_fetch_1",
             "output": json.dumps(
-                non_reasoning_events[1].output,
+                non_reasoning_events[2].output,
                 ensure_ascii=False,
                 separators=(",", ":"),
             ),

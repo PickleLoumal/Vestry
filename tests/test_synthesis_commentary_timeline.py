@@ -57,6 +57,64 @@ def _graph_context():
 
 
 @pytest.mark.asyncio
+async def test_synthesis_projects_runtime_work_update_as_distinct_public_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import (
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeWorkUpdate,
+    )
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime import WorkUpdateEvent
+
+    written_events: list[object] = []
+
+    class _FakeResponsesAgentLoop:
+        def __init__(self, **_kwargs: object) -> None:
+            return None
+
+        async def run(self, **_kwargs: object):
+            yield RuntimeWorkUpdate(
+                item_id="run-commentary-node:work:provider-turn:0",
+                provider_turn=0,
+                state="working",
+                label_key="working",
+                related_call_ids=("call-1",),
+            )
+            yield RuntimeTextDelta(text="Done.")
+            yield RuntimeCompleted(response_id="resp-final", usage={})
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: written_events.append,
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    await SynthesisNodeService(
+        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )(_graph_context())
+
+    update = next(event for event in written_events if isinstance(event, WorkUpdateEvent))
+    assert update.model_dump(mode="json", exclude_none=True) == {
+        "event": "work_update",
+        "run_id": "run-commentary-node",
+        "sequence": 0,
+        "node": "synthesis",
+        "item_id": "run-commentary-node:work:provider-turn:0",
+        "provider_turn": 0,
+        "state": "working",
+        "label_key": "working",
+        "related_call_ids": ["call-1"],
+        "source": "runtime_policy",
+    }
+
+@pytest.mark.asyncio
 async def test_synthesis_emits_commentary_between_tools_but_buffers_only_final_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -71,6 +129,7 @@ async def test_synthesis_emits_commentary_between_tools_but_buffers_only_final_t
         RuntimeToolExecutionGroup,
         RuntimeToolStart,
     )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
     from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime import (
         AssistantMessageDeltaEvent,
@@ -172,7 +231,27 @@ async def test_synthesis_emits_commentary_between_tools_but_buffers_only_final_t
     )
 
     result = await SynthesisNodeService(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=ResponseToolRegistry(
+            tools=[],
+            custom_tool_handlers={},
+            tool_defs=tuple(
+                ToolDef(
+                    name=name,
+                    input_schema={
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": False,
+                    },
+                    handler=None,
+                    description_builder=f"Test fixture for {name}.",
+                    display=ToolDisplaySpec(
+                        user_facing_name=name.replace("_", " ").title(),
+                        capability_kind="analysis",
+                    ),
+                )
+                for name in ("first_tool", "second_tool")
+            ),
+        ),
         system_prompt_builder=lambda **_: "You are helpful.",
     )(_graph_context())
 

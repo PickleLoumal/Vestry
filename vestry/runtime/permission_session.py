@@ -123,6 +123,26 @@ class PermissionSession:
                     "call_id": call.call_id,
                     "tool_name": call.tool_name,
                     "arguments": thaw_json_object(call.arguments),
+                    **(
+                        {"item_id": call.item_id}
+                        if call.item_id is not None
+                        else {}
+                    ),
+                    **(
+                        {"output_index": call.output_index}
+                        if call.output_index is not None
+                        else {}
+                    ),
+                    **(
+                        {"provider_turn": call.provider_turn}
+                        if call.item_id is not None or call.provider_turn != 0
+                        else {}
+                    ),
+                    **(
+                        {"raw_arguments": call.raw_arguments}
+                        if call.raw_arguments is not None
+                        else {}
+                    ),
                 }
                 for call in pending.deferred_calls
             ],
@@ -131,6 +151,13 @@ class PermissionSession:
             ],
             "original_query": pending.original_query,
         }
+        if pending.item_id is not None:
+            payload["item_id"] = pending.item_id
+            payload["provider_turn"] = pending.provider_turn
+        if pending.output_index is not None:
+            payload["output_index"] = pending.output_index
+        if pending.raw_arguments is not None:
+            payload["raw_arguments"] = pending.raw_arguments
         if pending.run_id is not None:
             payload["run_id"] = pending.run_id
         if pending.runtime_metadata:
@@ -170,6 +197,10 @@ class PermissionSession:
         run_id = payload.get("run_id")
         runtime_metadata = payload.get("runtime_metadata")
         loop_state = payload.get("loop_state")
+        item_id = payload.get("item_id")
+        output_index = payload.get("output_index")
+        provider_turn = payload.get("provider_turn")
+        raw_arguments = payload.get("raw_arguments")
         if not (
             isinstance(tool_name, str)
             and tool_name.strip()
@@ -205,6 +236,31 @@ class PermissionSession:
                     call_id=str(item.get("call_id", "")),
                     tool_name=str(item.get("tool_name", "")),
                     arguments=thaw_json_object(item.get("arguments", {})),
+                    item_id=(
+                        item.get("item_id")
+                        if isinstance(item.get("item_id"), str)
+                        and item.get("item_id")
+                        else None
+                    ),
+                    output_index=(
+                        item.get("output_index")
+                        if isinstance(item.get("output_index"), int)
+                        and not isinstance(item.get("output_index"), bool)
+                        and item.get("output_index") >= 0
+                        else None
+                    ),
+                    provider_turn=(
+                        item.get("provider_turn")
+                        if isinstance(item.get("provider_turn"), int)
+                        and not isinstance(item.get("provider_turn"), bool)
+                        and item.get("provider_turn") >= 0
+                        else 0
+                    ),
+                    raw_arguments=(
+                        item.get("raw_arguments")
+                        if isinstance(item.get("raw_arguments"), str)
+                        else None
+                    ),
                 )
                 for index, item in enumerate(deferred_calls)
                 if isinstance(deferred_calls, list)
@@ -232,6 +288,22 @@ class PermissionSession:
                 if isinstance(loop_state, Mapping)
                 else None
             ),
+            item_id=(item_id if isinstance(item_id, str) and item_id else None),
+            output_index=(
+                output_index
+                if isinstance(output_index, int)
+                and not isinstance(output_index, bool)
+                and output_index >= 0
+                else None
+            ),
+            provider_turn=(
+                provider_turn
+                if isinstance(provider_turn, int)
+                and not isinstance(provider_turn, bool)
+                and provider_turn >= 0
+                else 0
+            ),
+            raw_arguments=(raw_arguments if isinstance(raw_arguments, str) else None),
         )
 
     async def restore_pending(

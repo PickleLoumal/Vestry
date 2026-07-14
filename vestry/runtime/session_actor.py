@@ -29,6 +29,7 @@ from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.runtime.chat_run_events import (
     ATTENTION_RUNTIME_EVENTS,
+    ITEM_KIND_EMITTED_EVENT,
     ChatRunEventRecord,
     ChatRunEventStore,
 )
@@ -39,7 +40,11 @@ from vestry.runtime.contracts import (
     RunStartedEvent,
     RuntimeStreamEvent,
 )
-from vestry.runtime.transcript_items import response_item_from_message
+from vestry.runtime.transcript_items import (
+    ModelRolloutItem,
+    response_item_from_message,
+    validate_response_item,
+)
 
 if TYPE_CHECKING:
     from vestry.automation.scheduler import AutomationDispatchRequest
@@ -412,17 +417,24 @@ class SessionActor:
                     # ``ON CONFLICT DO NOTHING``, stranding the turn as running.
                     if int(event.sequence) != turn_seq:
                         event = event.model_copy(update={"sequence": turn_seq})
+                    turn_events.append(event)
+                    # A successful terminal is the commit marker for the typed
+                    # transcript.  Persist both in one store transaction before
+                    # subscribers can observe ``run_completed``.
+                    self._next_abort_seq = turn_seq
+                    if isinstance(event, RunCompletedEvent):
+                        await self._flush(run_id)
+                        await self._commit_completed_rollout(
+                            run_id=run_id,
+                            query=op.query,
+                            events=turn_events,
+                            terminal=event,
+                        )
+                    else:
+                        await self._enqueue_event(event)
                     turn_seq += 1
                     self._next_abort_seq = turn_seq
-                    turn_events.append(event)
-                    await self._enqueue_event(event)
                 await self._flush(run_id)
-                if run_id is not None:
-                    await self._append_completed_response_items(
-                        run_id=run_id,
-                        query=op.query,
-                        events=turn_events,
-                    )
         except asyncio.CancelledError:
             if run_id is not None:
                 await self._flush(run_id)
@@ -503,13 +515,13 @@ class SessionActor:
             **common,
         )
 
-    async def _append_completed_response_items(
+    def _completed_response_items(
         self,
         *,
         run_id: str,
         query: str,
         events: list[RuntimeStreamEvent],
-    ) -> None:
+    ) -> list[ModelRolloutItem]:
         completed = next(
             (
                 event
@@ -519,7 +531,7 @@ class SessionActor:
             None,
         )
         if completed is None:
-            return
+            return []
         started = next(
             (
                 event
@@ -531,35 +543,63 @@ class SessionActor:
         provider_visible_query = started.input if started is not None else query
         answer = completed.output.answer
         if answer.visibility != "user":
-            return
+            return []
         text = answer.text.strip()
         if not provider_visible_query.strip() or not text:
-            return
-        try:
-            await self._store.append_response_items(
+            return []
+        internal_items = [
+            validate_response_item(item) for item in completed.rollout_response_items
+        ]
+        identity = completed.final_response_identity or {}
+        response_id = identity.get("response_id")
+        item_id = identity.get("item_id")
+        output_index = identity.get("output_index")
+        provider_turn = identity.get("provider_turn")
+        return [
+            response_item_from_message(
+                role="user",
+                content=provider_visible_query,
                 run_id=run_id,
-                session_id=self.session_id,
-                user_id=self.owner_user_id,
-                items=[
-                    response_item_from_message(
-                        role="user",
-                        content=provider_visible_query,
-                        run_id=run_id,
-                    ),
-                    response_item_from_message(
-                        role="assistant",
-                        content=text,
-                        run_id=run_id,
-                    ),
-                ],
-            )
-        except Exception as exc:
-            logger.warning(
-                "session_actor_response_item_persist_failed",
-                session_id=self.session_id,
+            ),
+            *internal_items,
+            response_item_from_message(
+                role="assistant",
+                content=text,
                 run_id=run_id,
-                error=str(exc),
-            )
+                response_id=(
+                    response_id if isinstance(response_id, str) else None
+                ),
+                phase="final_answer",
+                item_id=(item_id if isinstance(item_id, str) else None),
+                output_index=(
+                    output_index if isinstance(output_index, int) else None
+                ),
+                provider_turn=(
+                    provider_turn if isinstance(provider_turn, int) else None
+                ),
+            ),
+        ]
+
+    async def _commit_completed_rollout(
+        self,
+        *,
+        run_id: str,
+        query: str,
+        events: list[RuntimeStreamEvent],
+        terminal: RunCompletedEvent,
+    ) -> None:
+        records = await self._store.append_completed_rollout(
+            run_id=run_id,
+            session_id=self.session_id,
+            user_id=self.owner_user_id,
+            items=self._completed_response_items(
+                run_id=run_id,
+                query=query,
+                events=events,
+            ),
+            terminal=terminal,
+        )
+        await self._deliver_records(records)
 
     async def _interrupt(self) -> None:
         turn = self._active_turn
@@ -669,20 +709,21 @@ class SessionActor:
                         sequence_initialized = True
                     if int(event.sequence) != turn_seq:
                         event = event.model_copy(update={"sequence": turn_seq})
+                    turn_events.append(event)
+                    self._next_abort_seq = turn_seq
+                    if isinstance(event, RunCompletedEvent):
+                        await self._flush(run_id)
+                        await self._commit_completed_rollout(
+                            run_id=run_id,
+                            query="Tool permission resolved.",
+                            events=turn_events,
+                            terminal=event,
+                        )
+                    else:
+                        await self._enqueue_event(event)
                     turn_seq += 1
                     self._next_abort_seq = turn_seq
-                    turn_events.append(event)
-                    await self._enqueue_event(event)
                 await self._flush(run_id)
-                if run_id is not None:
-                    await self._append_completed_response_items(
-                        run_id=run_id,
-                        # A continuation emits RunStartedEvent.input with the
-                        # provider-visible history entry; this fallback is only
-                        # used by malformed/custom streams without one.
-                        query="Tool permission resolved.",
-                        events=turn_events,
-                    )
         except asyncio.CancelledError:
             if run_id is not None:
                 await self._flush(run_id)
@@ -793,21 +834,26 @@ class SessionActor:
                 user_id=self.owner_user_id,
                 events=events,
             )
-            for record in records:
-                self._last_seq = max(self._last_seq, record.global_seq)
-                if self._event_listener is not None:
-                    try:
-                        await self._event_listener(record)
-                    except Exception as exc:
-                        logger.warning(
-                            "session_actor_event_listener_failed",
-                            session_id=self.session_id,
-                            run_id=record.run_id,
-                            error=str(exc),
-                        )
-                self._broadcast(
-                    {"type": "event", "seq": record.global_seq, "data": record.event}
-                )
+            await self._deliver_records(records)
+
+    async def _deliver_records(self, records: list[ChatRunEventRecord]) -> None:
+        for record in records:
+            self._last_seq = max(self._last_seq, record.global_seq)
+            if record.item_kind != ITEM_KIND_EMITTED_EVENT:
+                continue
+            if self._event_listener is not None:
+                try:
+                    await self._event_listener(record)
+                except Exception as exc:
+                    logger.warning(
+                        "session_actor_event_listener_failed",
+                        session_id=self.session_id,
+                        run_id=record.run_id,
+                        error=str(exc),
+                    )
+            self._broadcast(
+                {"type": "event", "seq": record.global_seq, "data": record.event}
+            )
 
     def _broadcast(self, message: dict[str, Any]) -> None:
         for subscriber in tuple(self._subscribers):

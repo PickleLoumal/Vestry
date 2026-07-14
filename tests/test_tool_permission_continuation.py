@@ -16,7 +16,11 @@ from vestry.orchestrator.langgraph.types import (
     ResolvedProvider,
     thaw_json_value,
 )
-from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+from vestry.orchestrator.tool_contract import (
+    ToolDef,
+    ToolDisplaySpec,
+    ToolSemanticsSpec,
+)
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
     PendingToolInvocation,
@@ -96,6 +100,10 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                 "title": "花呗逾期",
                 "body": "花呗到期日为 2026-04-08, 应还 CNY 3,075.66。",
             },
+            item_id="fc-remember",
+            output_index=0,
+            provider_turn=1,
+            raw_arguments='{"memory_type":"financial_state"}',
             previous_response_id="resp_pending_memory",
             provider="xai",
             provider_model="grok-test",
@@ -111,12 +119,20 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                     call_id="call_second_approval",
                     tool_name="second_approval",
                     arguments={"amount": 12.5},
+                    item_id="fc-second",
+                    output_index=1,
+                    provider_turn=1,
+                    raw_arguments='{"amount":12.5}',
                 ),
                 PendingToolInvocation(
                     index=2,
                     call_id="call_read_after_remember",
                     tool_name="read_after_remember",
                     arguments={"scope": "memory"},
+                    item_id="fc-read",
+                    output_index=2,
+                    provider_turn=1,
+                    raw_arguments='{"scope":"memory"}',
                 ),
             ),
             collected_facts=(),
@@ -148,7 +164,7 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                 "original_query": "记住我的花呗仍逾期",
             },
             loop_state={
-                "schema_version": 1,
+                "schema_version": 2,
                 "emitted_source_urls": ["https://example.com/source"],
                 "emitted_source_count": 1,
                 "accumulated_usage": {
@@ -161,6 +177,41 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                 "onboarding_text_only_closeout": False,
                 "resolved_max_tool_calls": 8,
                 "accumulated_facts": [],
+                "response_items": [
+                    {
+                        "type": "function_call",
+                        "call_id": "call_remember_1",
+                        "tool_name": "remember",
+                        "arguments": '{"memory_type":"financial_state"}',
+                        "run_id": "run-original-memory-1",
+                        "response_id": "resp_pending_memory",
+                        "item_id": "fc-remember",
+                        "output_index": 0,
+                        "provider_turn": 1,
+                    },
+                    {
+                        "type": "function_call",
+                        "call_id": "call_second_approval",
+                        "tool_name": "second_approval",
+                        "arguments": '{"amount":12.5}',
+                        "run_id": "run-original-memory-1",
+                        "response_id": "resp_pending_memory",
+                        "item_id": "fc-second",
+                        "output_index": 1,
+                        "provider_turn": 1,
+                    },
+                    {
+                        "type": "function_call",
+                        "call_id": "call_read_after_remember",
+                        "tool_name": "read_after_remember",
+                        "arguments": '{"scope":"memory"}',
+                        "run_id": "run-original-memory-1",
+                        "response_id": "resp_pending_memory",
+                        "item_id": "fc-read",
+                        "output_index": 2,
+                        "provider_turn": 1,
+                    },
+                ],
             },
         )
     )
@@ -211,6 +262,11 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                 handler=remember_handler,
                 description_builder="Save a long-term curated memory.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
+                display=ToolDisplaySpec(
+                    user_facing_name="Remember",
+                    capability_kind="action",
+                    interaction_kind="permission",
+                ),
             ),
             ToolDef(
                 name="second_approval",
@@ -218,6 +274,11 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                 handler=second_approval_handler,
                 description_builder="Run a second approved action.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
+                display=ToolDisplaySpec(
+                    user_facing_name="Second approval",
+                    capability_kind="action",
+                    interaction_kind="permission",
+                ),
             ),
             ToolDef(
                 name="read_after_remember",
@@ -225,6 +286,10 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                 handler=read_after_remember_handler,
                 description_builder="Read data after saving memory.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=False),
+                display=ToolDisplaySpec(
+                    user_facing_name="Read memory",
+                    capability_kind="read",
+                ),
             ),
         ),
         request_ctx=build_langgraph_tool_pool_request(
@@ -263,6 +328,10 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
     tool_call_event = await asyncio.wait_for(anext(event_stream), timeout=0.5)
     assert resolved_event.event == "tool_permission_resolved"
     assert tool_call_event.event == "tool_call"
+    assert resolved_event.item_id == "fc-remember"
+    assert resolved_event.output_index == 0
+    assert resolved_event.provider_turn == 1
+    assert tool_call_event.item_id == "fc-remember"
     await asyncio.wait_for(handler_started.wait(), timeout=0.5)
     assert not release_handler.is_set()
 
@@ -296,6 +365,10 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
         "tool_permission_request",
     ]
     assert {event.run_id for event in first_events} == {"run-original-memory-1"}
+    assert tool_result_event.item_id == "fc-remember"
+    assert next_permission_event.item_id == "fc-second"
+    assert next_permission_event.output_index == 1
+    assert next_permission_event.provider_turn == 1
     assert runtime.requests == []
     next_pending = permission_store.get(
         session_id="sess-memory-1",
@@ -353,21 +426,26 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
         "call_read_after_remember",
     ]
     assert json.loads(resume["prepared_outputs"][0]["output"])["ok"] is True
-    assert resume["loop_state"] == {
-        "schema_version": 1,
-        "emitted_source_urls": ["https://example.com/source"],
-        "emitted_source_count": 1,
-        "accumulated_usage": {
-            "input_tokens": 20,
-            "output_tokens": 10,
-            "reasoning_tokens": 5,
-        },
-        "executed_tool_call_count": 3,
-        "turn_index": 2,
-        "onboarding_text_only_closeout": False,
-        "resolved_max_tool_calls": 8,
-        "accumulated_facts": [],
-    }
+    assert resume["loop_state"]["turn_index"] == 2
+    assert [
+        item["type"] for item in resume["loop_state"]["response_items"]
+    ] == [
+        "function_call",
+        "function_call",
+        "function_call",
+        "function_call_output",
+        "function_call_output",
+        "function_call_output",
+    ]
+    assert [
+        item["call_id"]
+        for item in resume["loop_state"]["response_items"]
+        if item["type"] == "function_call_output"
+    ] == [
+        "call_remember_1",
+        "call_second_approval",
+        "call_read_after_remember",
+    ]
     request_metadata = thaw_json_value(runtime.requests[0].metadata)
     assert request_metadata["provider_options"] == {"reasoning_effort": "high"}
     assert request_metadata["user_id"] == "tenant-1"

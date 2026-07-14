@@ -84,6 +84,10 @@ from vestry.runtime import (
     ToolResultEvent,
     VerificationEvent,
 )
+from vestry.runtime.answer_parts import (
+    analysis_parts_from_markdown,
+    dump_analysis_parts,
+)
 from vestry.runtime.graph_service import GraphRuntimeService
 from vestry.runtime.permission_session import (
     DurableToolContinuationState,
@@ -240,27 +244,8 @@ def _summarize_markdown(markdown: str) -> str:
     return f"{summary[:297].rstrip()}..."
 
 
-def _analysis_parts_from_markdown(markdown: str) -> list[dict[str, str]]:
-    if not markdown.strip():
-        return []
-
-    parts: list[dict[str, str]] = []
-    last_index = 0
-    for match in _FACT_TOKEN_RE.finditer(markdown):
-        token_index = match.start()
-        fact_id = (match.group(1) or "").strip()
-        if token_index > last_index:
-            parts.append({"type": "text", "text": markdown[last_index:token_index]})
-        if fact_id:
-            parts.append({"type": "ref", "fact_id": fact_id})
-        else:
-            parts.append({"type": "text", "text": match.group(0)})
-        last_index = match.end()
-
-    if last_index < len(markdown):
-        parts.append({"type": "text", "text": markdown[last_index:]})
-
-    return parts if parts else [{"type": "text", "text": markdown}]
+def _analysis_parts_from_markdown(markdown: str) -> list[dict[str, Any]]:
+    return dump_analysis_parts(analysis_parts_from_markdown(markdown))
 
 
 def _display_markdown_from_parts(
@@ -813,6 +798,74 @@ def _loop_state_with_facts(
     return updated
 
 
+def _loop_state_with_tool_outputs(
+    loop_state: Mapping[str, Any] | None,
+    outputs: Iterable[Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    """Commit cold-resume outputs into the canonical typed transcript state."""
+
+    if loop_state is None:
+        return None
+    updated = dict(loop_state)
+    raw_items = updated.get("response_items")
+    if not isinstance(raw_items, list):
+        return updated
+    response_items = [
+        dict(item)
+        for item in raw_items
+        if isinstance(item, Mapping)
+    ]
+    calls_by_id = {
+        str(item["call_id"]): item
+        for item in response_items
+        if item.get("type") == "function_call"
+        and isinstance(item.get("call_id"), str)
+        and item.get("call_id")
+    }
+    recorded_outputs = {
+        str(item["call_id"])
+        for item in response_items
+        if item.get("type") == "function_call_output"
+        and isinstance(item.get("call_id"), str)
+        and item.get("call_id")
+    }
+    for output in outputs:
+        call_id = output.get("call_id")
+        model_output = output.get("output")
+        if (
+            not isinstance(call_id, str)
+            or not call_id
+            or call_id in recorded_outputs
+            or not isinstance(model_output, str)
+            or not model_output
+        ):
+            continue
+        call = calls_by_id.get(call_id)
+        if call is None:
+            continue
+        response_items.append(
+            {
+                "type": "function_call_output",
+                "call_id": call_id,
+                "output": model_output,
+                **{
+                    key: value
+                    for key, value in {
+                        "run_id": call.get("run_id"),
+                        "response_id": call.get("response_id"),
+                        "item_id": f"{call.get('item_id') or call_id}:output",
+                        "output_index": call.get("output_index"),
+                        "provider_turn": call.get("provider_turn"),
+                    }.items()
+                    if value is not None
+                },
+            }
+        )
+        recorded_outputs.add(call_id)
+    updated["response_items"] = response_items
+    return updated
+
+
 def _facts_from_events(
     events: Iterable[RuntimeStreamEvent],
     result: GraphRunResult,
@@ -901,6 +954,37 @@ def _tool_permission_status(decision: str) -> str:
     return "allowed"
 
 
+def _legacy_runtime_event_interaction_kind(
+    event: RuntimeStreamEvent,
+) -> str:
+    """One compatibility boundary for pre-v2 session events.
+
+    New events carry an authored interaction kind in ``display``. Historical
+    rows predate that contract, so their old protocol identifiers are translated
+    here and nowhere in the render/projection layers.
+    """
+
+    if getattr(event, "tool_name", None) == ASK_USER_QUESTION_TOOL_NAME:
+        return "question"
+    if isinstance(event, ToolResultEvent) and event.output is not None:
+        out = thaw_json_value(event.output)
+        if isinstance(out, Mapping):
+            if out.get("kind") == "ask_user_question_result":
+                return "question"
+            if isinstance(out.get("proposal_group"), Mapping) or isinstance(
+                out.get("proposal"), Mapping
+            ):
+                return "proposal"
+    return "none"
+
+
+def _runtime_event_interaction_kind(event: RuntimeStreamEvent) -> str:
+    display = getattr(event, "display", None)
+    if display is not None and display.schema_version == 2:
+        return str(display.interaction_kind or "none")
+    return _legacy_runtime_event_interaction_kind(event)
+
+
 def _tool_permissions_from_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> list[dict[str, object]] | None:
@@ -934,7 +1018,10 @@ def _tool_permissions_from_events(
                 "matched_rule": event.matched_rule,
             }
         elif isinstance(event, ToolResultEvent):
-            if event.tool_name != "ask_user_question" or event.status != "success":
+            if (
+                _runtime_event_interaction_kind(event) != "question"
+                or event.status != "success"
+            ):
                 continue
             out_raw = event.output
             if out_raw is None:
@@ -964,14 +1051,14 @@ def _tool_permissions_from_events(
 def _proposal_approvals_from_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> list[dict[str, Any]] | None:
-    """Build approval rows for session replay from propose_* tool_result events."""
+    """Build approval rows for session replay from typed proposal results."""
     by_id: dict[str, dict[str, Any]] = {}
     for event in events:
         if not isinstance(event, ToolResultEvent):
             continue
         if event.status != "success":
             continue
-        if not str(event.tool_name).startswith("propose_"):
+        if _runtime_event_interaction_kind(event) != "proposal":
             continue
         out_raw = event.output
         if out_raw is None or not isinstance(out_raw, Mapping):
@@ -1022,14 +1109,14 @@ def _proposal_approvals_from_events(
 def _proposal_groups_from_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> list[dict[str, Any]] | None:
-    """Collect latest proposal_group snapshots from propose_* tool results."""
+    """Collect latest proposal-group snapshots from typed proposal results."""
     by_gid: dict[str, dict[str, Any]] = {}
     for event in events:
         if not isinstance(event, ToolResultEvent):
             continue
         if event.status != "success":
             continue
-        if not str(event.tool_name).startswith("propose_"):
+        if _runtime_event_interaction_kind(event) != "proposal":
             continue
         out_raw = event.output
         if out_raw is None or not isinstance(out_raw, Mapping):
@@ -1552,6 +1639,9 @@ class LangGraphChatService:
             node="tool_permission",
             call_id=pending.call_id,
             tool_name=pending.tool_name,
+            item_id=pending.item_id,
+            output_index=pending.output_index,
+            provider_turn=pending.provider_turn,
             decision=decision,
             reason=resolved_reason,
             matched_rule="user-decision",
@@ -1627,6 +1717,10 @@ class LangGraphChatService:
                 pending.loop_state,
                 collected_facts,
             )
+            loop_state = _loop_state_with_tool_outputs(
+                loop_state,
+                prepared_outputs,
+            )
 
             if resumed_batch is not None and resumed_batch.pending_permission_requests:
                 next_request = resumed_batch.pending_permission_requests[0]
@@ -1650,6 +1744,10 @@ class LangGraphChatService:
                             call_id=call.call_id,
                             tool_name=call.tool_name,
                             arguments=dict(call.arguments),
+                            item_id=call.item_id,
+                            output_index=call.output_index,
+                            provider_turn=call.provider_turn,
+                            raw_arguments=call.raw_arguments,
                         )
                         for call in resumed_batch.deferred_calls
                     ),
@@ -1661,6 +1759,26 @@ class LangGraphChatService:
                         "tool_runtime_state": tool_runtime_state.to_dict(),
                     },
                     loop_state=loop_state,
+                    item_id=(
+                        next_request.get("item_id")
+                        if isinstance(next_request.get("item_id"), str)
+                        else None
+                    ),
+                    output_index=(
+                        next_request.get("output_index")
+                        if isinstance(next_request.get("output_index"), int)
+                        else None
+                    ),
+                    provider_turn=(
+                        int(next_request.get("provider_turn", 0))
+                        if isinstance(next_request.get("provider_turn", 0), int)
+                        else 0
+                    ),
+                    raw_arguments=(
+                        next_request.get("raw_arguments")
+                        if isinstance(next_request.get("raw_arguments"), str)
+                        else None
+                    ),
                 )
                 self._permission_session.put_pending(next_pending)
                 with suppress(KeyError):
@@ -1676,6 +1794,9 @@ class LangGraphChatService:
                     node="tool_permission",
                     call_id=next_call_id,
                     tool_name=next_tool_name,
+                    item_id=next_pending.item_id,
+                    output_index=next_pending.output_index,
+                    provider_turn=next_pending.provider_turn,
                     arguments=next_arguments,
                     reason=(
                         str(next_request["reason"])
@@ -1988,6 +2109,10 @@ class LangGraphChatService:
             tool_def=tool_def,
             handler=handler,
             permission=None,
+            item_id=pending.item_id,
+            output_index=pending.output_index,
+            provider_turn=pending.provider_turn,
+            raw_arguments=pending.raw_arguments,
         )
         calls: list[BufferedToolCall] = [call] if execute_current else []
         policy_engine = build_default_tool_policy_engine()
@@ -2032,6 +2157,10 @@ class LangGraphChatService:
                     is_concurrent_safe=is_concurrent_safe,
                     interrupt_behavior=interrupt_behavior,
                     deadline_seconds=deadline_seconds,
+                    item_id=deferred.item_id,
+                    output_index=deferred.output_index,
+                    provider_turn=deferred.provider_turn,
+                    raw_arguments=deferred.raw_arguments,
                 )
             )
         queue: asyncio.Queue[
@@ -2082,8 +2211,9 @@ class LangGraphChatService:
                     yield scheduler_update
                     return
                 if isinstance(scheduler_update, SchedulerToolStart):
-                    update_tool_def = tool_registry.get_tool_def(
-                        scheduler_update.tool_name
+                    update_tool_def = (
+                        scheduler_update.tool_def
+                        or tool_registry.get_tool_def(scheduler_update.tool_name)
                     )
                     yield ToolCallEvent(
                         run_id=run_id,
@@ -2091,6 +2221,9 @@ class LangGraphChatService:
                         node="tool_permission",
                         call_id=scheduler_update.call_id,
                         tool_name=scheduler_update.tool_name,
+                        item_id=scheduler_update.item_id,
+                        output_index=scheduler_update.output_index,
+                        provider_turn=scheduler_update.provider_turn,
                         arguments=dict(scheduler_update.arguments),
                         display=build_tool_call_display(
                             update_tool_def,
@@ -2111,8 +2244,9 @@ class LangGraphChatService:
                     sequence += 1
                     continue
                 if isinstance(scheduler_update, SchedulerPermissionRequest):
-                    update_tool_def = tool_registry.get_tool_def(
-                        scheduler_update.tool_name
+                    update_tool_def = (
+                        scheduler_update.tool_def
+                        or tool_registry.get_tool_def(scheduler_update.tool_name)
                     )
                     yield ToolPermissionRequestEvent(
                         run_id=run_id,
@@ -2120,6 +2254,9 @@ class LangGraphChatService:
                         node="tool_permission",
                         call_id=scheduler_update.call_id,
                         tool_name=scheduler_update.tool_name,
+                        item_id=scheduler_update.item_id,
+                        output_index=scheduler_update.output_index,
+                        provider_turn=scheduler_update.provider_turn,
                         arguments=dict(scheduler_update.arguments),
                         reason=scheduler_update.reason,
                         matched_rule=scheduler_update.matched_rule,
@@ -2133,8 +2270,9 @@ class LangGraphChatService:
                     sequence += 1
                     continue
                 if isinstance(scheduler_update, SchedulerToolResult):
-                    update_tool_def = tool_registry.get_tool_def(
-                        scheduler_update.tool_name
+                    update_tool_def = (
+                        scheduler_update.tool_def
+                        or tool_registry.get_tool_def(scheduler_update.tool_name)
                     )
                     status = _tool_result_status(scheduler_update.output)
                     yield ToolResultEvent(
@@ -2143,6 +2281,9 @@ class LangGraphChatService:
                         node="tool_permission",
                         call_id=scheduler_update.call_id,
                         tool_name=scheduler_update.tool_name,
+                        item_id=scheduler_update.item_id,
+                        output_index=scheduler_update.output_index,
+                        provider_turn=scheduler_update.provider_turn,
                         status=status,
                         summary=scheduler_update.summary,
                         output=scheduler_update.output,
@@ -2413,7 +2554,13 @@ class LangGraphChatService:
             if success
             else None
         )
-        parts = _analysis_parts_from_markdown(markdown) if success else None
+        parts = (
+            dump_analysis_parts(result.output.parts)
+            if success and result.output is not None and result.output.parts
+            else _analysis_parts_from_markdown(markdown)
+            if success
+            else None
+        )
         response_markdown = (
             _display_markdown_from_parts(parts or [], facts) if success else markdown
         )
@@ -2480,7 +2627,7 @@ class LangGraphChatService:
             interaction_metadata=interaction_meta_out,
             approvals=approval_rows,
             tool_permissions=_tool_permissions_from_events(events),
-            stream_version="langgraph_runtime_v1",
+            stream_version="langgraph_runtime_v2",
             success=success,
         )
 

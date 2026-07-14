@@ -23,6 +23,8 @@ class _FakeStore:
     def __init__(self) -> None:
         self.batches: list[tuple[str, str, tuple[Any, ...]]] = []
         self.response_items: list[dict[str, Any]] = []
+        self.completed_rollout_commits = 0
+        self.write_order: list[str] = []
         self._global_seq = 0
         self.running_ids: list[str] = []
 
@@ -34,6 +36,9 @@ class _FakeStore:
         user_id: str | None = None,
         events: list[Any],
     ) -> list[ChatRunEventRecord]:
+        self.write_order.append(
+            "events:" + ",".join(str(event.event) for event in events)
+        )
         self.batches.append((run_id, session_id, tuple(events)))
         records: list[ChatRunEventRecord] = []
         for event in events:
@@ -61,10 +66,34 @@ class _FakeStore:
         items: list[Any],
     ) -> list[ChatRunEventRecord]:
         del run_id, session_id, user_id
+        self.write_order.append("response_items")
         self.response_items.extend(
             item.model_dump(mode="json", exclude_none=True) for item in items
         )
         return []
+
+    async def append_completed_rollout(
+        self,
+        *,
+        run_id: str,
+        session_id: str,
+        user_id: str | None = None,
+        items: list[Any],
+        terminal: RunCompletedEvent,
+    ) -> list[ChatRunEventRecord]:
+        self.completed_rollout_commits += 1
+        await self.append_response_items(
+            run_id=run_id,
+            session_id=session_id,
+            user_id=user_id,
+            items=items,
+        )
+        return await self.append_batch(
+            run_id=run_id,
+            session_id=session_id,
+            user_id=user_id,
+            events=[terminal],
+        )
 
     async def list_events(self, *, run_id: str, **_kwargs: Any) -> list[ChatRunEventRecord]:
         records: list[ChatRunEventRecord] = []
@@ -234,8 +263,176 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
             "role": "assistant",
             "content": "六月预算先稳现金流。",
             "run_id": "run-1",
+            "phase": "final_answer",
         },
     ]
+    assert store.completed_rollout_commits == 1
+    assert store.write_order == [
+        "events:run_started",
+        "response_items",
+        "events:run_completed",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_session_actor_does_not_publish_completed_when_rollout_commit_fails() -> None:
+    class _FailingCompletedRolloutStore(_FakeStore):
+        async def append_completed_rollout(self, **_kwargs: Any) -> list[Any]:
+            raise RuntimeError("rollout commit unavailable")
+
+    store = _FailingCompletedRolloutStore()
+    actor = SessionActor(
+        "session-failed-commit",
+        owner_user_id="dev-token",
+        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    subscriber = actor.attach(actor="dev-token")
+
+    await actor._run_turn(
+        UserTurnOp(
+            kind="user_turn",
+            query="晚餐 128",
+            actor="dev-token",
+            user_id="dev-token",
+            provider="xai",
+            provider_model="grok-test",
+        )
+    )
+
+    persisted_events = [
+        event.event
+        for _run_id, _session_id, batch in store.batches
+        for event in batch
+    ]
+    assert persisted_events == ["run_started", "run_failed"]
+    delivered_events: list[str] = []
+    while not subscriber.queue.empty():
+        message = subscriber.queue.get_nowait()
+        if message.get("type") == "event":
+            delivered_events.append(str(message["data"]["event"]))
+    assert delivered_events == ["run_started", "run_failed"]
+
+
+@pytest.mark.asyncio
+async def test_permission_continuation_uses_the_same_completion_barrier() -> None:
+    class _FailingCompletedRolloutStore(_FakeStore):
+        async def append_completed_rollout(self, **_kwargs: Any) -> list[Any]:
+            raise RuntimeError("continuation rollout commit unavailable")
+
+    store = _FailingCompletedRolloutStore()
+    actor = SessionActor(
+        "session-failed-continuation",
+        owner_user_id="dev-token",
+        chat_service=_FakeContinuationChatService(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await actor._run_tool_permission_continuation(
+        ToolPermissionOp(
+            kind="tool_permission",
+            call_id="call-continue",
+            approved=True,
+            actor="dev-token",
+            user_id="dev-token",
+        )
+    )
+
+    persisted_events = [
+        event
+        for _run_id, _session_id, batch in store.batches
+        for event in batch
+    ]
+    assert [event.event for event in persisted_events] == [
+        "run_started",
+        "run_failed",
+    ]
+    assert [event.sequence for event in persisted_events] == [0, 1]
+
+
+@pytest.mark.asyncio
+async def test_session_actor_builds_typed_rollout_before_verified_final() -> None:
+    store = _FakeStore()
+    actor = SessionActor(
+        "session-typed",
+        owner_user_id="dev-token",
+        chat_service=_FakeChatService(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    completed = RunCompletedEvent(
+        run_id="run-typed",
+        sequence=2,
+        output=RunOutput(
+            answer=AnswerPayload(format="markdown", text="已完成。"),
+            duration_ms=10,
+        ),
+        rollout_response_items=(
+            {
+                "type": "function_call",
+                "call_id": "call-1",
+                "tool_name": "transaction_match",
+                "arguments": "{}",
+                "run_id": "run-typed",
+                "response_id": "resp-tools",
+                "item_id": "fc-1",
+                "output_index": 0,
+                "provider_turn": 0,
+            },
+            {
+                "type": "function_call_output",
+                "call_id": "call-1",
+                "output": '{"matched":true}',
+                "run_id": "run-typed",
+                "response_id": "resp-tools",
+                "item_id": "fc-1:output",
+                "output_index": 0,
+                "provider_turn": 0,
+            },
+        ),
+        final_response_identity={
+            "response_id": "resp-final",
+            "item_id": "msg-final",
+            "output_index": 0,
+            "provider_turn": 1,
+        },
+    )
+
+    items = actor._completed_response_items(
+        run_id="run-typed",
+        query="晚餐 128",
+        events=[
+            RunStartedEvent(
+                run_id="run-typed",
+                sequence=0,
+                input="晚餐 128",
+                thread_id="session-typed",
+            ),
+            completed,
+        ],
+    )
+    store.response_items.extend(
+        item.model_dump(mode="json", exclude_none=True) for item in items
+    )
+
+    assert [item["type"] for item in store.response_items] == [
+        "message",
+        "function_call",
+        "function_call_output",
+        "message",
+    ]
+    assert store.response_items[-1] == {
+        "type": "message",
+        "role": "assistant",
+        "content": "已完成。",
+        "run_id": "run-typed",
+        "response_id": "resp-final",
+        "phase": "final_answer",
+        "item_id": "msg-final",
+        "output_index": 0,
+        "provider_turn": 1,
+    }
+    # Internal rollout data remains absent from the public terminal payload.
+    assert "rollout_response_items" not in completed.model_dump(mode="json")
 
 
 @pytest.mark.asyncio
@@ -399,6 +596,7 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
             "role": "assistant",
             "content": "已保存记忆。",
             "run_id": "run-permission-1",
+            "phase": "final_answer",
         },
     ]
 

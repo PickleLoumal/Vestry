@@ -12,8 +12,10 @@ from vestry.runtime.chat_run_events import (
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     ModelResponseItem,
-    messages_from_response_items,
+    ModelRolloutItem,
+    provider_input_from_response_items,
     response_item_from_message,
+    validate_response_item,
 )
 
 if TYPE_CHECKING:
@@ -56,29 +58,50 @@ class ContextManager:
         *,
         is_revise: bool = False,
         revise_block: str | None = None,
-    ) -> list[dict[str, str]]:
-        loop_input: list[dict[str, str]] = [
+    ) -> list[dict[str, Any]]:
+        loop_input: list[dict[str, Any]] = [
             {"role": "system", "content": self._system_prompt}
         ]
         if not is_revise:
             history_messages = self._history_messages()
             for message in history_messages:
+                item_type = message.get("type")
+                if item_type == "function_call":
+                    if all(
+                        isinstance(message.get(key), str) and message.get(key)
+                        for key in ("call_id", "name", "arguments")
+                    ):
+                        loop_input.append(dict(message))
+                    continue
+                if item_type == "function_call_output":
+                    if all(
+                        isinstance(message.get(key), str) and message.get(key)
+                        for key in ("call_id", "output")
+                    ):
+                        loop_input.append(dict(message))
+                    continue
                 role = (message.get("role") or "").strip()
                 content = message.get("content") or ""
                 if role not in {"system", "user", "assistant"} or not content:
                     continue
-                loop_input.append({"role": role, "content": content})
+                normalized: dict[str, Any] = {"role": role, "content": content}
+                if role == "assistant" and message.get("phase") in {
+                    "commentary",
+                    "final_answer",
+                }:
+                    normalized["phase"] = message["phase"]
+                loop_input.append(normalized)
         loop_input.append({"role": "user", "content": self._query})
         if is_revise and revise_block:
             loop_input.append({"role": "system", "content": revise_block})
         return loop_input
 
-    def _history_messages(self) -> list[dict[str, str]]:
+    def _history_messages(self) -> list[dict[str, Any]]:
         history_messages = getattr(self._store, "history_messages", None)
         if callable(history_messages):
             return list(history_messages())
 
-        messages: list[dict[str, str]] = []
+        messages: list[dict[str, Any]] = []
         for turn in self._store.history_pairs():
             if not turn.user or not turn.assistant:
                 continue
@@ -125,7 +148,7 @@ class MessageTranscriptStore:
 
     messages: tuple[dict[str, str], ...] = ()
 
-    def history_messages(self) -> list[dict[str, str]]:
+    def history_messages(self) -> list[dict[str, Any]]:
         return [dict(message) for message in self.messages]
 
     def history_pairs(self) -> list[ConversationTurn]:
@@ -201,10 +224,12 @@ def _rollout_turns(records: Sequence[Any]) -> list[ConversationTurn]:
     return pairs
 
 
-def _items_to_turns(items: list[ModelResponseItem]) -> list[ConversationTurn]:
+def _items_to_turns(items: list[ModelRolloutItem]) -> list[ConversationTurn]:
     pairs: list[ConversationTurn] = []
     pending_user: str | None = None
     for item in items:
+        if not isinstance(item, ModelResponseItem):
+            continue
         if item.role == "user":
             pending_user = item.content
             continue
@@ -231,7 +256,7 @@ def _legacy_response_items(records: Sequence[Any]) -> list[ModelResponseItem]:
     return items
 
 
-def _run_grouped_response_items(records: Sequence[Any]) -> list[ModelResponseItem]:
+def _run_grouped_response_items(records: Sequence[Any]) -> list[ModelRolloutItem]:
     grouped: dict[str, list[Any]] = {}
     order: list[str] = []
     for record in records:
@@ -241,10 +266,16 @@ def _run_grouped_response_items(records: Sequence[Any]) -> list[ModelResponseIte
             order.append(run_id)
         grouped[run_id].append(record)
 
-    items: list[ModelResponseItem] = []
+    items: list[ModelRolloutItem] = []
     for run_id in order:
         run_records = grouped[run_id]
-        response_items: list[ModelResponseItem] = []
+        has_completed_commit = any(
+            getattr(record, "item_kind", None) == ITEM_KIND_EMITTED_EVENT
+            and isinstance(getattr(record, "event", None), dict)
+            and record.event.get("event") == "run_completed"
+            for record in run_records
+        )
+        response_items: list[ModelRolloutItem] = []
         for record in run_records:
             if getattr(record, "item_kind", None) != ITEM_KIND_RESPONSE_ITEM:
                 continue
@@ -252,25 +283,25 @@ def _run_grouped_response_items(records: Sequence[Any]) -> list[ModelResponseIte
             if not isinstance(event, dict):
                 continue
             try:
-                response_items.append(ModelResponseItem.model_validate(event))
+                response_items.append(validate_response_item(event))
             except Exception as exc:
                 logger.warning(
                     "chat_run_events_response_item_invalid",
                     run_id=getattr(record, "run_id", None),
                     error=str(exc),
                 )
-        if response_items:
+        if response_items and has_completed_commit:
             items.extend(response_items)
         else:
             items.extend(_legacy_response_items(run_records))
     return items
 
 
-def _rollout_response_items(records: Sequence[Any]) -> list[ModelResponseItem] | None:
+def _rollout_response_items(records: Sequence[Any]) -> list[ModelRolloutItem] | None:
     """Codex-style replay over response_item plus replacement-history checkpoints."""
 
     start = 0
-    base: list[ModelResponseItem] = []
+    base: list[ModelRolloutItem] = []
     for index in range(len(records) - 1, -1, -1):
         if getattr(records[index], "item_kind", None) != ITEM_KIND_CONTEXT_CHECKPOINT:
             continue
@@ -362,11 +393,11 @@ class ChatRunEventsTranscriptStore:
             return _items_to_turns(response_items)
         return _rollout_turns(self.records)
 
-    def history_messages(self) -> list[dict[str, str]]:
+    def history_messages(self) -> list[dict[str, Any]]:
         response_items = _rollout_response_items(self.records)
         if response_items is not None:
-            return messages_from_response_items(response_items)
-        messages: list[dict[str, str]] = []
+            return provider_input_from_response_items(response_items)
+        messages: list[dict[str, Any]] = []
         for turn in _rollout_turns(self.records):
             messages.append({"role": "user", "content": turn.user})
             messages.append({"role": "assistant", "content": turn.assistant})

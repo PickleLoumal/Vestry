@@ -345,7 +345,7 @@ async def test_langgraph_chat_service_persists_completed_runs_with_tokenized_par
     assert stored.markdown == "Runway remains {{FACT:q_001}}."
     assert stored.response_summary == "Runway remains 7.5 months."
     assert stored.tools_used == ["context_preflight"]
-    assert stored.stream_version == "langgraph_runtime_v1"
+    assert stored.stream_version == "langgraph_runtime_v2"
     assert stored.success is True
     assert stored.references is None
     assert stored.parts == [
@@ -850,6 +850,11 @@ async def test_langgraph_chat_service_stores_artifacts_in_history_metadata() -> 
 
     memory.store_interaction.assert_awaited_once()
     stored = memory.store_interaction.await_args.args[0]
+    assert stored.parts == [
+        {"type": "text", "text": "Intro.\n\n"},
+        {"type": "artifact_ref", "artifact_id": "travel_table"},
+        {"type": "text", "text": "\n\nDone."},
+    ]
     assert stored.interaction_metadata["artifacts"] == [artifact.model_dump(mode="json")]
     assert stored.interaction_metadata["user_id"] == "dev-token"
 
