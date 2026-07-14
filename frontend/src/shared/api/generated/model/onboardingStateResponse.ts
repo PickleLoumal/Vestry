@@ -15,6 +15,7 @@ import type { OnboardingStateResponseCompletedAt } from './onboardingStateRespon
 import type { OnboardingStateResponseLocale } from './onboardingStateResponseLocale'
 import type { OnboardingProfileFocus } from './onboardingProfileFocus'
 import type { OnboardingStateResponseSectionCompletion } from './onboardingStateResponseSectionCompletion'
+import type { OnboardingFormProgressResponse } from './onboardingFormProgressResponse'
 import type { OnboardingStateResponseCompletionEntityIdsByType } from './onboardingStateResponseCompletionEntityIdsByType'
 import type { OnboardingStateResponseInitialHealthSnapshot } from './onboardingStateResponseInitialHealthSnapshot'
 
@@ -30,6 +31,7 @@ export interface OnboardingStateResponse {
   welcome_completed?: boolean
   profile_focus?: OnboardingProfileFocus
   section_completion?: OnboardingStateResponseSectionCompletion
+  form_progress: OnboardingFormProgressResponse
   completion_entity_ids_by_type?: OnboardingStateResponseCompletionEntityIdsByType
   initial_health_snapshot?: OnboardingStateResponseInitialHealthSnapshot
 }

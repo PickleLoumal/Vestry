@@ -25,7 +25,7 @@
     "check:fix": "biome check --write src/",
     "codegen": "npm run codegen:types && npm run codegen:orval",
     "codegen:types": "openapi-typescript \"${OPENAPI_TARGET:-src/shared/api/openapi.json}\" -o src/shared/api/schema.ts",
-    "codegen:orval": "orval",
+    "codegen:orval": "OPENAPI_TARGET=\"${OPENAPI_TARGET:-src/shared/api/openapi.json}\" orval",
     "codegen:watch": "orval --watch",
     "preview": "vite preview"
   },

@@ -23465,6 +23465,86 @@
         ],
         "title": "OnboardingDraftReplaceRequest"
       },
+      "OnboardingFormFieldProgressResponse": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "step": {
+            "$ref": "#/components/schemas/OnboardingStep"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "current",
+              "pending",
+              "locked"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "step",
+          "status"
+        ],
+        "title": "OnboardingFormFieldProgressResponse"
+      },
+      "OnboardingFormProgressResponse": {
+        "properties": {
+          "current_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Field"
+          },
+          "completed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Completed"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total"
+          },
+          "current_step_index": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step Index"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/OnboardingFormFieldProgressResponse"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_field",
+          "completed",
+          "total",
+          "fields"
+        ],
+        "title": "OnboardingFormProgressResponse"
+      },
       "OnboardingProfileFocus": {
         "type": "string",
         "enum": [
@@ -23687,6 +23767,9 @@
             "type": "object",
             "title": "Section Completion"
           },
+          "form_progress": {
+            "$ref": "#/components/schemas/OnboardingFormProgressResponse"
+          },
           "completion_entity_ids_by_type": {
             "additionalProperties": {
               "items": {
@@ -23715,7 +23798,8 @@
           "status",
           "current_step",
           "session_id",
-          "steps"
+          "steps",
+          "form_progress"
         ],
         "title": "OnboardingStateResponse"
       },
@@ -28656,6 +28740,8 @@
           "confidence": {
             "anyOf": [
               {
+                "maximum": 1.0,
+                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -29074,6 +29160,194 @@
           "data"
         ],
         "title": "ArtifactPayload",
+        "type": "object"
+      },
+      "AssistantMessageDeltaEvent": {
+        "additionalProperties": false,
+        "description": "Incremental visible text for one identified commentary item.",
+        "properties": {
+          "event": {
+            "const": "assistant_message_delta",
+            "default": "assistant_message_delta",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "item_id": {
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "phase": {
+            "const": "commentary",
+            "title": "Phase",
+            "type": "string"
+          },
+          "output_index": {
+            "minimum": 0,
+            "title": "Output Index",
+            "type": "integer"
+          },
+          "delta": {
+            "title": "Delta",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "item_id",
+          "phase",
+          "output_index",
+          "delta"
+        ],
+        "title": "AssistantMessageDeltaEvent",
+        "type": "object"
+      },
+      "AssistantMessageEvent": {
+        "additionalProperties": false,
+        "description": "Completed user-visible assistant message item within an active run.\n\nCommentary is intentionally distinct from provider reasoning. It is safe to\nrender in the conversation between tool lifecycle items and is persisted as\nan ordinary runtime event for replay. Final answer text is deliberately not\naccepted here: it must continue through verification and ``AnswerDeltaEvent``.",
+        "properties": {
+          "event": {
+            "const": "assistant_message",
+            "default": "assistant_message",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "item_id": {
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "phase": {
+            "const": "commentary",
+            "title": "Phase",
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "output_index": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Output Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "item_id",
+          "phase",
+          "text"
+        ],
+        "title": "AssistantMessageEvent",
+        "type": "object"
+      },
+      "AssistantMessageStartedEvent": {
+        "additionalProperties": false,
+        "description": "Lifecycle start for one user-visible commentary item.",
+        "properties": {
+          "event": {
+            "const": "assistant_message_started",
+            "default": "assistant_message_started",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "item_id": {
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "phase": {
+            "const": "commentary",
+            "title": "Phase",
+            "type": "string"
+          },
+          "output_index": {
+            "minimum": 0,
+            "title": "Output Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "item_id",
+          "phase",
+          "output_index"
+        ],
+        "title": "AssistantMessageStartedEvent",
         "type": "object"
       },
       "EvidencePayload": {
@@ -30035,6 +30309,17 @@
               }
             ],
             "default": null
+          },
+          "execution_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolExecutionGroup"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -30066,7 +30351,8 @@
               "default",
               "search",
               "read",
-              "list"
+              "list",
+              "skill"
             ],
             "title": "Collapse Kind",
             "type": "string"
@@ -30155,6 +30441,43 @@
           "state"
         ],
         "title": "ToolDisplayPayload",
+        "type": "object"
+      },
+      "ToolExecutionGroup": {
+        "additionalProperties": false,
+        "description": "Scheduler-authored identity for one parallel or sequential tool batch.",
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "parallel",
+              "sequential"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "index": {
+            "minimum": 0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "size": {
+            "minimum": 1,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "mode",
+          "index",
+          "size"
+        ],
+        "title": "ToolExecutionGroup",
         "type": "object"
       },
       "ToolPermissionRequestEvent": {
@@ -30469,6 +30792,17 @@
               }
             ],
             "default": null
+          },
+          "execution_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolExecutionGroup"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -30699,6 +31033,9 @@
           "mapping": {
             "answer_delta": "#/components/schemas/AnswerDeltaEvent",
             "artifact": "#/components/schemas/ArtifactEvent",
+            "assistant_message": "#/components/schemas/AssistantMessageEvent",
+            "assistant_message_delta": "#/components/schemas/AssistantMessageDeltaEvent",
+            "assistant_message_started": "#/components/schemas/AssistantMessageStartedEvent",
             "phase": "#/components/schemas/PhaseEvent",
             "reasoning": "#/components/schemas/ReasoningEvent",
             "reasoning_delta": "#/components/schemas/ReasoningDeltaEvent",
@@ -30744,6 +31081,15 @@
           },
           {
             "$ref": "#/components/schemas/ReasoningEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AssistantMessageStartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AssistantMessageDeltaEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AssistantMessageEvent"
           },
           {
             "$ref": "#/components/schemas/AnswerDeltaEvent"

@@ -9,6 +9,7 @@ import type { ToolCallEventEvent } from './toolCallEventEvent'
 import type { ToolCallEventNode } from './toolCallEventNode'
 import type { ToolCallEventArguments } from './toolCallEventArguments'
 import type { ToolCallEventDisplay } from './toolCallEventDisplay'
+import type { ToolCallEventExecutionGroup } from './toolCallEventExecutionGroup'
 
 /**
  * Tool invocation envelope.
@@ -27,4 +28,5 @@ export interface ToolCallEvent {
   tool_name: string
   arguments?: ToolCallEventArguments
   display?: ToolCallEventDisplay
+  execution_group?: ToolCallEventExecutionGroup
 }

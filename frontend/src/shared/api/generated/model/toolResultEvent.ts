@@ -15,6 +15,7 @@ import type { EvidenceRecord } from './evidenceRecord'
 import type { ArtifactPayload } from './artifactPayload'
 import type { ToolResultEventDurationMs } from './toolResultEventDurationMs'
 import type { ToolResultEventDisplay } from './toolResultEventDisplay'
+import type { ToolResultEventExecutionGroup } from './toolResultEventExecutionGroup'
 
 /**
  * Tool result envelope.
@@ -39,4 +40,5 @@ export interface ToolResultEvent {
   artifacts?: ArtifactPayload[]
   duration_ms?: ToolResultEventDurationMs
   display?: ToolResultEventDisplay
+  execution_group?: ToolResultEventExecutionGroup
 }

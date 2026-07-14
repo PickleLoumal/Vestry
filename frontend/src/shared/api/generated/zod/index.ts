@@ -9681,6 +9681,11 @@ export const getOnboardingStateOnboardingStateGetHeader = zod.object({
 })
 
 export const getOnboardingStateOnboardingStateGetResponseWelcomeCompletedDefault = false
+export const getOnboardingStateOnboardingStateGetResponseFormProgressCompletedMin = 0
+
+export const getOnboardingStateOnboardingStateGetResponseFormProgressTotalMin = 0
+
+export const getOnboardingStateOnboardingStateGetResponseFormProgressCurrentStepIndexMinOne = 0
 
 export const getOnboardingStateOnboardingStateGetResponse = zod.object({
   status: zod.enum(['not_started', 'in_progress', 'completed']),
@@ -9721,6 +9726,36 @@ export const getOnboardingStateOnboardingStateGetResponse = zod.object({
   welcome_completed: zod.boolean().optional(),
   profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
   section_completion: zod.record(zod.string(), zod.number()).optional(),
+  form_progress: zod.object({
+    current_field: zod.union([zod.string(), zod.null()]),
+    completed: zod
+      .number()
+      .min(getOnboardingStateOnboardingStateGetResponseFormProgressCompletedMin),
+    total: zod.number().min(getOnboardingStateOnboardingStateGetResponseFormProgressTotalMin),
+    current_step_index: zod
+      .union([
+        zod
+          .number()
+          .min(getOnboardingStateOnboardingStateGetResponseFormProgressCurrentStepIndexMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    fields: zod.array(
+      zod.object({
+        key: zod.string(),
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['completed', 'current', 'pending', 'locked']),
+      })
+    ),
+  }),
   completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
   initial_health_snapshot: zod
     .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -9735,6 +9770,11 @@ export const startOnboardingOnboardingStartPostHeader = zod.object({
 })
 
 export const startOnboardingOnboardingStartPostResponseWelcomeCompletedDefault = false
+export const startOnboardingOnboardingStartPostResponseFormProgressCompletedMin = 0
+
+export const startOnboardingOnboardingStartPostResponseFormProgressTotalMin = 0
+
+export const startOnboardingOnboardingStartPostResponseFormProgressCurrentStepIndexMinOne = 0
 
 export const startOnboardingOnboardingStartPostResponse = zod.object({
   status: zod.enum(['not_started', 'in_progress', 'completed']),
@@ -9775,6 +9815,34 @@ export const startOnboardingOnboardingStartPostResponse = zod.object({
   welcome_completed: zod.boolean().optional(),
   profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
   section_completion: zod.record(zod.string(), zod.number()).optional(),
+  form_progress: zod.object({
+    current_field: zod.union([zod.string(), zod.null()]),
+    completed: zod.number().min(startOnboardingOnboardingStartPostResponseFormProgressCompletedMin),
+    total: zod.number().min(startOnboardingOnboardingStartPostResponseFormProgressTotalMin),
+    current_step_index: zod
+      .union([
+        zod
+          .number()
+          .min(startOnboardingOnboardingStartPostResponseFormProgressCurrentStepIndexMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    fields: zod.array(
+      zod.object({
+        key: zod.string(),
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['completed', 'current', 'pending', 'locked']),
+      })
+    ),
+  }),
   completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
   initial_health_snapshot: zod
     .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -9793,6 +9861,11 @@ export const saveOnboardingWelcomeOnboardingWelcomePutBody = zod.object({
 })
 
 export const saveOnboardingWelcomeOnboardingWelcomePutResponseWelcomeCompletedDefault = false
+export const saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCompletedMin = 0
+
+export const saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressTotalMin = 0
+
+export const saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCurrentStepIndexMinOne = 0
 
 export const saveOnboardingWelcomeOnboardingWelcomePutResponse = zod.object({
   status: zod.enum(['not_started', 'in_progress', 'completed']),
@@ -9833,6 +9906,36 @@ export const saveOnboardingWelcomeOnboardingWelcomePutResponse = zod.object({
   welcome_completed: zod.boolean().optional(),
   profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
   section_completion: zod.record(zod.string(), zod.number()).optional(),
+  form_progress: zod.object({
+    current_field: zod.union([zod.string(), zod.null()]),
+    completed: zod
+      .number()
+      .min(saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCompletedMin),
+    total: zod.number().min(saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressTotalMin),
+    current_step_index: zod
+      .union([
+        zod
+          .number()
+          .min(saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCurrentStepIndexMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    fields: zod.array(
+      zod.object({
+        key: zod.string(),
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['completed', 'current', 'pending', 'locked']),
+      })
+    ),
+  }),
   completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
   initial_health_snapshot: zod
     .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -9868,6 +9971,11 @@ export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutBody = zod.o
 })
 
 export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseWelcomeCompletedDefault = false
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCompletedMin = 0
+
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressTotalMin = 0
+
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCurrentStepIndexMinOne = 0
 
 export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse = zod.object({
   status: zod.enum(['not_started', 'in_progress', 'completed']),
@@ -9908,6 +10016,40 @@ export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse = z
   welcome_completed: zod.boolean().optional(),
   profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
   section_completion: zod.record(zod.string(), zod.number()).optional(),
+  form_progress: zod.object({
+    current_field: zod.union([zod.string(), zod.null()]),
+    completed: zod
+      .number()
+      .min(replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCompletedMin),
+    total: zod
+      .number()
+      .min(replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressTotalMin),
+    current_step_index: zod
+      .union([
+        zod
+          .number()
+          .min(
+            replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCurrentStepIndexMinOne
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    fields: zod.array(
+      zod.object({
+        key: zod.string(),
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['completed', 'current', 'pending', 'locked']),
+      })
+    ),
+  }),
   completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
   initial_health_snapshot: zod
     .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -9942,6 +10084,11 @@ export const reviewOnboardingStageOnboardingStagesStepReviewPostBody = zod.objec
 })
 
 export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateWelcomeCompletedDefault = false
+export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCompletedMin = 0
+
+export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressTotalMin = 0
+
+export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCurrentStepIndexMinOne = 0
 
 export const reviewOnboardingStageOnboardingStagesStepReviewPostResponse = zod.object({
   state: zod.object({
@@ -9983,6 +10130,42 @@ export const reviewOnboardingStageOnboardingStagesStepReviewPostResponse = zod.o
     welcome_completed: zod.boolean().optional(),
     profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
     section_completion: zod.record(zod.string(), zod.number()).optional(),
+    form_progress: zod.object({
+      current_field: zod.union([zod.string(), zod.null()]),
+      completed: zod
+        .number()
+        .min(
+          reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCompletedMin
+        ),
+      total: zod
+        .number()
+        .min(reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressTotalMin),
+      current_step_index: zod
+        .union([
+          zod
+            .number()
+            .min(
+              reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCurrentStepIndexMinOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fields: zod.array(
+        zod.object({
+          key: zod.string(),
+          step: zod.enum([
+            'baseline',
+            'profile',
+            'profile_goals',
+            'accounts',
+            'categories',
+            'budget',
+            'review',
+          ]),
+          status: zod.enum(['completed', 'current', 'pending', 'locked']),
+        })
+      ),
+    }),
     completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
     initial_health_snapshot: zod
       .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -10008,6 +10191,11 @@ export const getOnboardingReviewProjectionOnboardingReviewGetHeader = zod.object
 })
 
 export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateWelcomeCompletedDefault = false
+export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCompletedMin = 0
+
+export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressTotalMin = 0
+
+export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCurrentStepIndexMinOne = 0
 
 export const getOnboardingReviewProjectionOnboardingReviewGetResponse = zod.object({
   state: zod.object({
@@ -10049,6 +10237,40 @@ export const getOnboardingReviewProjectionOnboardingReviewGetResponse = zod.obje
     welcome_completed: zod.boolean().optional(),
     profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
     section_completion: zod.record(zod.string(), zod.number()).optional(),
+    form_progress: zod.object({
+      current_field: zod.union([zod.string(), zod.null()]),
+      completed: zod
+        .number()
+        .min(getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCompletedMin),
+      total: zod
+        .number()
+        .min(getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressTotalMin),
+      current_step_index: zod
+        .union([
+          zod
+            .number()
+            .min(
+              getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCurrentStepIndexMinOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fields: zod.array(
+        zod.object({
+          key: zod.string(),
+          step: zod.enum([
+            'baseline',
+            'profile',
+            'profile_goals',
+            'accounts',
+            'categories',
+            'budget',
+            'review',
+          ]),
+          status: zod.enum(['completed', 'current', 'pending', 'locked']),
+        })
+      ),
+    }),
     completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
     initial_health_snapshot: zod
       .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -10072,6 +10294,11 @@ export const completeOnboardingOnboardingCompletePostBody = zod.object({
 })
 
 export const completeOnboardingOnboardingCompletePostResponseStateWelcomeCompletedDefault = false
+export const completeOnboardingOnboardingCompletePostResponseStateFormProgressCompletedMin = 0
+
+export const completeOnboardingOnboardingCompletePostResponseStateFormProgressTotalMin = 0
+
+export const completeOnboardingOnboardingCompletePostResponseStateFormProgressCurrentStepIndexMinOne = 0
 
 export const completeOnboardingOnboardingCompletePostResponse = zod.object({
   state: zod.object({
@@ -10113,6 +10340,40 @@ export const completeOnboardingOnboardingCompletePostResponse = zod.object({
     welcome_completed: zod.boolean().optional(),
     profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
     section_completion: zod.record(zod.string(), zod.number()).optional(),
+    form_progress: zod.object({
+      current_field: zod.union([zod.string(), zod.null()]),
+      completed: zod
+        .number()
+        .min(completeOnboardingOnboardingCompletePostResponseStateFormProgressCompletedMin),
+      total: zod
+        .number()
+        .min(completeOnboardingOnboardingCompletePostResponseStateFormProgressTotalMin),
+      current_step_index: zod
+        .union([
+          zod
+            .number()
+            .min(
+              completeOnboardingOnboardingCompletePostResponseStateFormProgressCurrentStepIndexMinOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fields: zod.array(
+        zod.object({
+          key: zod.string(),
+          step: zod.enum([
+            'baseline',
+            'profile',
+            'profile_goals',
+            'accounts',
+            'categories',
+            'budget',
+            'review',
+          ]),
+          status: zod.enum(['completed', 'current', 'pending', 'locked']),
+        })
+      ),
+    }),
     completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
     initial_health_snapshot: zod
       .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -10151,6 +10412,11 @@ export const confirmOnboardingStageOnboardingStagesStepConfirmPostBody = zod.obj
 })
 
 export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateWelcomeCompletedDefault = false
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCompletedMin = 0
+
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressTotalMin = 0
+
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCurrentStepIndexMinOne = 0
 
 export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponse = zod.object({
   state: zod.object({
@@ -10192,6 +10458,44 @@ export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponse = zod
     welcome_completed: zod.boolean().optional(),
     profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
     section_completion: zod.record(zod.string(), zod.number()).optional(),
+    form_progress: zod.object({
+      current_field: zod.union([zod.string(), zod.null()]),
+      completed: zod
+        .number()
+        .min(
+          confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCompletedMin
+        ),
+      total: zod
+        .number()
+        .min(
+          confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressTotalMin
+        ),
+      current_step_index: zod
+        .union([
+          zod
+            .number()
+            .min(
+              confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCurrentStepIndexMinOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fields: zod.array(
+        zod.object({
+          key: zod.string(),
+          step: zod.enum([
+            'baseline',
+            'profile',
+            'profile_goals',
+            'accounts',
+            'categories',
+            'budget',
+            'review',
+          ]),
+          status: zod.enum(['completed', 'current', 'pending', 'locked']),
+        })
+      ),
+    }),
     completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
     initial_health_snapshot: zod
       .union([zod.record(zod.string(), zod.unknown()), zod.null()])

@@ -6624,6 +6624,30 @@ export interface components {
             /** Expected Version */
             expected_version: number;
         };
+        /** OnboardingFormFieldProgressResponse */
+        OnboardingFormFieldProgressResponse: {
+            /** Key */
+            key: string;
+            step: components["schemas"]["OnboardingStep"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "completed" | "current" | "pending" | "locked";
+        };
+        /** OnboardingFormProgressResponse */
+        OnboardingFormProgressResponse: {
+            /** Current Field */
+            current_field: string | null;
+            /** Completed */
+            completed: number;
+            /** Total */
+            total: number;
+            /** Current Step Index */
+            current_step_index?: number | null;
+            /** Fields */
+            fields: components["schemas"]["OnboardingFormFieldProgressResponse"][];
+        };
         /**
          * OnboardingProfileFocus
          * @enum {string}
@@ -6703,6 +6727,7 @@ export interface components {
             section_completion?: {
                 [key: string]: number;
             };
+            form_progress: components["schemas"]["OnboardingFormProgressResponse"];
             /** Completion Entity Ids By Type */
             completion_entity_ids_by_type?: {
                 [key: string]: string[];
@@ -8860,6 +8885,108 @@ export interface components {
             };
         };
         /**
+         * AssistantMessageDeltaEvent
+         * @description Incremental visible text for one identified commentary item.
+         */
+        AssistantMessageDeltaEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "assistant_message_delta";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Item Id */
+            item_id: string;
+            /**
+             * Phase
+             * @constant
+             */
+            phase: "commentary";
+            /** Output Index */
+            output_index: number;
+            /** Delta */
+            delta: string;
+        };
+        /**
+         * AssistantMessageEvent
+         * @description Completed user-visible assistant message item within an active run.
+         *
+         *     Commentary is intentionally distinct from provider reasoning. It is safe to
+         *     render in the conversation between tool lifecycle items and is persisted as
+         *     an ordinary runtime event for replay. Final answer text is deliberately not
+         *     accepted here: it must continue through verification and ``AnswerDeltaEvent``.
+         */
+        AssistantMessageEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "assistant_message";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Item Id */
+            item_id: string;
+            /**
+             * Phase
+             * @constant
+             */
+            phase: "commentary";
+            /** Text */
+            text: string;
+            /**
+             * Output Index
+             * @default 0
+             */
+            output_index: number;
+        };
+        /**
+         * AssistantMessageStartedEvent
+         * @description Lifecycle start for one user-visible commentary item.
+         */
+        AssistantMessageStartedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "assistant_message_started";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Item Id */
+            item_id: string;
+            /**
+             * Phase
+             * @constant
+             */
+            phase: "commentary";
+            /** Output Index */
+            output_index: number;
+        };
+        /**
          * EvidencePayload
          * @description Terminal evidence bundle paired with the final answer.
          */
@@ -9321,6 +9448,8 @@ export interface components {
             };
             /** @default null */
             display: components["schemas"]["ToolDisplayPayload"] | null;
+            /** @default null */
+            execution_group: components["schemas"]["ToolExecutionGroup"] | null;
         };
         /**
          * ToolDisplayPayload
@@ -9336,7 +9465,7 @@ export interface components {
              * @default default
              * @enum {string}
              */
-            collapse_kind: "default" | "search" | "read" | "list";
+            collapse_kind: "default" | "search" | "read" | "list" | "skill";
             /**
              * Result Kind
              * @default text
@@ -9375,6 +9504,23 @@ export interface components {
             tag: string | null;
             /** @default null */
             artifact_ref: components["schemas"]["ToolArtifactRef"] | null;
+        };
+        /**
+         * ToolExecutionGroup
+         * @description Scheduler-authored identity for one parallel or sequential tool batch.
+         */
+        ToolExecutionGroup: {
+            /** Id */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "parallel" | "sequential";
+            /** Index */
+            index: number;
+            /** Size */
+            size: number;
         };
         /**
          * ToolPermissionRequestEvent
@@ -9508,6 +9654,8 @@ export interface components {
             duration_ms: number | null;
             /** @default null */
             display: components["schemas"]["ToolDisplayPayload"] | null;
+            /** @default null */
+            execution_group: components["schemas"]["ToolExecutionGroup"] | null;
         };
         /**
          * VerificationEvent
@@ -9604,7 +9752,7 @@ export interface components {
             /** Tooltip */
             tooltip: string;
         };
-        RuntimeStreamEvent: components["schemas"]["RunStartedEvent"] | components["schemas"]["PhaseEvent"] | components["schemas"]["RetrievalEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["ToolPermissionRequestEvent"] | components["schemas"]["ToolPermissionResolvedEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["VerificationEvent"] | components["schemas"]["ReasoningDeltaEvent"] | components["schemas"]["ReasoningEvent"] | components["schemas"]["AnswerDeltaEvent"] | components["schemas"]["ArtifactEvent"] | components["schemas"]["RunCompletedEvent"] | components["schemas"]["RunFailedEvent"];
+        RuntimeStreamEvent: components["schemas"]["RunStartedEvent"] | components["schemas"]["PhaseEvent"] | components["schemas"]["RetrievalEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["ToolPermissionRequestEvent"] | components["schemas"]["ToolPermissionResolvedEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["VerificationEvent"] | components["schemas"]["ReasoningDeltaEvent"] | components["schemas"]["ReasoningEvent"] | components["schemas"]["AssistantMessageStartedEvent"] | components["schemas"]["AssistantMessageDeltaEvent"] | components["schemas"]["AssistantMessageEvent"] | components["schemas"]["AnswerDeltaEvent"] | components["schemas"]["ArtifactEvent"] | components["schemas"]["RunCompletedEvent"] | components["schemas"]["RunFailedEvent"];
     };
     responses: never;
     parameters: never;

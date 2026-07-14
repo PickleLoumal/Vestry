@@ -15,6 +15,9 @@ import type { ToolResultEvent } from './toolResultEvent'
 import type { VerificationEvent } from './verificationEvent'
 import type { ReasoningDeltaEvent } from './reasoningDeltaEvent'
 import type { ReasoningEvent } from './reasoningEvent'
+import type { AssistantMessageStartedEvent } from './assistantMessageStartedEvent'
+import type { AssistantMessageDeltaEvent } from './assistantMessageDeltaEvent'
+import type { AssistantMessageEvent } from './assistantMessageEvent'
 import type { AnswerDeltaEvent } from './answerDeltaEvent'
 import type { ArtifactEvent } from './artifactEvent'
 import type { RunCompletedEvent } from './runCompletedEvent'
@@ -31,6 +34,9 @@ export type RuntimeStreamEvent =
   | VerificationEvent
   | ReasoningDeltaEvent
   | ReasoningEvent
+  | AssistantMessageStartedEvent
+  | AssistantMessageDeltaEvent
+  | AssistantMessageEvent
   | AnswerDeltaEvent
   | ArtifactEvent
   | RunCompletedEvent

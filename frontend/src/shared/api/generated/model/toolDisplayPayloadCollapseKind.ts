@@ -15,4 +15,5 @@ export const ToolDisplayPayloadCollapseKind = {
   search: 'search',
   read: 'read',
   list: 'list',
+  skill: 'skill',
 } as const
