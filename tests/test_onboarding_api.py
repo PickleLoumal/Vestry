@@ -10,7 +10,6 @@ from vestry.onboarding.service import OnboardingService
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
 from vestry.presentation.routers import onboarding
 
-
 OWNER_ID = UUID("11111111-1111-1111-1111-111111111111")
 
 
@@ -49,6 +48,44 @@ def test_start_is_idempotent_and_uses_the_six_stage_flow() -> None:
         "budget",
         "review",
     ]
+
+
+def test_state_exposes_authoritative_field_progress_for_the_next_animation_target() -> (
+    None
+):
+    client = _client()
+
+    started = client.post("/onboarding/start").json()
+
+    assert started["form_progress"]["current_field"] == "baseline.preferred_name"
+    assert [row["key"] for row in started["form_progress"]["fields"][:3]] == [
+        "baseline.preferred_name",
+        "baseline.reporting_currency",
+        "baseline.average_monthly_take_home_income",
+    ]
+    assert started["form_progress"]["fields"][0]["status"] == "current"
+
+    partial = client.put(
+        "/onboarding/stages/baseline/draft",
+        json={"expected_version": 0, "draft": {"preferred_name": "Jacky"}},
+    ).json()
+    assert partial["form_progress"]["current_field"] == "baseline.reporting_currency"
+
+    advanced = client.put(
+        "/onboarding/stages/baseline/draft",
+        json={
+            "expected_version": 1,
+            "draft": {
+                "reporting_currency": "HKD",
+                "preferred_name": "Jacky",
+            },
+        },
+    ).json()
+    assert (
+        advanced["form_progress"]["current_field"]
+        == "baseline.average_monthly_take_home_income"
+    )
+    assert advanced["form_progress"]["completed"] == 2
 
 
 def test_stale_baseline_draft_returns_latest_state() -> None:

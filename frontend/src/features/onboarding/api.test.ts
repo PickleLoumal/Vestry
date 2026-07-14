@@ -44,6 +44,16 @@ const stateWire = {
     categories: 0,
     budget: 0,
   },
+  form_progress: {
+    current_field: 'accounts.cash.0.balance',
+    completed: 13,
+    total: 26,
+    current_step_index: 2,
+    fields: [
+      { key: 'accounts.cash.0.name', step: 'accounts', status: 'completed' },
+      { key: 'accounts.cash.0.balance', step: 'accounts', status: 'current' },
+    ],
+  },
 }
 
 describe('onboardingApi', () => {
@@ -69,6 +79,16 @@ describe('onboardingApi', () => {
       version: 2,
       confirmedEntityIds: ['goal-1'],
       draft: { preferences: { language: 'English' }, goals: [] },
+    })
+    expect(state.formProgress).toEqual({
+      currentField: 'accounts.cash.0.balance',
+      completed: 13,
+      total: 26,
+      currentStepIndex: 2,
+      fields: [
+        { key: 'accounts.cash.0.name', step: 'accounts', status: 'completed' },
+        { key: 'accounts.cash.0.balance', step: 'accounts', status: 'current' },
+      ],
     })
   })
 
@@ -104,6 +124,7 @@ describe('onboardingApi', () => {
       welcome_completed: _welcomeCompleted,
       profile_focus: _profileFocus,
       section_completion: _sectionCompletion,
+      form_progress: _formProgress,
       ...olderState
     } = stateWire
     vi.mocked(userClient.get).mockResolvedValue(olderState)
@@ -122,6 +143,7 @@ describe('onboardingApi', () => {
         categories: 0,
         budget: 0,
       },
+      formProgress: null,
     })
   })
 

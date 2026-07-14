@@ -214,6 +214,8 @@ class OnboardingState:
         return next(stage for stage in self.steps if stage.step == step)
 
     def to_dict(self) -> dict[str, Any]:
+        from vestry.onboarding.progress import build_onboarding_form_progress
+
         def serialize_timestamp(value: datetime | None) -> str | None:
             return value.isoformat() if value is not None else None
 
@@ -238,6 +240,7 @@ class OnboardingState:
             "welcome_completed": self.welcome_completed,
             "profile_focus": self.profile_focus.value,
             "section_completion": profile_section_completion(profile_draft),
+            "form_progress": build_onboarding_form_progress(self),
             "completion_entity_ids_by_type": {
                 key: list(values)
                 for key, values in self.completion_entity_ids_by_type.items()

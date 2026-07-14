@@ -10,6 +10,7 @@ export const ONBOARDING_STEPS = [
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 export type OnboardingStatus = 'not_started' | 'in_progress' | 'completed'
 export type OnboardingStepStatus = 'pending' | 'draft' | 'reviewed' | 'confirmed'
+export type OnboardingFormFieldStatus = 'completed' | 'current' | 'pending' | 'locked'
 export type OnboardingLocale =
   | 'en'
   | 'zh-Hans'
@@ -38,6 +39,20 @@ export interface OnboardingStepState {
   confirmedEntityIds: string[]
 }
 
+export interface OnboardingFormFieldProgress {
+  key: string
+  step: OnboardingStep
+  status: OnboardingFormFieldStatus
+}
+
+export interface OnboardingFormProgress {
+  currentField: string | null
+  completed: number
+  total: number
+  currentStepIndex: number | null
+  fields: OnboardingFormFieldProgress[]
+}
+
 export interface OnboardingState {
   status: OnboardingStatus
   currentStep: OnboardingStep | null
@@ -50,6 +65,7 @@ export interface OnboardingState {
   welcomeCompleted: boolean
   profileFocus: OnboardingProfileFocus
   sectionCompletion: Record<OnboardingSection, number>
+  formProgress?: OnboardingFormProgress | null
   completionEntityIdsByType?: Record<string, string[]>
   initialHealthSnapshot?: OnboardingHealthSnapshot | null
 }
@@ -72,6 +88,17 @@ export interface OnboardingStateWire {
   welcome_completed?: boolean
   profile_focus?: OnboardingProfileFocus
   section_completion?: Record<OnboardingSection, number>
+  form_progress?: {
+    current_field: string | null
+    completed: number
+    total: number
+    current_step_index: number | null
+    fields: Array<{
+      key: string
+      step: OnboardingStep
+      status: OnboardingFormFieldStatus
+    }>
+  }
   completion_entity_ids_by_type?: Record<string, string[]>
   initial_health_snapshot?: OnboardingHealthSnapshot | null
 }

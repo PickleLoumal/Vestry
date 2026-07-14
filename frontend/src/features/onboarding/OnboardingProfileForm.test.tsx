@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { OnboardingProfileForm, profileProgress } from './OnboardingProfileForm'
@@ -68,6 +68,38 @@ function renderForm(state = readyState, props: { pauseFollowRequestKey?: number 
   )
 }
 
+function profileEntranceRect(element: HTMLElement, geometryReady: boolean): DOMRect {
+  const rect = (left: number, top: number, width: number, height: number) =>
+    ({
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    }) as DOMRect
+  if (!geometryReady) return rect(0, 0, 0, 0)
+  if (element.hasAttribute('data-onboarding-profile-region')) return rect(0, 0, 1_200, 800)
+  if (element.getAttribute('data-testid') === 'onboarding-draggable-form') {
+    return rect(100, 80, 1_000, 640)
+  }
+  if (element.getAttribute('data-testid') === 'onboarding-profile-logo') {
+    return rect(124, 104, 32, 32)
+  }
+  if (element.tagName === 'IMG' && element.closest('[data-testid="onboarding-profile-logo"]')) {
+    return rect(116, 104, 32, 32)
+  }
+  if (element.hasAttribute('data-profile-scroll-surface')) return rect(100, 130, 1_000, 590)
+  if (element.hasAttribute('data-profile-field')) {
+    const order = Number(element.dataset.animationOrder ?? 0)
+    return rect(140 + (order % 4) * 220, 190 + Math.floor(order / 4) * 90, 180, 50)
+  }
+  return rect(0, 0, 0, 0)
+}
+
 describe('OnboardingProfileForm', () => {
   it('uses six-stage review progress', () => {
     expect(profileProgress(readyState)).toBe(25)
@@ -85,12 +117,9 @@ describe('OnboardingProfileForm', () => {
     expect(screen.getByRole('textbox', { name: '平均每月到手收入' })).toHaveValue('30000')
     expect(screen.getByRole('textbox', { name: '职业状态' })).toHaveValue('Student')
     expect(screen.getByRole('textbox', { name: '主要财务目标' })).toHaveValue('建立六个月应急储备')
-    expect(screen.getByRole('textbox', { name: '称呼' })).toHaveClass(
-      'border-b',
-      'border-zinc-200',
-      'bg-transparent',
-      'px-0'
-    )
+    expect(screen.getByRole('textbox', { name: '称呼' })).toHaveClass('bg-transparent', 'px-0')
+    expect(screen.getByRole('textbox', { name: '称呼' })).not.toHaveClass('border-b')
+    expect(screen.getByText('职业状态')).toHaveClass('data-[current=true]:text-zinc-950')
     expect(container.firstElementChild).toHaveClass('bg-white')
     expect(container.querySelector('[data-profile-section="profile"]')).toHaveAttribute(
       'data-current',
@@ -105,6 +134,93 @@ describe('OnboardingProfileForm', () => {
     const scroller = container.querySelector('.overflow-y-auto')
     fireEvent.wheel(scroller as Element)
     expect(screen.getByRole('button', { name: '回到当前项' })).toBeInTheDocument()
+  })
+
+  it('reveals and moves the actual form around its own logo during the entrance', async () => {
+    vi.useFakeTimers()
+    let geometryReady = false
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function () {
+        return profileEntranceRect(this, geometryReady)
+      })
+    const onEntranceReveal = vi.fn()
+    const onEntranceComplete = vi.fn()
+    const rerenderedOnEntranceComplete = vi.fn()
+
+    try {
+      const { rerender, unmount } = render(
+        <MemoryRouter>
+          <div data-onboarding-profile-region>
+            <OnboardingProfileForm
+              state={readyState}
+              locale="zh-Hans"
+              draggableCanvas
+              entranceActive
+              onEntranceReveal={onEntranceReveal}
+              onEntranceComplete={onEntranceComplete}
+            />
+          </div>
+        </MemoryRouter>
+      )
+      const form = screen.getByTestId('onboarding-draggable-form')
+      const logo = screen.getByTestId('onboarding-profile-logo')
+      const content = form.querySelector('[data-profile-scroll-surface]')
+
+      expect(form).toHaveAttribute('data-onboarding-entrance-stage', 'positioning')
+      expect(onEntranceComplete).not.toHaveBeenCalled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16)
+      })
+      expect(form).toHaveAttribute('data-onboarding-entrance-stage', 'positioning')
+
+      geometryReady = true
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16)
+      })
+      rerender(
+        <MemoryRouter>
+          <div data-onboarding-profile-region>
+            <OnboardingProfileForm
+              state={readyState}
+              locale="zh-Hans"
+              draggableCanvas
+              entranceActive
+              onEntranceReveal={onEntranceReveal}
+              onEntranceComplete={rerenderedOnEntranceComplete}
+            />
+          </div>
+        </MemoryRouter>
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16)
+      })
+
+      expect(form).toContainElement(logo)
+      expect(screen.getAllByTestId('onboarding-profile-logo')).toHaveLength(1)
+      expect(form).toHaveAttribute('data-onboarding-entrance-stage', 'logo')
+      const translateX = Number(form.style.transform.match(/translateX\(([-\d.]+)px\)/)?.[1])
+      const translateY = Number(form.style.transform.match(/translateY\(([-\d.]+)px\)/)?.[1])
+      expect(translateX).toBeCloseTo(772.2)
+      expect(translateY).toBeCloseTo(462)
+      expect(form.style.transform).toContain('scale(1.65)')
+      expect(content).toHaveAttribute('aria-hidden', 'true')
+      expect(onEntranceComplete).not.toHaveBeenCalled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_450)
+      })
+
+      expect(form).toHaveAttribute('data-onboarding-entrance-stage', 'form')
+      expect(content).not.toHaveAttribute('aria-hidden')
+      expect(onEntranceReveal).toHaveBeenCalledTimes(1)
+      expect(onEntranceComplete).not.toHaveBeenCalled()
+      unmount()
+    } finally {
+      geometry.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it('moves an updated field to the fixed anchor and highlights that field', async () => {
@@ -171,9 +287,92 @@ describe('OnboardingProfileForm', () => {
     )
 
     await waitFor(() => {
-      expect(scrollTo).toHaveBeenCalledWith({ top: 296, behavior: 'smooth' })
+      expect(scrollTo).toHaveBeenCalledWith({ top: 45, behavior: 'smooth' })
     })
     expect(income).toHaveAttribute('data-current', 'true')
+  })
+
+  it('focuses and types a batch of updated fields one at a time', async () => {
+    vi.useFakeTimers()
+    try {
+      const initialState: OnboardingState = { ...readyState, currentStep: 'baseline' }
+      const onActiveFieldChange = vi.fn()
+      const { rerender } = render(
+        <MemoryRouter>
+          <OnboardingProfileForm
+            state={initialState}
+            locale="zh-Hans"
+            onActiveFieldChange={onActiveFieldChange}
+          />
+        </MemoryRouter>
+      )
+      const nextState: OnboardingState = {
+        ...initialState,
+        formProgress: {
+          currentField: null,
+          completed: 8,
+          total: 26,
+          currentStepIndex: 0,
+          fields: [
+            { key: 'baseline.preferred_name', step: 'baseline', status: 'completed' },
+            { key: 'baseline.reporting_currency', step: 'baseline', status: 'completed' },
+            {
+              key: 'baseline.average_monthly_take_home_income',
+              step: 'baseline',
+              status: 'completed',
+            },
+          ],
+        },
+        steps: initialState.steps.map((step) =>
+          step.step === 'baseline'
+            ? {
+                ...step,
+                version: 3,
+                draft: {
+                  ...step.draft,
+                  preferred_name: 'Ada',
+                  reporting_currency: 'USD',
+                  average_monthly_take_home_income: 42_000,
+                },
+              }
+            : step
+        ),
+      }
+
+      rerender(
+        <MemoryRouter>
+          <OnboardingProfileForm
+            state={nextState}
+            locale="zh-Hans"
+            onActiveFieldChange={onActiveFieldChange}
+          />
+        </MemoryRouter>
+      )
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(onActiveFieldChange).toHaveBeenLastCalledWith('baseline.preferred_name')
+      expect(screen.getByRole('textbox', { name: '称呼' })).toHaveValue('Jacky')
+      expect(screen.getByRole('textbox', { name: '平均每月到手收入' })).toHaveValue('30000')
+
+      for (let fieldIndex = 0; fieldIndex < 3; fieldIndex += 1) {
+        await act(async () => {
+          await vi.runAllTimersAsync()
+        })
+      }
+      expect(onActiveFieldChange.mock.calls.map(([fieldKey]) => fieldKey)).toEqual([
+        'baseline.preferred_name',
+        'baseline.reporting_currency',
+        'baseline.average_monthly_take_home_income',
+        null,
+      ])
+      expect(screen.getByRole('textbox', { name: '称呼' })).toHaveValue('Ada')
+      expect(screen.getByRole('textbox', { name: '币种' })).toHaveValue('USD')
+      expect(screen.getByRole('textbox', { name: '平均每月到手收入' })).toHaveValue('42000')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('pauses automatic following when the draggable canvas reports manual movement', () => {
@@ -186,6 +385,231 @@ describe('OnboardingProfileForm', () => {
     )
 
     expect(screen.getByRole('button', { name: '回到当前项' })).toBeInTheDocument()
+  })
+
+  it('returns to the next pending field instead of a section or the last changed field', async () => {
+    vi.useFakeTimers()
+    let geometryReady = false
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function () {
+        return profileEntranceRect(this, geometryReady)
+      })
+    const incompleteProfile: OnboardingState = {
+      ...readyState,
+      formProgress: {
+        currentField: 'profile.employment_status',
+        completed: 9,
+        total: 26,
+        currentStepIndex: 1,
+        fields: [
+          { key: 'profile.age_band', step: 'profile', status: 'completed' },
+          { key: 'profile.employment_status', step: 'profile', status: 'current' },
+          { key: 'profile.risk_posture', step: 'profile', status: 'pending' },
+          { key: 'profile.primary_financial_goal', step: 'profile', status: 'pending' },
+        ],
+      },
+      steps: readyState.steps.map((step) =>
+        step.step === 'profile'
+          ? {
+              ...step,
+              draft: {
+                age_band: 'under_25',
+                employment_status: '',
+                risk_posture: '',
+                primary_financial_goal: '',
+              },
+            }
+          : step
+      ),
+    }
+    const onActiveFieldChange = vi.fn()
+    try {
+      const { container, rerender } = render(
+        <MemoryRouter>
+          <div data-onboarding-profile-region>
+            <OnboardingProfileForm
+              state={incompleteProfile}
+              locale="zh-Hans"
+              draggableCanvas
+              pauseFollowRequestKey={1}
+              onActiveFieldChange={onActiveFieldChange}
+            />
+          </div>
+        </MemoryRouter>
+      )
+
+      rerender(
+        <MemoryRouter>
+          <div data-onboarding-profile-region>
+            <OnboardingProfileForm
+              state={incompleteProfile}
+              locale="zh-Hans"
+              draggableCanvas
+              pauseFollowRequestKey={1}
+              followUpdatesRequestKey={1}
+              onActiveFieldChange={onActiveFieldChange}
+            />
+          </div>
+        </MemoryRouter>
+      )
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16)
+      })
+      geometryReady = true
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000)
+      })
+
+      const employmentField = container.querySelector(
+        '[data-profile-field="profile.employment_status"]'
+      )
+      const form = screen.getByTestId('onboarding-draggable-form')
+      expect(employmentField).toHaveAttribute('data-current', 'true')
+      expect(employmentField?.querySelector('span')).toHaveAttribute('data-current', 'true')
+      expect(onActiveFieldChange).toHaveBeenLastCalledWith('profile.employment_status')
+      expect(form.style.transform).toContain('scale(1.7)')
+    } finally {
+      geometry.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('resumes camera tracking through queued fields after manual movement', async () => {
+    vi.useFakeTimers()
+    let geometryReady = false
+    const focusedFields: string[] = []
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function () {
+        if (geometryReady && this.hasAttribute('data-profile-field')) {
+          focusedFields.push(this.getAttribute('data-profile-field') ?? '')
+        }
+        return profileEntranceRect(this, geometryReady)
+      })
+    const incompleteProfile: OnboardingState = {
+      ...readyState,
+      formProgress: {
+        currentField: 'profile.employment_status',
+        completed: 9,
+        total: 26,
+        currentStepIndex: 1,
+        fields: [
+          { key: 'profile.age_band', step: 'profile', status: 'completed' },
+          { key: 'profile.employment_status', step: 'profile', status: 'current' },
+          { key: 'profile.risk_posture', step: 'profile', status: 'pending' },
+          { key: 'profile.primary_financial_goal', step: 'profile', status: 'pending' },
+        ],
+      },
+      steps: readyState.steps.map((step) =>
+        step.step === 'profile'
+          ? {
+              ...step,
+              draft: {
+                age_band: 'under_25',
+                employment_status: '',
+                risk_posture: '',
+                primary_financial_goal: '',
+              },
+            }
+          : step
+      ),
+    }
+    const updatedProfile: OnboardingState = {
+      ...incompleteProfile,
+      formProgress: {
+        currentField: 'profile.primary_financial_goal',
+        completed: 11,
+        total: 26,
+        currentStepIndex: 1,
+        fields: [
+          { key: 'profile.age_band', step: 'profile', status: 'completed' },
+          { key: 'profile.employment_status', step: 'profile', status: 'completed' },
+          { key: 'profile.risk_posture', step: 'profile', status: 'completed' },
+          { key: 'profile.primary_financial_goal', step: 'profile', status: 'current' },
+        ],
+      },
+      steps: incompleteProfile.steps.map((step) =>
+        step.step === 'profile'
+          ? {
+              ...step,
+              version: step.version + 1,
+              draft: {
+                ...step.draft,
+                employment_status: 'student',
+                risk_posture: 'balanced',
+              },
+            }
+          : step
+      ),
+    }
+
+    try {
+      const { rerender } = render(
+        <MemoryRouter>
+          <div data-onboarding-profile-region>
+            <OnboardingProfileForm
+              state={incompleteProfile}
+              locale="zh-Hans"
+              draggableCanvas
+              pauseFollowRequestKey={1}
+            />
+          </div>
+        </MemoryRouter>
+      )
+
+      rerender(
+        <MemoryRouter>
+          <div data-onboarding-profile-region>
+            <OnboardingProfileForm
+              state={updatedProfile}
+              locale="zh-Hans"
+              draggableCanvas
+              pauseFollowRequestKey={1}
+            />
+          </div>
+        </MemoryRouter>
+      )
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+
+      rerender(
+        <MemoryRouter>
+          <div data-onboarding-profile-region>
+            <OnboardingProfileForm
+              state={updatedProfile}
+              locale="zh-Hans"
+              draggableCanvas
+              pauseFollowRequestKey={1}
+              followUpdatesRequestKey={1}
+            />
+          </div>
+        </MemoryRouter>
+      )
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16)
+      })
+      geometryReady = true
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000)
+      })
+
+      expect(focusedFields[0]).toBe('profile.employment_status')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600)
+      })
+
+      expect(focusedFields).toContain('profile.risk_posture')
+      expect(focusedFields).not.toContain('profile.primary_financial_goal')
+    } finally {
+      geometry.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it('shows the first check-up and Enter Vestry action inside the original form', () => {

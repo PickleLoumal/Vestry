@@ -25,6 +25,20 @@ class OnboardingStageResponse(BaseModel):
     confirmed_entity_ids: list[str]
 
 
+class OnboardingFormFieldProgressResponse(BaseModel):
+    key: str
+    step: OnboardingStep
+    status: Literal["completed", "current", "pending", "locked"]
+
+
+class OnboardingFormProgressResponse(BaseModel):
+    current_field: str | None
+    completed: int = Field(ge=0)
+    total: int = Field(ge=0)
+    current_step_index: int | None = Field(default=None, ge=0)
+    fields: list[OnboardingFormFieldProgressResponse]
+
+
 class OnboardingStateResponse(BaseModel):
     model_config = ConfigDict(strict=False)
 
@@ -39,6 +53,7 @@ class OnboardingStateResponse(BaseModel):
     welcome_completed: bool = False
     profile_focus: OnboardingProfileFocus = OnboardingProfileFocus.ABOUT_ME
     section_completion: dict[str, float] = Field(default_factory=dict)
+    form_progress: OnboardingFormProgressResponse
     completion_entity_ids_by_type: dict[str, list[str]] = Field(default_factory=dict)
     initial_health_snapshot: dict[str, Any] | None = None
 

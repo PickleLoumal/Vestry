@@ -4,7 +4,12 @@ import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { OnboardingGate } from './OnboardingGate'
-import { OnboardingPage } from './OnboardingPage'
+import {
+  OnboardingPage,
+  calculateProfileCanvasDragConstraints,
+  calculateProfileCanvasFocusTranslation,
+  calculateProfileCanvasLogoTranslation,
+} from './OnboardingPage'
 import { onboardingApi } from './api'
 import type { OnboardingState } from './types'
 
@@ -151,24 +156,87 @@ describe('OnboardingPage', () => {
     vi.mocked(onboardingApi.saveWelcome).mockResolvedValue(profileState(true))
   })
 
-  it('finishes two deterministic welcome scenes before mounting chat', async () => {
+  it('allows the scaled canvas to pan far enough to reveal its right edge beside chat', () => {
+    const constraints = calculateProfileCanvasDragConstraints({
+      viewportWidth: 2_000,
+      formWidth: 1_320,
+      scale: 1.7,
+      occludedRightWidth: 680,
+    })
+    const scaledRightEdge = 1_000 + (1_320 * 1.7) / 2
+    const visibleRightEdge = 2_000 - 680
+    const translationNeeded = visibleRightEdge - scaledRightEdge
+
+    expect(constraints.left).toBeLessThanOrEqual(translationNeeded)
+    expect(constraints.right).toBeGreaterThanOrEqual(420)
+  })
+
+  it('places the focused field center exactly on the viewport horizontal midline', () => {
+    const viewportMidline = 677
+    const formCenter = 640
+    const fieldCenterAfterScroll = 228
+    const targetScale = 1.7
+    const translation = calculateProfileCanvasFocusTranslation({
+      viewportCenter: viewportMidline,
+      formCenter,
+      fieldCenter: fieldCenterAfterScroll,
+      currentTranslation: 0,
+      currentScale: 1,
+      targetScale,
+      minTranslation: -1_000,
+      maxTranslation: 1_000,
+    })
+    const fieldOffset = fieldCenterAfterScroll - formCenter
+    const resultingFieldCenter = formCenter + translation + fieldOffset * targetScale
+
+    expect(resultingFieldCenter).toBeCloseTo(viewportMidline)
+  })
+
+  it('centers the real form logo by translating the whole form canvas', () => {
+    const viewportMidline = 700
+    const formCenter = 650
+    const logoCenter = 184
+    const scale = 1.65
+    const translation = calculateProfileCanvasLogoTranslation({
+      viewportCenter: viewportMidline,
+      formCenter,
+      logoCenter,
+      targetScale: scale,
+    })
+    const resultingLogoCenter = formCenter + translation + (logoCenter - formCenter) * scale
+
+    expect(resultingLogoCenter).toBeCloseTo(viewportMidline)
+  })
+
+  it('shows the localized introduction on its own page before mounting chat', async () => {
     renderPage()
 
-    expect(await screen.findByText('Hello')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Hello' })).toBeInTheDocument()
     expect(screen.queryByTestId('shared-chat-page')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+    const startControl = screen.getByRole('button', { name: 'Start' })
+    expect(startControl).not.toHaveTextContent('Start')
+    expect(startControl).toHaveTextContent('→')
+    fireEvent.click(startControl)
     fireEvent.change(await screen.findByRole('combobox', { name: 'Language' }), {
       target: { value: 'zh-Hans' },
     })
     fireEvent.click(screen.getByRole('button', { name: '继续' }))
 
     await waitFor(() => expect(onboardingApi.saveWelcome).toHaveBeenCalledWith('zh-Hans'))
-    expect(await screen.findByTestId('shared-chat-page')).toHaveTextContent('onboarding-session-1')
-    expect(screen.getByTestId('onboarding-intro')).toHaveTextContent(
-      '你好，我是 Vestry，你的私人理财顾问'
+    expect(await screen.findByTestId('onboarding-welcome-intro')).toHaveTextContent(
+      '欢迎来到 Vestry，你的私人理财顾问'
     )
-    expect(screen.getByTestId('composer-placeholder')).toBeEmptyDOMElement()
+    expect(screen.queryByTestId('shared-chat-page')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '继续' }))
+    expect(
+      await screen.findByTestId('shared-chat-page', undefined, { timeout: 5_500 })
+    ).toHaveTextContent('onboarding-session-1')
+    expect(screen.getByTestId('onboarding-intro')).toHaveTextContent(
+      '在接下来的聊天中，我们会逐步建立'
+    )
+    expect(screen.getByTestId('composer-placeholder')).toHaveTextContent('和我对话，完善表单…')
     const layout = screen.getByTestId('shared-chat-page').closest('[data-onboarding-layout]')
     const profile = screen.getByTestId('onboarding-profile-region')
     const dotGrid = screen.getByTestId('onboarding-dot-grid')
@@ -186,15 +254,16 @@ describe('OnboardingPage', () => {
       'h-[76%]',
       'w-[72%]',
       '[background-size:40px_40px]',
-      '[mask-image:radial-gradient(ellipse_at_34%_62%,black_0%,black_48%,transparent_88%)]'
+      '[mask-image:radial-gradient(ellipse_at_34%_62%,black_0%,black_68%,transparent_92%)]'
     )
     expect(boundaryDots).toHaveClass(
       'left-[57%]',
       'w-[24%]',
       '[background-size:40px_40px]',
-      '[mask-image:radial-gradient(ellipse_at_left_center,black_0%,transparent_78%)]'
+      '[mask-image:radial-gradient(ellipse_at_left_center,black_0%,black_56%,transparent_88%)]'
     )
     expect(profile).toContainElement(draggableForm)
+    expect(draggableForm.tagName).toBe('FORM')
     expect(
       dotGrid.compareDocumentPosition(draggableForm) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
@@ -242,16 +311,34 @@ describe('OnboardingPage', () => {
     expect(profile.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('resumes the deterministic intro without sending an automatic AI turn', async () => {
+  it('shows the guide message when a saved welcome state has not started the profile', async () => {
     vi.mocked(onboardingApi.getState).mockResolvedValue(profileState(true))
     renderPage()
 
     expect(await screen.findByTestId('shared-chat-page')).toBeInTheDocument()
-    expect(screen.getByTestId('onboarding-intro')).not.toBeEmptyDOMElement()
+    expect(screen.getByTestId('onboarding-intro')).toHaveTextContent(
+      '现金流基线、个人资料、账户、分类和预算'
+    )
     expect(onboardingApi.saveWelcome).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'settle assistant turn' }))
     await waitFor(() => expect(onboardingApi.getState).toHaveBeenCalledTimes(2))
+  })
+
+  it('hides the guide message after profile fields have started filling', async () => {
+    const startedState = profileState(true)
+    startedState.formProgress = {
+      currentField: 'baseline.reporting_currency',
+      completed: 1,
+      total: 18,
+      currentStepIndex: 0,
+      fields: [],
+    }
+    vi.mocked(onboardingApi.getState).mockResolvedValue(startedState)
+    renderPage()
+
+    expect(await screen.findByTestId('shared-chat-page')).toBeInTheDocument()
+    expect(screen.getByTestId('onboarding-intro')).toBeEmptyDOMElement()
   })
 
   it('moves the profile follow control above the onboarding composer', async () => {

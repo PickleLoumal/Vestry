@@ -38,6 +38,15 @@ export function normalizeOnboardingState(wire: OnboardingStateWire): OnboardingS
       categories: 0,
       budget: 0,
     },
+    formProgress: wire.form_progress
+      ? {
+          currentField: wire.form_progress.current_field,
+          completed: wire.form_progress.completed,
+          total: wire.form_progress.total,
+          currentStepIndex: wire.form_progress.current_step_index,
+          fields: wire.form_progress.fields,
+        }
+      : null,
     completionEntityIdsByType: wire.completion_entity_ids_by_type ?? {},
     initialHealthSnapshot: wire.initial_health_snapshot ?? null,
   }

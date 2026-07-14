@@ -22,6 +22,7 @@ type OnboardingCopy = {
   language: string
   chooseLanguage: string
   intro: string
+  chatGuide: string
   placeholder: string
   formTitle: string
   aboutMe: string
@@ -60,9 +61,10 @@ const COPY: Record<OnboardingLocale, OnboardingCopy> = {
     continue: 'Continue',
     language: 'Language',
     chooseLanguage: 'Choose your language',
-    intro:
-      'Hello, I’m Vestry, your personal financial advisor. Let’s begin with you: what should I call you? You can also share your age, gender, and occupation.',
-    placeholder: 'I’m Jacky, 23, male, and a student',
+    intro: 'Welcome to Vestry, your personal financial advisor.',
+    chatGuide:
+      'In the next conversation, we’ll gradually build your cash-flow baseline, personal profile, accounts, categories, and budget. Let’s start with the first question: what should I call you, and what currency do you normally use?',
+    placeholder: 'Chat with me to complete your form…',
     formTitle: 'Your financial profile',
     aboutMe: 'About me',
     style: 'Style',
@@ -98,9 +100,10 @@ const COPY: Record<OnboardingLocale, OnboardingCopy> = {
     continue: '继续',
     language: '语言',
     chooseLanguage: '选择你的语言',
-    intro:
-      '你好，我是 Vestry，你的私人理财顾问。让我们先从认识你开始：我该怎么称呼你？你也可以告诉我你的年龄、性别和职业。',
-    placeholder: '我叫 Jacky，23 岁，男，学生',
+    intro: '欢迎来到 Vestry，你的私人理财顾问',
+    chatGuide:
+      '在接下来的聊天中，我们会逐步建立你的现金流基线、个人资料、账户、分类和预算。让我们从第一个问题开始：我该如何称呼你，你的常用货币是什么？',
+    placeholder: '和我对话，完善表单…',
     formTitle: '你的财务资料',
     aboutMe: '关于我',
     style: '沟通风格',
@@ -136,9 +139,10 @@ const COPY: Record<OnboardingLocale, OnboardingCopy> = {
     continue: '繼續',
     language: '語言',
     chooseLanguage: '選擇你的語言',
-    intro:
-      '你好，我是 Vestry，你的私人理財顧問。讓我們先從認識你開始：我該怎麼稱呼你？你也可以告訴我你的年齡、性別和職業。',
-    placeholder: '我叫 Jacky，23 歲，男，學生',
+    intro: '歡迎來到 Vestry，你的私人理財顧問',
+    chatGuide:
+      '在接下來的聊天中，我們會逐步建立你的現金流基線、個人資料、帳戶、分類和預算。讓我們從第一個問題開始：我該如何稱呼你，你的常用貨幣是什麼？',
+    placeholder: '和我對話，完善表單…',
     formTitle: '你的財務資料',
     aboutMe: '關於我',
     style: '溝通風格',
@@ -174,9 +178,10 @@ const COPY: Record<OnboardingLocale, OnboardingCopy> = {
     continue: 'Continuar',
     language: 'Idioma',
     chooseLanguage: 'Elige tu idioma',
-    intro:
-      'Hola, soy Vestry, tu asesor financiero personal. Empecemos por ti: ¿cómo quieres que te llame? También puedes compartir tu edad, género y profesión.',
-    placeholder: 'Me llamo Jacky, tengo 23 años, soy hombre y estudiante',
+    intro: 'Te damos la bienvenida a Vestry, tu asesor financiero personal.',
+    chatGuide:
+      'Cuéntame tu situación con tus propias palabras. Durante la conversación crearé tu base de flujo de caja, perfil personal, cuentas, categorías, presupuesto y revisión final.',
+    placeholder: 'Conversa conmigo para completar el formulario…',
     formTitle: 'Tu perfil financiero',
     aboutMe: 'Sobre mí',
     style: 'Estilo',
@@ -212,9 +217,10 @@ const COPY: Record<OnboardingLocale, OnboardingCopy> = {
     continue: 'Continuer',
     language: 'Langue',
     chooseLanguage: 'Choisissez votre langue',
-    intro:
-      'Bonjour, je suis Vestry, votre conseiller financier personnel. Commençons par vous : comment souhaitez-vous que je vous appelle ? Vous pouvez aussi indiquer votre âge, votre genre et votre métier.',
-    placeholder: 'Je m’appelle Jacky, j’ai 23 ans, je suis un homme et étudiant',
+    intro: 'Bienvenue chez Vestry, votre conseiller financier personnel.',
+    chatGuide:
+      'Parlez-moi de votre situation avec vos propres mots. Au fil de la conversation, je construirai votre base de trésorerie, votre profil, vos comptes, vos catégories, votre budget et la vérification finale.',
+    placeholder: 'Échangez avec moi pour compléter le formulaire…',
     formTitle: 'Votre profil financier',
     aboutMe: 'À propos',
     style: 'Style',
@@ -250,9 +256,10 @@ const COPY: Record<OnboardingLocale, OnboardingCopy> = {
     continue: 'Weiter',
     language: 'Sprache',
     chooseLanguage: 'Wähle deine Sprache',
-    intro:
-      'Hallo, ich bin Vestry, dein persönlicher Finanzberater. Beginnen wir mit dir: Wie darf ich dich nennen? Du kannst mir auch dein Alter, Geschlecht und deinen Beruf nennen.',
-    placeholder: 'Ich heiße Jacky, bin 23, männlich und Student',
+    intro: 'Willkommen bei Vestry, deinem persönlichen Finanzberater.',
+    chatGuide:
+      'Erzähle mir in deinen eigenen Worten von deiner Situation. Im Gespräch erstelle ich deine Cashflow-Basis, dein persönliches Profil, deine Konten, Kategorien, dein Budget und die abschließende Prüfung.',
+    placeholder: 'Vervollständige das Formular im Gespräch mit mir…',
     formTitle: 'Dein Finanzprofil',
     aboutMe: 'Über mich',
     style: 'Stil',
@@ -288,9 +295,10 @@ const COPY: Record<OnboardingLocale, OnboardingCopy> = {
     continue: 'Continuar',
     language: 'Idioma',
     chooseLanguage: 'Escolha seu idioma',
-    intro:
-      'Olá, eu sou a Vestry, sua consultora financeira pessoal. Vamos começar por você: como devo chamar você? Você também pode informar sua idade, gênero e profissão.',
-    placeholder: 'Meu nome é Jacky, tenho 23 anos, sou homem e estudante',
+    intro: 'Boas-vindas à Vestry, sua consultora financeira pessoal.',
+    chatGuide:
+      'Conte-me sobre sua situação com suas próprias palavras. Durante a conversa, vou montar sua base de fluxo de caixa, perfil pessoal, contas, categorias, orçamento e revisão final.',
+    placeholder: 'Converse comigo para completar o formulário…',
     formTitle: 'Seu perfil financeiro',
     aboutMe: 'Sobre mim',
     style: 'Estilo',
@@ -326,9 +334,10 @@ const COPY: Record<OnboardingLocale, OnboardingCopy> = {
     continue: '続ける',
     language: '言語',
     chooseLanguage: '言語を選択',
-    intro:
-      'こんにちは、Vestryです。あなた専属のファイナンシャルアドバイザーです。まず、何とお呼びすればよいですか？年齢、性別、職業も差し支えなければ教えてください。',
-    placeholder: 'Jackyです。23歳、男性、学生です',
+    intro: 'あなた専属のファイナンシャルアドバイザー、Vestryへようこそ。',
+    chatGuide:
+      'あなたの状況を自分の言葉で教えてください。会話を通じて、キャッシュフローの基準、プロフィール、口座、カテゴリー、予算、最終確認を順に作成します。',
+    placeholder: '私と対話しながらフォームを完成させましょう…',
     formTitle: 'あなたの財務プロフィール',
     aboutMe: '私について',
     style: 'スタイル',
@@ -364,9 +373,10 @@ const COPY: Record<OnboardingLocale, OnboardingCopy> = {
     continue: '계속',
     language: '언어',
     chooseLanguage: '언어를 선택하세요',
-    intro:
-      '안녕하세요, Vestry입니다. 당신의 개인 재무 상담가입니다. 먼저 어떻게 불러드리면 될까요? 나이, 성별, 직업도 함께 알려주셔도 좋습니다.',
-    placeholder: '저는 Jacky이고 23세 남학생입니다',
+    intro: '개인 재무 상담가 Vestry에 오신 것을 환영합니다.',
+    chatGuide:
+      '본인의 상황을 편하게 말해 주세요. 대화를 통해 현금 흐름 기준, 개인 프로필, 계좌, 카테고리, 예산, 최종 검토를 순서대로 구성하겠습니다.',
+    placeholder: '저와 대화하며 양식을 완성해 주세요…',
     formTitle: '나의 재정 프로필',
     aboutMe: '내 정보',
     style: '스타일',
