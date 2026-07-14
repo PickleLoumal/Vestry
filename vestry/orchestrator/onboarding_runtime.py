@@ -1041,6 +1041,7 @@ def _tool_def(
         display=ToolDisplaySpec(
             user_facing_name="onboarding setup",
             group="onboarding",
+            capability_kind="read" if read_only else "action",
             collapse_kind="read" if read_only else "default",
             result_kind="table",
             search_hint=description,
@@ -1147,6 +1148,7 @@ def make_onboarding_tool_defs(
             display=ToolDisplaySpec(
                 user_facing_name="onboarding review",
                 group="onboarding",
+                capability_kind="action",
                 collapse_kind="default",
                 result_kind="table",
                 search_hint="Validate this onboarding stage and continue",
@@ -1186,6 +1188,9 @@ def make_onboarding_tool_defs(
             display=ToolDisplaySpec(
                 user_facing_name="complete financial setup",
                 group="onboarding",
+                capability_kind="action",
+                interaction_kind="permission",
+                result_surface="interaction",
                 collapse_kind="default",
                 result_kind="approval",
                 search_hint="Confirm the full onboarding review",
