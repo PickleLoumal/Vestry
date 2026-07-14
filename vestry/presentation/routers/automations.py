@@ -162,6 +162,9 @@ def _automation_tool_catalog_item(
     request: ToolPoolRequest,
 ) -> AutomationToolCatalogItem:
     description = tool_def.display.search_hint or tool_def.render_description(request)
+    capability_kind = tool_def.display.capability_kind
+    if capability_kind is None:
+        raise ValueError(f"tool {tool_def.name!r} is missing capability metadata")
     try:
         is_read_only = bool(tool_def.semantics.is_read_only(request))
     except Exception:
@@ -178,6 +181,10 @@ def _automation_tool_catalog_item(
         display_name=tool_def.display.user_facing_name or tool_def.name,
         description=description,
         group=tool_def.display.group,
+        capability_kind=capability_kind,
+        interaction_kind=tool_def.display.interaction_kind,
+        activity_surface=tool_def.display.activity_surface,
+        result_surface=tool_def.display.result_surface,
         is_read_only=is_read_only,
         requires_user_interaction=tool_def.semantics.requires_user_interaction,
         is_executable=tool_def.custom_handler is not None and is_enabled,

@@ -515,6 +515,7 @@ def make_automation_tool_defs(
         display=ToolDisplaySpec(
             user_facing_name="Automation query",
             group="automation",
+            capability_kind="read",
             collapse_kind="list",
         ),
     )
@@ -544,6 +545,9 @@ def make_automation_tool_defs(
         display=ToolDisplaySpec(
             user_facing_name="Automation",
             group="automation",
+            capability_kind="action",
+            interaction_kind="permission",
+            result_surface="interaction",
             result_kind="approval",
         ),
     )
@@ -580,6 +584,7 @@ def make_automation_tool_defs(
         display=ToolDisplaySpec(
             user_facing_name="Automation memory",
             group="automation",
+            capability_kind="action",
             collapse_kind="default",
         ),
     )

@@ -18,6 +18,10 @@ class PendingToolInvocation:
     call_id: str
     tool_name: str
     arguments: dict[str, Any]
+    item_id: str | None = None
+    output_index: int | None = None
+    provider_turn: int = 0
+    raw_arguments: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "arguments", dict(self.arguments))
@@ -41,6 +45,10 @@ class PendingToolPermission:
     run_id: str | None = None
     runtime_metadata: dict[str, Any] | None = None
     loop_state: dict[str, Any] | None = None
+    item_id: str | None = None
+    output_index: int | None = None
+    provider_turn: int = 0
+    raw_arguments: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "arguments", dict(self.arguments))

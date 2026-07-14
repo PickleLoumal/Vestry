@@ -1879,8 +1879,9 @@ def create_ledger_proposal_tools(
                 "amount received in the destination account and settled_currency is that account's "
                 "currency. If the user did not provide it, call ask_user_question first; do not "
                 "silently substitute a market estimate. "
-                "After success, do not narrate each row in the assistant message—the UI shows the table; "
-                "give only a one-line pointer to review/approve below."
+                "After success, do not narrate each row in the assistant message—the UI shows the table. "
+                "Put the returned answer_token exactly once at the semantic position where the card belongs, "
+                "and keep any relative wording consistent with that position."
             ),
             parameters={
                 "type": "object",
@@ -2926,7 +2927,7 @@ def create_ledger_proposal_tools(
                 if n > 1
                 else "1 subscription change ready"
             ),
-            summary="Review and approve the subscription changes below.",
+            summary="Review and approve the subscription changes in the proposal card.",
             entries=entries,
             assign_legacy_ids_for_single_item=False,
         )
@@ -2968,7 +2969,7 @@ def create_ledger_proposal_tools(
             action_type = "settle_installment"
             kind = "settle_installment"
             title = "1 installment conversion ready"
-            group_summary = "Review and approve the installment conversion below."
+            group_summary = "Review and approve the installment conversion in the proposal card."
             tool_summary = "Create installment conversion proposal"
             details = {
                 "name": str(resolved_arguments.get("name") or ""),
@@ -3015,7 +3016,7 @@ def create_ledger_proposal_tools(
             action_type = "create_installment"
             kind = "create_installment"
             title = "1 installment ready"
-            group_summary = "Review and approve the installment below."
+            group_summary = "Review and approve the installment in the proposal card."
             tool_summary = "Create installment proposal"
             details = {
                 "name": str(resolved_arguments.get("name") or ""),
@@ -3073,7 +3074,7 @@ def create_ledger_proposal_tools(
             action_type="savings_transfer",
             kind="savings_transfer",
             title="1 savings transfer ready",
-            group_summary="Review and approve the savings transfer below.",
+            group_summary="Review and approve the savings transfer in the proposal card.",
             item_summary="Savings transfer",
             tool_summary="Create savings transfer proposal",
             payload=dict(arguments),

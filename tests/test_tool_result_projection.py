@@ -98,6 +98,25 @@ def test_project_model_output_facts_only_drops_bare_numbers() -> None:
     assert "163850" not in json.dumps(result, default=str)
 
 
+def test_project_model_output_interaction_ref_keeps_anchor_not_rich_card() -> None:
+    from vestry.orchestrator.tool_result_store import project_model_output
+
+    output = {
+        "summary": "Prepared transaction proposal",
+        "proposal_group": {"group_id": "pg-1", "items": [{"large": "payload"}]},
+        "answer_part": {"type": "proposal_ref", "group_id": "pg-1"},
+        "answer_token": "{{PROPOSAL:pg-1}}",
+        "render_contract": "Place the token exactly once.",
+    }
+
+    assert project_model_output(output, "interaction_ref") == {
+        "summary": "Prepared transaction proposal",
+        "answer_part": {"type": "proposal_ref", "group_id": "pg-1"},
+        "answer_token": "{{PROPOSAL:pg-1}}",
+        "render_contract": "Place the token exactly once.",
+    }
+
+
 # ---------------------------------------------------------------------------
 # B2. Persist path must not leak bare numbers when model_view="facts_only"
 # ---------------------------------------------------------------------------

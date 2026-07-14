@@ -162,7 +162,7 @@ def _tool_disabled_reason(tool_def: ToolDef) -> str | None:
         return "This tool is marked destructive."
     if tool_def.semantics.requires_user_interaction:
         return "This tool requires an interactive chat resume flow."
-    if tool_def.display.result_kind == "approval":
+    if tool_def.display.interaction_kind in {"permission", "proposal", "question"}:
         return "Approval/proposal tools must run through the proposal UI."
     return None
 
@@ -200,6 +200,9 @@ def _require_tool_playground_admin(current_user: CurrentUser) -> None:
 
 def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
     disabled_reason = _tool_disabled_reason(tool_def)
+    capability_kind = tool_def.display.capability_kind
+    if capability_kind is None:
+        raise ValueError(f"tool {tool_def.name!r} is missing capability metadata")
     return ToolCatalogItem(
         name=tool_def.name,
         aliases=list(tool_def.semantics.aliases),
@@ -209,6 +212,10 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
         ),
         group=tool_def.display.group,
         user_facing_name=tool_def.display.user_facing_name or tool_def.name,
+        capability_kind=capability_kind,
+        interaction_kind=tool_def.display.interaction_kind,
+        activity_surface=tool_def.display.activity_surface,
+        result_surface=tool_def.display.result_surface,
         collapse_kind=tool_def.display.collapse_kind,
         result_kind=tool_def.display.result_kind,
         is_native=tool_def.is_native,

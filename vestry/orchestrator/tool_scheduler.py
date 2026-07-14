@@ -4,7 +4,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from vestry.orchestrator.ask_user_question import (
@@ -12,6 +12,7 @@ from vestry.orchestrator.ask_user_question import (
     normalize_ask_user_question_arguments,
 )
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_result_store import (
@@ -39,6 +40,10 @@ class BufferedToolCall:
     is_concurrent_safe: bool | None = None
     interrupt_behavior: Literal["cancel", "block"] | None = None
     deadline_seconds: float | None = None
+    item_id: str | None = None
+    output_index: int | None = None
+    provider_turn: int = 0
+    raw_arguments: str | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +53,13 @@ class SchedulerPermissionResolved:
     decision: str
     reason: str | None = None
     matched_rule: str | None = None
+    # Preserve the immutable registry contract chosen when the provider call was
+    # buffered. Downstream runtime projection must not re-classify the tool from
+    # its name after a permission continuation or registry refresh.
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +69,10 @@ class SchedulerPermissionRequest:
     arguments: dict[str, Any]
     reason: str | None = None
     matched_rule: str | None = None
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +81,10 @@ class SchedulerToolStart:
     tool_name: str
     arguments: dict[str, Any]
     execution_group: SchedulerExecutionGroup | None = None
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +97,10 @@ class SchedulerToolResult:
     duration_ms: int
     facts: list[dict[str, Any]] | None = None
     execution_group: SchedulerExecutionGroup | None = None
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +207,10 @@ class ToolSchedulerV2:
                         call_id=call.call_id,
                         tool_name=call.tool_name,
                         arguments=dict(call.arguments),
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
                     ),
                     event_sink=event_sink,
                 )
@@ -220,6 +248,10 @@ class ToolSchedulerV2:
                         decision="deny",
                         reason=permission.reason,
                         matched_rule=permission.rule_id,
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
                     ),
                     event_sink=event_sink,
                 )
@@ -245,6 +277,10 @@ class ToolSchedulerV2:
                             call_id=call.call_id,
                             tool_name=call.tool_name,
                             arguments=dict(call.arguments),
+                            tool_def=call.tool_def,
+                            item_id=call.item_id,
+                            output_index=call.output_index,
+                            provider_turn=call.provider_turn,
                         ),
                         event_sink=event_sink,
                     )
@@ -269,6 +305,13 @@ class ToolSchedulerV2:
                     "reason": permission.reason,
                     "matched_rule": permission.rule_id,
                 }
+                if call.item_id is not None:
+                    request["item_id"] = call.item_id
+                    request["provider_turn"] = call.provider_turn
+                if call.output_index is not None:
+                    request["output_index"] = call.output_index
+                if call.raw_arguments is not None:
+                    request["raw_arguments"] = call.raw_arguments
                 pending_permission_requests.append(request)
                 _emit_scheduler_event(
                     ordered_events,
@@ -278,6 +321,10 @@ class ToolSchedulerV2:
                         arguments=request_arguments,
                         reason=permission.reason,
                         matched_rule=permission.rule_id,
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
                     ),
                     event_sink=event_sink,
                 )
@@ -360,6 +407,10 @@ class ToolSchedulerV2:
                             decision="passthrough",
                             reason=permission.reason,
                             matched_rule=permission.rule_id,
+                            tool_def=call.tool_def,
+                            item_id=call.item_id,
+                            output_index=call.output_index,
+                            provider_turn=call.provider_turn,
                         ),
                         event_sink=event_sink,
                     )
@@ -371,6 +422,10 @@ class ToolSchedulerV2:
                         tool_name=call.tool_name,
                         arguments=dict(call.arguments),
                         execution_group=execution_groups[call.call_id],
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
                     ),
                     event_sink=event_sink,
                 )
@@ -412,6 +467,10 @@ class ToolSchedulerV2:
                         decision="passthrough",
                         reason=permission.reason,
                         matched_rule=permission.rule_id,
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
                     ),
                     event_sink=event_sink,
                 )
@@ -422,6 +481,10 @@ class ToolSchedulerV2:
                     tool_name=call.tool_name,
                     arguments=dict(call.arguments),
                     execution_group=execution_groups[call.call_id],
+                    tool_def=call.tool_def,
+                    item_id=call.item_id,
+                    output_index=call.output_index,
+                    provider_turn=call.provider_turn,
                 ),
                 event_sink=event_sink,
             )
@@ -532,6 +595,10 @@ class ToolSchedulerV2:
             duration_ms=raw_result.duration_ms,
             facts=facts,
             execution_group=raw_result.execution_group,
+            tool_def=raw_result.call.tool_def,
+            item_id=raw_result.call.item_id,
+            output_index=raw_result.call.output_index,
+            provider_turn=raw_result.call.provider_turn,
         )
         _emit_scheduler_event(
             ordered_events,
@@ -713,22 +780,34 @@ def _execution_group_for_call(
     group: tuple[BufferedToolCall, ...],
     call: BufferedToolCall,
 ) -> SchedulerExecutionGroup | None:
-    """Describe the scheduler batch without asking the UI to infer adjacency."""
+    """Describe the user-visible batch without counting hidden runtime calls."""
 
     if not group:
         raise ValueError("execution group cannot be empty")
+    visible_group = tuple(
+        candidate
+        for candidate in group
+        if not is_user_hidden_tool_call(
+            tool_name=candidate.tool_name,
+            arguments=candidate.arguments,
+        )
+    )
+    if len(visible_group) <= 1:
+        return None
     try:
-        index = group.index(call)
+        index = visible_group.index(call)
     except ValueError as exc:  # pragma: no cover - internal invariant guard
+        if call in group:
+            return None
         raise ValueError("tool call does not belong to execution group") from exc
     is_parallel = len(group) > 1 and _is_concurrent_safe(group[0])
     if not is_parallel:
         return None
     return SchedulerExecutionGroup(
-        id=f"tool-group:{group[0].call_id}",
+        id=f"tool-group:{visible_group[0].call_id}",
         mode="parallel",
         index=index,
-        size=len(group),
+        size=len(visible_group),
     )
 
 
@@ -811,12 +890,10 @@ def _should_defer_proposal_until_after_ask(
 
 
 def _is_proposal_call(call: BufferedToolCall) -> bool:
-    if call.tool_def is not None:
-        if call.tool_def.display.group == "proposal":
-            return True
-        if call.tool_def.display.result_kind == "approval":
-            return True
-    return call.tool_name.startswith("propose_")
+    return bool(
+        call.tool_def is not None
+        and call.tool_def.display.interaction_kind == "proposal"
+    )
 
 
 def _is_concurrent_safe(call: BufferedToolCall) -> bool:

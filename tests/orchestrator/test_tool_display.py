@@ -25,6 +25,7 @@ def test_build_tool_result_display_omits_invalid_artifact_reference_kind() -> No
             display=ToolDisplaySpec(
                 user_facing_name="Tool Result Fetch",
                 group="runtime",
+                capability_kind="read",
                 result_kind="artifact_ref",
             )
         ),
@@ -53,6 +54,7 @@ def test_build_tool_call_display_skill_uses_skill_id_in_row_title() -> None:
             display=ToolDisplaySpec(
                 user_facing_name="Skill",
                 group="skills",
+                capability_kind="skill",
                 result_kind="document",
             )
         ),
@@ -62,7 +64,32 @@ def test_build_tool_call_display_skill_uses_skill_id_in_row_title() -> None:
     assert display["user_facing_name"] == "fact citation"
     assert display["label"] == "Calling fact citation"
     assert display["collapse_kind"] == "skill"
+    assert display["capability_kind"] == "skill"
+    assert display["interaction_kind"] == "none"
     assert display["hidden"] is True
+
+
+def test_tool_display_exposes_typed_activity_and_interaction_ownership() -> None:
+    display = build_tool_call_display(
+        _tool_def(
+            display=ToolDisplaySpec(
+                user_facing_name="Propose transaction",
+                group="proposal",
+                capability_kind="action",
+                interaction_kind="proposal",
+                result_surface="answer_body",
+                result_kind="approval",
+            )
+        ),
+        tool_name="propose_transaction",
+        arguments={"amount": 88.2},
+    )
+
+    assert display["schema_version"] == 2
+    assert display["capability_kind"] == "action"
+    assert display["interaction_kind"] == "proposal"
+    assert display["activity_surface"] == "work"
+    assert display["result_surface"] == "answer_body"
 
 
 def test_build_tool_result_display_skill_success_uses_manifest_title_and_omits_label() -> None:
@@ -71,6 +98,7 @@ def test_build_tool_result_display_skill_success_uses_manifest_title_and_omits_l
             display=ToolDisplaySpec(
                 user_facing_name="Skill",
                 group="skills",
+                capability_kind="skill",
                 result_kind="document",
             )
         ),
@@ -95,6 +123,7 @@ def test_build_tool_result_display_visible_skill_is_not_hidden() -> None:
             display=ToolDisplaySpec(
                 user_facing_name="Skill",
                 group="skills",
+                capability_kind="skill",
                 result_kind="document",
             )
         ),
@@ -117,6 +146,9 @@ def test_build_tool_permission_request_display_does_not_use_rejection_copy() -> 
             display=ToolDisplaySpec(
                 user_facing_name="Propose Transaction",
                 group="proposal",
+                capability_kind="action",
+                interaction_kind="proposal",
+                result_surface="interaction",
                 result_kind="approval",
                 rejection_summary=lambda _context: "Denied copy should not leak",
             )

@@ -166,6 +166,12 @@ async def test_propose_goal_change_create_returns_approval_group() -> None:
     assert revision["details"]["primary_metric"] == "survival_runway.months >= 5 months"
     assert revision["details"]["guardrails"] == ["savings_rate >= 20 percent"]
     assert result["summary"] == "Prepared goal proposal"
+    assert result["answer_part"] == {
+        "type": "proposal_ref",
+        "group_id": group["group_id"],
+    }
+    assert result["answer_token"] == f"{{{{PROPOSAL:{group['group_id']}}}}}"
+    assert "exactly once" in result["render_contract"]
 
 
 @pytest.mark.asyncio

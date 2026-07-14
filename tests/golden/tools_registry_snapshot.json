@@ -346,9 +346,12 @@
     "market_macro_indicators",
     "market_snapshot",
     "onboarding_accounts_draft_update",
+    "onboarding_baseline_draft_update",
     "onboarding_budget_draft_update",
     "onboarding_categories_draft_update",
-    "onboarding_profile_goals_draft_update",
+    "onboarding_complete",
+    "onboarding_profile_draft_update",
+    "onboarding_stage_review",
     "onboarding_state_read",
     "propose_budget_plan",
     "propose_goal_change",
@@ -404,9 +407,12 @@
     "market_macro_indicators",
     "market_snapshot",
     "onboarding_accounts_draft_update",
+    "onboarding_baseline_draft_update",
     "onboarding_budget_draft_update",
     "onboarding_categories_draft_update",
-    "onboarding_profile_goals_draft_update",
+    "onboarding_complete",
+    "onboarding_profile_draft_update",
+    "onboarding_stage_review",
     "onboarding_state_read",
     "propose_budget_plan",
     "propose_goal_change",
@@ -449,9 +455,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "skill",
         "collapse_kind": "skill",
         "group": "skills",
+        "interaction_kind": "none",
         "result_kind": "document",
+        "result_surface": "work",
         "user_facing_name": "Skill"
       },
       "facts": {
@@ -471,6 +481,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 72000,
+        "model_view": "full",
         "never_persist": false,
         "persist_above_chars": 24000,
         "reference_kind": "json_ref"
@@ -502,9 +513,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "chat",
+        "interaction_kind": "question",
         "result_kind": "text",
+        "result_surface": "interaction",
         "user_facing_name": "Clarification"
       },
       "facts": {
@@ -524,6 +539,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -638,9 +654,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "proposal",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Transaction Match"
       },
       "facts": {
@@ -658,6 +678,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -705,9 +726,13 @@
     {
       "aliases": [],
       "display": {
-        "collapse_kind": "default",
-        "group": "proposal",
-        "result_kind": "approval",
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "read",
+        "group": "proposal_lookup",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Budget Get Plan"
       },
       "facts": {
@@ -725,7 +750,8 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "model_view": "full",
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -752,9 +778,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "cashflow",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Cashflow Bankruptcy Prob"
       },
       "facts": {
@@ -774,6 +804,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -816,9 +847,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "cashflow",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Cashflow Project Runway"
       },
       "facts": {
@@ -838,6 +873,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -881,9 +917,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "cashflow",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Cashflow Simulate Life Event"
       },
       "facts": {
@@ -903,6 +943,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -943,9 +984,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "command",
         "collapse_kind": "default",
         "group": "native",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Code Interpreter"
       },
       "facts": {
@@ -963,6 +1008,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": false,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -974,9 +1020,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
         "collapse_kind": "read",
         "group": "ledger",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Ledger Accounts Read"
       },
       "facts": {
@@ -996,6 +1046,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1015,9 +1066,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
         "collapse_kind": "read",
         "group": "ledger",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Ledger Card Statement Read"
       },
       "facts": {
@@ -1037,6 +1092,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1061,9 +1117,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
         "collapse_kind": "read",
         "group": "ledger",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Ledger Recent Spending Read"
       },
       "facts": {
@@ -1083,6 +1143,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1142,9 +1203,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
         "collapse_kind": "read",
         "group": "ledger",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Ledger Subscriptions Read"
       },
       "facts": {
@@ -1164,6 +1229,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1188,9 +1254,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
         "collapse_kind": "read",
         "group": "ledger",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Ledger Upcoming Payments Read"
       },
       "facts": {
@@ -1210,6 +1280,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1240,9 +1311,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "market",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Market Fx Rates"
       },
       "facts": {
@@ -1262,6 +1337,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1287,9 +1363,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "market",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Market Historical Returns"
       },
       "facts": {
@@ -1309,6 +1389,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1344,9 +1425,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "market",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Market Macro Indicators"
       },
       "facts": {
@@ -1366,6 +1451,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1385,9 +1471,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "market",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Market Snapshot"
       },
       "facts": {
@@ -1408,6 +1498,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -1438,10 +1529,14 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "onboarding",
+        "interaction_kind": "none",
         "result_kind": "table",
-        "user_facing_name": "Onboarding setup"
+        "result_surface": "work",
+        "user_facing_name": "onboarding setup"
       },
       "facts": {
         "default_summary": "",
@@ -1458,12 +1553,13 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Replace the reversible accounts onboarding draft using the latest expected_version. Preserve all existing draft fields and rows that the user did not ask to change. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
+        "description": "Merge supplied fields into the reversible accounts onboarding draft using the latest expected_version. Omitted fields and rows are preserved. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
         "name": "onboarding_accounts_draft_update",
         "parameters": {
           "additionalProperties": false,
@@ -1471,111 +1567,36 @@
             "draft": {
               "additionalProperties": true,
               "properties": {
-                "accounts": {
+                "cash_accounts": {
                   "items": {
-                    "additionalProperties": true,
+                    "additionalProperties": false,
                     "properties": {
-                      "account_type": {
-                        "enum": [
-                          "asset",
-                          "liability"
-                        ],
-                        "type": "string"
+                      "balance": {
+                        "type": "number"
                       },
-                      "card_last4": {
-                        "pattern": "^\\d{4}$",
+                      "balance_as_of": {
+                        "description": "Exact user-supplied balance date. Never assume today.",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                         "type": "string"
-                      },
-                      "card_network": {
-                        "enum": [
-                          "generic",
-                          "visa",
-                          "mastercard",
-                          "unionpay"
-                        ],
-                        "type": "string"
-                      },
-                      "credit_card": {
-                        "additionalProperties": true,
-                        "properties": {
-                          "autopay_mode": {
-                            "enum": [
-                              "off",
-                              "minimum_due",
-                              "statement_balance",
-                              "full_balance"
-                            ],
-                            "type": "string"
-                          },
-                          "credit_limit": {
-                            "minimum": 0,
-                            "type": "number"
-                          },
-                          "default_funding_account_id": {
-                            "type": "string"
-                          },
-                          "grace_period_days": {
-                            "maximum": 90,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
-                          "issuer": {
-                            "maxLength": 255,
-                            "type": "string"
-                          },
-                          "minimum_payment_fixed_amount": {
-                            "minimum": 0,
-                            "type": "number"
-                          },
-                          "minimum_payment_rule": {
-                            "enum": [
-                              "issuer_default",
-                              "fixed_amount"
-                            ],
-                            "type": "string"
-                          },
-                          "payment_due_day": {
-                            "maximum": 31,
-                            "minimum": 1,
-                            "type": "integer"
-                          },
-                          "statement_day": {
-                            "maximum": 31,
-                            "minimum": 1,
-                            "type": "integer"
-                          }
-                        },
-                        "type": "object"
                       },
                       "currency_code": {
-                        "maxLength": 3,
-                        "minLength": 3,
                         "pattern": "^[A-Za-z]{3}$",
                         "type": "string"
                       },
                       "draft_id": {
+                        "minLength": 1,
                         "type": "string"
-                      },
-                      "include_net_worth": {
-                        "type": "boolean"
                       },
                       "name": {
+                        "minLength": 1,
                         "type": "string"
-                      },
-                      "notes": {
-                        "type": "string"
-                      },
-                      "opening_balance": {
-                        "type": "number"
                       },
                       "subtype": {
                         "enum": [
+                          "cash",
                           "checking",
                           "savings",
-                          "cash",
-                          "credit_card",
-                          "loan",
-                          "line_of_credit"
+                          "e_wallet"
                         ],
                         "type": "string"
                       }
@@ -1583,20 +1604,258 @@
                     "required": [
                       "draft_id",
                       "name",
-                      "account_type",
+                      "subtype",
                       "currency_code",
-                      "opening_balance",
-                      "include_net_worth"
+                      "balance",
+                      "balance_as_of"
                     ],
                     "type": "object"
                   },
                   "type": "array"
                 },
+                "credit_cards": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "apr": {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "bank_total_exposure": {
+                        "description": "Positive outstanding exposure even if the bank UI shows the liability with a minus sign.",
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "card_last4": {
+                        "description": "Required; never invent a placeholder.",
+                        "pattern": "^\\d{4}$",
+                        "type": "string"
+                      },
+                      "card_network": {
+                        "enum": [
+                          "visa",
+                          "mastercard",
+                          "unionpay",
+                          "generic"
+                        ],
+                        "type": "string"
+                      },
+                      "credit_limit": {
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      },
+                      "currency_code": {
+                        "pattern": "^[A-Za-z]{3}$",
+                        "type": "string"
+                      },
+                      "default_funding_cash_account_draft_id": {
+                        "type": "string"
+                      },
+                      "draft_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "name": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "payment_due_day": {
+                        "maximum": 31,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "planned_monthly_payment": {
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      },
+                      "repayment_behavior": {
+                        "enum": [
+                          "full",
+                          "minimum",
+                          "custom"
+                        ],
+                        "type": "string"
+                      },
+                      "statement_day": {
+                        "maximum": 31,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "draft_id",
+                      "name",
+                      "card_network",
+                      "card_last4",
+                      "currency_code",
+                      "bank_total_exposure",
+                      "credit_limit",
+                      "statement_day",
+                      "payment_due_day",
+                      "repayment_behavior"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "has_credit_cards": {
+                  "type": "boolean"
+                },
+                "installments": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "credit_card_draft_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "draft_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "installments_paid": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "installments_total": {
+                        "maximum": 600,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "name": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "next_due_date": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "original_total_repayment_amount": {
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "draft_id",
+                      "credit_card_draft_id",
+                      "name",
+                      "original_total_repayment_amount",
+                      "installments_total",
+                      "installments_paid",
+                      "next_due_date"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "expected_version": {
+              "description": "Version from onboarding_state_read. The whole current-stage draft is replaced atomically. Preserve existing fields and rows.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "draft",
+            "expected_version"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "onboarding",
+        "interaction_kind": "none",
+        "result_kind": "table",
+        "result_surface": "work",
+        "user_facing_name": "onboarding setup"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "onboarding_baseline_draft_update",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "full",
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Merge supplied fields into the reversible baseline onboarding draft using the latest expected_version. Omitted fields and rows are preserved. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
+        "name": "onboarding_baseline_draft_update",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "draft": {
+              "additionalProperties": true,
+              "properties": {
+                "average_monthly_all_in_expenses": {
+                  "type": "number"
+                },
+                "average_monthly_take_home_income": {
+                  "type": "number"
+                },
+                "expense_tag_percentages": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "Daily Expenses": {
+                      "description": "Canonical key for daily/日常开支 share.",
+                      "maximum": 100,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "Fixed Expenses": {
+                      "description": "Canonical key for fixed/固定支出 share.",
+                      "maximum": 100,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "Unexpected Expenses": {
+                      "description": "Canonical key for unexpected/意外支出 share.",
+                      "maximum": 100,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "Fixed Expenses",
+                    "Daily Expenses",
+                    "Unexpected Expenses"
+                  ],
+                  "type": "object"
+                },
+                "income_stability": {
+                  "enum": [
+                    "stable",
+                    "somewhat_variable",
+                    "highly_variable"
+                  ],
+                  "type": "string"
+                },
+                "preferred_name": {
+                  "type": "string"
+                },
                 "reporting_currency": {
-                  "description": "Three-letter reporting currency such as HKD or USD.",
-                  "maxLength": 3,
-                  "minLength": 3,
-                  "pattern": "^[A-Za-z]{3}$",
                   "type": "string"
                 }
               },
@@ -1621,10 +1880,14 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "onboarding",
+        "interaction_kind": "none",
         "result_kind": "table",
-        "user_facing_name": "Onboarding setup"
+        "result_surface": "work",
+        "user_facing_name": "onboarding setup"
       },
       "facts": {
         "default_summary": "",
@@ -1641,12 +1904,13 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Replace the reversible budget onboarding draft using the latest expected_version. Preserve all existing draft fields and rows that the user did not ask to change. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
+        "description": "Merge supplied fields into the reversible budget onboarding draft using the latest expected_version. Omitted fields and rows are preserved. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
         "name": "onboarding_budget_draft_update",
         "parameters": {
           "additionalProperties": false,
@@ -1654,20 +1918,21 @@
             "draft": {
               "additionalProperties": true,
               "properties": {
-                "allocations": {
+                "category_allocations": {
                   "items": {
-                    "additionalProperties": true,
+                    "additionalProperties": false,
                     "properties": {
                       "amount": {
                         "minimum": 0,
                         "type": "number"
                       },
-                      "category_id": {
+                      "category_draft_id": {
+                        "minLength": 1,
                         "type": "string"
                       }
                     },
                     "required": [
-                      "category_id",
+                      "category_draft_id",
                       "amount"
                     ],
                     "type": "object"
@@ -1675,40 +1940,23 @@
                   "type": "array"
                 },
                 "currency": {
-                  "maxLength": 3,
-                  "minLength": 3,
-                  "pattern": "^[A-Za-z]{3}$",
                   "type": "string"
-                },
-                "fixed_monthly_expenses": {
-                  "minimum": 0,
-                  "type": "number"
                 },
                 "month": {
-                  "description": "Budget start month in YYYY-MM format.",
-                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
                   "type": "string"
                 },
-                "net_monthly_income": {
-                  "minimum": 0,
+                "negative_cash_flow_confirmed": {
+                  "type": "boolean"
+                },
+                "ordinary_expense_budget": {
                   "type": "number"
                 },
-                "notes": {
-                  "type": "string"
-                },
-                "savings_target_amount": {
-                  "minimum": 0,
+                "planned_monthly_savings": {
                   "type": "number"
-                },
-                "scope": {
-                  "enum": [
-                    "from_month"
-                  ],
-                  "type": "string"
                 },
                 "tag_allocations": {
                   "items": {
-                    "additionalProperties": true,
+                    "additionalProperties": false,
                     "properties": {
                       "amount": {
                         "minimum": 0,
@@ -1730,10 +1978,6 @@
                     "type": "object"
                   },
                   "type": "array"
-                },
-                "total_amount": {
-                  "minimum": 0,
-                  "type": "number"
                 }
               },
               "type": "object"
@@ -1757,10 +2001,14 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "onboarding",
+        "interaction_kind": "none",
         "result_kind": "table",
-        "user_facing_name": "Onboarding setup"
+        "result_surface": "work",
+        "user_facing_name": "onboarding setup"
       },
       "facts": {
         "default_summary": "",
@@ -1777,12 +2025,13 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Replace the reversible categories onboarding draft using the latest expected_version. Preserve all existing draft fields and rows that the user did not ask to change. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
+        "description": "Merge supplied fields into the reversible categories onboarding draft using the latest expected_version. Omitted fields and rows are preserved. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
         "name": "onboarding_categories_draft_update",
         "parameters": {
           "additionalProperties": false,
@@ -1792,7 +2041,7 @@
               "properties": {
                 "categories": {
                   "items": {
-                    "additionalProperties": true,
+                    "additionalProperties": false,
                     "properties": {
                       "category_type": {
                         "enum": [
@@ -1825,6 +2074,13 @@
                     "type": "object"
                   },
                   "type": "array"
+                },
+                "hierarchy_mode": {
+                  "enum": [
+                    "single",
+                    "multi"
+                  ],
+                  "type": "string"
                 }
               },
               "type": "object"
@@ -1848,10 +2104,14 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "onboarding",
-        "result_kind": "table",
-        "user_facing_name": "Onboarding setup"
+        "interaction_kind": "permission",
+        "result_kind": "approval",
+        "result_surface": "interaction",
+        "user_facing_name": "complete financial setup"
       },
       "facts": {
         "default_summary": "",
@@ -1859,7 +2119,60 @@
         "fact_source_override": null
       },
       "is_native": false,
-      "name": "onboarding_profile_goals_draft_update",
+      "name": "onboarding_complete",
+      "permission": {
+        "decision": "ask",
+        "reason": "This tool requires explicit user interaction before it can run.",
+        "rule_id": "requires-user-interaction"
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "full",
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Present the final onboarding review for one explicit user approval, then idempotently apply all formal objects and return the first financial check-up snapshot.",
+        "name": "onboarding_complete",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "summary": {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "onboarding",
+        "interaction_kind": "none",
+        "result_kind": "table",
+        "result_surface": "work",
+        "user_facing_name": "onboarding setup"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "onboarding_profile_draft_update",
       "permission": {
         "decision": "allow",
         "reason": null,
@@ -1868,163 +2181,54 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Replace the reversible profile_goals onboarding draft using the latest expected_version. Preserve all existing draft fields and rows that the user did not ask to change. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
-        "name": "onboarding_profile_goals_draft_update",
+        "description": "Merge supplied fields into the reversible profile onboarding draft using the latest expected_version. Omitted fields and rows are preserved. Never confirm the stage or write formal goals, memory, accounts, categories, or budgets.",
+        "name": "onboarding_profile_draft_update",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "draft": {
               "additionalProperties": true,
               "properties": {
-                "goals": {
-                  "items": {
-                    "additionalProperties": true,
-                    "properties": {
-                      "draft_id": {
-                        "type": "string"
-                      },
-                      "guardrails": {
-                        "items": {
-                          "additionalProperties": true,
-                          "properties": {
-                            "enabled": {
-                              "type": "boolean"
-                            },
-                            "label": {
-                              "type": "string"
-                            },
-                            "metric_id": {
-                              "type": "string"
-                            },
-                            "operator": {
-                              "enum": [
-                                "gte",
-                                "lte",
-                                "eq"
-                              ],
-                              "type": "string"
-                            },
-                            "target_value": {
-                              "type": "number"
-                            },
-                            "unit": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "metric_id",
-                            "operator",
-                            "target_value"
-                          ],
-                          "type": "object"
-                        },
-                        "type": "array"
-                      },
-                      "primary_metric": {
-                        "additionalProperties": true,
-                        "properties": {
-                          "label": {
-                            "type": "string"
-                          },
-                          "metric_id": {
-                            "type": "string"
-                          },
-                          "operator": {
-                            "enum": [
-                              "gte",
-                              "lte",
-                              "eq"
-                            ],
-                            "type": "string"
-                          },
-                          "target_value": {
-                            "type": "number"
-                          },
-                          "unit": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "metric_id",
-                          "operator",
-                          "target_value"
-                        ],
-                        "type": "object"
-                      },
-                      "priority": {
-                        "enum": [
-                          "critical",
-                          "standard",
-                          "aspirational"
-                        ],
-                        "type": "string"
-                      },
-                      "rationale": {
-                        "type": "string"
-                      },
-                      "target_date": {
-                        "description": "Optional ISO date (YYYY-MM-DD).",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                        "type": "string"
-                      },
-                      "title": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "draft_id",
-                      "title",
-                      "priority",
-                      "primary_metric"
-                    ],
-                    "type": "object"
-                  },
-                  "maxItems": 3,
-                  "type": "array"
+                "age_band": {
+                  "description": "Use the canonical value for the user's age band.",
+                  "enum": [
+                    "under_25",
+                    "25_34",
+                    "35_44",
+                    "45_54",
+                    "55_64",
+                    "65_plus"
+                  ],
+                  "type": "string"
                 },
-                "preferences": {
-                  "additionalProperties": true,
-                  "properties": {
-                    "explanation_depth": {
-                      "enum": [
-                        "brief",
-                        "standard",
-                        "deep"
-                      ],
-                      "type": "string"
-                    },
-                    "language": {
-                      "maxLength": 32,
-                      "minLength": 2,
-                      "pattern": "^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
-                      "type": "string"
-                    },
-                    "notes": {
-                      "type": "string"
-                    },
-                    "risk_posture": {
-                      "enum": [
-                        "conservative",
-                        "balanced",
-                        "growth"
-                      ],
-                      "type": "string"
-                    },
-                    "tone": {
-                      "enum": [
-                        "concise",
-                        "balanced",
-                        "coach"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
+                "employment_status": {
+                  "description": "Use the canonical value matching the user's selected status.",
+                  "enum": [
+                    "employed",
+                    "self_employed",
+                    "freelance_contract",
+                    "student",
+                    "not_working",
+                    "retired"
+                  ],
+                  "type": "string"
+                },
+                "primary_financial_goal": {
+                  "type": "string"
+                },
+                "risk_posture": {
+                  "enum": [
+                    "conservative",
+                    "balanced",
+                    "growth"
+                  ],
+                  "type": "string"
                 }
               },
               "type": "object"
@@ -2048,10 +2252,79 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "onboarding",
+        "interaction_kind": "none",
+        "result_kind": "table",
+        "result_surface": "work",
+        "user_facing_name": "onboarding review"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "onboarding_stage_review",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "full",
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Strictly validate the current reversible draft and advance to the next onboarding stage. This never writes formal financial objects.",
+        "name": "onboarding_stage_review",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "expected_version": {
+              "description": "Latest version returned by onboarding_state_read.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "step": {
+              "description": "The current server-owned onboarding step.",
+              "enum": [
+                "baseline",
+                "profile",
+                "accounts",
+                "categories",
+                "budget"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "step",
+            "expected_version"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
         "collapse_kind": "read",
         "group": "onboarding",
+        "interaction_kind": "none",
         "result_kind": "table",
-        "user_facing_name": "Onboarding setup"
+        "result_surface": "work",
+        "user_facing_name": "onboarding setup"
       },
       "facts": {
         "default_summary": "",
@@ -2068,6 +2341,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -2087,9 +2361,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "proposal",
+        "interaction_kind": "proposal",
         "result_kind": "approval",
+        "result_surface": "answer_body",
         "user_facing_name": "Propose Budget Plan"
       },
       "facts": {
@@ -2107,7 +2385,8 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "model_view": "interaction_ref",
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2207,9 +2486,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "proposal",
+        "interaction_kind": "proposal",
         "result_kind": "approval",
+        "result_surface": "answer_body",
         "user_facing_name": "Propose Goal Change"
       },
       "facts": {
@@ -2227,7 +2510,8 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "model_view": "interaction_ref",
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2388,9 +2672,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "proposal",
+        "interaction_kind": "proposal",
         "result_kind": "approval",
+        "result_surface": "answer_body",
         "user_facing_name": "Propose Installment"
       },
       "facts": {
@@ -2408,7 +2696,8 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "model_view": "interaction_ref",
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2537,9 +2826,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "proposal",
+        "interaction_kind": "proposal",
         "result_kind": "approval",
+        "result_surface": "answer_body",
         "user_facing_name": "Propose Savings Transfer"
       },
       "facts": {
@@ -2557,7 +2850,8 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "model_view": "interaction_ref",
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2603,9 +2897,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "proposal",
+        "interaction_kind": "proposal",
         "result_kind": "approval",
+        "result_surface": "answer_body",
         "user_facing_name": "Propose Subscription Change"
       },
       "facts": {
@@ -2623,7 +2921,8 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "model_view": "interaction_ref",
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2720,9 +3019,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "proposal",
+        "interaction_kind": "proposal",
         "result_kind": "approval",
+        "result_surface": "answer_body",
         "user_facing_name": "Propose Transaction"
       },
       "facts": {
@@ -2740,7 +3043,8 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "model_view": "interaction_ref",
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -2819,9 +3123,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
         "collapse_kind": "default",
         "group": "proposal",
+        "interaction_kind": "proposal",
         "result_kind": "approval",
+        "result_surface": "answer_body",
         "user_facing_name": "Propose Transactions"
       },
       "facts": {
@@ -2839,12 +3147,13 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "model_view": "interaction_ref",
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table; give only a one-line pointer to review/approve below.",
+        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, and keep any relative wording consistent with that position.",
         "name": "propose_transactions",
         "parameters": {
           "additionalProperties": false,
@@ -2928,9 +3237,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Account Snapshot"
       },
       "facts": {
@@ -2950,6 +3263,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -2974,9 +3288,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Analyze Drawdown"
       },
       "facts": {
@@ -2996,6 +3314,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3021,9 +3340,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Deep Scan"
       },
       "facts": {
@@ -3044,6 +3367,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3102,9 +3426,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Eval Formula"
       },
       "facts": {
@@ -3124,6 +3452,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3179,9 +3508,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Get Accounts"
       },
       "facts": {
@@ -3201,6 +3534,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3220,9 +3554,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Get Balance"
       },
       "facts": {
@@ -3242,6 +3580,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3267,9 +3606,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Get Budget Diagnostics"
       },
       "facts": {
@@ -3289,6 +3632,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3316,9 +3660,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Get Cashflow"
       },
       "facts": {
@@ -3338,6 +3686,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3365,9 +3714,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Get Expenses"
       },
       "facts": {
@@ -3387,6 +3740,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3469,9 +3823,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Get Goals"
       },
       "facts": {
@@ -3491,6 +3849,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3516,9 +3875,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Get Income"
       },
       "facts": {
@@ -3538,6 +3901,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3570,9 +3934,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "quant",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Quant Simulate Spending"
       },
       "facts": {
@@ -3592,6 +3960,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "facts_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3634,9 +4003,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "risk",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Risk Analyze Drawdown"
       },
       "facts": {
@@ -3656,6 +4029,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3699,9 +4073,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "risk",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Risk Optimize Allocation"
       },
       "facts": {
@@ -3721,6 +4099,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3765,9 +4144,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "risk",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Risk Portfolio Analysis"
       },
       "facts": {
@@ -3787,6 +4170,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3821,9 +4205,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "risk",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Risk Stress Test"
       },
       "facts": {
@@ -3843,6 +4231,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3878,9 +4267,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "scoring",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Scoring Anomaly Detection"
       },
       "facts": {
@@ -3900,6 +4293,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3944,9 +4338,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "scoring",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Scoring Burn Stats"
       },
       "facts": {
@@ -3966,6 +4364,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3998,9 +4397,13 @@
     {
       "aliases": [],
       "display": {
-        "collapse_kind": "default",
-        "group": "proposal",
-        "result_kind": "approval",
+        "activity_surface": "work",
+        "capability_kind": "search",
+        "collapse_kind": "search",
+        "group": "proposal_lookup",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Subscription Search"
       },
       "facts": {
@@ -4018,7 +4421,8 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "never_persist": false,
+        "model_view": "full",
+        "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
@@ -4048,9 +4452,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
         "collapse_kind": "default",
         "group": "runtime",
+        "interaction_kind": "none",
         "result_kind": "artifact_ref",
+        "result_surface": "work",
         "user_facing_name": "Tool Result Fetch"
       },
       "facts": {
@@ -4068,6 +4476,7 @@
       "results": {
         "fetch_tool_name": null,
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
@@ -4109,9 +4518,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "search",
         "collapse_kind": "search",
         "group": "runtime",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Tool Search"
       },
       "facts": {
@@ -4129,6 +4542,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
@@ -4170,9 +4584,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "travel",
+        "interaction_kind": "none",
         "result_kind": "table",
+        "result_surface": "answer_body",
         "user_facing_name": "Travel Budget Affordability Table"
       },
       "facts": {
@@ -4192,6 +4610,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4281,9 +4700,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "travel",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Travel Budget Builder"
       },
       "facts": {
@@ -4303,6 +4726,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": false,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4425,9 +4849,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "travel",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Travel Recovery Plan"
       },
       "facts": {
@@ -4447,6 +4875,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": false,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4517,9 +4946,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "travel",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Travel Scenario Compare"
       },
       "facts": {
@@ -4539,6 +4972,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": false,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4598,9 +5032,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "valuation",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Valuation Debt Score"
       },
       "facts": {
@@ -4620,6 +5058,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4666,9 +5105,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
         "collapse_kind": "default",
         "group": "valuation",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Valuation Prepay Vs Invest"
       },
       "facts": {
@@ -4688,6 +5131,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4730,9 +5174,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "search",
         "collapse_kind": "search",
         "group": "native",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "Web Search"
       },
       "facts": {
@@ -4750,6 +5198,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": false,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4761,9 +5210,13 @@
     {
       "aliases": [],
       "display": {
+        "activity_surface": "work",
+        "capability_kind": "search",
         "collapse_kind": "search",
         "group": "native",
+        "interaction_kind": "none",
         "result_kind": "text",
+        "result_surface": "work",
         "user_facing_name": "X Search"
       },
       "facts": {
@@ -4781,6 +5234,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
+        "model_view": "full",
         "never_persist": false,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"

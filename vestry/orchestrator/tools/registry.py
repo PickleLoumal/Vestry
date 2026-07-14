@@ -50,6 +50,7 @@ from vestry.orchestrator.tools.spec import (
     _CASHFLOW_TOOLS,
     _LEDGER_READ_TOOLS,
     _MARKET_TOOLS,
+    _PROPOSAL_LOOKUP_CAPABILITIES,
     _QUANT_TOOLS,
     _RISK_TOOLS,
     _SCORING_TOOLS,
@@ -61,6 +62,7 @@ from vestry.orchestrator.tools.spec import (
     _custom_tool_def,
     _ledger_read_tool_def,
     _native_tool_defs,
+    _proposal_lookup_tool_def,
     _proposal_tool_def,
     _remember_tool_def,
     _tool_result_fetch_def,
@@ -109,6 +111,18 @@ def _all_custom_tool_handlers(registry: ToolRegistry) -> dict[str, ToolHandler]:
         if handler is not None:
             handlers[tool_def.name] = handler
     return handlers
+
+
+def _validate_production_tool_contracts(tool_defs: tuple[ToolDef, ...]) -> None:
+    missing = sorted(
+        tool_def.name
+        for tool_def in tool_defs
+        if tool_def.display.capability_kind is None
+    )
+    if missing:
+        raise ValueError(
+            "registered tools are missing capability metadata: " + ", ".join(missing)
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -203,6 +217,14 @@ def create_tool_registry(
                     handler=proposal_handlers[name],
                 )
             )
+        elif name in _PROPOSAL_LOOKUP_CAPABILITIES:
+            tool_defs.append(
+                _proposal_lookup_tool_def(
+                    tool_schema,
+                    handler=proposal_handlers[name],
+                    capability_kind=_PROPOSAL_LOOKUP_CAPABILITIES[name],
+                )
+            )
         else:
             tool_defs.append(
                 _proposal_tool_def(
@@ -262,9 +284,9 @@ def create_tool_registry(
     tool_defs = list(apply_deferred_tool_semantics(tool_defs))
     base_registry = ToolRegistry(tool_defs=tuple(tool_defs))
     tool_search_handler = build_tool_search_handler(base_registry)
-    return ToolRegistry(
-        tool_defs=(*tool_defs, _tool_search_def(handler=tool_search_handler))
-    )
+    finalized_tool_defs = (*tool_defs, _tool_search_def(handler=tool_search_handler))
+    _validate_production_tool_contracts(finalized_tool_defs)
+    return ToolRegistry(tool_defs=finalized_tool_defs)
 
 
 def create_request_tool_pool(

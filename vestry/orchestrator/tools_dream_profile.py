@@ -89,6 +89,7 @@ def make_dream_profile_tool_defs(
         display=ToolDisplaySpec(
             user_facing_name="Dream profile read",
             group="memory",
+            capability_kind="read",
         ),
     )
     write = ToolDef(
@@ -112,6 +113,7 @@ def make_dream_profile_tool_defs(
         display=ToolDisplaySpec(
             user_facing_name="Dream profile write",
             group="memory",
+            capability_kind="action",
         ),
     )
     return read, write

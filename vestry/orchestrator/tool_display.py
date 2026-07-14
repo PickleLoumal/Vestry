@@ -39,6 +39,19 @@ def _is_user_hidden_skill_id(skill_id: str | None) -> bool:
     return bool(skill_id and skill_id.strip() in USER_HIDDEN_SKILL_IDS)
 
 
+def is_user_hidden_tool_call(
+    *,
+    tool_name: str,
+    arguments: Mapping[str, Any],
+) -> bool:
+    """Return whether a call is intentionally absent from the user timeline."""
+
+    if tool_name != SKILL_TOOL_NAME:
+        return False
+    skill_id = arguments.get("skill")
+    return _is_user_hidden_skill_id(skill_id if isinstance(skill_id, str) else None)
+
+
 def _skill_id_from_output(output: Any) -> str | None:
     if not isinstance(output, Mapping):
         return None
@@ -55,12 +68,19 @@ def _base_payload(
     tag: str | None,
 ) -> dict[str, Any]:
     display = tool_def.display if tool_def is not None else None
+    if display is None or display.capability_kind is None:
+        raise ValueError(f"tool {tool_name!r} is missing an explicit capability_kind")
     collapse_kind = display.collapse_kind if display is not None else "default"
     if tool_name == SKILL_TOOL_NAME:
         collapse_kind = "skill"
     payload: dict[str, Any] = {
+        "schema_version": 2,
         "user_facing_name": _display_name(tool_def, tool_name),
-        "group": display.group if display is not None else "custom",
+        "group": display.group,
+        "capability_kind": display.capability_kind,
+        "interaction_kind": display.interaction_kind,
+        "activity_surface": display.activity_surface,
+        "result_surface": display.result_surface,
         "collapse_kind": collapse_kind,
         "result_kind": display.result_kind if display is not None else "text",
         "transparent_wrapper": display.transparent_wrapper if display is not None else False,
@@ -141,8 +161,8 @@ def build_tool_call_display(
         sid = arguments["skill"].strip()
         if sid:
             payload["user_facing_name"] = sid.replace("-", " ").strip()
-            if _is_user_hidden_skill_id(sid):
-                payload["hidden"] = True
+    if is_user_hidden_tool_call(tool_name=tool_name, arguments=arguments):
+        payload["hidden"] = True
     return payload
 
 
@@ -237,13 +257,17 @@ def build_tool_permission_request_display(
         if tool_def is not None
         else None
     ) or f"{prefix} required for {display_name}"
-    return _base_payload(
+    payload = _base_payload(
         tool_def,
         tool_name=tool_name,
         state="pending",
         label=label,
         tag=_display_tag(tool_def, context),
     )
+    if payload["interaction_kind"] != "question":
+        payload["interaction_kind"] = "permission"
+    payload["result_surface"] = "interaction"
+    return payload
 
 
 def build_tool_permission_resolved_display(
@@ -274,10 +298,14 @@ def build_tool_permission_resolved_display(
         label = f"Permission bypassed for {display_name}"
     else:
         label = f"{prefix} required for {display_name}"
-    return _base_payload(
+    payload = _base_payload(
         tool_def,
         tool_name=tool_name,
         state=decision,
         label=label,
         tag=_display_tag(tool_def, context),
     )
+    if payload["interaction_kind"] != "question":
+        payload["interaction_kind"] = "permission"
+    payload["result_surface"] = "interaction"
+    return payload

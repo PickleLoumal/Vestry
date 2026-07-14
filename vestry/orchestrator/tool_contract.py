@@ -16,6 +16,16 @@ ToolDescriptionBuilder: TypeAlias = Callable[[Any], str] | str
 ToolPromptBuilder: TypeAlias = Callable[[Any], str] | str
 FactExtractor: TypeAlias = Callable[[dict[str, Any]], list[dict[str, Any]]]
 FactSource = Literal["quant", "calc", "scout"]
+ToolCapabilityKind: TypeAlias = Literal[
+    "skill",
+    "read",
+    "search",
+    "command",
+    "analysis",
+    "action",
+]
+ToolInteractionKind: TypeAlias = Literal["none", "question", "permission", "proposal"]
+ToolSurface: TypeAlias = Literal["work", "interaction", "answer_body"]
 
 
 def always_true(_context: Any = None) -> bool:
@@ -53,7 +63,7 @@ class ToolResultSpec:
     never_persist: bool = False
     fetch_tool_name: str | None = "tool_result_fetch"
     reference_kind: Literal["json_ref", "text_ref"] = "json_ref"
-    model_view: Literal["full", "facts_only"] = "full"
+    model_view: Literal["full", "facts_only", "interaction_ref"] = "full"
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +71,19 @@ class ToolDisplaySpec:
     user_facing_name: str = ""
     group: str = "custom"
     search_hint: str = ""
+    # Stable semantic role consumed by timeline grammar and icons. Unlike
+    # `collapse_kind`, this is not a CSS/rendering hint and must not be inferred
+    # from tool names or user-facing copy.
+    capability_kind: ToolCapabilityKind | None = None
+    # Declares whether the tool owns a durable interaction surface outside the
+    # compact work timeline. Runtime permission events may promote `none` to
+    # `permission`, but question/proposal ownership is authored here.
+    interaction_kind: ToolInteractionKind = "none"
+    # Compact lifecycle activity and rich result/interaction are separate
+    # surfaces. A proposal, for example, keeps one compact audit row in `work`
+    # while its editable card is anchored inside `answer_body`.
+    activity_surface: ToolSurface = "work"
+    result_surface: ToolSurface = "work"
     collapse_kind: Literal["default", "search", "read", "list", "skill"] = "default"
     result_kind: Literal["text", "metric", "table", "document", "artifact_ref", "approval"] = "text"
     transparent_wrapper: bool = False

@@ -242,6 +242,10 @@ class AutomationToolCatalogItem(BaseModel):
     display_name: str
     description: str
     group: str
+    capability_kind: Literal["skill", "read", "search", "command", "analysis", "action"]
+    interaction_kind: Literal["none", "question", "permission", "proposal"]
+    activity_surface: Literal["work", "interaction", "answer_body"]
+    result_surface: Literal["work", "interaction", "answer_body"]
     is_read_only: bool
     requires_user_interaction: bool
     is_executable: bool

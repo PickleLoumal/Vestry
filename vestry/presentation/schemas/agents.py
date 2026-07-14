@@ -308,6 +308,10 @@ class ToolCatalogItem(BaseModel):
     input_schema: dict[str, Any] = Field(default_factory=dict)
     group: str
     user_facing_name: str
+    capability_kind: Literal["skill", "read", "search", "command", "analysis", "action"]
+    interaction_kind: Literal["none", "question", "permission", "proposal"]
+    activity_surface: Literal["work", "interaction", "answer_body"]
+    result_surface: Literal["work", "interaction", "answer_body"]
     collapse_kind: str
     result_kind: str
     is_native: bool
