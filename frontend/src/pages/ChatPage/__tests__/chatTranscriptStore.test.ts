@@ -502,6 +502,19 @@ describe('ChatTranscriptStore — cancelActiveRun', () => {
 
   it('marks the loading row sse-complete by default and stops processing', () => {
     store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Q' })
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-stop', { input: 'Q' })))
+    store.ingestEnvelope(
+      'sess-1',
+      envelope(2, {
+        event: 'tool_call',
+        run_id: 'run-stop',
+        sequence: 1,
+        node: 'tool_execution',
+        call_id: 'call-running',
+        tool_name: 'ledger_read',
+        arguments: {},
+      })
+    )
     store.cancelActiveRun('sess-1')
 
     const snapshot = store.getSnapshot('sess-1')
@@ -510,6 +523,16 @@ describe('ChatTranscriptStore — cancelActiveRun', () => {
     const strategist = strategistRow(snapshot.messages)
     expect(strategist?.isLoading).toBe(false)
     expect(strategist?.sseComplete).toBe(true)
+    expect(strategist?.runTimeline).toMatchObject([
+      {
+        kind: 'tool',
+        callId: 'call-running',
+        step: {
+          action: 'Failed ledger_read: Stopped by user',
+          metadata: { status: 'error', summary: 'Stopped by user' },
+        },
+      },
+    ])
     expect(store.peekActiveRun('sess-1')).toBeNull()
   })
 })

@@ -248,7 +248,7 @@ export const ToolArtifactRefSchema = z.object({
 export const ToolDisplayPayloadSchema = z.object({
   user_facing_name: z.string().min(1),
   group: z.string().min(1),
-  collapse_kind: z.enum(['default', 'search', 'read', 'list']).default('default'),
+  collapse_kind: z.enum(['default', 'search', 'read', 'list', 'skill']).default('default'),
   result_kind: z
     .enum(['text', 'metric', 'table', 'document', 'artifact_ref', 'approval'])
     .default('text'),
@@ -261,12 +261,25 @@ export const ToolDisplayPayloadSchema = z.object({
   artifact_ref: ToolArtifactRefSchema.nullable().optional().default(null),
 })
 
+export const ToolExecutionGroupSchema = z
+  .object({
+    id: z.string().min(1),
+    mode: z.enum(['parallel', 'sequential']),
+    index: z.number().int().min(0),
+    size: z.number().int().min(1),
+  })
+  .refine((group) => group.index < group.size, {
+    message: 'execution group index must be smaller than size',
+    path: ['index'],
+  })
+
 export const ToolCallEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('tool_call'),
   call_id: z.string().min(1),
   tool_name: z.string().min(1),
   arguments: JsonObjectSchema.optional().default({}),
   display: ToolDisplayPayloadSchema.nullable().optional().default(null),
+  execution_group: ToolExecutionGroupSchema.nullable().optional().default(null),
 })
 
 export const ToolPermissionRequestEventSchema = RuntimeEventBaseSchema.extend({
@@ -301,6 +314,7 @@ export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
   artifacts: z.array(ArtifactPayloadSchema).default([]),
   duration_ms: z.number().int().min(0).nullable().optional().default(null),
   display: ToolDisplayPayloadSchema.nullable().optional().default(null),
+  execution_group: ToolExecutionGroupSchema.nullable().optional().default(null),
 })
 
 export const VerificationEventSchema = RuntimeEventBaseSchema.extend({
@@ -323,6 +337,32 @@ export const ReasoningDeltaEventSchema = RuntimeEventBaseSchema.extend({
 export const ReasoningEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('reasoning'),
   reasoning_tokens: z.number().int().min(0),
+})
+
+/** Lifecycle start for one user-visible commentary item. */
+export const AssistantMessageStartedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('assistant_message_started'),
+  item_id: z.string().min(1),
+  phase: z.literal('commentary'),
+  output_index: z.number().int().min(0),
+})
+
+/** Incremental, whitespace-preserving text for one commentary item. */
+export const AssistantMessageDeltaEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('assistant_message_delta'),
+  item_id: z.string().min(1),
+  phase: z.literal('commentary'),
+  output_index: z.number().int().min(0),
+  delta: z.string(),
+})
+
+/** A completed, user-visible assistant item emitted between tool batches. */
+export const AssistantMessageEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('assistant_message'),
+  item_id: z.string().min(1),
+  phase: z.literal('commentary'),
+  output_index: z.number().int().min(0).default(0),
+  text: NonBlankStringSchema,
 })
 
 export const AnswerDeltaEventSchema = RuntimeEventBaseSchema.extend({
@@ -359,6 +399,9 @@ export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   VerificationEventSchema,
   ReasoningDeltaEventSchema,
   ReasoningEventSchema,
+  AssistantMessageStartedEventSchema,
+  AssistantMessageDeltaEventSchema,
+  AssistantMessageEventSchema,
   AnswerDeltaEventSchema,
   ArtifactEventSchema,
   RunCompletedEventSchema,
@@ -418,6 +461,9 @@ export type ToolResultEvent = z.infer<typeof ToolResultEventSchema>
 export type VerificationEvent = z.infer<typeof VerificationEventSchema>
 export type ReasoningDeltaEvent = z.infer<typeof ReasoningDeltaEventSchema>
 export type ReasoningEvent = z.infer<typeof ReasoningEventSchema>
+export type AssistantMessageStartedEvent = z.infer<typeof AssistantMessageStartedEventSchema>
+export type AssistantMessageDeltaEvent = z.infer<typeof AssistantMessageDeltaEventSchema>
+export type AssistantMessageEvent = z.infer<typeof AssistantMessageEventSchema>
 export type AnswerDeltaEvent = z.infer<typeof AnswerDeltaEventSchema>
 export type ArtifactEvent = z.infer<typeof ArtifactEventSchema>
 export type RunCompletedEvent = z.infer<typeof RunCompletedEventSchema>
@@ -438,6 +484,7 @@ export type ProvenanceLocator = z.infer<typeof ProvenanceLocatorSchema>
 export type ProvenanceRecord = z.infer<typeof ProvenanceRecordSchema>
 export type EvidenceRecord = z.infer<typeof EvidenceRecordSchema>
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>
+export type ToolExecutionGroup = z.infer<typeof ToolExecutionGroupSchema>
 export type RetrievalItem = z.infer<typeof RetrievalItemSchema>
 export type VerificationIssue = z.infer<typeof VerificationIssueSchema>
 export type TokenUsage = z.infer<typeof TokenUsageSchema>
@@ -459,6 +506,9 @@ export interface SseParserOptions {
   onReasoningDelta?: (payload: ReasoningDeltaEvent) => void
   /** Reasoning summary event carrying total token count (no delta text) */
   onReasoning?: (payload: ReasoningEvent) => void
+  onAssistantMessageStarted?: (payload: AssistantMessageStartedEvent) => void
+  onAssistantMessageDelta?: (payload: AssistantMessageDeltaEvent) => void
+  onAssistantMessage?: (payload: AssistantMessageEvent) => void
   onAnswerDelta?: (payload: AnswerDeltaEvent) => void
   onArtifact?: (payload: ArtifactEvent) => void
   onRunCompleted?: (payload: RunCompletedEvent) => void
@@ -609,6 +659,15 @@ function processFrame(
       break
     case 'reasoning':
       options.onReasoning?.(parsedEvent)
+      break
+    case 'assistant_message_started':
+      options.onAssistantMessageStarted?.(parsedEvent)
+      break
+    case 'assistant_message_delta':
+      options.onAssistantMessageDelta?.(parsedEvent)
+      break
+    case 'assistant_message':
+      options.onAssistantMessage?.(parsedEvent)
       break
     case 'answer_delta':
       options.onAnswerDelta?.(parsedEvent)

@@ -2,7 +2,6 @@ import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import { type Dispatch, type SetStateAction, useCallback } from 'react'
 import { getModelById } from './chatModelSelection'
 import { chatPageActions } from './chatPageReducer'
-import { buildAskedQuestionTimelineEvent } from './chatStreamUtils'
 import type { ChatMention } from './mentions/types'
 import type { ChatMessage, ToolPermissionState } from './types'
 
@@ -292,16 +291,6 @@ export function useAgentAnalyzeStream({
         sessionId,
         chatPageActions.upsertToolPermission(messageId, resolvedToolPermissionState(merged, true))
       )
-      const answeredQuestionStep = buildAskedQuestionTimelineEvent({
-        ...resolvedToolPermissionState(merged, true),
-        arguments: merged.arguments,
-      })
-      if (answeredQuestionStep) {
-        store.dispatch(
-          sessionId,
-          chatPageActions.appendThinkingChunks(messageId, [answeredQuestionStep])
-        )
-      }
       sendToolPermission({
         op: 'tool_permission',
         call_id: permission.callId,

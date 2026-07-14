@@ -43,14 +43,20 @@ import {
   useState,
 } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { AskQuestionCard } from './AskQuestionCard'
+import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
 import { type ChatSourceBrowseEntry, ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
 import { type ChatTranscriptView, ChatTranscriptViewMenu } from './ChatTranscriptViewMenu'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
 import { TranscriptRow } from './TranscriptRow'
-import { deriveSourceUrlsFromFacts, getStorageItem, setStorageItem } from './chatStreamUtils'
+import {
+  deriveSourceUrlsFromFacts,
+  getStorageItem,
+  resolveTimelineToolPermission,
+  setStorageItem,
+} from './chatStreamUtils'
 import { pickRandomSuggestedTasks } from './suggestedTasks'
+import type { ChatMessage } from './types'
 import { useChatPageController } from './useChatPageController'
 
 const EMPTY_STATE_SUGGESTION_COUNT = 4
@@ -293,18 +299,37 @@ export default function ChatPage({
 
   const draftUpdateKeysRef = useRef(new Set<string>())
   const showOnboardingIntro = isOnboarding && isEmptySession && Boolean(onboardingIntro)
+  const onboardingGuideMessage = useMemo<ChatMessage>(
+    () => ({
+      id: -1,
+      role: 'strategist',
+      content: onboardingIntro ?? '',
+      timestamp: 'onboarding-guide',
+      sseComplete: true,
+    }),
+    [onboardingIntro]
+  )
 
   useEffect(() => {
     if (!isOnboarding || !onOnboardingDraftUpdated) return
     for (const message of chatHistory) {
+      const notifyDraftUpdate = (callId: unknown, tool: string) => {
+        if (!tool.startsWith('onboarding_') || !tool.endsWith('_draft_update')) return
+        const key = `${message.id}:${String(callId ?? '')}:${tool}`
+        if (draftUpdateKeysRef.current.has(key)) return
+        draftUpdateKeysRef.current.add(key)
+        onOnboardingDraftUpdated()
+      }
+
       for (const step of message.thinkingSteps ?? []) {
         if (step.type !== 'log') continue
         const tool = typeof step.metadata?.tool === 'string' ? step.metadata.tool : ''
-        if (!tool.startsWith('onboarding_') || !tool.endsWith('_draft_update')) continue
-        const key = `${message.id}:${String(step.metadata?.call_id ?? '')}:${tool}`
-        if (draftUpdateKeysRef.current.has(key)) continue
-        draftUpdateKeysRef.current.add(key)
-        onOnboardingDraftUpdated()
+        notifyDraftUpdate(step.metadata?.call_id, tool)
+      }
+
+      for (const item of message.runTimeline ?? []) {
+        if (item.kind !== 'tool' || item.step.metadata?.status !== 'success') continue
+        notifyDraftUpdate(item.callId, item.toolName)
       }
     }
   }, [chatHistory, isOnboarding, onOnboardingDraftUpdated])
@@ -476,22 +501,53 @@ export default function ChatPage({
     setFactsMessageId(null)
   }, [sessionId])
 
-  const pendingAskQuestions = chatHistory
-    .filter((msg) => msg.role === 'strategist')
-    .flatMap((msg) =>
-      (msg.toolPermissions || [])
-        .filter((p) => p.toolName === 'ask_user_question' && p.status === 'pending')
-        .map((p) => ({
-          messageId: msg.id,
-          permission: p,
-          toolPermissions: msg.toolPermissions || [],
-          facts: msg.facts ?? [],
-          verifiedClaims: msg.verifiedClaims ?? [],
-          selectedFactId: msg.selectedFactId ?? null,
-        }))
-    )
+  const pendingQuestion = useMemo(() => {
+    for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
+      const message = chatHistory[messageIndex]
+      if (!message || message.role !== 'strategist') continue
+      const permissions = message.toolPermissions ?? []
+      const permissionsByCallId = new Map(
+        permissions.map((permission) => [permission.callId, permission] as const)
+      )
+      const runTimeline = message.runTimeline ?? []
+      const timelineQuestionCallIds = new Set<string>()
+      for (let itemIndex = runTimeline.length - 1; itemIndex >= 0; itemIndex -= 1) {
+        const item = runTimeline[itemIndex]
+        if (!item || item.kind !== 'ask_question') continue
+        timelineQuestionCallIds.add(item.callId)
+        const permission = resolveTimelineToolPermission(
+          item.permission,
+          permissionsByCallId.get(item.callId)
+        )
+        if (permission.status === 'pending') {
+          return { message, permission }
+        }
+      }
+      for (
+        let permissionIndex = permissions.length - 1;
+        permissionIndex >= 0;
+        permissionIndex -= 1
+      ) {
+        const permission = permissions[permissionIndex]
+        if (
+          permission &&
+          !timelineQuestionCallIds.has(permission.callId) &&
+          permission.toolName === ASK_USER_QUESTION_TOOL_NAME &&
+          permission.status === 'pending'
+        ) {
+          return { message, permission }
+        }
+      }
+    }
+    return null
+  }, [chatHistory])
+  const hasPendingQuestion = pendingQuestion !== null
 
-  const hasPendingQuestion = pendingAskQuestions.length > 0
+  useEffect(() => {
+    if (hasPendingQuestion) {
+      setTranscriptView('answer')
+    }
+  }, [hasPendingQuestion])
 
   useEffect(() => {
     if (isSessionHistoryLoading) return
@@ -546,37 +602,6 @@ export default function ChatPage({
       ref={reserveRef}
       className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col"
     >
-      {pendingAskQuestions.map(
-        ({ messageId, permission, toolPermissions, facts, verifiedClaims, selectedFactId }) => (
-          <div
-            key={permission.callId}
-            className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
-          >
-            <AskQuestionCard
-              permission={permission}
-              disabled={!handleAskUserQuestionSubmit}
-              className="w-full"
-              facts={facts}
-              verifiedClaims={verifiedClaims}
-              selectedFactId={selectedFactId}
-              onFactSelect={(factId) => handleFactNavigation(messageId, factId)}
-              onSubmit={async (answers) => {
-                if (!handleAskUserQuestionSubmit) return
-                const latest =
-                  toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
-                  permission
-                await handleAskUserQuestionSubmit(messageId, latest, answers)
-              }}
-              onCancel={async () => {
-                const latest =
-                  toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
-                  permission
-                await handleToolPermissionDecision(messageId, latest, false)
-              }}
-            />
-          </div>
-        )
-      )}
       {showInput ? (
         <div className="pointer-events-auto relative z-[1] w-full">
           {csvImportSession ? (
@@ -600,6 +625,35 @@ export default function ChatPage({
           {composerAccessory ? (
             <div data-testid="composer-accessory" className="mb-2 flex w-full justify-center">
               {composerAccessory}
+            </div>
+          ) : null}
+          {pendingQuestion ? (
+            <div
+              data-testid="pending-question-dock"
+              className="max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto"
+            >
+              <AskQuestionCard
+                permission={pendingQuestion.permission}
+                className="w-full"
+                facts={pendingQuestion.message.facts}
+                verifiedClaims={pendingQuestion.message.verifiedClaims}
+                selectedFactId={pendingQuestion.message.selectedFactId ?? null}
+                onFactSelect={(factId) => handleFactNavigation(pendingQuestion.message.id, factId)}
+                onSubmit={(answers) =>
+                  handleAskUserQuestionSubmit(
+                    pendingQuestion.message.id,
+                    pendingQuestion.permission,
+                    answers
+                  )
+                }
+                onCancel={() =>
+                  handleToolPermissionDecision(
+                    pendingQuestion.message.id,
+                    pendingQuestion.permission,
+                    false
+                  )
+                }
+              />
             </div>
           ) : null}
           <ChatInput
@@ -669,7 +723,7 @@ export default function ChatPage({
                       <span>{getGreeting()}</span>, <span>{greetingName}</span>
                     </h1>
 
-                    {pendingAskQuestions.length === 0 ? (
+                    {!hasPendingQuestion ? (
                       <div className="mx-auto mt-9 w-full max-w-[920px]">
                         <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                           {suggestedTasks.map((task, index) => (
@@ -784,18 +838,22 @@ export default function ChatPage({
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                            className="w-full max-w-[56rem] text-center"
+                            className="w-full max-w-3xl text-left"
                           >
-                            <h1 className="text-balance text-[24px] font-medium leading-[1.5] tracking-[-0.025em] text-zinc-900 md:text-[28px]">
-                              {onboardingIntro}
-                            </h1>
+                            <StructuredStrategistRow
+                              msg={onboardingGuideMessage}
+                              onFactSelect={handleFactNavigation}
+                              onToolPermissionDecision={handleToolPermissionDecision}
+                              showLogo={false}
+                            />
                           </motion.section>
                         ) : (
-                          <div className="space-y-16 md:space-y-24">
+                          <div>
                             <AnimatePresence initial={false}>
                               {chatHistory.map((msg, index) => (
                                 <motion.div
                                   key={msg.id}
+                                  data-chat-message-role={msg.role}
                                   initial={{ opacity: 0 }}
                                   animate={{ opacity: 1 }}
                                   transition={{
@@ -803,6 +861,13 @@ export default function ChatPage({
                                     ease: [0.23, 1, 0.32, 1],
                                     delay: index === chatHistory.length - 1 ? 0 : 0.1,
                                   }}
+                                  className={cn(
+                                    index > 0 &&
+                                      (msg.role === 'strategist' &&
+                                      chatHistory[index - 1]?.role === 'user'
+                                        ? 'mt-8 md:mt-10'
+                                        : 'mt-16 md:mt-24')
+                                  )}
                                 >
                                   <div
                                     ref={
@@ -825,8 +890,8 @@ export default function ChatPage({
                                         onEditProposalGroupItem={handleEditProposalGroupItem}
                                         onFeedback={handleMessageFeedback}
                                         onToolPermissionDecision={handleToolPermissionDecision}
-                                        onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
                                         onRegenerate={isOnboarding ? undefined : handleRegenerate}
+                                        showLogo={!isOnboarding}
                                       />
                                     ) : (
                                       <TranscriptRow
@@ -939,7 +1004,7 @@ export default function ChatPage({
                 </div>
               </div>
 
-              {(transcriptView !== 'sources' || pendingAskQuestions.length > 0) && (
+              {transcriptView !== 'sources' && (
                 <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
                   {transcriptView !== 'sources' && !isOnboarding ? (
                     <div

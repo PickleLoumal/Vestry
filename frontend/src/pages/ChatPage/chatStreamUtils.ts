@@ -24,6 +24,7 @@ import type { ProposalGroupView } from './proposals/types'
 import type {
   ChatMessage,
   ReasoningDeltaEvent as InternalReasoningDeltaEvent,
+  RunTimelineItem,
   ThinkingTimelineEvent,
   ToolPermissionState,
 } from './types'
@@ -201,7 +202,7 @@ type ToolDisplayArtifactRef = {
 type ToolDisplayMetadata = {
   user_facing_name: string
   group: string
-  collapse_kind: 'default' | 'search' | 'read' | 'list'
+  collapse_kind: 'default' | 'search' | 'read' | 'list' | 'skill'
   result_kind: 'text' | 'metric' | 'table' | 'document' | 'artifact_ref' | 'approval'
   transparent_wrapper: boolean
   render_grouped: boolean
@@ -888,35 +889,6 @@ export const toolPermissionFromRuntimeResolved = (
   matchedRule: event.matched_rule ?? null,
 })
 
-const askUserQuestionCountFromArgs = (args: Record<string, unknown>): number => {
-  const questions = args.questions
-  return Array.isArray(questions) ? Math.max(1, questions.length) : 1
-}
-
-export const buildAskedQuestionTimelineEvent = (
-  permission: ToolPermissionState
-): ThinkingTimelineEvent | null => {
-  if (permission.toolName !== 'ask_user_question') {
-    return null
-  }
-  const answers = permission.arguments?.answers
-  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
-    return null
-  }
-  const count = askUserQuestionCountFromArgs(permission.arguments ?? {})
-  return buildRuntimeLog(
-    `Asked ${count} ${count === 1 ? 'question' : 'questions'}`,
-    'orchestrator',
-    { timestamp: Date.now() },
-    {
-      tool: permission.toolName,
-      call_id: permission.callId,
-      arguments: permission.arguments,
-      permission_status: 'allowed',
-    }
-  )
-}
-
 const metadataForToolPermissionRequest = (
   event: ToolPermissionRequestEvent
 ): Record<string, unknown> => {
@@ -1188,6 +1160,15 @@ export const runtimeEventToThinkingTimeline = (
       return []
 
     case 'reasoning':
+      return []
+
+    case 'assistant_message_started':
+      return []
+
+    case 'assistant_message_delta':
+      return []
+
+    case 'assistant_message':
       return []
 
     case 'answer_delta':
@@ -1758,6 +1739,7 @@ const mergeAskUserQuestionDecisionIntoPreviousMessage = (
         strategistMessage.thinkingSteps,
         MAX_THINKING_STEPS
       ),
+      runTimeline: mergeRunTimelineItems(candidate.runTimeline, strategistMessage.runTimeline),
       thinkingStartTime: candidate.thinkingStartTime ?? strategistMessage.thinkingStartTime,
       timestamp: strategistMessage.timestamp,
       ref: strategistMessage.ref,
@@ -1765,13 +1747,10 @@ const mergeAskUserQuestionDecisionIntoPreviousMessage = (
 
     for (const permission of toolPermissions) {
       candidate.toolPermissions = upsertToolPermissions(candidate.toolPermissions, permission)
-      const answeredQuestionStep = buildAskedQuestionTimelineEvent(permission)
-      if (answeredQuestionStep) {
-        candidate.thinkingSteps = appendThinkingSteps(
-          candidate.thinkingSteps,
-          [answeredQuestionStep],
-          MAX_THINKING_STEPS
-        )
+      if (permission.toolName === 'ask_user_question') {
+        candidate.runTimeline = mergeRunTimelineItems(candidate.runTimeline, [
+          { kind: 'ask_question', callId: permission.callId, permission },
+        ])
       }
     }
     return true
@@ -1908,6 +1887,128 @@ export const appendThinkingSteps = (
   return [combined[0], ...combined.slice(-(limit - 1))]
 }
 
+const runTimelineItemKey = (item: RunTimelineItem): string => {
+  switch (item.kind) {
+    case 'tool':
+    case 'ask_question':
+    case 'permission':
+      return `${item.kind}:${item.callId}`
+    case 'proposal':
+      return `proposal:${item.groupId}`
+    default:
+      return `${item.kind}:${item.itemId}`
+  }
+}
+
+const mergeToolRunTimelineItem = (
+  previous: Extract<RunTimelineItem, { kind: 'tool' }>,
+  next: Extract<RunTimelineItem, { kind: 'tool' }>
+): Extract<RunTimelineItem, { kind: 'tool' }> => {
+  const previousMetadata = isPlainRecord(previous.step.metadata) ? previous.step.metadata : {}
+  const nextMetadata = isPlainRecord(next.step.metadata) ? next.step.metadata : {}
+  const previousDisplay = isPlainRecord(previousMetadata.display) ? previousMetadata.display : null
+  const nextDisplay = isPlainRecord(nextMetadata.display) ? nextMetadata.display : null
+  const resultStatus =
+    nextMetadata.status === 'success' || nextMetadata.status === 'error'
+      ? nextMetadata.status
+      : null
+  const resultSummary = isNonEmptyString(nextMetadata.summary) ? nextMetadata.summary.trim() : null
+  const mergedDisplay =
+    previousDisplay || nextDisplay
+      ? {
+          ...(previousDisplay ?? {}),
+          ...(nextDisplay ?? {}),
+          ...(nextDisplay?.state ? {} : resultStatus ? { state: resultStatus } : {}),
+          ...(nextDisplay?.label ? {} : resultSummary ? { label: resultSummary } : {}),
+        }
+      : null
+
+  return {
+    ...previous,
+    ...next,
+    step: {
+      ...previous.step,
+      ...next.step,
+      metadata: {
+        ...previousMetadata,
+        ...nextMetadata,
+        ...(mergedDisplay ? { display: mergedDisplay } : {}),
+      },
+    },
+  }
+}
+
+/** Merge new run items without moving the position established by each item's first event. */
+export const mergeRunTimelineItems = (
+  existing: RunTimelineItem[] | null | undefined,
+  next: RunTimelineItem[] | null | undefined
+): RunTimelineItem[] => {
+  let merged = [...(existing ?? [])]
+  for (const nextItem of next ?? []) {
+    const key = runTimelineItemKey(nextItem)
+    const index = merged.findIndex((item) => runTimelineItemKey(item) === key)
+    if (index < 0) {
+      merged = [...merged, nextItem]
+      continue
+    }
+    const previousItem = merged[index]
+    let replacement = nextItem
+    if (previousItem.kind === 'tool' && nextItem.kind === 'tool') {
+      replacement = mergeToolRunTimelineItem(previousItem, nextItem)
+    } else if (
+      (previousItem.kind === 'permission' || previousItem.kind === 'ask_question') &&
+      previousItem.kind === nextItem.kind
+    ) {
+      const permission = upsertToolPermissions([previousItem.permission], nextItem.permission)[0]
+      replacement = permission ? { ...previousItem, ...nextItem, permission } : nextItem
+    }
+    merged = merged.map((item, itemIndex) => (itemIndex === index ? replacement : item))
+  }
+  return merged
+}
+
+/** Convert unfinished tool rows into a terminal error state on stop/failure. */
+export const settleRunningRunTimelineTools = (
+  items: RunTimelineItem[] | null | undefined,
+  summary: string
+): RunTimelineItem[] =>
+  (items ?? []).map((item) => {
+    if (item.kind !== 'tool') {
+      return item
+    }
+    const metadata = isPlainRecord(item.step.metadata) ? item.step.metadata : {}
+    const display = isPlainRecord(metadata.display) ? metadata.display : null
+    const isTerminal =
+      metadata.status === 'success' ||
+      metadata.status === 'error' ||
+      display?.state === 'success' ||
+      display?.state === 'error'
+    if (isTerminal) {
+      return item
+    }
+    return {
+      ...item,
+      step: {
+        ...item.step,
+        action: `Failed ${item.toolName}: ${summary}`,
+        metadata: {
+          ...metadata,
+          status: 'error',
+          summary,
+          ...(display
+            ? {
+                display: {
+                  ...display,
+                  state: 'error',
+                  label: summary,
+                },
+              }
+            : {}),
+        },
+      },
+    }
+  })
+
 const isThinkingReasoningDelta = (
   event: ThinkingTimelineEvent
 ): event is Extract<ThinkingTimelineEvent, { type: 'reasoning_delta' }> =>
@@ -1996,6 +2097,8 @@ export const upsertToolPermissions = (
 
   const previousPermission = current[nextIndex]
   const nextArguments = nextPermission.arguments ?? {}
+  const keepTerminalDecision =
+    previousPermission.status !== 'pending' && nextPermission.status === 'pending'
   const mergedPermission: ToolPermissionState = {
     ...previousPermission,
     ...nextPermission,
@@ -2003,11 +2106,31 @@ export const upsertToolPermissions = (
       Object.keys(nextArguments).length > 0
         ? { ...(previousPermission.arguments ?? {}), ...nextArguments }
         : previousPermission.arguments,
-    reason: nextPermission.reason ?? previousPermission.reason ?? null,
-    matchedRule: nextPermission.matchedRule ?? previousPermission.matchedRule ?? null,
+    decision: keepTerminalDecision ? previousPermission.decision : nextPermission.decision,
+    status: keepTerminalDecision ? previousPermission.status : nextPermission.status,
+    reason: keepTerminalDecision
+      ? (previousPermission.reason ?? null)
+      : (nextPermission.reason ?? previousPermission.reason ?? null),
+    matchedRule: keepTerminalDecision
+      ? (previousPermission.matchedRule ?? null)
+      : (nextPermission.matchedRule ?? previousPermission.matchedRule ?? null),
   }
 
   return current.map((permission, index) => (index === nextIndex ? mergedPermission : permission))
+}
+
+/**
+ * Resolve the timeline snapshot and the message-level permission snapshot without
+ * allowing a late/replayed pending event to reopen an already terminal decision.
+ * Both the transcript row and the composer dock must use this same resolver so
+ * they cannot disagree about whether a question is still active.
+ */
+export const resolveTimelineToolPermission = (
+  timelinePermission: ToolPermissionState,
+  storedPermission: ToolPermissionState | undefined
+): ToolPermissionState => {
+  if (!storedPermission) return timelinePermission
+  return upsertToolPermissions([timelinePermission], storedPermission)[0] ?? timelinePermission
 }
 
 export const appendAnalysisPart = (
@@ -2184,6 +2307,7 @@ export const buildLoadingMessage = (messageId: number, thinkingStartTime: number
   isLoading: true,
   sseComplete: false,
   thinkingSteps: [],
+  runTimeline: [],
   thinkingStartTime,
   parts: EMPTY_PARTS,
   facts: [],
@@ -2228,6 +2352,11 @@ export const buildChatHistoryFromHistory = (
     const artifacts = succeeded && Array.isArray(item.artifacts) ? item.artifacts : []
     const proposalGroups = succeeded ? normalizeStoredProposalGroups(item.proposal_groups) : []
     const toolPermissions = succeeded ? normalizeStoredToolPermissions(item.tool_permissions) : []
+    const legacyQuestionTimeline: RunTimelineItem[] = toolPermissions.flatMap((permission) =>
+      permission.toolName === 'ask_user_question'
+        ? [{ kind: 'ask_question', callId: permission.callId, permission }]
+        : []
+    )
     const references = succeeded && Array.isArray(item.references) ? item.references : []
     const formulas = succeeded ? (item.formulas ?? {}) : {}
     const storedParts = succeeded
@@ -2276,6 +2405,7 @@ export const buildChatHistoryFromHistory = (
       ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
       thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
       thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
+      runTimeline: legacyQuestionTimeline.length > 0 ? legacyQuestionTimeline : undefined,
     }
 
     const askUserQuestionDecisionMeta = isAskUserQuestionDecisionHistoryRow(item)
@@ -2318,6 +2448,11 @@ export const buildChatHistoryFromHistory = (
           continue
         }
         candidate.toolPermissions = upsertToolPermissions(candidate.toolPermissions, permission)
+        if (permission.toolName === 'ask_user_question') {
+          candidate.runTimeline = mergeRunTimelineItems(candidate.runTimeline, [
+            { kind: 'ask_question', callId: permission.callId, permission },
+          ])
+        }
         break
       }
     }

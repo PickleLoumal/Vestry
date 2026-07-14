@@ -19,16 +19,18 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
-import { ThinkingBlock } from './ThinkingBlock'
+import { RunActivityTimeline } from './RunActivityTimeline'
+import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import {
   EMPTY_PARTS,
   deriveMarkdownFromParts,
   deriveSourceUrlsFromFacts,
   hasAnalysisParts,
+  resolveTimelineToolPermission,
 } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
-import type { ChatMessage, MessageFeedback, ToolPermissionState } from './types'
+import type { ChatMessage, MessageFeedback, RunTimelineItem, ToolPermissionState } from './types'
 
 /** Resolved permissions echoed on the *next* assistant message use empty arguments; hide those without dropping the original request card (still has payload). */
 const shouldShowToolPermissionCard = (permission: ToolPermissionState): boolean => {
@@ -84,6 +86,7 @@ export interface StructuredStrategistRowProps {
   ) => Promise<void> | void
   onFeedback?: (messageId: number, feedback: MessageFeedback | null) => Promise<void> | void
   onRegenerate?: (messageId: number) => Promise<void> | void
+  showLogo?: boolean
 }
 
 const getDomain = (url: string): string => {
@@ -101,6 +104,10 @@ const ThinkingSection = ({
   msg: ChatMessage
   thinkingSteps: NonNullable<ChatMessage['thinkingSteps']>
 }) => {
+  if ((msg.runTimeline ?? []).length > 0) {
+    return null
+  }
+
   if (msg.isLoading) {
     return (
       <ThinkingBlock
@@ -147,10 +154,36 @@ const NarrativeSection = ({
   const hasStructuredNarrative = hasAnalysisParts(parts)
   const hasFallbackContent = !hasStructuredNarrative && msg.content.trim().length > 0
   const containerClassName = msg.isLoading ? 'mt-4 max-w-5xl' : 'max-w-5xl'
+  const referencedArtifactIds = new Set(
+    parts.flatMap((part) => (part.type === 'artifact_ref' ? [part.artifact_id] : []))
+  )
+  const fallbackArtifacts = (msg.artifacts ?? []).filter(
+    (artifact) => !referencedArtifactIds.has(artifact.artifact_id)
+  )
+  const artifactFallback = fallbackArtifacts.map((artifact) => (
+    <section
+      key={artifact.artifact_id}
+      className="mt-5"
+      aria-label={artifact.title ?? 'Generated artifact'}
+      data-final-answer-artifact={artifact.artifact_id}
+    >
+      <p className="mb-2 text-[12px] font-medium text-zinc-600">
+        {artifact.title ?? `Generated ${artifact.kind} artifact`}
+      </p>
+      <StructuredDocumentRenderer
+        parts={[{ type: 'artifact_ref', artifact_id: artifact.artifact_id }]}
+        artifacts={[{ ...artifact, title: null }]}
+        facts={facts}
+        verifiedClaims={msg.verifiedClaims}
+        selectedFactId={msg.selectedFactId ?? null}
+        onFactSelect={onFactSelect}
+      />
+    </section>
+  ))
 
   if (hasStructuredNarrative) {
     return (
-      <div className={containerClassName}>
+      <div className={containerClassName} data-final-answer-body>
         <StructuredDocumentRenderer
           parts={parts}
           facts={facts}
@@ -159,29 +192,32 @@ const NarrativeSection = ({
           selectedFactId={msg.selectedFactId ?? null}
           onFactSelect={onFactSelect}
         />
+        {artifactFallback}
       </div>
     )
   }
 
-  if (!hasFallbackContent) {
+  if (!hasFallbackContent && fallbackArtifacts.length === 0) {
     return null
   }
 
   return (
-    <div className={containerClassName}>
-      <Markdown
-        content={msg.content}
-        scopeId={messageScopeId}
-        showFormulaAccordion={false}
-        formulas={msg.formulas}
-        references={msg.references}
-      />
+    <div className={containerClassName} data-final-answer-body>
+      {hasFallbackContent ? (
+        <Markdown
+          content={msg.content}
+          scopeId={messageScopeId}
+          showFormulaAccordion={false}
+          formulas={msg.formulas}
+          references={msg.references}
+        />
+      ) : null}
+      {artifactFallback}
     </div>
   )
 }
 
 const ProposalGroupSection = ({
-  isLoading,
   proposalGroups,
   messageId,
   canAct,
@@ -195,7 +231,6 @@ const ProposalGroupSection = ({
   onRejectProposalGroupItem,
   onEditProposalGroupItem,
 }: {
-  isLoading?: boolean
   proposalGroups: NonNullable<ChatMessage['proposalGroups']>
   messageId: number
   canAct: boolean
@@ -209,7 +244,7 @@ const ProposalGroupSection = ({
   onRejectProposalGroupItem?: StructuredStrategistRowProps['onRejectProposalGroupItem']
   onEditProposalGroupItem?: StructuredStrategistRowProps['onEditProposalGroupItem']
 }) => {
-  if (isLoading || proposalGroups.length === 0) {
+  if (proposalGroups.length === 0) {
     return null
   }
 
@@ -668,8 +703,10 @@ export const StructuredStrategistRow = ({
   onToolPermissionDecision,
   onFeedback,
   onRegenerate,
+  showLogo = true,
 }: StructuredStrategistRowProps) => {
   const thinkingSteps = msg.thinkingSteps ?? []
+  const runTimeline = msg.runTimeline ?? []
   const parts = msg.parts ?? EMPTY_PARTS
   const facts = msg.facts ?? []
   const proposalGroups = msg.proposalGroups ?? []
@@ -684,24 +721,165 @@ export const StructuredStrategistRow = ({
   const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
   const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
   const canActOnProposalGroups = msg.sseComplete !== false
+  const timelineProposalIds = new Set(
+    runTimeline.flatMap((item) => (item.kind === 'proposal' ? [item.groupId] : []))
+  )
+  const timelinePermissionIds = new Set(
+    runTimeline.flatMap((item) =>
+      item.kind === 'permission' || item.kind === 'ask_question' ? [item.callId] : []
+    )
+  )
+  const hasTimelineTerminal = runTimeline.some(
+    (item) => item.kind === 'final_answer' || item.kind === 'error'
+  )
+  const fallbackProposalGroups = proposalGroups.filter(
+    (group) => !timelineProposalIds.has(group.group_id)
+  )
+  const fallbackToolPermissions = visibleToolPermissions.filter(
+    (permission) => !timelinePermissionIds.has(permission.callId)
+  )
+
+  const latestPermission = (item: Extract<RunTimelineItem, { kind: 'permission' }>) =>
+    resolveTimelineToolPermission(
+      item.permission,
+      toolPermissions.find((permission) => permission.callId === item.callId)
+    )
+  const latestQuestionPermission = (item: Extract<RunTimelineItem, { kind: 'ask_question' }>) =>
+    resolveTimelineToolPermission(
+      item.permission,
+      toolPermissions.find((permission) => permission.callId === item.callId)
+    )
+
+  const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' }>) => {
+    switch (item.kind) {
+      case 'activity':
+      case 'tool':
+      case 'verification':
+        return <ToolActivityRow step={item.step} />
+
+      case 'ask_question': {
+        const permission = latestQuestionPermission(item)
+        const questions = permission.arguments?.questions
+        const questionCount = Array.isArray(questions) ? Math.max(1, questions.length) : 1
+        if (permission.status === 'pending') {
+          return (
+            <ToolActivityRow
+              step={{
+                type: 'log',
+                agent: 'orchestrator',
+                action: `Asking ${questionCount} ${questionCount === 1 ? 'question' : 'questions'}`,
+                metadata: {
+                  tool: ASK_USER_QUESTION_TOOL_NAME,
+                  call_id: permission.callId,
+                  status: permission.status,
+                },
+              }}
+            />
+          )
+        }
+
+        const action =
+          permission.status === 'denied'
+            ? 'Question cancelled'
+            : `Asked ${questionCount} ${questionCount === 1 ? 'question' : 'questions'}`
+        return (
+          <ToolActivityRow
+            step={{
+              type: 'log',
+              agent: 'orchestrator',
+              action,
+              metadata: {
+                tool: ASK_USER_QUESTION_TOOL_NAME,
+                call_id: permission.callId,
+                status: permission.status,
+                ...(permission.status === 'allowed' ? { arguments: permission.arguments } : {}),
+              },
+            }}
+          />
+        )
+      }
+
+      case 'permission': {
+        const permission = latestPermission(item)
+        return (
+          <div className="max-w-3xl">
+            <ToolPermissionCard
+              permission={permission}
+              onDecision={(_callId, approved) =>
+                onToolPermissionDecision(msg.id, latestPermission(item), approved)
+              }
+            />
+          </div>
+        )
+      }
+
+      case 'proposal': {
+        const proposalGroup =
+          proposalGroups.find((group) => group.group_id === item.groupId) ?? item.proposalGroup
+        return (
+          <div className="max-w-3xl">
+            <ToolPermissionCard
+              proposalGroup={proposalGroup}
+              messageId={msg.id}
+              canAct={canActOnProposalGroups}
+              facts={facts}
+              verifiedClaims={msg.verifiedClaims}
+              selectedFactId={msg.selectedFactId ?? null}
+              onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+              onApproveProposalGroup={onApproveProposalGroup}
+              onApproveProposalGroupItem={onApproveProposalGroupItem}
+              onRejectProposalGroup={onRejectProposalGroup}
+              onRejectProposalGroupItem={onRejectProposalGroupItem}
+              onEditProposalGroupItem={onEditProposalGroupItem}
+            />
+          </div>
+        )
+      }
+
+      case 'final_answer':
+        return (
+          <NarrativeSection
+            msg={msg}
+            parts={parts}
+            facts={facts}
+            messageScopeId={messageScopeId}
+            onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+          />
+        )
+
+      case 'error':
+        return (
+          <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
+            {item.message}
+          </p>
+        )
+    }
+  }
 
   return (
     <div className="relative py-1">
-      <StrategistRowLogo active={msg.isLoading || msg.sseComplete === false} />
+      {showLogo ? <StrategistRowLogo active={msg.isLoading || msg.sseComplete === false} /> : null}
 
       <ThinkingSection msg={msg} thinkingSteps={thinkingSteps} />
 
-      <NarrativeSection
-        msg={msg}
-        parts={parts}
-        facts={facts}
+      <RunActivityTimeline
+        items={runTimeline}
         messageScopeId={messageScopeId}
-        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+        renderItem={renderTimelineItem}
       />
 
+      {!hasTimelineTerminal ? (
+        <NarrativeSection
+          msg={msg}
+          parts={parts}
+          facts={facts}
+          messageScopeId={messageScopeId}
+          onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+        />
+      ) : null}
+
       <ProposalGroupSection
-        isLoading={msg.isLoading}
-        proposalGroups={proposalGroups}
+        proposalGroups={fallbackProposalGroups}
         messageId={msg.id}
         canAct={canActOnProposalGroups}
         facts={facts}
@@ -716,7 +894,7 @@ export const StructuredStrategistRow = ({
       />
 
       <ToolPermissionSection
-        visibleToolPermissions={visibleToolPermissions}
+        visibleToolPermissions={fallbackToolPermissions}
         toolPermissions={toolPermissions}
         messageId={msg.id}
         onToolPermissionDecision={onToolPermissionDecision}

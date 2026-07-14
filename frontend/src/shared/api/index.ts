@@ -113,6 +113,7 @@ export {
   ApprovalRowSchema,
   LogChunkSchema,
   DataReferenceSchema,
+  ToolExecutionGroupSchema,
   // Verification Schemas (Guardian Phase 2)
   VerifiedClaimSchema,
   VerificationMapSchema,
@@ -131,6 +132,9 @@ export type {
   // Runtime event types
   LogChunk as StreamLogChunk, // Aliased to avoid conflict with generated LogChunk
   DataReference,
+  AssistantMessageDeltaEvent,
+  AssistantMessageEvent,
+  AssistantMessageStartedEvent,
   AnswerDeltaEvent,
   ArtifactEvent,
   ArtifactPayload,
@@ -148,6 +152,7 @@ export type {
   RunStartedEvent,
   RuntimeStreamEvent,
   TokenUsage,
+  ToolExecutionGroup,
   ToolCallEvent,
   ToolPermissionRequestEvent,
   ToolPermissionResolvedEvent,

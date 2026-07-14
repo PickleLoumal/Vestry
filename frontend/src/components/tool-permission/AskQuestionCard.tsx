@@ -20,6 +20,7 @@ export type AskQuestionOption = {
 }
 
 export type AskQuestionItem = {
+  questionId?: string
   question: string
   header: string
   multiSelect: boolean
@@ -90,6 +91,7 @@ function parseQuestions(args: Record<string, unknown>): AskQuestionItem[] | null
       return null
     }
     const rec = item as Record<string, unknown>
+    const questionId = typeof rec.question_id === 'string' ? rec.question_id.trim() : ''
     const question = typeof rec.question === 'string' ? rec.question.trim() : ''
     const header = typeof rec.header === 'string' ? rec.header.trim() : ''
     const multiSelect = Boolean(rec.multiSelect)
@@ -111,7 +113,13 @@ function parseQuestions(args: Record<string, unknown>): AskQuestionItem[] | null
       }
       options.push({ label, description, preview })
     }
-    out.push({ question, header, multiSelect, options })
+    out.push({
+      ...(questionId ? { questionId } : {}),
+      question,
+      header,
+      multiSelect,
+      options,
+    })
   }
   return out
 }
@@ -127,6 +135,13 @@ function parseAnswerMap(args: Record<string, unknown>): Record<string, string> {
     )
   )
 }
+
+const questionAnswerKey = (item: AskQuestionItem): string => item.questionId ?? item.question
+
+const answerForQuestion = (
+  answers: Record<string, string>,
+  item: AskQuestionItem
+): string | undefined => answers[questionAnswerKey(item)] ?? answers[item.question]
 
 function optionLetter(index: number): string {
   if (index < 0 || index > 25) {
@@ -292,23 +307,24 @@ export function AskQuestionCard({
     const nextOtherText: Record<string, string> = {}
 
     for (const item of questions) {
-      const rawAnswer = initialAnswers[item.question] ?? ''
+      const answerKey = questionAnswerKey(item)
+      const rawAnswer = answerForQuestion(initialAnswers, item) ?? ''
       if (!rawAnswer) {
         continue
       }
       if (item.multiSelect) {
-        nextSelections[item.question] = rawAnswer
+        nextSelections[answerKey] = rawAnswer
         continue
       }
 
       const matchedOption = item.options.find((opt) => opt.label === rawAnswer)
       if (matchedOption) {
-        nextSelections[item.question] = matchedOption.label
+        nextSelections[answerKey] = matchedOption.label
         continue
       }
 
-      nextSelections[item.question] = OTHER_SENTINEL
-      nextOtherText[item.question] = rawAnswer
+      nextSelections[answerKey] = OTHER_SENTINEL
+      nextOtherText[answerKey] = rawAnswer
     }
 
     setSelections(nextSelections)
@@ -331,17 +347,21 @@ export function AskQuestionCard({
   const hasResolvedAnswers = Object.values(initialAnswers).some(
     (value) => typeof value === 'string' && value.trim().length > 0
   )
-  const questionKeySet = new Set(questions.map((item) => item.question))
+  const questionKeySet = new Set(
+    questions.flatMap((item) => [questionAnswerKey(item), item.question])
+  )
   const answeredQuestions = [
     ...questions.map((item, index) => ({
+      key: questionAnswerKey(item),
       index,
       header: item.header,
       question: item.question,
-      answer: initialAnswers[item.question]?.trim() || '—',
+      answer: answerForQuestion(initialAnswers, item)?.trim() || '—',
     })),
     ...Object.entries(initialAnswers)
       .filter(([question, answer]) => !questionKeySet.has(question) && answer.trim().length > 0)
       .map(([question, answer], index) => ({
+        key: question,
         index: questions.length + index,
         header: 'Answered',
         question,
@@ -365,7 +385,7 @@ export function AskQuestionCard({
 
         <div className="mt-3 space-y-3">
           {answeredQuestions.map((item) => (
-            <div key={item.question} className="space-y-1">
+            <div key={item.key} className="space-y-1">
               <p className="m-0 text-[11px] font-medium text-zinc-500">{item.header}</p>
               <div className="flex items-start gap-2.5">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
@@ -400,7 +420,8 @@ export function AskQuestionCard({
   const total = questions.length
   const safeIndex = Math.min(Math.max(activeIndex, 0), total - 1)
   const q = questions[safeIndex]!
-  const radioGroupName = `ask-q-${permission.callId}-${q.question.slice(0, 24)}`
+  const activeSelectionKey = questionAnswerKey(q)
+  const radioGroupName = `ask-q-${permission.callId}-${activeSelectionKey.slice(0, 24)}`
 
   const setSingle = (qtext: string, value: string) => {
     setSelections((prev) => ({ ...prev, [qtext]: value }))
@@ -455,7 +476,7 @@ export function AskQuestionCard({
   const buildAnswers = (): Record<string, string> | null => {
     const out: Record<string, string> = {}
     for (const item of questions) {
-      const qtext = item.question
+      const qtext = questionAnswerKey(item)
       if (item.multiSelect) {
         const raw = (selections[qtext] ?? '').trim()
         if (!raw) {
@@ -513,7 +534,6 @@ export function AskQuestionCard({
   const goNext = () => setActiveIndex((i) => Math.min(total - 1, i + 1))
 
   const otherLetterIndex = q.multiSelect ? -1 : q.options.length
-  const activeSelectionKey = q.question
   const handleCardKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Escape' || blocked) {
       return

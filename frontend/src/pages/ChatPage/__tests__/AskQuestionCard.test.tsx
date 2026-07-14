@@ -61,6 +61,38 @@ const fact = (id: string, displayValue: string): FactRow => ({
 })
 
 describe('AskQuestionCard', () => {
+  it('submits new question payloads by stable question_id', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    const permission: ToolPermissionState = {
+      ...basePermission(),
+      arguments: {
+        request_id: 'request-1',
+        questions: [
+          {
+            question_id: 'question-account',
+            header: 'Account',
+            question: 'Which account?',
+            multiSelect: false,
+            options: [
+              { label: 'Checking', description: 'Main' },
+              { label: 'Savings', description: 'Reserve' },
+            ],
+          },
+        ],
+      },
+    }
+
+    render(<AskQuestionCard permission={permission} onSubmit={onSubmit} onCancel={vi.fn()} />)
+
+    fireEvent.click(screen.getByRole('radio', { name: /Checking/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith({ 'question-account': 'Checking' })
+    })
+    expect(permission.arguments.request_id).toBe('request-1')
+  })
+
   it('submits selected option as answer keyed by question text', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     const onCancel = vi.fn()
@@ -214,5 +246,38 @@ describe('AskQuestionCard', () => {
     expect(screen.getByText('Which account?')).toBeInTheDocument()
     expect(screen.getByText('Checking')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Continue/i })).not.toBeInTheDocument()
+  })
+
+  it('reads history answers by question_id first and falls back to legacy question text', () => {
+    const answeredPermission: ToolPermissionState = {
+      ...basePermission(),
+      decision: 'allow',
+      status: 'allowed',
+      arguments: {
+        request_id: 'request-1',
+        questions: [
+          {
+            question_id: 'question-account',
+            header: 'Account',
+            question: 'Which account?',
+            multiSelect: false,
+            options: [
+              { label: 'Checking', description: 'Main' },
+              { label: 'Savings', description: 'Reserve' },
+            ],
+          },
+        ],
+        answers: {
+          'question-account': 'Savings',
+          'Which account?': 'Checking',
+        },
+      },
+    }
+
+    render(<AskQuestionCard permission={answeredPermission} />)
+
+    expect(screen.getByRole('region', { name: 'Answers' })).toBeInTheDocument()
+    expect(screen.getByText('Savings')).toBeInTheDocument()
+    expect(screen.queryByText('Checking')).not.toBeInTheDocument()
   })
 })

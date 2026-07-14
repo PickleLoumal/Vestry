@@ -23,12 +23,19 @@ import {
   upsertSourceRows,
 } from './chatStreamUtils'
 import type { ProposalGroupView } from './proposals/types'
-import type { ThinkingTimelineEvent, ToolPermissionState } from './types'
+import type { RunTimelineItem, ThinkingTimelineEvent, ToolPermissionState } from './types'
 import { getTimeCode } from './utils'
 
 export interface RuntimeEventProjectionState {
   hasCommittedParts: boolean
   streamedMarkdown: string
+  assistantMessageItems: Record<
+    string,
+    {
+      text: string
+      status: 'streaming' | 'completed'
+    }
+  >
   collectedFacts: FactRow[]
   collectedVerifiedClaims: VerifiedClaim[]
   collectedSources: SourceRow[]
@@ -50,6 +57,7 @@ export type RuntimeEventProjectionEffect =
   | { type: 'sources'; sources: SourceRow[] }
   | { type: 'facts'; facts: FactRow[] }
   | { type: 'artifacts'; artifacts: ArtifactPayload[] }
+  | { type: 'run_timeline_item'; item: RunTimelineItem }
   | { type: 'answer_delta'; delta: string }
   | { type: 'reasoning_text'; text: string }
   | {
@@ -88,6 +96,7 @@ export interface RuntimeEventProjection {
 export const createRuntimeEventProjectionState = (): RuntimeEventProjectionState => ({
   hasCommittedParts: false,
   streamedMarkdown: '',
+  assistantMessageItems: {},
   collectedFacts: [],
   collectedVerifiedClaims: [],
   collectedSources: [],
@@ -103,7 +112,20 @@ const NOOP_PROJECTION = (state: RuntimeEventProjectionState): RuntimeEventProjec
   startedThinking: false,
 })
 
-const isProposalTool = (toolName: string): boolean => toolName.startsWith('propose_')
+const jsonObject = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+
+const stringMap = (value: unknown): Record<string, string> => {
+  const record = jsonObject(value)
+  if (!record) return {}
+  return Object.fromEntries(
+    Object.entries(record).flatMap(([key, answer]) =>
+      key.trim() && typeof answer === 'string' ? [[key, answer]] : []
+    )
+  )
+}
 
 const buildCanonicalAssistantParts = (
   event: Extract<RuntimeStreamEvent, { event: 'run_completed' }>,
@@ -285,6 +307,10 @@ export const applyProjectionEffects = (
         }
         break
 
+      case 'run_timeline_item':
+        dispatch(chatPageActions.upsertRunTimelineItem(loadingMessageId, effect.item))
+        break
+
       case 'proposal_group':
         dispatch(chatPageActions.upsertProposalGroup(loadingMessageId, effect.group))
         break
@@ -361,8 +387,69 @@ export const projectRuntimeEvent = (
     timestamp: options.timestamp,
     elapsedMs: options.elapsedMs,
   })
-  if (thinkingChunks.length > 0) {
+  const isToolTimelineEvent = event.event === 'tool_call' || event.event === 'tool_result'
+  const isOrderedActivityEvent = event.event === 'retrieval'
+  const isDedicatedTimelineEvent =
+    isOrderedActivityEvent ||
+    event.event === 'tool_permission_request' ||
+    event.event === 'tool_permission_resolved' ||
+    event.event === 'assistant_message_started' ||
+    event.event === 'assistant_message_delta' ||
+    event.event === 'assistant_message' ||
+    event.event === 'verification' ||
+    event.event === 'artifact' ||
+    event.event === 'run_completed' ||
+    event.event === 'run_failed'
+  if (thinkingChunks.length > 0 && !isToolTimelineEvent && !isDedicatedTimelineEvent) {
     effects.push({ type: 'thinking_chunks', chunks: thinkingChunks })
+  }
+
+  if (isOrderedActivityEvent) {
+    thinkingChunks.forEach((chunk, index) => {
+      if (chunk.type !== 'log') {
+        return
+      }
+      effects.push({
+        type: 'run_timeline_item',
+        item: {
+          kind: 'activity',
+          itemId: `${event.run_id}:${event.sequence}:${index}`,
+          step: chunk,
+        },
+      })
+    })
+  }
+
+  const toolTimelineItem = (): RunTimelineItem | null => {
+    if (
+      (event.event !== 'tool_call' && event.event !== 'tool_result') ||
+      event.tool_name === 'ask_user_question' ||
+      event.display?.hidden === true
+    ) {
+      return null
+    }
+    const step = thinkingChunks.find(
+      (chunk): chunk is Extract<ThinkingTimelineEvent, { type: 'log' }> => chunk.type === 'log'
+    )
+    if (!step) {
+      return null
+    }
+    return {
+      kind: 'tool',
+      callId: event.call_id,
+      toolName: event.tool_name,
+      step,
+      ...(event.execution_group
+        ? {
+            executionGroup: {
+              id: event.execution_group.id,
+              mode: event.execution_group.mode,
+              index: event.execution_group.index,
+              size: event.execution_group.size,
+            },
+          }
+        : {}),
+    }
   }
 
   switch (event.event) {
@@ -375,24 +462,112 @@ export const projectRuntimeEvent = (
       break
 
     case 'tool_permission_request':
-      if (!isProposalTool(event.tool_name)) {
+      {
+        const permission = toolPermissionFromRuntimeRequest(event)
         effects.push({
-          type: 'tool_permission',
-          permission: toolPermissionFromRuntimeRequest(event),
+          type: 'run_timeline_item',
+          item: {
+            kind: event.tool_name === 'ask_user_question' ? 'ask_question' : 'permission',
+            callId: event.call_id,
+            permission,
+          },
         })
+        effects.push({ type: 'tool_permission', permission })
       }
       break
 
     case 'tool_permission_resolved':
-      if (!isProposalTool(event.tool_name)) {
+      {
+        const permission = toolPermissionFromRuntimeResolved(event)
         effects.push({
-          type: 'tool_permission',
-          permission: toolPermissionFromRuntimeResolved(event),
+          type: 'run_timeline_item',
+          item: {
+            kind: event.tool_name === 'ask_user_question' ? 'ask_question' : 'permission',
+            callId: event.call_id,
+            permission,
+          },
         })
+        effects.push({ type: 'tool_permission', permission })
       }
       break
 
+    case 'assistant_message_started':
+    case 'assistant_message_delta':
+    case 'assistant_message': {
+      const previous = nextState.assistantMessageItems[event.item_id]
+      if (previous?.status === 'completed' && event.event !== 'assistant_message') {
+        break
+      }
+      const projectedItem =
+        event.event === 'assistant_message'
+          ? { text: event.text, status: 'completed' as const }
+          : event.event === 'assistant_message_delta'
+            ? { text: `${previous?.text ?? ''}${event.delta}`, status: 'streaming' as const }
+            : { text: previous?.text ?? '', status: 'streaming' as const }
+      nextState = {
+        ...nextState,
+        assistantMessageItems: {
+          ...nextState.assistantMessageItems,
+          [event.item_id]: projectedItem,
+        },
+      }
+      effects.push({
+        type: 'run_timeline_item',
+        item: {
+          kind: 'commentary',
+          itemId: event.item_id,
+          phase: event.phase,
+          text: projectedItem.text,
+          status: projectedItem.status,
+        },
+      })
+      break
+    }
+
+    case 'tool_call': {
+      const item = toolTimelineItem()
+      if (item) {
+        effects.push({ type: 'run_timeline_item', item })
+      }
+      break
+    }
+
     case 'tool_result': {
+      const item = toolTimelineItem()
+      if (item) {
+        effects.push({ type: 'run_timeline_item', item })
+      }
+      if (event.tool_name === 'ask_user_question' && event.status === 'success') {
+        const output = jsonObject(event.output)
+        const answersById = stringMap(output?.answers_by_id)
+        const answers =
+          Object.keys(answersById).length > 0 ? answersById : stringMap(output?.answers)
+        if (Object.keys(answers).length > 0) {
+          const argumentsFromResult: Record<string, unknown> = {
+            answers,
+            ...(Array.isArray(output?.questions) ? { questions: output.questions } : {}),
+            ...(typeof output?.request_id === 'string' ? { request_id: output.request_id } : {}),
+          }
+          const permission: ToolPermissionState = {
+            callId: event.call_id,
+            toolName: event.tool_name,
+            arguments: argumentsFromResult,
+            decision: 'allow',
+            status: 'allowed',
+            reason: null,
+            matchedRule: null,
+          }
+          effects.push({
+            type: 'run_timeline_item',
+            item: {
+              kind: 'ask_question',
+              callId: event.call_id,
+              permission,
+            },
+          })
+          effects.push({ type: 'tool_permission', permission })
+        }
+      }
       const proposalGroup = proposalGroupFromToolOutput(event.tool_name, event.output)
       if (proposalGroup) {
         nextState = {
@@ -402,6 +577,14 @@ export const projectRuntimeEvent = (
             proposalGroup
           ),
         }
+        effects.push({
+          type: 'run_timeline_item',
+          item: {
+            kind: 'proposal',
+            groupId: proposalGroup.group_id,
+            proposalGroup,
+          },
+        })
         effects.push({ type: 'proposal_group', group: proposalGroup })
       }
       nextState = withArtifacts(nextState, event.artifacts, effects)
@@ -418,6 +601,24 @@ export const projectRuntimeEvent = (
     }
 
     case 'verification':
+      {
+        const step = thinkingChunks.find(
+          (chunk): chunk is Extract<ThinkingTimelineEvent, { type: 'log' }> => chunk.type === 'log'
+        )
+        if (step) {
+          effects.push({
+            type: 'run_timeline_item',
+            item: {
+              kind: 'verification',
+              itemId: `${event.run_id}:${event.sequence}`,
+              verifier: event.verifier ?? 'verification',
+              status: event.status,
+              summary: event.summary,
+              step,
+            },
+          })
+        }
+      }
       nextState = withSources(nextState, sourceRowsFromRuntimeProvenance(event.provenance), effects)
       nextState = withFacts(
         nextState,
@@ -446,10 +647,20 @@ export const projectRuntimeEvent = (
 
     case 'answer_delta':
       if (event.visibility !== 'transient') {
+        const text = nextState.streamedMarkdown + event.delta
         nextState = {
           ...nextState,
-          streamedMarkdown: nextState.streamedMarkdown + event.delta,
+          streamedMarkdown: text,
         }
+        effects.push({
+          type: 'run_timeline_item',
+          item: {
+            kind: 'final_answer',
+            itemId: `answer:${event.run_id}`,
+            text,
+            status: 'streaming',
+          },
+        })
         effects.push({ type: 'answer_delta', delta: event.delta })
       }
       break
@@ -468,6 +679,18 @@ export const projectRuntimeEvent = (
       const committedArtifacts = event.output.artifacts?.length
         ? event.output.artifacts
         : [...nextState.collectedArtifacts]
+      const canonicalParts = buildCanonicalAssistantParts(event, nextState.streamedMarkdown)
+      if (canonicalParts !== null) {
+        effects.push({
+          type: 'run_timeline_item',
+          item: {
+            kind: 'final_answer',
+            itemId: `answer:${event.run_id}`,
+            text: event.output.answer.text || nextState.streamedMarkdown,
+            status: 'completed',
+          },
+        })
+      }
       const nextCommittedState = {
         ...nextState,
         hasCommittedParts: true,
@@ -475,7 +698,7 @@ export const projectRuntimeEvent = (
       effects.push({
         type: 'assistant_done',
         interactionId: event.run_id,
-        parts: buildCanonicalAssistantParts(event, nextState.streamedMarkdown),
+        parts: canonicalParts,
         facts: nextState.collectedFacts,
         sources: nextState.collectedSources,
         artifacts: committedArtifacts,
@@ -491,12 +714,25 @@ export const projectRuntimeEvent = (
 
     case 'run_failed':
       terminal = 'failed'
+      effects.push({
+        type: 'run_timeline_item',
+        item: {
+          kind: 'error',
+          itemId: `error:${event.run_id}`,
+          message: event.error.message || 'Unknown error',
+          code: event.error.code ?? null,
+          retryable: event.error.retryable,
+        },
+      })
       effects.push({ type: 'run_failed', errorMessage: event.error.message || 'Unknown error' })
       break
   }
 
   const startedThinking =
     thinkingChunks.length > 0 ||
+    event.event === 'assistant_message_started' ||
+    event.event === 'assistant_message_delta' ||
+    event.event === 'assistant_message' ||
     event.event === 'answer_delta' ||
     event.event === 'run_completed' ||
     event.event === 'run_failed'

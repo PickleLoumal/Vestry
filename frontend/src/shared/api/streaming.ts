@@ -206,6 +206,9 @@ export type ApprovalRow = z.infer<typeof ApprovalRowSchema>
 export type DataReference = z.infer<typeof DataReferenceSchema>
 
 export type {
+  AssistantMessageDeltaEvent,
+  AssistantMessageEvent,
+  AssistantMessageStartedEvent,
   AnswerDeltaEvent,
   ArtifactEvent,
   ArtifactPayload,
@@ -224,6 +227,7 @@ export type {
   RuntimeEnvelope,
   RuntimeStreamEvent,
   TokenUsage,
+  ToolExecutionGroup,
   ToolCallEvent,
   ToolPermissionRequestEvent,
   ToolPermissionResolvedEvent,
@@ -231,3 +235,8 @@ export type {
   VerificationEvent,
   VerificationIssue,
 } from './sse'
+
+// Runtime consumers import schemas through the shared API barrel. Re-export the
+// execution-group schema as a value (not just its inferred TypeScript type) so
+// Vite can resolve the ESM binding at runtime.
+export { ToolExecutionGroupSchema } from './sse'

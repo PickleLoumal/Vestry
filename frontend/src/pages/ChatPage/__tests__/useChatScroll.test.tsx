@@ -2,7 +2,7 @@ import { setAppSidebarResizing } from '@/components/layout/appSidebarResizeLifec
 import { act, renderHook } from '@testing-library/react'
 import type { RefObject } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { syncAnchorTailSpacerDom, useChatScroll } from '../useChatScroll'
+import { messageLayoutSignature, syncAnchorTailSpacerDom, useChatScroll } from '../useChatScroll'
 
 const assignRef = <T,>(ref: RefObject<T | null>, value: T) => {
   ;(ref as { current: T | null }).current = value
@@ -63,6 +63,56 @@ const mockAnchorContentGeometry = (
 }
 
 describe('useChatScroll (ChatGPT-style active turn lock)', () => {
+  it('invalidates the transcript layout signature when an in-place run item grows or completes', () => {
+    const baseMessage = {
+      id: 2,
+      role: 'strategist',
+      isLoading: true,
+      runTimeline: [
+        {
+          kind: 'commentary',
+          itemId: 'message-1',
+          text: 'Checking',
+        },
+        {
+          kind: 'tool',
+          callId: 'call-1',
+          step: {
+            action: 'Calling Ledger Read',
+            metadata: { display: { state: 'running' } },
+          },
+        },
+      ],
+    }
+    const initial = messageLayoutSignature(baseMessage)
+    const commentaryGrew = messageLayoutSignature({
+      ...baseMessage,
+      runTimeline: [
+        { ...baseMessage.runTimeline[0], text: 'Checking the ledger' },
+        baseMessage.runTimeline[1],
+      ],
+    })
+    const toolCompleted = messageLayoutSignature({
+      ...baseMessage,
+      runTimeline: [
+        baseMessage.runTimeline[0],
+        {
+          ...baseMessage.runTimeline[1],
+          step: {
+            action: 'Finished Ledger Read',
+            metadata: {
+              summary: 'Ledger loaded.',
+              display: { state: 'success' },
+            },
+          },
+        },
+      ],
+    })
+
+    expect(commentaryGrew).not.toBe(initial)
+    expect(toolCompleted).not.toBe(initial)
+  })
+
   it('pins the active user turn near the top on the next transcript update after a user send', () => {
     const scrollTo = vi.fn()
     const container = document.createElement('div')

@@ -41,9 +41,100 @@ vi.mock('@/components/ai-elements/shimmer', async () => {
   }
 })
 
-import { ThinkingBlock } from '../ThinkingBlock'
+import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
 
 describe('ThinkingBlock', () => {
+  it('expands a resolved question row into read-only question and stable-id answer details', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Asked 1 question',
+          metadata: {
+            tool: 'ask_user_question',
+            call_id: 'call-question-1',
+            arguments: {
+              questions: [
+                {
+                  question_id: 'question-account',
+                  header: 'Account',
+                  question: 'Which account?',
+                  multiSelect: false,
+                  options: [
+                    { label: 'Checking', description: 'Daily spending' },
+                    { label: 'Savings', description: 'Cash reserve' },
+                  ],
+                },
+              ],
+              answers: {
+                'question-account': 'Savings',
+                'Which account?': 'Checking',
+              },
+            },
+          },
+        }}
+      />
+    )
+
+    const disclosure = screen.getByRole('button', { name: /Asked 1 question/ })
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Which account?')).not.toBeInTheDocument()
+
+    await user.click(disclosure)
+
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Which account?')).toBeVisible()
+    expect(screen.getByText('Savings')).toBeVisible()
+    expect(screen.queryByText('Checking')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button')).toEqual([disclosure])
+  })
+
+  it('expands a legacy resolved question whose answer is keyed only by question text', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Asked 1 question',
+          metadata: {
+            tool: 'ask_user_question',
+            call_id: 'call-question-legacy',
+            arguments: {
+              questions: [
+                {
+                  header: 'Account',
+                  question: 'Which legacy account?',
+                  multiSelect: false,
+                  options: [
+                    { label: 'Checking', description: 'Daily spending' },
+                    { label: 'Savings', description: 'Cash reserve' },
+                  ],
+                },
+              ],
+              answers: {
+                'Which legacy account?': 'Checking',
+              },
+            },
+          },
+        }}
+      />
+    )
+
+    const disclosure = screen.getByRole('button', { name: /Asked 1 question/ })
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(disclosure)
+
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Which legacy account?')).toBeVisible()
+    expect(screen.getByText('Checking')).toBeVisible()
+  })
+
   it('collapses completed thinking by default and toggles the preview from the summary button', async () => {
     const user = userEvent.setup()
 
@@ -75,6 +166,75 @@ describe('ThinkingBlock', () => {
     await user.click(screen.getByRole('button', { name: /Thought for 1\.0s/ }))
 
     expect(screen.queryByRole('region', { name: 'Thinking timeline' })).not.toBeInTheDocument()
+  })
+
+  it('collapses commentary and ordered tool activity with the existing thinking preview', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ThinkingBlock
+        steps={[]}
+        runTimeline={[
+          {
+            kind: 'commentary',
+            itemId: 'message-1',
+            phase: 'commentary',
+            text: 'I’ll inspect the ledger first.',
+          },
+          {
+            kind: 'tool',
+            callId: 'call-1',
+            toolName: 'quant_scan',
+            step: {
+              type: 'log',
+              agent: 'orchestrator',
+              action: 'Completed quant_scan',
+            },
+          },
+          {
+            kind: 'commentary',
+            itemId: 'message-2',
+            phase: 'commentary',
+            text: 'The ledger is consistent.',
+          },
+          {
+            kind: 'activity',
+            itemId: 'run-1:4:0',
+            step: {
+              type: 'log',
+              agent: 'guardian',
+              action: 'Verification passed',
+            },
+          },
+        ]}
+        messageScopeId="message-42"
+        startTime={0}
+        isComplete
+        completedDurationMs={2500}
+      />
+    )
+
+    expect(screen.queryByText('I’ll inspect the ledger first.')).not.toBeInTheDocument()
+    expect(screen.queryByText('quant_scan')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Thought for 2\.5s/ }))
+
+    const timelineRegion = screen.getByRole('region', { name: 'Thinking timeline' })
+    const timeline = within(timelineRegion)
+    const text = timelineRegion.textContent ?? ''
+    expect(text.indexOf('I’ll inspect the ledger first.')).toBeLessThan(text.indexOf('quant_scan'))
+    expect(text.indexOf('quant_scan')).toBeLessThan(text.indexOf('The ledger is consistent.'))
+    expect(text.indexOf('The ledger is consistent.')).toBeLessThan(
+      text.indexOf('Verification passed')
+    )
+    expect(timeline.getByText('quant_scan')).toBeInTheDocument()
+    expect(timeline.getByText('The ledger is consistent.')).toBeInTheDocument()
+    expect(timeline.getByText('Verification passed')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Thought for 2\.5s/ }))
+
+    expect(screen.queryByRole('region', { name: 'Thinking timeline' })).not.toBeInTheDocument()
+    expect(screen.queryByText('I’ll inspect the ledger first.')).not.toBeInTheDocument()
   })
 
   it('does not lock to 0s when reasoning_delta elapsed_ms is persisted as 0 (missing on wire)', async () => {

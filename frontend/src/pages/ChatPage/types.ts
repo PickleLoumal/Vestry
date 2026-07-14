@@ -12,6 +12,7 @@ import type {
   FormulaFactIds,
   LogChunk,
   SourceRow,
+  ToolExecutionGroup,
   ToolPermissionRequestEvent,
   ToolPermissionResolvedEvent,
   UsageSummary,
@@ -32,6 +33,64 @@ export type ReasoningDeltaEvent = {
 }
 
 export type ThinkingTimelineEvent = LogChunk | ReasoningDeltaEvent
+
+/** Ordered, replayable user-visible items produced while a run is in progress. */
+export type RunTimelineItem =
+  | {
+      kind: 'commentary'
+      itemId: string
+      phase: 'commentary'
+      text: string
+      status?: 'streaming' | 'completed'
+    }
+  | {
+      kind: 'activity'
+      itemId: string
+      step: LogChunk
+    }
+  | {
+      kind: 'tool'
+      callId: string
+      toolName: string
+      step: LogChunk
+      executionGroup?: ToolExecutionGroup
+    }
+  | {
+      kind: 'ask_question'
+      callId: string
+      permission: ToolPermissionState
+    }
+  | {
+      kind: 'permission'
+      callId: string
+      permission: ToolPermissionState
+    }
+  | {
+      kind: 'proposal'
+      groupId: string
+      proposalGroup: ProposalGroupView
+    }
+  | {
+      kind: 'verification'
+      itemId: string
+      verifier: string
+      status: 'passed' | 'flagged'
+      summary: string
+      step: LogChunk
+    }
+  | {
+      kind: 'final_answer'
+      itemId: string
+      text: string
+      status: 'streaming' | 'completed'
+    }
+  | {
+      kind: 'error'
+      itemId: string
+      message: string
+      code?: string | null
+      retryable?: boolean
+    }
 
 export type ToolPermissionStatus = 'pending' | 'allowed' | 'denied' | 'passthrough'
 
@@ -67,6 +126,8 @@ export interface ChatMessage {
   thinkingStartTime?: number
   /** Streaming reasoning summary text from the model's thinking phase */
   reasoningText?: string
+  /** Commentary and tool activity in the exact order first observed on the runtime stream. */
+  runTimeline?: RunTimelineItem[]
   /** Source URLs from Scout web search */
   sourceUrls?: string[]
   /** LaTeX formulas from Quant engine (for transparent calculations) */

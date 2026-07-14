@@ -16,8 +16,9 @@ import {
   hasAnalysisParts,
   indicatorValuesFromToolEvidence,
   isAbortError,
-  metadataForToolEnd,
+  mergeRunTimelineItems,
   metadataForRuntimeToolResult,
+  metadataForToolEnd,
   normalizeStoredAnalysisParts,
   normalizeThinkingTimeline,
   setStorageItem,
@@ -27,6 +28,79 @@ import {
   upsertFactRows,
   upsertToolPermissions,
 } from '../chatStreamUtils'
+
+describe('mergeRunTimelineItems', () => {
+  it('preserves existing continuation items and merges result metadata into the original tool slot', () => {
+    const existing = [
+      {
+        kind: 'commentary' as const,
+        itemId: 'message-1',
+        phase: 'commentary' as const,
+        text: 'Checking the ledger.',
+      },
+      {
+        kind: 'tool' as const,
+        callId: 'call-1',
+        toolName: 'ledger_read',
+        executionGroup: { id: 'parallel-1', mode: 'parallel' as const, index: 0, size: 2 },
+        step: {
+          type: 'log' as const,
+          agent: 'orchestrator' as const,
+          action: 'Calling Ledger Read',
+          metadata: { arguments: { account_id: 'cash' } },
+        },
+      },
+    ]
+    const continuation = [
+      {
+        kind: 'tool' as const,
+        callId: 'call-1',
+        toolName: 'ledger_read',
+        step: {
+          type: 'log' as const,
+          agent: 'orchestrator' as const,
+          action: 'Finished Ledger Read',
+          metadata: { status: 'success', summary: 'Ledger loaded.' },
+        },
+      },
+      {
+        kind: 'activity' as const,
+        itemId: 'run-1:4:0',
+        step: {
+          type: 'log' as const,
+          agent: 'guardian' as const,
+          action: 'Verification passed',
+          metadata: { status: 'passed' },
+        },
+      },
+      {
+        kind: 'commentary' as const,
+        itemId: 'message-2',
+        phase: 'commentary' as const,
+        text: 'The result is ready.',
+      },
+    ]
+
+    expect(mergeRunTimelineItems(existing, continuation)).toMatchObject([
+      { kind: 'commentary', itemId: 'message-1' },
+      {
+        kind: 'tool',
+        callId: 'call-1',
+        executionGroup: { id: 'parallel-1', mode: 'parallel', index: 0, size: 2 },
+        step: {
+          action: 'Finished Ledger Read',
+          metadata: {
+            arguments: { account_id: 'cash' },
+            status: 'success',
+            summary: 'Ledger loaded.',
+          },
+        },
+      },
+      { kind: 'activity', itemId: 'run-1:4:0', step: { action: 'Verification passed' } },
+      { kind: 'commentary', itemId: 'message-2' },
+    ])
+  })
+})
 
 describe('isAbortError', () => {
   it('returns true for DOMException AbortError', () => {
@@ -1000,6 +1074,44 @@ describe('remaining extracted stream helpers', () => {
     ])
   })
 
+  it('does not reopen a resolved permission when a late request is replayed', () => {
+    const resolved = {
+      callId: 'call-question-1',
+      toolName: 'ask_user_question',
+      arguments: { answers: { 'question-1': 'Stable' } },
+      decision: 'allow' as const,
+      status: 'allowed' as const,
+      reason: 'Answered.',
+      matchedRule: 'user-decision',
+    }
+    const lateRequest = {
+      callId: 'call-question-1',
+      toolName: 'ask_user_question',
+      arguments: {
+        questions: [
+          {
+            question_id: 'question-1',
+            question: 'How stable is your income?',
+          },
+        ],
+      },
+      decision: 'ask' as const,
+      status: 'pending' as const,
+      reason: 'Waiting for an answer.',
+      matchedRule: 'requires-user-interaction',
+    }
+
+    expect(upsertToolPermissions([resolved], lateRequest)).toEqual([
+      {
+        ...resolved,
+        arguments: {
+          answers: { 'question-1': 'Stable' },
+          questions: lateRequest.arguments.questions,
+        },
+      },
+    ])
+  })
+
   it('builds chat history messages from stored session items', async () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
@@ -1091,6 +1203,7 @@ describe('remaining extracted stream helpers', () => {
         role: 'user' | 'strategist' | 'system'
         content: string
         toolPermissions?: Record<string, unknown>[]
+        runTimeline?: Record<string, unknown>[]
       }[]
     }
 
@@ -1229,6 +1342,7 @@ describe('remaining extracted stream helpers', () => {
         role: 'user' | 'strategist' | 'system'
         content: string
         toolPermissions?: Record<string, unknown>[]
+        runTimeline?: Record<string, unknown>[]
       }[]
     }
 
@@ -1247,8 +1361,10 @@ describe('remaining extracted stream helpers', () => {
               call_id: 'call-ask-1',
               tool_name: 'ask_user_question',
               arguments: {
+                request_id: 'request-account',
                 questions: [
                   {
+                    question_id: 'question-account',
                     header: 'Account',
                     question: 'Which account?',
                     multiSelect: false,
@@ -1286,7 +1402,7 @@ describe('remaining extracted stream helpers', () => {
               call_id: 'call-ask-1',
               tool_name: 'ask_user_question',
               arguments: {
-                answers: { 'Which account?': 'Checking' },
+                answers: { 'question-account': 'Checking' },
               },
               decision: 'allow',
               status: 'allowed',
@@ -1310,14 +1426,38 @@ describe('remaining extracted stream helpers', () => {
           status: 'allowed',
           decision: 'allow',
           arguments: {
+            request_id: 'request-account',
             questions: [
               expect.objectContaining({
+                question_id: 'question-account',
                 header: 'Account',
                 question: 'Which account?',
               }),
             ],
             answers: {
-              'Which account?': 'Checking',
+              'question-account': 'Checking',
+            },
+          },
+        },
+      ],
+      runTimeline: [
+        {
+          kind: 'ask_question',
+          callId: 'call-ask-1',
+          permission: {
+            status: 'allowed',
+            arguments: {
+              request_id: 'request-account',
+              questions: [
+                expect.objectContaining({
+                  question_id: 'question-account',
+                  header: 'Account',
+                  question: 'Which account?',
+                }),
+              ],
+              answers: {
+                'question-account': 'Checking',
+              },
             },
           },
         },
@@ -1896,8 +2036,9 @@ describe('runtimeEventToThinkingTimeline — reasoning events', () => {
   })
 
   it('keeps the reasoningDeltaToTimelineEvent helper isolated from visible timeline mapping', async () => {
-    const { runtimeEventToThinkingTimeline, reasoningDeltaToTimelineEvent } =
-      await import('../chatStreamUtils')
+    const { runtimeEventToThinkingTimeline, reasoningDeltaToTimelineEvent } = await import(
+      '../chatStreamUtils'
+    )
     const event = {
       event: 'reasoning_delta' as const,
       run_id: 'run-1',

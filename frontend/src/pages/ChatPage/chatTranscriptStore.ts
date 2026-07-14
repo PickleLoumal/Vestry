@@ -354,6 +354,10 @@ export class ChatTranscriptStore {
         this.dispatchSilent(sessionId, chatPageActions.removeMessage(run.userMessageId))
       }
     } else {
+      this.dispatchSilent(
+        sessionId,
+        chatPageActions.settleRunTimelineTools(run.loadingMessageId, 'Stopped by user')
+      )
       this.dispatchSilent(sessionId, chatPageActions.markSseComplete(run.loadingMessageId))
     }
     this.patch(sessionId, { isProcessing: false, activeRunId: null })

@@ -169,6 +169,95 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
     )
   })
 
+  it('validates and dispatches all assistant commentary lifecycle events', async () => {
+    const onAssistantMessageStarted = vi.fn()
+    const onAssistantMessageDelta = vi.fn()
+    const onAssistantMessage = vi.fn()
+    const client = new ChatWsClient({
+      onAssistantMessageStarted,
+      onAssistantMessageDelta,
+      onAssistantMessage,
+    })
+    const socket = await drive(client, 's1')
+
+    socket.emit({
+      type: 'event',
+      seq: 1,
+      data: {
+        event: 'assistant_message_started',
+        run_id: 'run-1',
+        sequence: 1,
+        item_id: 'message-1',
+        phase: 'commentary',
+        output_index: 0,
+      },
+    })
+    socket.emit({
+      type: 'event',
+      seq: 2,
+      data: {
+        event: 'assistant_message_delta',
+        run_id: 'run-1',
+        sequence: 2,
+        item_id: 'message-1',
+        phase: 'commentary',
+        output_index: 0,
+        delta: ' \n',
+      },
+    })
+    socket.emit({
+      type: 'event',
+      seq: 3,
+      data: {
+        event: 'assistant_message',
+        run_id: 'run-1',
+        sequence: 3,
+        item_id: 'message-1',
+        phase: 'commentary',
+        output_index: 0,
+        text: 'I’ll inspect the ledger first.',
+      },
+    })
+
+    expect(onAssistantMessageStarted).toHaveBeenCalledWith(
+      expect.objectContaining({ item_id: 'message-1', output_index: 0 })
+    )
+    expect(onAssistantMessageDelta).toHaveBeenCalledWith(
+      expect.objectContaining({ item_id: 'message-1', delta: ' \n' })
+    )
+    expect(onAssistantMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ item_id: 'message-1', text: 'I’ll inspect the ledger first.' })
+    )
+    expect(client.getLastSeq()).toBe(3)
+  })
+
+  it('does not advance the cursor for an invalid event and accepts a valid retry at the same seq', async () => {
+    const onEnvelope = vi.fn()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const client = new ChatWsClient({ onEnvelope })
+    const socket = await drive(client, 's1')
+
+    socket.emit({
+      type: 'event',
+      seq: 5,
+      data: {
+        event: 'assistant_message',
+        run_id: 'run-1',
+        sequence: 1,
+        item_id: 'message-1',
+        phase: 'commentary',
+      },
+    })
+    expect(client.getLastSeq()).toBe(0)
+    expect(onEnvelope).not.toHaveBeenCalled()
+
+    socket.emit({ type: 'event', seq: 5, data: runStartedEvent() })
+    expect(client.getLastSeq()).toBe(5)
+    expect(onEnvelope).toHaveBeenCalledTimes(1)
+
+    warn.mockRestore()
+  })
+
   it('dedups events at or below the cursor and only dispatches strictly-greater seqs', async () => {
     const onEnvelope = vi.fn()
     const onRunStarted = vi.fn()

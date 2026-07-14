@@ -4,8 +4,9 @@ import type { LogChunk, UsageSummary } from '@/shared/api/streaming'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { RunActivityTimeline } from './RunActivityTimeline'
 import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
-import type { ReasoningDeltaEvent, ThinkingTimelineEvent } from './types'
+import type { ReasoningDeltaEvent, RunTimelineItem, ThinkingTimelineEvent } from './types'
 import { syncAnchorTailSpacerDom } from './useChatScroll'
 
 type MetadataValue = Record<string, unknown>
@@ -103,7 +104,7 @@ type ToolDisplayArtifactRef = {
 type ToolDisplayMetadata = {
   user_facing_name: string
   group: string
-  collapse_kind: 'default' | 'search' | 'read' | 'list'
+  collapse_kind: 'default' | 'search' | 'read' | 'list' | 'skill'
   result_kind: 'text' | 'metric' | 'table' | 'document' | 'artifact_ref' | 'approval'
   transparent_wrapper: boolean
   render_grouped: boolean
@@ -248,7 +249,12 @@ const toAskedQuestionDisplayItems = (value: unknown): AskedQuestionDisplayItem[]
     if (!question) {
       return []
     }
-    const answer = typeof answers[question] === 'string' ? answers[question].trim() : null
+    const questionId =
+      typeof record?.question_id === 'string' && record.question_id.trim()
+        ? record.question_id.trim()
+        : null
+    const rawAnswer = questionId ? (answers[questionId] ?? answers[question]) : answers[question]
+    const answer = typeof rawAnswer === 'string' ? rawAnswer.trim() : null
     return [{ question, answer: answer && answer.length > 0 ? answer : null }]
   })
 }
@@ -1781,7 +1787,8 @@ const renderStructuredToolHeaderAction = (
   )
 }
 
-const ToolStepRow = ({ step }: { step: LogChunk }) => {
+/** Shared tool row used by both the legacy Thinking block and the ordered run timeline. */
+export const ToolActivityRow = ({ step }: { step: LogChunk }) => {
   const [isExpanded, setIsExpanded] = useState(false)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
@@ -2152,6 +2159,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
           onClick={() => setIsExpanded((v) => !v)}
           aria-expanded={isExpanded}
           aria-controls={panelId}
+          aria-label={askedQuestionItems.length > 0 ? step.action : undefined}
           className="group flex w-full items-baseline justify-between gap-4 text-left focus-visible:outline-none cursor-pointer"
         >
           <div className="min-w-0 flex-1">
@@ -2255,6 +2263,8 @@ const RETRIEVED_CONTEXT_ACTION_RE = /^Retrieved [\w_]+ context$/
 
 interface ThinkingBlockProps {
   steps: ThinkingTimelineEvent[]
+  runTimeline?: RunTimelineItem[]
+  messageScopeId?: string
   startTime: number
   isComplete: boolean
   reasoningText?: string
@@ -2268,6 +2278,8 @@ interface ThinkingBlockProps {
 
 const ThinkingBlockComponent = ({
   steps,
+  runTimeline = [],
+  messageScopeId = 'thinking',
   startTime,
   isComplete,
   completedDurationMs,
@@ -2455,7 +2467,7 @@ const ThinkingBlockComponent = ({
     return headline
   }, [interleaved])
 
-  const hasContent = interleaved.length > 0
+  const hasContent = interleaved.length > 0 || runTimeline.length > 0
 
   const elapsedSeconds = formatNumber(elapsed / 1000, {
     minimumFractionDigits: 1,
@@ -2496,24 +2508,33 @@ const ThinkingBlockComponent = ({
     : { duration: THINKING_TIMELINE_FADE_SEC, ease: THINKING_TIMELINE_EASE }
 
   const timeline = (
-    <div className="space-y-3 py-0.5">
-      <AnimatePresence mode="popLayout">
-        {interleaved.map((seg, i) => {
-          const step = seg.step
-          return (
-            <motion.div
-              key={toolTimelineKey(step, i)}
-              layout={false}
-              initial={shouldReduceMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ opacity: timelineFadeTransition }}
-            >
-              <ToolStepRow step={step} />
-            </motion.div>
-          )
-        })}
-      </AnimatePresence>
+    <div>
+      {interleaved.length > 0 ? (
+        <div className="space-y-3 py-0.5">
+          <AnimatePresence mode="popLayout">
+            {interleaved.map((seg, i) => {
+              const step = seg.step
+              return (
+                <motion.div
+                  key={toolTimelineKey(step, i)}
+                  layout={false}
+                  initial={shouldReduceMotion ? false : { opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ opacity: timelineFadeTransition }}
+                >
+                  <ToolActivityRow step={step} />
+                </motion.div>
+              )
+            })}
+          </AnimatePresence>
+        </div>
+      ) : null}
+      <RunActivityTimeline
+        items={runTimeline}
+        messageScopeId={messageScopeId}
+        renderItem={(item) => ('step' in item ? <ToolActivityRow step={item.step} /> : null)}
+      />
     </div>
   )
 
@@ -2618,6 +2639,8 @@ const ThinkingBlockComponent = ({
 
 const areThinkingBlockPropsEqual = (prev: ThinkingBlockProps, next: ThinkingBlockProps): boolean =>
   prev.steps === next.steps &&
+  prev.runTimeline === next.runTimeline &&
+  prev.messageScopeId === next.messageScopeId &&
   prev.startTime === next.startTime &&
   prev.isComplete === next.isComplete &&
   prev.reasoningText === next.reasoningText &&
