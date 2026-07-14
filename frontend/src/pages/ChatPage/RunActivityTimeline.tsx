@@ -1,5 +1,7 @@
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { Markdown } from '@/components/widgets'
+import { normalizeToolDisplay } from '@/shared/api/streaming'
+import type { NormalizedToolDisplay } from '@/shared/api/streaming'
 import {
   BookOpen01Icon,
   ComputerTerminal01Icon,
@@ -13,7 +15,8 @@ import type { RunTimelineItem } from './types'
 
 type ToolTimelineItem = Extract<RunTimelineItem, { kind: 'tool' }>
 type NonCommentaryTimelineItem = Exclude<RunTimelineItem, { kind: 'commentary' }>
-type ToolSemanticIcon = 'skill' | 'read' | 'search' | 'command' | 'tool'
+type ToolCapability = NormalizedToolDisplay['capability_kind']
+type ToolSemanticIcon = ToolCapability | 'mixed'
 
 type TimelineSegment =
   | { kind: 'item'; item: RunTimelineItem }
@@ -46,44 +49,27 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
 const nonBlankString = (value: unknown): string | null =>
   typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
 
-const toolDisplay = (item: ToolTimelineItem): Record<string, unknown> | null =>
-  asRecord(asRecord(item.step.metadata)?.display)
+const toolDisplay = (item: ToolTimelineItem): NormalizedToolDisplay | null =>
+  item.display ?? normalizeToolDisplay(asRecord(item.step.metadata)?.display)
 
-const resolveToolSemanticIcon = (item: ToolTimelineItem): ToolSemanticIcon => {
-  const metadata = asRecord(item.step.metadata)
-  const display = toolDisplay(item)
-  const collapseKind = nonBlankString(display?.collapse_kind)?.toLowerCase()
-  const canonicalToolName = nonBlankString(metadata?.tool) ?? item.toolName
-  if (collapseKind === 'skill' || canonicalToolName === 'Skill') {
-    return 'skill'
-  }
-  if (collapseKind === 'read') {
-    return 'read'
-  }
-  if (collapseKind === 'search') {
-    return 'search'
-  }
-  const commandMetadata = [display?.group, display?.tag, display?.user_facing_name]
-    .map(nonBlankString)
-    .filter((value): value is string => value !== null)
-  if (commandMetadata.some((value) => /\b(command|shell|terminal)\b/i.test(value))) {
-    return 'command'
-  }
-  return 'tool'
-}
+const resolveToolCapability = (item: ToolTimelineItem): ToolCapability =>
+  toolDisplay(item)?.capability_kind ?? 'legacy_unknown'
 
 const semanticIcon = {
   skill: BookOpen01Icon,
   read: BookOpen01Icon,
   search: Search01Icon,
   command: ComputerTerminal01Icon,
-  tool: Wrench01Icon,
+  analysis: Wrench01Icon,
+  action: Wrench01Icon,
+  legacy_unknown: Wrench01Icon,
+  mixed: Wrench01Icon,
 } as const
 
 const isToolTerminal = (item: ToolTimelineItem): boolean => {
   const metadata = asRecord(item.step.metadata)
   const status = nonBlankString(metadata?.status)?.toLowerCase()
-  const displayState = nonBlankString(toolDisplay(item)?.state)?.toLowerCase()
+  const displayState = toolDisplay(item)?.state.toLowerCase()
   return (
     status === 'success' ||
     status === 'error' ||
@@ -93,101 +79,48 @@ const isToolTerminal = (item: ToolTimelineItem): boolean => {
   )
 }
 
-const formatPhraseList = (items: string[]): string => {
-  if (items.length <= 1) {
-    return items[0] ?? ''
+const capabilityPhrase = (capability: ToolCapability, count: number, active: boolean): string => {
+  const plural = (singular: string, pluralForm = `${singular}s`) =>
+    count === 1 ? singular : pluralForm
+  switch (capability) {
+    case 'skill':
+      return `${active ? 'Learning' : 'Learned'} ${count} ${plural('skill')}`
+    case 'read':
+      return `${active ? 'Reading' : 'Read'} ${count} ${plural('book')}`
+    case 'search':
+      return `${active ? 'Searching' : 'Searched'} ${count} ${plural('source')}`
+    case 'command':
+      return `${active ? 'Running' : 'Ran'} ${count} ${plural('command')}`
+    case 'action':
+      return `${active ? 'Running' : 'Completed'} ${count} ${plural('action')}`
+    case 'analysis':
+      return `${active ? 'Loading' : 'Loaded'} ${count} ${plural('tool')}`
+    case 'legacy_unknown':
+      return `${active ? 'Running' : 'Ran'} ${count} ${plural('tool')}`
   }
-  if (items.length === 2) {
-    return `${items[0]} and ${items[1]}`
-  }
-  return `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`
 }
-
-const ACTIVE_DISPLAY_VERBS = new Set([
-  'calling',
-  'searching',
-  'reading',
-  'listing',
-  'loading',
-  'fetching',
-  'running',
-  'calculating',
-  'checking',
-  'analyzing',
-  'comparing',
-])
-
-const COMPLETED_DISPLAY_VERBS = new Set([
-  'searched',
-  'read',
-  'listed',
-  'loaded',
-  'fetched',
-  'ran',
-  'calculated',
-  'checked',
-  'analyzed',
-  'compared',
-  'generated',
-  'prepared',
-  'retrieved',
-  'found',
-  'saved',
-  'updated',
-  'created',
-])
 
 const summarizeParallelTools = (
   tools: ToolTimelineItem[],
   size: number,
-  active: boolean,
-  semanticKinds: ToolSemanticIcon[]
+  active: boolean
 ): string => {
-  const skillCount = semanticKinds.filter((kind) => kind === 'skill').length
-  const allCallsObserved = tools.length === size
-  if (allCallsObserved && skillCount === size) {
-    return active
-      ? `Learning ${size} ${size === 1 ? 'skill' : 'skills'}`
-      : `Learned ${size} ${size === 1 ? 'skill' : 'skills'}`
+  const orderedCounts = new Map<ToolCapability, number>()
+  for (const item of tools) {
+    const capability = resolveToolCapability(item)
+    orderedCounts.set(capability, (orderedCounts.get(capability) ?? 0) + 1)
+  }
+  const notYetObserved = Math.max(0, size - tools.length)
+  if (notYetObserved > 0) {
+    orderedCounts.set('legacy_unknown', (orderedCounts.get('legacy_unknown') ?? 0) + notYetObserved)
   }
 
-  const includesSkill = skillCount > 0
-  const fallback = includesSkill
-    ? active
-      ? `Running ${size} activities`
-      : `Completed ${size} activities`
-    : active
-      ? `Running ${size} tools`
-      : `Ran ${size} tools`
-  const firstKind = semanticKinds[0]
-  const hasMixedSemanticIcons = semanticKinds.some((kind) => kind !== firstKind)
-  if (hasMixedSemanticIcons) {
-    return fallback
-  }
-  const labels = tools.map((item) => nonBlankString(toolDisplay(item)?.label))
-  if (labels.some((label) => label === null)) {
-    return fallback
-  }
-  const parsed = (labels as string[]).map((label) => {
-    const match = label.match(/^([A-Za-z][A-Za-z-]*)\s+(.+)$/)
-    return match ? { verb: match[1], detail: match[2].trim() } : null
-  })
-  if (parsed.some((item) => item === null)) {
-    return fallback
-  }
-  const phrases = parsed as Array<{ verb: string; detail: string }>
-  const verb = phrases[0]?.verb ?? ''
-  const allowedVerbs = active ? ACTIVE_DISPLAY_VERBS : COMPLETED_DISPLAY_VERBS
-  if (
-    !verb ||
-    !allowedVerbs.has(verb.toLowerCase()) ||
-    phrases.some((phrase) => phrase.verb.toLowerCase() !== verb.toLowerCase())
-  ) {
-    return fallback
-  }
-  const details = [...new Set(phrases.map((phrase) => phrase.detail).filter(Boolean))]
-  const summary = `${verb} ${formatPhraseList(details)}`
-  return details.length > 0 && summary.length <= 72 ? summary : fallback
+  return [...orderedCounts.entries()]
+    .map(([capability, count], index) => {
+      const phrase = capabilityPhrase(capability, count, active)
+      return index === 0 ? phrase : `${phrase.charAt(0).toLowerCase()}${phrase.slice(1)}`
+    })
+    .join(', ')
 }
 
 const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
@@ -214,7 +147,26 @@ const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
       tools: [item],
     })
   }
-  return segments
+
+  return segments.flatMap((segment, index): TimelineSegment[] => {
+    if (segment.kind !== 'parallel_tool_group' || segment.tools.length >= segment.size) {
+      return [segment]
+    }
+
+    // Scheduler-authored groups are emitted before their results. Once a later
+    // timeline boundary exists, or every visible member is terminal, no further
+    // visible member can legitimately join this segment. Older events could
+    // count hidden runtime calls in `size`; normalize those histories to the
+    // members the user can actually inspect instead of leaving a phantom runner.
+    const isSealed = index < segments.length - 1 || segment.tools.every(isToolTerminal)
+    if (!isSealed) {
+      return [segment]
+    }
+    if (segment.tools.length === 1) {
+      return [{ kind: 'item', item: segment.tools[0] }]
+    }
+    return [{ ...segment, size: segment.tools.length }]
+  })
 }
 
 const ParallelToolGroup = ({
@@ -232,11 +184,11 @@ const ParallelToolGroup = ({
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
   const active = tools.length < size || tools.some((item) => !isToolTerminal(item))
   const expanded = userExpanded ?? active
-  const childIconKinds = tools.map(resolveToolSemanticIcon)
-  const firstIconKind = childIconKinds[0] ?? 'tool'
+  const childIconKinds = tools.map(resolveToolCapability)
+  const firstIconKind = childIconKinds[0] ?? 'legacy_unknown'
   const hasMixedSemanticIcons = childIconKinds.some((kind) => kind !== firstIconKind)
-  const summaryIconKind = hasMixedSemanticIcons ? 'tool' : firstIconKind
-  const summary = summarizeParallelTools(tools, size, active, childIconKinds)
+  const summaryIconKind: ToolSemanticIcon = hasMixedSemanticIcons ? 'mixed' : firstIconKind
+  const summary = summarizeParallelTools(tools, size, active)
 
   return (
     <div
@@ -272,7 +224,7 @@ const ParallelToolGroup = ({
         </span>
       </button>
 
-      <div id={panelId} hidden={!expanded} className="mt-2 space-y-3 pl-6">
+      <div id={panelId} hidden={!expanded} className="mt-2 space-y-3">
         {tools.map((item, index) => (
           <div
             key={item.callId}
@@ -285,7 +237,7 @@ const ParallelToolGroup = ({
               data-tool-group-child-icon={childIconKinds[index]}
             >
               <HugeiconsIcon
-                icon={semanticIcon[childIconKinds[index] ?? 'tool']}
+                icon={semanticIcon[childIconKinds[index] ?? 'legacy_unknown']}
                 size={14}
                 strokeWidth={1.6}
                 aria-hidden

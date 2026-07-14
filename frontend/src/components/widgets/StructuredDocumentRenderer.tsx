@@ -15,6 +15,7 @@ interface StructuredDocumentRendererProps {
   parts?: AnalysisPart[] | null
   facts?: FactRow[]
   artifacts?: ArtifactPayload[]
+  renderProposalRef?: (groupId: string) => ReactNode
   verifiedClaims?: VerifiedClaim[]
   selectedFactId?: string | null
   onFactSelect?: (factId: string) => void
@@ -354,6 +355,7 @@ export const StructuredDocumentRenderer = ({
   parts,
   facts = [],
   artifacts = [],
+  renderProposalRef,
   verifiedClaims = [],
   selectedFactId,
   onFactSelect,
@@ -365,6 +367,7 @@ export const StructuredDocumentRenderer = ({
     const blocks: Array<
       | { type: 'markdown'; key: string; document: string }
       | { type: 'artifact'; key: string; artifactId: string }
+      | { type: 'proposal'; key: string; groupId: string }
     > = []
     let buffer: AnalysisPart[] = []
     const flush = () => {
@@ -385,6 +388,13 @@ export const StructuredDocumentRenderer = ({
           type: 'artifact',
           key: `artifact-${part.artifact_id}-${blocks.length}`,
           artifactId: part.artifact_id,
+        })
+      } else if (part.type === 'proposal_ref') {
+        flush()
+        blocks.push({
+          type: 'proposal',
+          key: `proposal-${part.group_id}-${blocks.length}`,
+          groupId: part.group_id,
         })
       } else {
         buffer.push(part)
@@ -526,6 +536,13 @@ export const StructuredDocumentRenderer = ({
         {contentBlocks.map((block) => {
           if (block.type === 'markdown') {
             return renderMarkdown(block.document, block.key)
+          }
+          if (block.type === 'proposal') {
+            return (
+              <div key={block.key} className="my-4" data-proposal-ref={block.groupId}>
+                {renderProposalRef?.(block.groupId)}
+              </div>
+            )
           }
           const artifact = artifactLookup.get(block.artifactId)
           return artifact ? <InlineTableArtifact key={block.key} artifact={artifact} /> : null

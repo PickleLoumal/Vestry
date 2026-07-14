@@ -154,9 +154,35 @@ vi.mock('../ThinkingBlock', async () => {
   const actual = await vi.importActual<typeof import('../ThinkingBlock')>('../ThinkingBlock')
   return {
     ...actual,
-    ThinkingBlock: ({ steps, isComplete }: { steps: unknown[]; isComplete: boolean }) => (
+    ThinkingBlock: ({
+      steps = [],
+      runTimeline = [],
+      renderRunItem,
+      isComplete,
+    }: {
+      steps?: unknown[]
+      runTimeline?: Array<{
+        kind: string
+        callId?: string
+        itemId?: string
+        groupId?: string
+        text?: string
+      }>
+      renderRunItem?: (item: never) => ReactNode
+      isComplete: boolean
+    }) => (
       <div data-testid="thinking-block">
-        {steps.length}:{String(isComplete)}
+        {steps.length + runTimeline.length}:{String(isComplete)}
+        {runTimeline.map((item, index) => (
+          <div
+            key={item.callId ?? item.itemId ?? item.groupId ?? `${item.kind}-${index}`}
+            data-run-timeline-item={item.kind}
+          >
+            {item.kind === 'commentary'
+              ? item.text
+              : renderRunItem?.(item as never)}
+          </div>
+        ))}
       </div>
     ),
   }
@@ -250,6 +276,13 @@ const askUserQuestion = (runId: string): RuntimeStreamEvent =>
   parseJson(`{
     "event": "tool_permission_request", "run_id": "${runId}", "sequence": 2,
     "call_id": "call-question-1", "tool_name": "ask_user_question",
+    "display": {
+      "schema_version": 2, "user_facing_name": "Clarification", "group": "chat",
+      "collapse_kind": "default", "result_kind": "approval",
+      "transparent_wrapper": false, "render_grouped": false, "hidden": false,
+      "state": "pending", "capability_kind": "action", "interaction_kind": "question",
+      "activity_surface": "work", "result_surface": "interaction"
+    },
     "arguments": {
       "request_id": "request-account-1",
       "questions": [{
@@ -269,6 +302,13 @@ const askUserQuestionResolved = (runId: string): RuntimeStreamEvent =>
   parseJson(`{
     "event": "tool_permission_resolved", "run_id": "${runId}", "sequence": 3,
     "call_id": "call-question-1", "tool_name": "ask_user_question",
+    "display": {
+      "schema_version": 2, "user_facing_name": "Clarification", "group": "chat",
+      "collapse_kind": "default", "result_kind": "approval",
+      "transparent_wrapper": false, "render_grouped": false, "hidden": false,
+      "state": "allow", "capability_kind": "action", "interaction_kind": "question",
+      "activity_surface": "work", "result_surface": "interaction"
+    },
     "decision": "allow", "reason": "User answered.", "matched_rule": "user-decision"
   }`)
 
@@ -276,6 +316,13 @@ const askUserQuestionResult = (runId: string): RuntimeStreamEvent =>
   parseJson(`{
     "event": "tool_result", "run_id": "${runId}", "sequence": 4,
     "call_id": "call-question-1", "tool_name": "ask_user_question",
+    "display": {
+      "schema_version": 2, "user_facing_name": "Clarification", "group": "chat",
+      "collapse_kind": "default", "result_kind": "approval",
+      "transparent_wrapper": false, "render_grouped": false, "hidden": false,
+      "state": "success", "capability_kind": "action", "interaction_kind": "question",
+      "activity_surface": "work", "result_surface": "interaction"
+    },
     "status": "success", "summary": "Captured answer.",
     "output": { "answers_by_id": { "question-account": "Checking" } },
     "provenance": [], "evidence": [], "artifacts": [], "duration_ms": 5

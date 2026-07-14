@@ -16,7 +16,15 @@ import {
   ThumbsUpIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { toast } from 'sonner'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
@@ -97,18 +105,135 @@ const getDomain = (url: string): string => {
   }
 }
 
+const isPendingTimelineInteraction = (item: RunTimelineItem, msg: ChatMessage): boolean => {
+  if (item.kind !== 'permission' && item.kind !== 'ask_question') {
+    return false
+  }
+  const current = (msg.toolPermissions ?? []).find(
+    (permission) => permission.callId === item.callId
+  )
+  return (current?.status ?? item.permission.status) === 'pending'
+}
+
+type ProposalGroup = NonNullable<ChatMessage['proposalGroups']>[number]
+
+/**
+ * Keep the proposal's first timeline position while resolving its card from the newest snapshot.
+ * Session hydration may carry a later version/status than the immutable event snapshot, and live
+ * projection may briefly expose both surfaces. One ordered map handles both paths without duplicate
+ * cards or history-only ordering drift.
+ */
+const mergeProposalGroupsForDisplay = (
+  runTimeline: RunTimelineItem[],
+  hydratedGroups: ProposalGroup[]
+): ProposalGroup[] => {
+  const orderedIds: string[] = []
+  const latestById = new Map<string, ProposalGroup>()
+
+  const upsert = (group: ProposalGroup) => {
+    if (!latestById.has(group.group_id)) {
+      orderedIds.push(group.group_id)
+    }
+    const current = latestById.get(group.group_id)
+    // The later source wins on an equal version. Hydrated groups are processed after timeline
+    // snapshots, so same-version status/approval timestamps from the API remain authoritative.
+    if (!current || group.version >= current.version) {
+      latestById.set(group.group_id, group)
+    }
+  }
+
+  runTimeline.forEach((item) => {
+    if (item.kind === 'proposal') {
+      upsert(item.proposalGroup)
+    }
+  })
+  hydratedGroups.forEach(upsert)
+
+  return orderedIds.flatMap((groupId) => {
+    const group = latestById.get(groupId)
+    return group ? [group] : []
+  })
+}
+
+const proposalActivityNoun = (group: ProposalGroup): string => {
+  const count = Math.max(1, group.items.length)
+  const plural = count === 1 ? '' : 's'
+  switch (group.kind) {
+    case 'transaction_batch':
+      return `${count} transaction proposal${plural}`
+    case 'budget_plan':
+      return `${count} budget proposal${plural}`
+    case 'create_subscription':
+    case 'subscription_change':
+      return `${count} subscription proposal${plural}`
+    case 'create_installment':
+      return `${count} installment proposal${plural}`
+    case 'savings_transfer':
+      return `${count} savings transfer proposal${plural}`
+    default:
+      return `${count} proposal${plural}`
+  }
+}
+
+const proposalActivityAction = (group: ProposalGroup): string => {
+  const noun = proposalActivityNoun(group)
+  switch (group.status) {
+    case 'approved':
+      return `Approved ${noun}`
+    case 'partially_approved':
+      return `Partially approved ${noun}`
+    case 'rejected':
+      return `Rejected ${noun}`
+    case 'failed':
+      return `Failed ${noun}`
+    case 'expired':
+      return `Expired ${noun}`
+    default:
+      return `Prepared ${noun}`
+  }
+}
+
 const ThinkingSection = ({
   msg,
   thinkingSteps,
+  renderRunItem,
 }: {
   msg: ChatMessage
   thinkingSteps: NonNullable<ChatMessage['thinkingSteps']>
+  renderRunItem: (item: Exclude<RunTimelineItem, { kind: 'commentary' }>) => ReactElement | null
 }) => {
-  if ((msg.runTimeline ?? []).length > 0) {
-    return null
+  const allRunTimeline = msg.runTimeline ?? []
+  const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
+  const runTimeline = allRunTimeline.filter(
+    (item) => item.kind !== 'work_update' && item.kind !== 'final_answer' && item.kind !== 'error'
+  )
+  if (runTimeline.length > 0) {
+    const hasPendingInteraction = runTimeline.some((item) =>
+      isPendingTimelineInteraction(item, msg)
+    )
+    const hasTerminal = (msg.runTimeline ?? []).some(
+      (item) =>
+        (item.kind === 'final_answer' && item.status === 'completed') || item.kind === 'error'
+    )
+    const isComplete =
+      hasTerminal || (!hasPendingInteraction && !msg.isLoading && msg.sseComplete !== false)
+    return (
+      <ThinkingBlock
+        steps={[]}
+        runTimeline={runTimeline}
+        messageScopeId={`message-${msg.id}`}
+        startTime={msg.thinkingStartTime ?? Date.now()}
+        isComplete={isComplete}
+        completedDurationMs={msg.durationMs ?? null}
+        usage={msg.usage}
+        pricingModelId={msg.providerModel}
+        renderRunItem={renderRunItem}
+        collapseOnComplete={!hasPendingInteraction}
+      />
+    )
   }
 
-  if (msg.isLoading) {
+  if (msg.isLoading || (hasWorkUpdate && msg.sseComplete === false)) {
     return (
       <ThinkingBlock
         steps={thinkingSteps}
@@ -144,12 +269,14 @@ const NarrativeSection = ({
   facts,
   messageScopeId,
   onFactSelect,
+  renderProposalRef,
 }: {
   msg: ChatMessage
   parts: NonNullable<ChatMessage['parts']>
   facts: NonNullable<ChatMessage['facts']>
   messageScopeId: string
   onFactSelect: (factId: string) => void
+  renderProposalRef: (groupId: string) => ReactNode
 }) => {
   const hasStructuredNarrative = hasAnalysisParts(parts)
   const hasFallbackContent = !hasStructuredNarrative && msg.content.trim().length > 0
@@ -191,6 +318,7 @@ const NarrativeSection = ({
           verifiedClaims={msg.verifiedClaims}
           selectedFactId={msg.selectedFactId ?? null}
           onFactSelect={onFactSelect}
+          renderProposalRef={renderProposalRef}
         />
         {artifactFallback}
       </div>
@@ -359,7 +487,7 @@ const AnimatedStrategistLogo = () => (
     xmlns="http://www.w3.org/2000/svg"
     className="size-7 overflow-visible text-zinc-300"
     role="img"
-    aria-label="Vestry thinking"
+    aria-label="Vestry work"
   >
     <style>
       {`
@@ -721,9 +849,6 @@ export const StructuredStrategistRow = ({
   const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
   const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
   const canActOnProposalGroups = msg.sseComplete !== false
-  const timelineProposalIds = new Set(
-    runTimeline.flatMap((item) => (item.kind === 'proposal' ? [item.groupId] : []))
-  )
   const timelinePermissionIds = new Set(
     runTimeline.flatMap((item) =>
       item.kind === 'permission' || item.kind === 'ask_question' ? [item.callId] : []
@@ -732,9 +857,14 @@ export const StructuredStrategistRow = ({
   const hasTimelineTerminal = runTimeline.some(
     (item) => item.kind === 'final_answer' || item.kind === 'error'
   )
-  const fallbackProposalGroups = proposalGroups.filter(
-    (group) => !timelineProposalIds.has(group.group_id)
+  const displayedProposalGroups = mergeProposalGroupsForDisplay(runTimeline, proposalGroups)
+  const referencedProposalGroupIds = new Set(
+    parts.flatMap((part) => (part.type === 'proposal_ref' ? [part.group_id] : []))
   )
+  const isCanonicalV2Run = msg.streamVersion === 'langgraph_runtime_v2'
+  const legacyProposalGroups = isCanonicalV2Run
+    ? []
+    : displayedProposalGroups.filter((group) => !referencedProposalGroupIds.has(group.group_id))
   const fallbackToolPermissions = visibleToolPermissions.filter(
     (permission) => !timelinePermissionIds.has(permission.callId)
   )
@@ -750,8 +880,40 @@ export const StructuredStrategistRow = ({
       toolPermissions.find((permission) => permission.callId === item.callId)
     )
 
+  const renderProposalRef = (groupId: string): ReactNode => {
+    const proposalGroup = displayedProposalGroups.find((group) => group.group_id === groupId)
+    if (!proposalGroup) {
+      return null
+    }
+
+    return (
+      <div className="max-w-3xl">
+        <ToolPermissionCard
+          proposalGroup={proposalGroup}
+          messageId={msg.id}
+          canAct={canActOnProposalGroups}
+          facts={facts}
+          verifiedClaims={msg.verifiedClaims}
+          selectedFactId={msg.selectedFactId ?? null}
+          onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+          onApproveProposalGroup={onApproveProposalGroup}
+          onApproveProposalGroupItem={onApproveProposalGroupItem}
+          onRejectProposalGroup={onRejectProposalGroup}
+          onRejectProposalGroupItem={onRejectProposalGroupItem}
+          onEditProposalGroupItem={onEditProposalGroupItem}
+        />
+      </div>
+    )
+  }
+
   const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' }>) => {
     switch (item.kind) {
+      case 'work_update':
+        // Runtime-only progress drives the live Working header. It is not a
+        // durable work row, so completed history never contains a stale
+        // "Working" entry.
+        return null
+
       case 'activity':
       case 'tool':
       case 'verification':
@@ -815,24 +977,23 @@ export const StructuredStrategistRow = ({
 
       case 'proposal': {
         const proposalGroup =
-          proposalGroups.find((group) => group.group_id === item.groupId) ?? item.proposalGroup
+          displayedProposalGroups.find((group) => group.group_id === item.groupId) ??
+          item.proposalGroup
         return (
-          <div className="max-w-3xl">
-            <ToolPermissionCard
-              proposalGroup={proposalGroup}
-              messageId={msg.id}
-              canAct={canActOnProposalGroups}
-              facts={facts}
-              verifiedClaims={msg.verifiedClaims}
-              selectedFactId={msg.selectedFactId ?? null}
-              onFactSelect={(factId) => onFactSelect(msg.id, factId)}
-              onApproveProposalGroup={onApproveProposalGroup}
-              onApproveProposalGroupItem={onApproveProposalGroupItem}
-              onRejectProposalGroup={onRejectProposalGroup}
-              onRejectProposalGroupItem={onRejectProposalGroupItem}
-              onEditProposalGroupItem={onEditProposalGroupItem}
-            />
-          </div>
+          <ToolActivityRow
+            step={{
+              type: 'log',
+              agent: 'orchestrator',
+              action: proposalActivityAction(proposalGroup),
+              metadata: {
+                tool: 'proposal',
+                proposal_group_id: proposalGroup.group_id,
+                proposal_kind: proposalGroup.kind,
+                proposal_status: proposalGroup.status,
+                proposal_count: proposalGroup.items.length,
+              },
+            }}
+          />
         )
       }
 
@@ -844,6 +1005,7 @@ export const StructuredStrategistRow = ({
             facts={facts}
             messageScopeId={messageScopeId}
             onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+            renderProposalRef={renderProposalRef}
           />
         )
 
@@ -856,14 +1018,18 @@ export const StructuredStrategistRow = ({
     }
   }
 
+  const terminalTimeline = runTimeline.filter(
+    (item) => item.kind === 'final_answer' || item.kind === 'error'
+  )
+
   return (
     <div className="relative py-1">
       {showLogo ? <StrategistRowLogo active={msg.isLoading || msg.sseComplete === false} /> : null}
 
-      <ThinkingSection msg={msg} thinkingSteps={thinkingSteps} />
+      <ThinkingSection msg={msg} thinkingSteps={thinkingSteps} renderRunItem={renderTimelineItem} />
 
       <RunActivityTimeline
-        items={runTimeline}
+        items={terminalTimeline}
         messageScopeId={messageScopeId}
         renderItem={renderTimelineItem}
       />
@@ -875,11 +1041,12 @@ export const StructuredStrategistRow = ({
           facts={facts}
           messageScopeId={messageScopeId}
           onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+          renderProposalRef={renderProposalRef}
         />
       ) : null}
 
       <ProposalGroupSection
-        proposalGroups={fallbackProposalGroups}
+        proposalGroups={legacyProposalGroups}
         messageId={msg.id}
         canAct={canActOnProposalGroups}
         facts={facts}

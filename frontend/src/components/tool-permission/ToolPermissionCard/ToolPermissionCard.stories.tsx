@@ -328,7 +328,7 @@ const BudgetPlanAnalysisResultBlock = () => (
               className="group flex cursor-pointer items-center gap-2 text-left transition-colors focus-visible:outline-none"
             >
               <span className="py-0 text-sm text-zinc-500 transition-colors group-hover:text-zinc-800">
-                Thought for 44.7s
+                Worked for 44.7s
               </span>
             </button>
           </div>

@@ -25,6 +25,35 @@ const buildFact = (
 })
 
 describe('StructuredDocumentRenderer', () => {
+  it('renders proposal references at their exact position between narrative parts', () => {
+    const renderProposalRef = vi.fn((groupId: string) => (
+      <section data-testid={`proposal-ref-${groupId}`}>Proposal {groupId}</section>
+    ))
+
+    const { container } = render(
+      <StructuredDocumentRenderer
+        parts={[
+          { type: 'text', text: '请在下方查看提案。' },
+          { type: 'proposal_ref', group_id: 'group-1' },
+          { type: 'text', text: '审批后我会继续处理。' },
+        ]}
+        renderProposalRef={renderProposalRef}
+      />
+    )
+
+    const intro = screen.getByText('请在下方查看提案。')
+    const proposal = screen.getByTestId('proposal-ref-group-1')
+    const followUp = screen.getByText('审批后我会继续处理。')
+
+    expect(renderProposalRef).toHaveBeenCalledTimes(1)
+    expect(renderProposalRef).toHaveBeenCalledWith('group-1')
+    expect(intro.compareDocumentPosition(proposal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      proposal.compareDocumentPosition(followUp) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(container.querySelectorAll('[data-proposal-ref="group-1"]')).toHaveLength(1)
+  })
+
   it('links Dream profile revision IDs to the Dream profile', () => {
     const revisionId = '33ac380f-30a3-4c45-bde4-39f205429a9a'
 

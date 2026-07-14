@@ -554,7 +554,7 @@ export default function ChatPage({
     onInteractionStateChange?.({ isProcessing, hasPendingQuestion })
   }, [hasPendingQuestion, isProcessing, isSessionHistoryLoading, onInteractionStateChange])
 
-  /** Ignore wheel/touch/pointer inside Thinking panel — bubbling was marking transcript intent and triggering resume pin after Thought collapse (second tiny scroll jump). */
+  /** Ignore wheel/touch/pointer inside the work panel so collapsing it cannot trigger a second scroll jump. */
   const guardedTranscriptScrollIntent = useCallback(
     (event: UIEvent) => {
       const t = event.target

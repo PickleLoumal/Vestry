@@ -14,6 +14,7 @@ const tool = ({
   callId,
   label,
   collapseKind,
+  capabilityKind = 'analysis',
   state = 'success',
   executionGroup,
   toolName = `tool_${callId}`,
@@ -22,40 +23,50 @@ const tool = ({
   callId: string
   label: string | null
   collapseKind: 'default' | 'search' | 'read' | 'list' | 'skill'
+  capabilityKind?: 'skill' | 'read' | 'search' | 'command' | 'analysis' | 'action'
   state?: 'running' | 'success' | 'error'
   executionGroup?: ToolItem['executionGroup']
   toolName?: string
   userFacingName?: string
-}): ToolItem => ({
-  kind: 'tool',
-  callId,
-  toolName,
-  ...(executionGroup ? { executionGroup } : {}),
-  step: {
-    type: 'log',
-    agent: 'orchestrator',
-    action: state === 'running' ? `Calling ${toolName}` : `Completed ${toolName}`,
-    metadata: {
-      tool: toolName,
-      call_id: callId,
-      status: state === 'running' ? undefined : state,
-      duration_ms: state === 'running' ? undefined : 12,
-      display: {
-        user_facing_name: userFacingName,
-        group: 'runtime',
-        collapse_kind: collapseKind,
-        result_kind: 'text',
-        transparent_wrapper: false,
-        render_grouped: false,
-        hidden: false,
-        state,
-        label,
-        tag: null,
-        artifact_ref: null,
+}): ToolItem => {
+  const display = {
+    schema_version: 2 as const,
+    user_facing_name: userFacingName,
+    group: 'runtime',
+    collapse_kind: collapseKind,
+    result_kind: 'text' as const,
+    transparent_wrapper: false,
+    render_grouped: false,
+    hidden: false,
+    state,
+    label,
+    tag: null,
+    artifact_ref: null,
+    capability_kind: capabilityKind,
+    interaction_kind: 'none' as const,
+    activity_surface: 'work' as const,
+    result_surface: 'work' as const,
+  }
+  return {
+    kind: 'tool',
+    callId,
+    toolName,
+    display,
+    ...(executionGroup ? { executionGroup } : {}),
+    step: {
+      type: 'log',
+      agent: 'orchestrator',
+      action: state === 'running' ? `Calling ${toolName}` : `Completed ${toolName}`,
+      metadata: {
+        tool: toolName,
+        call_id: callId,
+        status: state === 'running' ? undefined : state,
+        duration_ms: state === 'running' ? undefined : 12,
+        display,
       },
     },
-  },
-})
+  }
+}
 
 const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' }>) =>
   item.kind === 'tool' ? (
@@ -65,7 +76,7 @@ const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' 
   ) : null
 
 describe('RunActivityTimeline parallel tool groups', () => {
-  it('renders a homogeneous Skill batch as learned skills, including legacy read metadata', async () => {
+  it('renders a homogeneous typed skill batch as learned skills even when legacy presentation hints disagree', async () => {
     const user = userEvent.setup()
     render(
       <RunActivityTimeline
@@ -77,6 +88,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
               callId: `skill-${index}`,
               label: null,
               collapseKind: index === 0 ? 'read' : 'skill',
+              capabilityKind: 'skill',
               toolName: 'Skill',
               userFacingName: skillName,
               executionGroup: {
@@ -109,6 +121,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
             callId: 'skill-1',
             label: null,
             collapseKind: 'skill',
+            capabilityKind: 'skill',
             toolName: 'Skill',
             userFacingName: 'finance-manager',
             executionGroup: { id: 'parallel-skill-command', mode: 'parallel', index: 0, size: 2 },
@@ -117,6 +130,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
             callId: 'command-1',
             label: 'Ran diagnostics',
             collapseKind: 'default',
+            capabilityKind: 'command',
             toolName: 'Bash',
             userFacingName: 'Terminal command',
             executionGroup: { id: 'parallel-skill-command', mode: 'parallel', index: 1, size: 2 },
@@ -125,9 +139,9 @@ describe('RunActivityTimeline parallel tool groups', () => {
       />
     )
 
-    const toggle = screen.getByRole('button', { name: /Completed 2 activities/i })
+    const toggle = screen.getByRole('button', { name: /Learned 1 skill, ran 1 command/i })
     expect(toggle).not.toHaveTextContent(/Ran 2 tools/i)
-    expect(toggle.querySelector('[data-tool-group-summary-icon="tool"]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary-icon="mixed"]')).toBeInTheDocument()
   })
 
   it('collapses a completed parallel group and expands every call in original order', async () => {
@@ -141,12 +155,14 @@ describe('RunActivityTimeline parallel tool groups', () => {
             callId: 'call-1',
             label: 'Searched accounts',
             collapseKind: 'search',
+            capabilityKind: 'search',
             executionGroup: { id: 'parallel-1', mode: 'parallel', index: 0, size: 2 },
           }),
           tool({
             callId: 'call-2',
             label: 'Searched transactions',
             collapseKind: 'search',
+            capabilityKind: 'search',
             executionGroup: { id: 'parallel-1', mode: 'parallel', index: 1, size: 2 },
           }),
         ]}
@@ -154,7 +170,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
     )
 
     const toggle = screen.getByRole('button', {
-      name: /Searched accounts and transactions/i,
+      name: /Searched 2 sources/i,
     })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     const panelId = toggle.getAttribute('aria-controls')
@@ -188,6 +204,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
         callId: 'read-1',
         label: 'Calling Ledger',
         collapseKind: 'read',
+        capabilityKind: 'read',
         state: 'running',
         executionGroup: { id: 'parallel-mixed', mode: 'parallel', index: 0, size: 2 },
       }),
@@ -195,6 +212,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
         callId: 'search-1',
         label: 'Calling Market Search',
         collapseKind: 'search',
+        capabilityKind: 'search',
         state: 'success',
         executionGroup: { id: 'parallel-mixed', mode: 'parallel', index: 1, size: 2 },
       }),
@@ -207,9 +225,11 @@ describe('RunActivityTimeline parallel tool groups', () => {
       />
     )
 
-    const toggle = screen.getByRole('button', { name: /Running 2 tools/i })
+    const toggle = screen.getByRole('button', {
+      name: /Reading 1 book, searching 1 source/i,
+    })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle.querySelector('[data-tool-group-summary-icon="tool"]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary-icon="mixed"]')).toBeInTheDocument()
     const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
     expect(panel?.querySelector('[data-tool-group-child-icon="read"]')).toBeInTheDocument()
     expect(panel?.querySelector('[data-tool-group-child-icon="search"]')).toBeInTheDocument()
@@ -227,19 +247,21 @@ describe('RunActivityTimeline parallel tool groups', () => {
             callId: 'read-1',
             label: 'Read ledger',
             collapseKind: 'read',
+            capabilityKind: 'read',
             executionGroup: { id: 'parallel-mixed', mode: 'parallel', index: 0, size: 2 },
           }),
           tool({
             callId: 'search-1',
             label: 'Searched market',
             collapseKind: 'search',
+            capabilityKind: 'search',
             executionGroup: { id: 'parallel-mixed', mode: 'parallel', index: 1, size: 2 },
           }),
         ]}
       />
     )
 
-    expect(screen.getByRole('button', { name: /Ran 2 tools/i })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /Read 1 book, searched 1 source/i })).toHaveAttribute(
       'aria-expanded',
       'true'
     )
@@ -250,6 +272,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
       callId: 'call-1',
       label: 'Calling Account Search',
       collapseKind: 'search',
+      capabilityKind: 'search',
       state: 'running',
       executionGroup: { id: 'parallel-auto', mode: 'parallel', index: 0, size: 2 },
     })
@@ -260,10 +283,9 @@ describe('RunActivityTimeline parallel tool groups', () => {
         items={[active]}
       />
     )
-    expect(screen.getByRole('button', { name: /Calling Account Search/i })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
+    expect(
+      screen.getByRole('button', { name: /Searching 1 source, running 1 tool/i })
+    ).toHaveAttribute('aria-expanded', 'true')
 
     rerender(
       <RunActivityTimeline
@@ -274,21 +296,24 @@ describe('RunActivityTimeline parallel tool groups', () => {
             callId: 'call-1',
             label: 'Searched accounts',
             collapseKind: 'search',
+            capabilityKind: 'search',
             executionGroup: { id: 'parallel-auto', mode: 'parallel', index: 0, size: 2 },
           }),
           tool({
             callId: 'call-2',
             label: 'Searched transactions',
             collapseKind: 'search',
+            capabilityKind: 'search',
             executionGroup: { id: 'parallel-auto', mode: 'parallel', index: 1, size: 2 },
           }),
         ]}
       />
     )
 
-    expect(
-      screen.getByRole('button', { name: /Searched accounts and transactions/i })
-    ).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: /Searched 2 sources/i })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
   })
 
   it('uses non-tool items as group boundaries and keeps legacy or sequential tools as rows', () => {
@@ -297,6 +322,7 @@ describe('RunActivityTimeline parallel tool groups', () => {
         callId,
         label: `Searched ${callId}`,
         collapseKind: 'search',
+        capabilityKind: 'search',
         executionGroup: { id: 'parallel-boundary', mode: 'parallel', index, size: 2 },
       })
     const { container, rerender } = render(
@@ -338,5 +364,127 @@ describe('RunActivityTimeline parallel tool groups', () => {
 
     expect(container.querySelector('[data-parallel-tool-group]')).not.toBeInTheDocument()
     expect(container.querySelectorAll('[data-run-timeline-item="tool"]')).toHaveLength(2)
+  })
+
+  it('seals incomplete historical groups at later timeline boundaries', () => {
+    const { container } = render(
+      <RunActivityTimeline
+        messageScopeId="message-incomplete-history"
+        renderItem={renderTimelineItem}
+        items={[
+          tool({
+            callId: 'visible-only',
+            label: 'Read expenses',
+            collapseKind: 'read',
+            capabilityKind: 'read',
+            executionGroup: {
+              id: 'parallel-with-hidden-member',
+              mode: 'parallel',
+              index: 0,
+              size: 2,
+            },
+          }),
+          {
+            kind: 'commentary',
+            itemId: 'after-group',
+            phase: 'commentary',
+            text: 'The visible work is complete.',
+          },
+        ]}
+      />
+    )
+
+    expect(screen.queryByRole('button', { name: /Running 2 tools/i })).not.toBeInTheDocument()
+    expect(container.querySelector('[data-parallel-tool-group]')).not.toBeInTheDocument()
+    expect(screen.getByTestId('tool-row-visible-only')).toBeInTheDocument()
+  })
+
+  it('uses the observed visible count when a historical group is sealed', () => {
+    render(
+      <RunActivityTimeline
+        messageScopeId="message-partial-history"
+        renderItem={renderTimelineItem}
+        items={[
+          tool({
+            callId: 'visible-a',
+            label: 'Searched accounts',
+            collapseKind: 'search',
+            capabilityKind: 'search',
+            executionGroup: {
+              id: 'parallel-three-with-hidden-member',
+              mode: 'parallel',
+              index: 0,
+              size: 3,
+            },
+          }),
+          tool({
+            callId: 'visible-b',
+            label: 'Searched transactions',
+            collapseKind: 'search',
+            capabilityKind: 'search',
+            executionGroup: {
+              id: 'parallel-three-with-hidden-member',
+              mode: 'parallel',
+              index: 1,
+              size: 3,
+            },
+          }),
+          {
+            kind: 'verification',
+            itemId: 'verification-after-group',
+            verifier: 'guardian',
+            status: 'passed',
+            summary: 'Verified.',
+            step: {
+              type: 'log',
+              agent: 'guardian',
+              action: 'Verification passed',
+            },
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: /Searched 2 sources/i })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(screen.queryByRole('button', { name: /Running 3 tools/i })).not.toBeInTheDocument()
+  })
+
+  it('summarizes mixed capability metadata without reading labels or tool names', async () => {
+    const user = userEvent.setup()
+    render(
+      <RunActivityTimeline
+        messageScopeId="message-semantic-mix"
+        renderItem={renderTimelineItem}
+        items={[
+          tool({
+            callId: 'analysis-1',
+            label: 'Read expenses',
+            collapseKind: 'read',
+            capabilityKind: 'analysis',
+            toolName: 'ledger_recent_spending_read',
+            executionGroup: { id: 'semantic-mix', mode: 'parallel', index: 0, size: 2 },
+          }),
+          tool({
+            callId: 'read-1',
+            label: 'Loaded expense model',
+            collapseKind: 'default',
+            capabilityKind: 'read',
+            toolName: 'quant_get_expenses',
+            executionGroup: { id: 'semantic-mix', mode: 'parallel', index: 1, size: 2 },
+          }),
+        ]}
+      />
+    )
+
+    const toggle = screen.getByRole('button', { name: /Loaded 1 tool, read 1 book/i })
+    expect(toggle.querySelector('[data-tool-group-summary-icon="mixed"]')).toBeInTheDocument()
+    await user.click(toggle)
+    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
+    expect(panel).not.toHaveClass('pl-6')
+    expect(panel?.querySelector('[data-tool-group-child-icon="analysis"]')).toBeInTheDocument()
+    expect(panel?.querySelector('[data-tool-group-child-icon="read"]')).toBeInTheDocument()
   })
 })
