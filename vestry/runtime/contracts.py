@@ -22,6 +22,7 @@ from pydantic import (
     StringConstraints,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 RUNTIME_MODEL_CONFIG = ConfigDict(
     strict=True,
@@ -75,6 +76,16 @@ RetrievalSourceKind = Literal[
     "other",
 ]
 ToolPermissionDecision = Literal["allow", "ask", "deny", "passthrough"]
+ToolCapabilityKind = Literal[
+    "skill",
+    "read",
+    "search",
+    "command",
+    "analysis",
+    "action",
+]
+ToolInteractionKind = Literal["none", "question", "permission", "proposal"]
+ToolSurface = Literal["work", "interaction", "answer_body"]
 ToolDisplayCollapseKind = Literal["default", "search", "read", "list", "skill"]
 ToolDisplayResultKind = Literal[
     "text",
@@ -326,6 +337,51 @@ class ArtifactPayload(RuntimeModel):
     metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
 
 
+class AnalysisTextPart(RuntimeModel):
+    """Literal answer text retained verbatim between structured references."""
+
+    model_config = ConfigDict(
+        **{**RUNTIME_MODEL_CONFIG, "str_strip_whitespace": False},
+    )
+
+    type: Literal["text"] = "text"
+    text: PreservedText
+
+
+class AnalysisRefPart(RuntimeModel):
+    """Inline reference to a fact emitted by the same run."""
+
+    type: Literal["ref"] = "ref"
+    fact_id: str = Field(min_length=1)
+
+
+class AnalysisArtifactRefPart(RuntimeModel):
+    """Inline anchor for an artifact emitted by the same run."""
+
+    type: Literal["artifact_ref"] = "artifact_ref"
+    artifact_id: str = Field(min_length=1)
+
+
+class AnalysisProposalRefPart(RuntimeModel):
+    """Inline anchor for the latest hydrated proposal-group snapshot."""
+
+    type: Literal["proposal_ref"] = "proposal_ref"
+    group_id: str = Field(min_length=1)
+
+
+AnalysisPart = Annotated[
+    AnalysisTextPart
+    | AnalysisRefPart
+    | AnalysisArtifactRefPart
+    | AnalysisProposalRefPart,
+    Field(discriminator="type"),
+]
+AnalysisPartTuple = Annotated[
+    tuple[AnalysisPart, ...],
+    BeforeValidator(_coerce_tuple),
+]
+
+
 class AnswerPayload(RuntimeModel):
     """Terminal assistant answer payload."""
 
@@ -352,6 +408,12 @@ class RunOutput(RuntimeModel):
     """Terminal run payload exposed to consumers on completion."""
 
     answer: AnswerPayload
+    parts: AnalysisPartTuple = Field(
+        default_factory=tuple,
+        description=(
+            "Canonical ordered answer parts; references render at their exact position."
+        ),
+    )
     evidence: EvidencePayload = Field(default_factory=EvidencePayload)
     artifacts: ArtifactTuple = Field(default_factory=tuple)
     usage: TokenUsage | None = Field(default=None)
@@ -455,6 +517,23 @@ class PhaseEvent(RuntimeEventBase):
     metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
 
 
+class WorkUpdateEvent(RuntimeEventBase):
+    """Deterministic runtime status emitted when model commentary is absent.
+
+    Work updates are product state, not assistant-authored prose.  They are
+    replayable UI events and are intentionally excluded from model-visible
+    transcripts.
+    """
+
+    event: Literal["work_update"] = "work_update"
+    item_id: str = Field(min_length=1)
+    provider_turn: int = Field(ge=0)
+    state: Literal["working"] = "working"
+    label_key: Literal["working"] = "working"
+    related_call_ids: StringTuple = Field(default_factory=tuple)
+    source: Literal["runtime_policy"] = "runtime_policy"
+
+
 class RetrievalEvent(RuntimeEventBase):
     """Context retrieval envelope."""
 
@@ -477,8 +556,13 @@ class ToolArtifactRef(RuntimeModel):
 class ToolDisplayPayload(RuntimeModel):
     """Structured UI metadata for tool lifecycle events."""
 
+    schema_version: Literal[1, 2] = Field(default=1)
     user_facing_name: str = Field(min_length=1)
     group: str = Field(min_length=1)
+    capability_kind: ToolCapabilityKind | None = Field(default=None)
+    interaction_kind: ToolInteractionKind | None = Field(default=None)
+    activity_surface: ToolSurface | None = Field(default=None)
+    result_surface: ToolSurface | None = Field(default=None)
     collapse_kind: ToolDisplayCollapseKind = Field(default="default")
     result_kind: ToolDisplayResultKind = Field(default="text")
     transparent_wrapper: bool = Field(default=False)
@@ -488,6 +572,19 @@ class ToolDisplayPayload(RuntimeModel):
     label: str | None = Field(default=None)
     tag: str | None = Field(default=None)
     artifact_ref: ToolArtifactRef | None = Field(default=None)
+
+    @model_validator(mode="after")
+    def validate_versioned_semantics(self) -> ToolDisplayPayload:
+        if self.schema_version == 2 and (
+            self.capability_kind is None
+            or self.interaction_kind is None
+            or self.activity_surface is None
+            or self.result_surface is None
+        ):
+            raise ValueError(
+                "ToolDisplayPayload v2 requires typed capability and surface metadata"
+            )
+        return self
 
 
 class ToolExecutionGroup(RuntimeModel):
@@ -511,6 +608,9 @@ class ToolCallEvent(RuntimeEventBase):
     event: Literal["tool_call"] = "tool_call"
     call_id: str = Field(min_length=1)
     tool_name: str = Field(min_length=1)
+    item_id: str | None = Field(default=None, min_length=1)
+    output_index: int | None = Field(default=None, ge=0)
+    provider_turn: int | None = Field(default=None, ge=0)
     arguments: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
     display: ToolDisplayPayload | None = Field(default=None)
     execution_group: ToolExecutionGroup | None = Field(default=None)
@@ -522,6 +622,9 @@ class ToolPermissionRequestEvent(RuntimeEventBase):
     event: Literal["tool_permission_request"] = "tool_permission_request"
     call_id: str = Field(min_length=1)
     tool_name: str = Field(min_length=1)
+    item_id: str | None = Field(default=None, min_length=1)
+    output_index: int | None = Field(default=None, ge=0)
+    provider_turn: int | None = Field(default=None, ge=0)
     arguments: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
     reason: str | None = Field(default=None)
     matched_rule: str | None = Field(default=None)
@@ -534,6 +637,9 @@ class ToolPermissionResolvedEvent(RuntimeEventBase):
     event: Literal["tool_permission_resolved"] = "tool_permission_resolved"
     call_id: str = Field(min_length=1)
     tool_name: str = Field(min_length=1)
+    item_id: str | None = Field(default=None, min_length=1)
+    output_index: int | None = Field(default=None, ge=0)
+    provider_turn: int | None = Field(default=None, ge=0)
     decision: ToolPermissionDecision
     reason: str | None = Field(default=None)
     matched_rule: str | None = Field(default=None)
@@ -546,6 +652,9 @@ class ToolResultEvent(RuntimeEventBase):
     event: Literal["tool_result"] = "tool_result"
     call_id: str = Field(min_length=1)
     tool_name: str = Field(min_length=1)
+    item_id: str | None = Field(default=None, min_length=1)
+    output_index: int | None = Field(default=None, ge=0)
+    provider_turn: int | None = Field(default=None, ge=0)
     status: Literal["success", "error"]
     summary: str | None = Field(default=None)
     output: FrozenJsonValue | None = Field(default=None)
@@ -738,6 +847,14 @@ class RunCompletedEvent(RuntimeEventBase):
 
     event: Literal["run_completed"] = "run_completed"
     output: RunOutput
+    rollout_response_items: SkipJsonSchema[
+        tuple[dict[str, JsonValue], ...]
+    ] = Field(default_factory=tuple, exclude=True, repr=False)
+    final_response_identity: SkipJsonSchema[dict[str, JsonValue] | None] = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+    )
 
 
 class RunFailedEvent(RuntimeEventBase):
@@ -750,6 +867,7 @@ class RunFailedEvent(RuntimeEventBase):
 RuntimeStreamEvent = Annotated[
     RunStartedEvent
     | PhaseEvent
+    | WorkUpdateEvent
     | RetrievalEvent
     | ToolCallEvent
     | ToolPermissionRequestEvent
@@ -804,4 +922,5 @@ __all__ = [
     "VerificationEvent",
     "VerificationIssue",
     "VerifiedClaim",
+    "WorkUpdateEvent",
 ]

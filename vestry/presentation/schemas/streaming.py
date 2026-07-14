@@ -17,7 +17,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from vestry.presentation.schemas.base import STRICT_CONFIG
 from vestry.presentation.schemas.registry import agent_event
-
+from vestry.runtime import (
+    AnalysisArtifactRefPart,
+    AnalysisPart,
+    AnalysisProposalRefPart,
+    AnalysisRefPart,
+    AnalysisTextPart,
+)
 
 # =============================================================================
 # Data Reference (Citation Provenance Tracking)
@@ -205,58 +211,13 @@ class FactRow(BaseModel):
     )
 
 
-@agent_event
-class AnalysisTextPart(BaseModel):
-    """Flat text fragment for the simplified analysis stream."""
-
-    model_config = ConfigDict(
-        **{k: v for k, v in STRICT_CONFIG.items() if k != "str_strip_whitespace"},
-        str_strip_whitespace=False,
-    )
-
-    type: Literal["text"] = Field(
-        default="text",
-        description="Inline analysis part discriminator",
-    )
-    text: str = Field(description="Natural-language text fragment")
-
-
-@agent_event
-class AnalysisRefPart(BaseModel):
-    """Structured fact reference for the simplified analysis stream."""
-
-    model_config = STRICT_CONFIG
-
-    type: Literal["ref"] = Field(
-        default="ref",
-        description="Inline analysis part discriminator",
-    )
-    fact_id: str = Field(
-        min_length=1,
-        description="FactRow.id already emitted to the client",
-    )
-
-
-@agent_event
-class AnalysisArtifactRefPart(BaseModel):
-    """Structured inline artifact reference for rendered answer blocks."""
-
-    model_config = STRICT_CONFIG
-
-    type: Literal["artifact_ref"] = Field(
-        default="artifact_ref",
-        description="Inline analysis part discriminator",
-    )
-    artifact_id: str = Field(
-        min_length=1,
-        description="ArtifactPayload.artifact_id already emitted to the client",
-    )
-
-
-AnalysisPart = Annotated[
-    AnalysisTextPart | AnalysisRefPart | AnalysisArtifactRefPart,
-    Field(discriminator="type"),
-]
+for _analysis_part_model in (
+    AnalysisTextPart,
+    AnalysisRefPart,
+    AnalysisArtifactRefPart,
+    AnalysisProposalRefPart,
+):
+    agent_event(_analysis_part_model)
 
 
 # =============================================================================

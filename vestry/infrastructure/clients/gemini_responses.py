@@ -21,6 +21,9 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
+from vestry.infrastructure.clients.response_turn_adapter import (
+    responses_input_to_gemini,
+)
 from vestry.infrastructure.clients.responses_types import (
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
@@ -319,18 +322,7 @@ class GeminiResponsesClient:
     def _messages_to_gemini(
         messages: list[dict[str, Any]],
     ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-        system_instruction: dict[str, Any] | None = None
-        contents: list[dict[str, Any]] = []
-        for msg in messages:
-            role = msg.get("role", "")
-            content = msg.get("content", "")
-            if role == "system":
-                system_instruction = {"parts": [{"text": content}]}
-            elif role == "user":
-                contents.append({"role": "user", "parts": [{"text": content}]})
-            elif role in ("assistant", "model"):
-                contents.append({"role": "model", "parts": [{"text": content}]})
-        return system_instruction, contents
+        return responses_input_to_gemini(messages)
 
     @staticmethod
     def _sanitize_schema(schema: dict[str, Any]) -> dict[str, Any]:

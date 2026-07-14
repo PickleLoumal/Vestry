@@ -221,7 +221,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
         "reasoning_tokens": 2,
     }
     assert requests[0]["thinking"] == {"type": "enabled", "clear_thinking": False}
-    assert requests[0]["reasoning_effort"] == "max"
+    assert requests[0]["reasoning_effort"] == "high"
     assert requests[0]["tool_stream"] is True
     assert requests[0]["max_tokens"] == 100000
 

@@ -19,6 +19,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from vestry.config import settings
+from vestry.infrastructure.clients.response_turn_adapter import (
+    responses_input_to_openai_chat,
+)
 from vestry.infrastructure.clients.responses_types import (
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
@@ -309,14 +312,7 @@ class DeepSeekResponsesClient:
         self,
         input_msgs: list[dict[str, Any]],
     ) -> _DeepSeekState:
-        openai_msgs: list[dict[str, Any]] = []
-        for m in input_msgs:
-            role = m.get("role", "")
-            content = m.get("content", "")
-            if role in ("system", "user"):
-                openai_msgs.append({"role": role, "content": content})
-            # assistant / tool turns are only restored from state, not raw input
-        return _DeepSeekState(messages=openai_msgs)
+        return _DeepSeekState(messages=responses_input_to_openai_chat(input_msgs))
 
     async def create(
         self,

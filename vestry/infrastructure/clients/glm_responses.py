@@ -19,6 +19,9 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
+from vestry.infrastructure.clients.response_turn_adapter import (
+    responses_input_to_openai_chat,
+)
 from vestry.infrastructure.clients.responses_types import (
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
@@ -341,25 +344,7 @@ class GLMResponsesClient:
 
     @staticmethod
     def _messages_to_openai(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        out: list[dict[str, Any]] = []
-        for msg in messages:
-            role = msg.get("role")
-            if role not in {"system", "user", "assistant", "tool"}:
-                continue
-            item: dict[str, Any] = {"role": role}
-            if "content" in msg:
-                item["content"] = msg.get("content")
-            else:
-                item["content"] = ""
-            if role == "tool" and isinstance(msg.get("tool_call_id"), str):
-                item["tool_call_id"] = msg["tool_call_id"]
-            if role == "assistant" and isinstance(msg.get("tool_calls"), list):
-                item["tool_calls"] = msg["tool_calls"]
-            reasoning_content = msg.get("reasoning_content")
-            if role == "assistant" and isinstance(reasoning_content, str):
-                item["reasoning_content"] = reasoning_content
-            out.append(item)
-        return out
+        return responses_input_to_openai_chat(messages)
 
     @staticmethod
     def _tools_to_openai(
@@ -446,7 +431,10 @@ class GLMResponsesClient:
             normalized = raw.strip().lower()
             if normalized in _GLM_REASONING_EFFORTS:
                 return normalized
-        return "max"
+        # ``high`` is the interactive default.  Callers can still opt into
+        # ``max`` explicitly for unusually hard analysis, while routine agent
+        # tool turns avoid paying the maximum reasoning latency by accident.
+        return "high"
 
     @staticmethod
     def _provider_float_option(

@@ -5,6 +5,11 @@ from .chat_run_events import (
     ChatRunEventStore,
 )
 from .contracts import (
+    AnalysisArtifactRefPart,
+    AnalysisPart,
+    AnalysisProposalRefPart,
+    AnalysisRefPart,
+    AnalysisTextPart,
     AnswerDeltaEvent,
     AnswerPayload,
     ArtifactEvent,
@@ -40,9 +45,15 @@ from .contracts import (
     VerificationEvent,
     VerificationIssue,
     VerifiedClaim,
+    WorkUpdateEvent,
 )
 
 __all__ = [
+    "AnalysisArtifactRefPart",
+    "AnalysisPart",
+    "AnalysisProposalRefPart",
+    "AnalysisRefPart",
+    "AnalysisTextPart",
     "AnswerDeltaEvent",
     "AnswerPayload",
     "ArtifactEvent",
@@ -80,4 +91,5 @@ __all__ = [
     "VerificationEvent",
     "VerificationIssue",
     "VerifiedClaim",
+    "WorkUpdateEvent",
 ]

@@ -10,6 +10,7 @@ from pydantic import TypeAdapter, ValidationError
 from vestry.runtime import (
     AnswerDeltaEvent,
     AnswerPayload,
+    AnalysisTextPart,
     ArtifactEvent,
     ArtifactPayload,
     AssistantMessageDeltaEvent,
@@ -34,6 +35,7 @@ from vestry.runtime import (
     ToolResultEvent,
     VerificationEvent,
     VerifiedClaim,
+    WorkUpdateEvent,
 )
 
 EVENT_ADAPTER = TypeAdapter(RuntimeStreamEvent)
@@ -143,19 +145,36 @@ def test_runtime_stream_event_union_validates_all_public_event_types() -> None:
             "duration_ms": 14,
         },
         {
-            "event": "tool_call",
+            "event": "work_update",
             "run_id": "run_123",
             "sequence": 3,
+            "item_id": "run_123:work:provider-turn:0",
+            "provider_turn": 0,
+            "state": "working",
+            "label_key": "working",
+            "related_call_ids": ["call_1"],
+            "source": "runtime_policy",
+        },
+        {
+            "event": "tool_call",
+            "run_id": "run_123",
+            "sequence": 4,
             "call_id": "call_1",
             "tool_name": "quant_deep_scan",
+            "item_id": "fc_1",
+            "output_index": 1,
+            "provider_turn": 0,
             "arguments": {"window_months": 3, "include_forecast": True},
         },
         {
             "event": "tool_result",
             "run_id": "run_123",
-            "sequence": 4,
+            "sequence": 5,
             "call_id": "call_1",
             "tool_name": "quant_deep_scan",
+            "item_id": "fc_1",
+            "output_index": 1,
+            "provider_turn": 0,
             "status": "success",
             "summary": "Computed runway from ledger aggregates.",
             "output": {"runway_months": 7.2},
@@ -167,7 +186,7 @@ def test_runtime_stream_event_union_validates_all_public_event_types() -> None:
         {
             "event": "verification",
             "run_id": "run_123",
-            "sequence": 5,
+            "sequence": 6,
             "verifier": "guardian",
             "status": "flagged",
             "summary": "One surfaced metric was rounded for readability.",
@@ -184,7 +203,7 @@ def test_runtime_stream_event_union_validates_all_public_event_types() -> None:
         {
             "event": "assistant_message",
             "run_id": "run_123",
-            "sequence": 6,
+            "sequence": 7,
             "item_id": "run_123:assistant:commentary:1",
             "phase": "commentary",
             "text": "  I'll verify the ledger snapshot first.\n",
@@ -192,20 +211,20 @@ def test_runtime_stream_event_union_validates_all_public_event_types() -> None:
         {
             "event": "answer_delta",
             "run_id": "run_123",
-            "sequence": 7,
+            "sequence": 8,
             "delta": "  Runway remains healthy.",
         },
         {
             "event": "artifact",
             "run_id": "run_123",
-            "sequence": 8,
+            "sequence": 9,
             "provenance": [_provenance_record()],
             "artifact": _artifact_payload(artifact_id="artifact_forecast"),
         },
         {
             "event": "run_completed",
             "run_id": "run_123",
-            "sequence": 9,
+            "sequence": 10,
             "output": {
                 "answer": {
                     "format": "markdown",
@@ -227,7 +246,7 @@ def test_runtime_stream_event_union_validates_all_public_event_types() -> None:
         {
             "event": "run_failed",
             "run_id": "run_123",
-            "sequence": 10,
+            "sequence": 11,
             "error": {
                 "code": "TOOL_TIMEOUT",
                 "message": "Timed out while waiting for a downstream tool.",
@@ -243,6 +262,7 @@ def test_runtime_stream_event_union_validates_all_public_event_types() -> None:
         RunStartedEvent,
         PhaseEvent,
         RetrievalEvent,
+        WorkUpdateEvent,
         ToolCallEvent,
         ToolResultEvent,
         VerificationEvent,
@@ -252,12 +272,15 @@ def test_runtime_stream_event_union_validates_all_public_event_types() -> None:
         RunCompletedEvent,
         RunFailedEvent,
     ]
-    assert events[6].text == "  I'll verify the ledger snapshot first.\n"
-    assert events[7].delta == "  Runway remains healthy."
+    assert events[7].text == "  I'll verify the ledger snapshot first.\n"
+    assert events[8].delta == "  Runway remains healthy."
     assert events[0].input == "  How healthy is my runway?\n"
-    assert events[4].provenance[0].provenance_id == "prov_ledger_1"
     assert events[5].provenance[0].provenance_id == "prov_ledger_1"
-    assert events[8].provenance[0].provenance_id == "prov_ledger_1"
+    assert events[6].provenance[0].provenance_id == "prov_ledger_1"
+    assert events[9].provenance[0].provenance_id == "prov_ledger_1"
+    assert events[4].item_id == events[5].item_id == "fc_1"
+    assert events[4].output_index == events[5].output_index == 1
+    assert events[4].provider_turn == events[5].provider_turn == 0
 
 
 def test_run_completed_event_round_trips_terminal_payloads() -> None:
@@ -273,6 +296,7 @@ def test_run_completed_event_round_trips_terminal_payloads() -> None:
                 format="markdown",
                 text="## Runway\n\nRunway remains healthy.",
             ),
+            parts=[AnalysisTextPart(text="## Runway\n\nRunway remains healthy.")],
             evidence=EvidencePayload(
                 records=[evidence],
                 provenance=[provenance],
@@ -298,6 +322,12 @@ def test_run_completed_event_round_trips_terminal_payloads() -> None:
                 "text": "## Runway\n\nRunway remains healthy.",
                 "visibility": "user",
             },
+            "parts": [
+                {
+                    "type": "text",
+                    "text": "## Runway\n\nRunway remains healthy.",
+                }
+            ],
             "evidence": {
                 "records": [
                     {
@@ -680,8 +710,13 @@ def test_tool_display_contract_preserves_skill_semantics() -> None:
         call_id="call_skill",
         tool_name="Skill",
         display={
+            "schema_version": 2,
             "user_facing_name": "Travel budget & affordability",
             "group": "skills",
+            "capability_kind": "skill",
+            "interaction_kind": "none",
+            "activity_surface": "work",
+            "result_surface": "work",
             "collapse_kind": "skill",
             "result_kind": "document",
             "state": "success",
@@ -689,8 +724,29 @@ def test_tool_display_contract_preserves_skill_semantics() -> None:
     )
 
     assert event.display is not None
+    assert event.display.capability_kind == "skill"
+    assert event.display.interaction_kind == "none"
     assert event.display.collapse_kind == "skill"
+    assert event.model_dump(mode="json")["display"]["capability_kind"] == "skill"
     assert event.model_dump(mode="json")["display"]["collapse_kind"] == "skill"
+
+    with pytest.raises(ValidationError):
+        ToolCallEvent(
+            run_id="run_invalid_semantics",
+            sequence=1,
+            call_id="call_invalid",
+            tool_name="mystery",
+            display={
+                "user_facing_name": "Mystery",
+                "group": "custom",
+                "schema_version": 2,
+                "capability_kind": "guessed-from-label",
+                "interaction_kind": "none",
+                "activity_surface": "work",
+                "result_surface": "work",
+                "state": "running",
+            },
+        )
 
 
 def test_provenance_locator_and_evidence_validation_reject_invalid_values() -> None:

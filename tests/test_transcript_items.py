@@ -5,8 +5,13 @@ from pydantic import ValidationError
 
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
+    ModelFunctionCallItem,
+    ModelFunctionCallOutputItem,
     ModelResponseItem,
     messages_from_response_items,
+    provider_input_from_response_items,
+    response_item_from_function_call,
+    response_item_from_function_call_output,
     response_item_from_message,
 )
 
@@ -40,6 +45,61 @@ def test_messages_from_response_items_projects_provider_messages() -> None:
     assert messages_from_response_items(items) == [
         {"role": "user", "content": "u1"},
         {"role": "assistant", "content": "a1"},
+    ]
+
+
+def test_typed_response_items_preserve_phase_call_identity_and_provider_order() -> None:
+    items = [
+        response_item_from_message(
+            role="assistant",
+            content="I’ll match the recent transaction.",
+            run_id="run-1",
+            response_id="resp-1",
+            phase="commentary",
+            item_id="msg-1",
+            output_index=0,
+        ),
+        response_item_from_function_call(
+            call_id="call-1",
+            tool_name="transaction_match",
+            arguments='{"amount":128}',
+            run_id="run-1",
+            response_id="resp-1",
+            item_id="fc-1",
+            output_index=1,
+            provider_turn=0,
+        ),
+        response_item_from_function_call_output(
+            call_id="call-1",
+            output='{"matched":true}',
+            run_id="run-1",
+            response_id="resp-1",
+            item_id="fco-1",
+            output_index=1,
+            provider_turn=0,
+        ),
+    ]
+
+    assert isinstance(items[1], ModelFunctionCallItem)
+    assert isinstance(items[2], ModelFunctionCallOutputItem)
+    assert provider_input_from_response_items(items) == [
+        {
+            "type": "message",
+            "role": "assistant",
+            "content": "I’ll match the recent transaction.",
+            "phase": "commentary",
+        },
+        {
+            "type": "function_call",
+            "call_id": "call-1",
+            "name": "transaction_match",
+            "arguments": '{"amount":128}',
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "call-1",
+            "output": '{"matched":true}',
+        },
     ]
 
 
