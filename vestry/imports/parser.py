@@ -11,6 +11,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 from io import StringIO
+from typing import Literal
 
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024
 MAX_ROW_COUNT = 100_000
@@ -86,6 +87,8 @@ class CsvProfile:
     encoding: str
     delimiter: str
     header_row_index: int | None
+    header_candidates: tuple[int, ...]
+    source_prefix_rows: tuple[CsvSampleRow, ...]
     headers: tuple[str, ...]
     row_count: int
     rows: tuple[CsvSampleRow, ...]
@@ -93,8 +96,8 @@ class CsvProfile:
     columns: tuple[CsvColumnProfile, ...]
 
 
-def _detect_header_row(rows: list[list[str]]) -> int | None:
-    candidates: list[tuple[int, int, int]] = []
+def _header_candidate_indexes(rows: list[list[str]]) -> tuple[int, ...]:
+    candidates: list[tuple[tuple[int, int, int], int]] = []
     for index, row in enumerate(rows[:25]):
         values = [value.strip() for value in row]
         if not values or any(not value for value in values):
@@ -109,9 +112,9 @@ def _detect_header_row(rows: list[list[str]]) -> int | None:
             if following and len(following) == len(row)
         )
         if matching_rows:
-            candidates.append((matching_rows, len(row), -index))
+            candidates.append(((matching_rows, len(row), -index), index))
     if candidates:
-        return -max(candidates)[2]
+        return tuple(index for _score, index in sorted(candidates, reverse=True))
     non_empty_rows = [
         (index, row)
         for index, row in enumerate(rows)
@@ -120,8 +123,13 @@ def _detect_header_row(rows: list[list[str]]) -> int | None:
     if len(non_empty_rows) == 1:
         index, row = non_empty_rows[0]
         if all(any(character.isalpha() for character in value) for value in row):
-            return index
-    return None
+            return (index,)
+    return ()
+
+
+def _detect_header_row(rows: list[list[str]]) -> int | None:
+    candidates = _header_candidate_indexes(rows)
+    return candidates[0] if candidates else None
 
 
 _INTEGER_PATTERN = re.compile(r"^[+-]?\d+$")
@@ -306,7 +314,12 @@ def _bomless_utf16_encoding(data: bytes) -> str | None:
     return None
 
 
-def parse_csv(data: bytes, filename: str) -> CsvProfile:
+def parse_csv(
+    data: bytes,
+    filename: str,
+    *,
+    header_row_index: int | None | Literal["auto"] = "auto",
+) -> CsvProfile:
     """Parse CSV bytes into a structural profile without provider assumptions."""
 
     if len(data) > MAX_FILE_SIZE_BYTES:
@@ -365,8 +378,15 @@ def parse_csv(data: bytes, filename: str) -> CsvProfile:
             CsvParseErrorCode.EMPTY_FILE,
             "CSV file is empty",
         )
-    header_row_index = _detect_header_row(rows)
-    if header_row_index is None:
+    header_candidates = _header_candidate_indexes(rows)
+    selected_header_row_index = (
+        _detect_header_row(rows) if header_row_index == "auto" else header_row_index
+    )
+    if isinstance(selected_header_row_index, int) and not (
+        0 <= selected_header_row_index < len(rows)
+    ):
+        raise ValueError("header_row_index is outside the parsed CSV rows")
+    if selected_header_row_index is None:
         data_source = rows
         column_count = max(
             len(row) for row in rows if any(value.strip() for value in row)
@@ -375,8 +395,8 @@ def parse_csv(data: bytes, filename: str) -> CsvProfile:
             f"column_{column_index}" for column_index in range(1, column_count + 1)
         )
     else:
-        data_source = rows[header_row_index + 1 :]
-        headers = tuple(rows[header_row_index])
+        data_source = rows[selected_header_row_index + 1 :]
+        headers = tuple(rows[selected_header_row_index])
     data_rows = tuple(
         CsvSampleRow(tuple(row))
         for row in data_source
@@ -391,7 +411,9 @@ def parse_csv(data: bytes, filename: str) -> CsvProfile:
         filename=filename,
         encoding=encoding,
         delimiter=delimiter,
-        header_row_index=header_row_index,
+        header_row_index=selected_header_row_index,
+        header_candidates=header_candidates,
+        source_prefix_rows=tuple(CsvSampleRow(tuple(row)) for row in rows[:25]),
         headers=headers,
         row_count=len(data_rows),
         rows=data_rows,

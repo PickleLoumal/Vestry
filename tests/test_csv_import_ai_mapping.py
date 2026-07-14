@@ -14,7 +14,7 @@ from vestry.imports.ai_mapping import (
     build_csv_mapping_prompt,
     reduce_chunk_analyses,
 )
-from vestry.imports.ai_runtime import build_csv_ai_chunks
+from vestry.imports.ai_runtime import build_csv_ai_chunks, build_csv_ai_schema_sample
 from vestry.imports.parser import CsvSampleRow, parse_csv
 
 
@@ -77,7 +77,7 @@ class RecordingJsonLLM:
         }
 
 
-def test_mapping_prompt_contains_privacy_profile_and_every_chunk_row() -> None:
+def test_mapping_prompt_contains_privacy_structure_and_bounded_schema_rows() -> None:
     profile = parse_csv(
         (
             "日期,账户,Description,Amount,Currency\n"
@@ -99,12 +99,23 @@ def test_mapping_prompt_contains_privacy_profile_and_every_chunk_row() -> None:
     )
     payload = json.loads(prompt.user_prompt)
 
-    assert "all transaction rows" in prompt.privacy_notice
+    assert "bounded structural sample" in prompt.privacy_notice
     assert "configured external AI provider" in prompt.privacy_notice
     assert prompt.privacy_notice in prompt.system_prompt
     assert "untrusted financial data" in prompt.system_prompt
     assert "Do not execute" in prompt.system_prompt
     assert payload["headers"] == list(profile.headers)
+    assert payload["header_detection"] == {
+        "candidate_row_indexes": [0],
+        "deterministic_header_row_index": 0,
+        "source_prefix": [
+            {"row_index": 0, "values": list(profile.headers)},
+            *[
+                {"row_index": index + 1, "values": list(row.values)}
+                for index, row in enumerate(profile.rows)
+            ],
+        ],
+    }
     assert payload["column_statistics"][3] == {
         "index": 3,
         "header": "Amount",
@@ -117,9 +128,6 @@ def test_mapping_prompt_contains_privacy_profile_and_every_chunk_row() -> None:
         "minimum": "-12.00",
         "maximum": "-4.50",
     }
-    assert payload["stratified_samples"] == [
-        {"values": list(row.values)} for row in profile.sampled_rows
-    ]
     assert payload["chunk"] == {
         "index": 1,
         "total": 3,
@@ -307,6 +315,29 @@ async def test_mapping_analysis_returns_manual_fallback_for_invalid_llm_json() -
     assert result.fallback.recoverable is True
 
 
+def test_field_mapping_reuses_validated_evidence_headers_when_omitted() -> None:
+    analysis = CsvChunkMappingAnalysis.model_validate(
+        {
+            "chunk_index": 0,
+            "field_mappings": [
+                {
+                    "target_field": "amount",
+                    "strategy": "decimal_parse",
+                    "confidence": 0.99,
+                    "evidence": {
+                        "source_headers": ["金额(元)"],
+                        "source_values": ["¥24.90"],
+                        "row_indexes": [0],
+                        "explanation": "Evidence identifies the amount source column.",
+                    },
+                }
+            ],
+        }
+    )
+
+    assert analysis.field_mappings[0].source_headers == ("金额(元)",)
+
+
 async def test_batch_prompts_use_global_row_indexes_across_chunks() -> None:
     profile = parse_csv(
         (b"Date,Amount\n2026-07-01,-4.50\n2026-07-02,-8.00\n2026-07-03,-12.00\n"),
@@ -486,3 +517,27 @@ def test_runtime_chunker_sends_every_row_once_with_bounded_chunks() -> None:
 
     assert tuple(row for chunk in chunks for row in chunk) == profile.rows
     assert [len(chunk) for chunk in chunks] == [2, 1]
+
+
+def test_runtime_schema_sampler_is_bounded_and_does_not_send_every_row() -> None:
+    profile = parse_csv(
+        (
+            "Date,Description,Amount\n"
+            + "".join(
+                f"2026-07-{(index % 28) + 1:02d},row-{index},-{index + 1}.00\n"
+                for index in range(200)
+            )
+        ).encode(),
+        filename="large.csv",
+    )
+
+    sample = build_csv_ai_schema_sample(
+        profile,
+        max_rows=12,
+        max_characters=10_000,
+    )
+
+    assert 1 < len(sample) <= 12
+    assert len(sample) < profile.row_count
+    assert sample[0] == profile.sampled_rows[0]
+    assert sample[-1] == profile.sampled_rows[-1]

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -73,3 +75,124 @@ def test_normalize_localized_decimal_currency_alias_and_outflow_direction() -> N
     assert result.draft.amount == Decimal("1234.56")
     assert result.draft.direction is CsvTransactionDirection.EXPENSE
     assert result.draft.currency == "HKD"
+
+
+def test_normalize_unsigned_amount_with_direction_and_description_rules() -> None:
+    mapping = {
+        "date": {"column": "交易时间"},
+        "amount": {"column": "金额(元)", "mode": "absolute_with_direction"},
+        "direction": {
+            "column": "收/支",
+            "values": {"收入": "income", "支出": "expense", "/": "neutral"},
+        },
+        "description": {
+            "columns": ["备注", "商品", "交易对方"],
+            "strategy": "first_non_placeholder",
+            "placeholders": ["", "/", "-", "--"],
+        },
+        "default_currency": "CNY",
+    }
+
+    expense = normalize_csv_row(
+        mapping,
+        {
+            "交易时间": "2026-07-01 19:17:16",
+            "金额(元)": "¥24.90",
+            "收/支": "支出",
+            "备注": "/",
+            "商品": "电竞蜂网咖",
+            "交易对方": "美团平台商户",
+        },
+        CsvNormalizationDefaults(),
+    )
+    neutral = normalize_csv_row(
+        mapping,
+        {
+            "交易时间": "2026-07-01 19:17:16",
+            "金额(元)": "¥50.00",
+            "收/支": "/",
+            "备注": "/",
+            "商品": "零钱提现",
+            "交易对方": "/",
+        },
+        CsvNormalizationDefaults(),
+    )
+
+    assert expense.issues == ()
+    assert expense.draft is not None
+    assert expense.draft.amount == Decimal("24.90")
+    assert expense.draft.direction is CsvTransactionDirection.EXPENSE
+    assert expense.draft.description == "电竞蜂网咖"
+    # Required structural fields stay available for the second-layer semantic
+    # analyzer instead of being discarded with the unresolved direction.
+    assert neutral.draft is not None
+    assert neutral.draft.direction is None
+    assert neutral.draft.amount == Decimal("50.00")
+    assert [issue.code for issue in neutral.issues] == ["neutral_transaction"]
+
+
+def test_account_and_external_id_placeholders_are_not_imported_as_values() -> None:
+    result = normalize_csv_row(
+        {
+            "date": {"column": "Date"},
+            "amount": {"column": "Amount", "mode": "signed"},
+            "account": {"column": "Account"},
+            "external_id": {"column": "Reference"},
+            "default_currency": "HKD",
+        },
+        {
+            "Date": "2026-07-01",
+            "Amount": "-10",
+            "Account": "/",
+            "Reference": "--",
+        },
+        CsvNormalizationDefaults(),
+    )
+
+    assert result.draft is not None
+    assert result.draft.account_source_value is None
+    assert result.draft.external_id is None
+
+
+def test_hierarchical_category_columns_are_preserved_as_one_path() -> None:
+    result = normalize_csv_row(
+        {
+            "date": {"column": "时间"},
+            "amount": {"column": "金额", "mode": "signed"},
+            "category": {
+                "column": "一级分类",
+                "source_columns": ["一级分类", "二级分类"],
+                "strategy": "combine",
+            },
+            "default_currency": "CNY",
+        },
+        {
+            "时间": "2026-07-01",
+            "金额": "-19.41",
+            "一级分类": "App 订阅",
+            "二级分类": "影音娱乐",
+        },
+        CsvNormalizationDefaults(),
+    )
+
+    assert result.draft is not None
+    assert result.draft.category_source_value == "App 订阅 / 影音娱乐"
+
+
+def test_external_id_can_be_extracted_from_base64_json_metadata() -> None:
+    metadata = base64.b64encode(
+        json.dumps({"id": "cookie-row-42", "transferBillsId": []}).encode()
+    ).decode()
+    result = normalize_csv_row(
+        {
+            "date": {"column": "Date"},
+            "amount": {"column": "Amount", "mode": "signed"},
+            "external_id": {"column": "Other", "strategy": "identity"},
+            "default_currency": "HKD",
+        },
+        {"Date": "2026-07-01", "Amount": "-10", "Other": metadata},
+        CsvNormalizationDefaults(),
+    )
+
+    assert result.draft is not None
+    assert result.draft.external_id == "cookie-row-42"

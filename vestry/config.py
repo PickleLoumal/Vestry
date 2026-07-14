@@ -68,10 +68,10 @@ class Settings(BaseSettings):
     # LLM Provider Configuration
     # =====================================================
 
-    llm_provider: Literal["xai", "gemini"] = Field(
+    llm_provider: Literal["xai", "gemini", "glm"] = Field(
         default="xai",
         validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),
-        description="LLM provider: xAI/Grok or Google Gemini.",
+        description="LLM provider: xAI/Grok, Google Gemini, or GLM/ZhipuAI.",
     )
 
     # =====================================================
@@ -379,7 +379,7 @@ class Settings(BaseSettings):
         description="Seconds to retain ephemeral Celery workflow results.",
     )
     csv_import_task_soft_time_limit_seconds: int = Field(
-        default=840,
+        default=6900,
         ge=1,
         validation_alias=AliasChoices(
             "csv_import_task_soft_time_limit_seconds",
@@ -388,7 +388,7 @@ class Settings(BaseSettings):
         description="Soft execution limit for CSV import tasks.",
     )
     csv_import_task_time_limit_seconds: int = Field(
-        default=900,
+        default=7200,
         ge=1,
         validation_alias=AliasChoices(
             "csv_import_task_time_limit_seconds",
@@ -434,6 +434,67 @@ class Settings(BaseSettings):
             "CSV_IMPORT_AI_MAX_CONCURRENCY",
         ),
         description="Maximum concurrent AI mapping chunk requests per import.",
+    )
+    csv_import_semantic_chunk_max_rows: int = Field(
+        default=25,
+        ge=1,
+        le=500,
+        validation_alias=AliasChoices(
+            "csv_import_semantic_chunk_max_rows",
+            "CSV_IMPORT_SEMANTIC_CHUNK_MAX_ROWS",
+        ),
+        description="Maximum uncertain transaction rows in one deep semantic pass.",
+    )
+    csv_import_semantic_chunk_max_characters: int = Field(
+        default=30000,
+        ge=1000,
+        validation_alias=AliasChoices(
+            "csv_import_semantic_chunk_max_characters",
+            "CSV_IMPORT_SEMANTIC_CHUNK_MAX_CHARACTERS",
+        ),
+        description="Approximate character budget for one deep semantic pass.",
+    )
+    csv_import_semantic_escalation_threshold: int = Field(
+        default=100,
+        ge=1,
+        validation_alias=AliasChoices(
+            "csv_import_semantic_escalation_threshold",
+            "CSV_IMPORT_SEMANTIC_ESCALATION_THRESHOLD",
+        ),
+        description=(
+            "Trigger a third AI review when more rows than this still need "
+            "semantic confirmation."
+        ),
+    )
+    csv_import_ai_rate_limit_max_attempts: int = Field(
+        default=16,
+        ge=2,
+        le=20,
+        validation_alias=AliasChoices(
+            "csv_import_ai_rate_limit_max_attempts",
+            "CSV_IMPORT_AI_RATE_LIMIT_MAX_ATTEMPTS",
+        ),
+        description=(
+            "Maximum attempts for one semantic batch when the LLM returns 429."
+        ),
+    )
+    csv_import_ai_rate_limit_base_delay_seconds: float = Field(
+        default=15.0,
+        ge=0.1,
+        validation_alias=AliasChoices(
+            "csv_import_ai_rate_limit_base_delay_seconds",
+            "CSV_IMPORT_AI_RATE_LIMIT_BASE_DELAY_SECONDS",
+        ),
+        description="Initial cooldown after an LLM semantic-analysis 429.",
+    )
+    csv_import_ai_rate_limit_max_delay_seconds: float = Field(
+        default=300.0,
+        ge=1.0,
+        validation_alias=AliasChoices(
+            "csv_import_ai_rate_limit_max_delay_seconds",
+            "CSV_IMPORT_AI_RATE_LIMIT_MAX_DELAY_SECONDS",
+        ),
+        description="Maximum exponential cooldown between semantic-analysis retries.",
     )
 
     # =====================================================
@@ -1110,6 +1171,8 @@ class Settings(BaseSettings):
             return bool(self.xai_api_key or self.grok_api_key)
         if self.llm_provider == "gemini":
             return bool(self.gemini_api_key)
+        if self.llm_provider == "glm":
+            return bool(self.glm_api_key)
         return False
 
     @property

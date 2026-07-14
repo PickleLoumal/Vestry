@@ -111,6 +111,27 @@ def test_parse_csv_detects_a_header_after_export_preamble_rows() -> None:
     assert profile.header_row_index == 2
     assert profile.headers == ("Date", "Description", "Amount")
     assert profile.row_count == 2
+    assert tuple(row.values for row in profile.source_prefix_rows[:3]) == (
+        ("Account statement",),
+        ("Generated", "2026-07-11"),
+        ("Date", "Description", "Amount"),
+    )
+    assert 2 in profile.header_candidates
+
+
+def test_parse_csv_accepts_a_validated_header_row_override() -> None:
+    profile = parse_csv(
+        b"Metadata,Value\nDate,Not the real header\n"
+        b"Booked,Description,Amount\n2026-07-01,Coffee,-4.50\n",
+        filename="override.csv",
+        header_row_index=2,
+    )
+
+    assert profile.header_row_index == 2
+    assert profile.headers == ("Booked", "Description", "Amount")
+    assert tuple(row.values for row in profile.rows) == (
+        ("2026-07-01", "Coffee", "-4.50"),
+    )
 
 
 def test_parse_csv_infers_column_kinds_and_full_file_statistics() -> None:

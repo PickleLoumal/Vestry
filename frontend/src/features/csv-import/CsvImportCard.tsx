@@ -238,9 +238,9 @@ export function CsvImportCard({
           </p>
         ) : null}
         <p className="mt-3 text-[9px] leading-4 text-stone-400">
-          When AI mapping is enabled, the filename, headers, statistics and all transaction rows are
-          sent in chunks to your configured model provider. No ledger entry is posted before
-          approval.
+          When AI mapping is enabled, the filename, source-prefix rows, headers, statistics and a
+          bounded structural sample are sent to your configured model provider. No ledger entry is
+          posted before approval.
         </p>
         {session.status === 'committed' && session.reconciliation_accounts?.length ? (
           <div className="mt-3 rounded-[12px] border border-amber-100 bg-amber-50 px-3 py-2.5">
