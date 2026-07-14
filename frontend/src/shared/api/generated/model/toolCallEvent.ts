@@ -7,6 +7,9 @@
  */
 import type { ToolCallEventEvent } from './toolCallEventEvent'
 import type { ToolCallEventNode } from './toolCallEventNode'
+import type { ToolCallEventItemId } from './toolCallEventItemId'
+import type { ToolCallEventOutputIndex } from './toolCallEventOutputIndex'
+import type { ToolCallEventProviderTurn } from './toolCallEventProviderTurn'
 import type { ToolCallEventArguments } from './toolCallEventArguments'
 import type { ToolCallEventDisplay } from './toolCallEventDisplay'
 import type { ToolCallEventExecutionGroup } from './toolCallEventExecutionGroup'
@@ -26,6 +29,9 @@ export interface ToolCallEvent {
   call_id: string
   /** @minLength 1 */
   tool_name: string
+  item_id?: ToolCallEventItemId
+  output_index?: ToolCallEventOutputIndex
+  provider_turn?: ToolCallEventProviderTurn
   arguments?: ToolCallEventArguments
   display?: ToolCallEventDisplay
   execution_group?: ToolCallEventExecutionGroup

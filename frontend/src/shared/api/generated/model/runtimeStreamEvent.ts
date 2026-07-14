@@ -7,6 +7,7 @@
  */
 import type { RunStartedEvent } from './runStartedEvent'
 import type { PhaseEvent } from './phaseEvent'
+import type { WorkUpdateEvent } from './workUpdateEvent'
 import type { RetrievalEvent } from './retrievalEvent'
 import type { ToolCallEvent } from './toolCallEvent'
 import type { ToolPermissionRequestEvent } from './toolPermissionRequestEvent'
@@ -26,6 +27,7 @@ import type { RunFailedEvent } from './runFailedEvent'
 export type RuntimeStreamEvent =
   | RunStartedEvent
   | PhaseEvent
+  | WorkUpdateEvent
   | RetrievalEvent
   | ToolCallEvent
   | ToolPermissionRequestEvent

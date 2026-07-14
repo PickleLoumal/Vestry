@@ -5,12 +5,20 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AutomationToolCatalogItemCapabilityKind } from './automationToolCatalogItemCapabilityKind'
+import type { AutomationToolCatalogItemInteractionKind } from './automationToolCatalogItemInteractionKind'
+import type { AutomationToolCatalogItemActivitySurface } from './automationToolCatalogItemActivitySurface'
+import type { AutomationToolCatalogItemResultSurface } from './automationToolCatalogItemResultSurface'
 
 export interface AutomationToolCatalogItem {
   name: string
   display_name: string
   description: string
   group: string
+  capability_kind: AutomationToolCatalogItemCapabilityKind
+  interaction_kind: AutomationToolCatalogItemInteractionKind
+  activity_surface: AutomationToolCatalogItemActivitySurface
+  result_surface: AutomationToolCatalogItemResultSurface
   is_read_only: boolean
   requires_user_interaction: boolean
   is_executable: boolean

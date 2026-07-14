@@ -7,6 +7,9 @@
  */
 import type { ToolResultEventEvent } from './toolResultEventEvent'
 import type { ToolResultEventNode } from './toolResultEventNode'
+import type { ToolResultEventItemId } from './toolResultEventItemId'
+import type { ToolResultEventOutputIndex } from './toolResultEventOutputIndex'
+import type { ToolResultEventProviderTurn } from './toolResultEventProviderTurn'
 import type { ToolResultEventStatus } from './toolResultEventStatus'
 import type { ToolResultEventSummary } from './toolResultEventSummary'
 import type { ToolResultEventOutput } from './toolResultEventOutput'
@@ -32,6 +35,9 @@ export interface ToolResultEvent {
   call_id: string
   /** @minLength 1 */
   tool_name: string
+  item_id?: ToolResultEventItemId
+  output_index?: ToolResultEventOutputIndex
+  provider_turn?: ToolResultEventProviderTurn
   status: ToolResultEventStatus
   summary?: ToolResultEventSummary
   output?: ToolResultEventOutput

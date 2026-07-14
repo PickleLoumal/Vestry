@@ -7,14 +7,10 @@
  */
 
 /**
- * Structured fact reference for the simplified analysis stream.
+ * Inline reference to a fact emitted by the same run.
  */
 export interface AnalysisRefPart {
-  /** Inline analysis part discriminator */
   type?: 'ref'
-  /**
-   * FactRow.id already emitted to the client
-   * @minLength 1
-   */
+  /** @minLength 1 */
   fact_id: string
 }

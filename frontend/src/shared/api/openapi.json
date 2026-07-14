@@ -14992,6 +14992,46 @@
             "type": "string",
             "title": "Group"
           },
+          "capability_kind": {
+            "type": "string",
+            "enum": [
+              "skill",
+              "read",
+              "search",
+              "command",
+              "analysis",
+              "action"
+            ],
+            "title": "Capability Kind"
+          },
+          "interaction_kind": {
+            "type": "string",
+            "enum": [
+              "none",
+              "question",
+              "permission",
+              "proposal"
+            ],
+            "title": "Interaction Kind"
+          },
+          "activity_surface": {
+            "type": "string",
+            "enum": [
+              "work",
+              "interaction",
+              "answer_body"
+            ],
+            "title": "Activity Surface"
+          },
+          "result_surface": {
+            "type": "string",
+            "enum": [
+              "work",
+              "interaction",
+              "answer_body"
+            ],
+            "title": "Result Surface"
+          },
           "is_read_only": {
             "type": "boolean",
             "title": "Is Read Only"
@@ -15011,6 +15051,10 @@
           "display_name",
           "description",
           "group",
+          "capability_kind",
+          "interaction_kind",
+          "activity_surface",
+          "result_surface",
           "is_read_only",
           "requires_user_interaction",
           "is_executable"
@@ -26728,6 +26772,46 @@
             "type": "string",
             "title": "User Facing Name"
           },
+          "capability_kind": {
+            "type": "string",
+            "enum": [
+              "skill",
+              "read",
+              "search",
+              "command",
+              "analysis",
+              "action"
+            ],
+            "title": "Capability Kind"
+          },
+          "interaction_kind": {
+            "type": "string",
+            "enum": [
+              "none",
+              "question",
+              "permission",
+              "proposal"
+            ],
+            "title": "Interaction Kind"
+          },
+          "activity_surface": {
+            "type": "string",
+            "enum": [
+              "work",
+              "interaction",
+              "answer_body"
+            ],
+            "title": "Activity Surface"
+          },
+          "result_surface": {
+            "type": "string",
+            "enum": [
+              "work",
+              "interaction",
+              "answer_body"
+            ],
+            "title": "Result Surface"
+          },
           "collapse_kind": {
             "type": "string",
             "title": "Collapse Kind"
@@ -26785,6 +26869,10 @@
           "description",
           "group",
           "user_facing_name",
+          "capability_kind",
+          "interaction_kind",
+          "activity_surface",
+          "result_surface",
           "collapse_kind",
           "result_kind",
           "is_native",
@@ -28817,17 +28905,15 @@
       },
       "AnalysisTextPart": {
         "additionalProperties": false,
-        "description": "Flat text fragment for the simplified analysis stream.",
+        "description": "Literal answer text retained verbatim between structured references.",
         "properties": {
           "type": {
             "const": "text",
             "default": "text",
-            "description": "Inline analysis part discriminator",
             "title": "Type",
             "type": "string"
           },
           "text": {
-            "description": "Natural-language text fragment",
             "title": "Text",
             "type": "string"
           }
@@ -28840,17 +28926,15 @@
       },
       "AnalysisRefPart": {
         "additionalProperties": false,
-        "description": "Structured fact reference for the simplified analysis stream.",
+        "description": "Inline reference to a fact emitted by the same run.",
         "properties": {
           "type": {
             "const": "ref",
             "default": "ref",
-            "description": "Inline analysis part discriminator",
             "title": "Type",
             "type": "string"
           },
           "fact_id": {
-            "description": "FactRow.id already emitted to the client",
             "minLength": 1,
             "title": "Fact Id",
             "type": "string"
@@ -28864,17 +28948,15 @@
       },
       "AnalysisArtifactRefPart": {
         "additionalProperties": false,
-        "description": "Structured inline artifact reference for rendered answer blocks.",
+        "description": "Inline anchor for an artifact emitted by the same run.",
         "properties": {
           "type": {
             "const": "artifact_ref",
             "default": "artifact_ref",
-            "description": "Inline analysis part discriminator",
             "title": "Type",
             "type": "string"
           },
           "artifact_id": {
-            "description": "ArtifactPayload.artifact_id already emitted to the client",
             "minLength": 1,
             "title": "Artifact Id",
             "type": "string"
@@ -28884,6 +28966,28 @@
           "artifact_id"
         ],
         "title": "AnalysisArtifactRefPart",
+        "type": "object"
+      },
+      "AnalysisProposalRefPart": {
+        "additionalProperties": false,
+        "description": "Inline anchor for the latest hydrated proposal-group snapshot.",
+        "properties": {
+          "type": {
+            "const": "proposal_ref",
+            "default": "proposal_ref",
+            "title": "Type",
+            "type": "string"
+          },
+          "group_id": {
+            "minLength": 1,
+            "title": "Group Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id"
+        ],
+        "title": "AnalysisProposalRefPart",
         "type": "object"
       },
       "SourceRow": {
@@ -30029,6 +30133,36 @@
           "answer": {
             "$ref": "#/components/schemas/AnswerPayload"
           },
+          "parts": {
+            "description": "Canonical ordered answer parts; references render at their exact position.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "artifact_ref": "#/components/schemas/AnalysisArtifactRefPart",
+                  "proposal_ref": "#/components/schemas/AnalysisProposalRefPart",
+                  "ref": "#/components/schemas/AnalysisRefPart",
+                  "text": "#/components/schemas/AnalysisTextPart"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/AnalysisTextPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AnalysisRefPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AnalysisArtifactRefPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AnalysisProposalRefPart"
+                }
+              ]
+            },
+            "title": "Parts",
+            "type": "array"
+          },
           "evidence": {
             "$ref": "#/components/schemas/EvidencePayload"
           },
@@ -30292,6 +30426,45 @@
             "title": "Tool Name",
             "type": "string"
           },
+          "item_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Item Id"
+          },
+          "output_index": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Index"
+          },
+          "provider_turn": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Turn"
+          },
           "arguments": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
@@ -30335,6 +30508,15 @@
         "additionalProperties": false,
         "description": "Structured UI metadata for tool lifecycle events.",
         "properties": {
+          "schema_version": {
+            "default": 1,
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Schema Version",
+            "type": "integer"
+          },
           "user_facing_name": {
             "minLength": 1,
             "title": "User Facing Name",
@@ -30344,6 +30526,78 @@
             "minLength": 1,
             "title": "Group",
             "type": "string"
+          },
+          "capability_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "skill",
+                  "read",
+                  "search",
+                  "command",
+                  "analysis",
+                  "action"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Capability Kind"
+          },
+          "interaction_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "question",
+                  "permission",
+                  "proposal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Interaction Kind"
+          },
+          "activity_surface": {
+            "anyOf": [
+              {
+                "enum": [
+                  "work",
+                  "interaction",
+                  "answer_body"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Activity Surface"
+          },
+          "result_surface": {
+            "anyOf": [
+              {
+                "enum": [
+                  "work",
+                  "interaction",
+                  "answer_body"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Result Surface"
           },
           "collapse_kind": {
             "default": "default",
@@ -30523,6 +30777,45 @@
             "title": "Tool Name",
             "type": "string"
           },
+          "item_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Item Id"
+          },
+          "output_index": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Index"
+          },
+          "provider_turn": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Turn"
+          },
           "arguments": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
@@ -30617,6 +30910,45 @@
             "minLength": 1,
             "title": "Tool Name",
             "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Item Id"
+          },
+          "output_index": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Index"
+          },
+          "provider_turn": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Turn"
           },
           "decision": {
             "enum": [
@@ -30716,6 +31048,45 @@
             "minLength": 1,
             "title": "Tool Name",
             "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Item Id"
+          },
+          "output_index": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Index"
+          },
+          "provider_turn": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Turn"
           },
           "status": {
             "enum": [
@@ -31028,6 +31399,84 @@
         "title": "VerifiedClaim",
         "type": "object"
       },
+      "WorkUpdateEvent": {
+        "additionalProperties": false,
+        "description": "Deterministic runtime status emitted when model commentary is absent.\n\nWork updates are product state, not assistant-authored prose.  They are\nreplayable UI events and are intentionally excluded from model-visible\ntranscripts.",
+        "properties": {
+          "event": {
+            "const": "work_update",
+            "default": "work_update",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "item_id": {
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "provider_turn": {
+            "minimum": 0,
+            "title": "Provider Turn",
+            "type": "integer"
+          },
+          "state": {
+            "const": "working",
+            "default": "working",
+            "title": "State",
+            "type": "string"
+          },
+          "label_key": {
+            "const": "working",
+            "default": "working",
+            "title": "Label Key",
+            "type": "string"
+          },
+          "related_call_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Call Ids",
+            "type": "array"
+          },
+          "source": {
+            "const": "runtime_policy",
+            "default": "runtime_policy",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "item_id",
+          "provider_turn"
+        ],
+        "title": "WorkUpdateEvent",
+        "type": "object"
+      },
       "RuntimeStreamEvent": {
         "discriminator": {
           "mapping": {
@@ -31047,7 +31496,8 @@
             "tool_permission_request": "#/components/schemas/ToolPermissionRequestEvent",
             "tool_permission_resolved": "#/components/schemas/ToolPermissionResolvedEvent",
             "tool_result": "#/components/schemas/ToolResultEvent",
-            "verification": "#/components/schemas/VerificationEvent"
+            "verification": "#/components/schemas/VerificationEvent",
+            "work_update": "#/components/schemas/WorkUpdateEvent"
           },
           "propertyName": "event"
         },
@@ -31057,6 +31507,9 @@
           },
           {
             "$ref": "#/components/schemas/PhaseEvent"
+          },
+          {
+            "$ref": "#/components/schemas/WorkUpdateEvent"
           },
           {
             "$ref": "#/components/schemas/RetrievalEvent"

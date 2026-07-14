@@ -7,6 +7,9 @@
  */
 import type { ToolPermissionResolvedEventEvent } from './toolPermissionResolvedEventEvent'
 import type { ToolPermissionResolvedEventNode } from './toolPermissionResolvedEventNode'
+import type { ToolPermissionResolvedEventItemId } from './toolPermissionResolvedEventItemId'
+import type { ToolPermissionResolvedEventOutputIndex } from './toolPermissionResolvedEventOutputIndex'
+import type { ToolPermissionResolvedEventProviderTurn } from './toolPermissionResolvedEventProviderTurn'
 import type { ToolPermissionResolvedEventDecision } from './toolPermissionResolvedEventDecision'
 import type { ToolPermissionResolvedEventReason } from './toolPermissionResolvedEventReason'
 import type { ToolPermissionResolvedEventMatchedRule } from './toolPermissionResolvedEventMatchedRule'
@@ -27,6 +30,9 @@ export interface ToolPermissionResolvedEvent {
   call_id: string
   /** @minLength 1 */
   tool_name: string
+  item_id?: ToolPermissionResolvedEventItemId
+  output_index?: ToolPermissionResolvedEventOutputIndex
+  provider_turn?: ToolPermissionResolvedEventProviderTurn
   decision: ToolPermissionResolvedEventDecision
   reason?: ToolPermissionResolvedEventReason
   matched_rule?: ToolPermissionResolvedEventMatchedRule

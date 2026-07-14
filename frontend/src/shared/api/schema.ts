@@ -3367,6 +3367,26 @@ export interface components {
             description: string;
             /** Group */
             group: string;
+            /**
+             * Capability Kind
+             * @enum {string}
+             */
+            capability_kind: "skill" | "read" | "search" | "command" | "analysis" | "action";
+            /**
+             * Interaction Kind
+             * @enum {string}
+             */
+            interaction_kind: "none" | "question" | "permission" | "proposal";
+            /**
+             * Activity Surface
+             * @enum {string}
+             */
+            activity_surface: "work" | "interaction" | "answer_body";
+            /**
+             * Result Surface
+             * @enum {string}
+             */
+            result_surface: "work" | "interaction" | "answer_body";
             /** Is Read Only */
             is_read_only: boolean;
             /** Requires User Interaction */
@@ -7927,6 +7947,26 @@ export interface components {
             group: string;
             /** User Facing Name */
             user_facing_name: string;
+            /**
+             * Capability Kind
+             * @enum {string}
+             */
+            capability_kind: "skill" | "read" | "search" | "command" | "analysis" | "action";
+            /**
+             * Interaction Kind
+             * @enum {string}
+             */
+            interaction_kind: "none" | "question" | "permission" | "proposal";
+            /**
+             * Activity Surface
+             * @enum {string}
+             */
+            activity_surface: "work" | "interaction" | "answer_body";
+            /**
+             * Result Surface
+             * @enum {string}
+             */
+            result_surface: "work" | "interaction" | "answer_body";
             /** Collapse Kind */
             collapse_kind: string;
             /** Result Kind */
@@ -8681,57 +8721,55 @@ export interface components {
         };
         /**
          * AnalysisTextPart
-         * @description Flat text fragment for the simplified analysis stream.
+         * @description Literal answer text retained verbatim between structured references.
          */
         AnalysisTextPart: {
             /**
-             * Type
-             * @description Inline analysis part discriminator
-             * @default text
-             * @constant
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
             type: "text";
-            /**
-             * Text
-             * @description Natural-language text fragment
-             */
+            /** Text */
             text: string;
         };
         /**
          * AnalysisRefPart
-         * @description Structured fact reference for the simplified analysis stream.
+         * @description Inline reference to a fact emitted by the same run.
          */
         AnalysisRefPart: {
             /**
-             * Type
-             * @description Inline analysis part discriminator
-             * @default ref
-             * @constant
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
             type: "ref";
-            /**
-             * Fact Id
-             * @description FactRow.id already emitted to the client
-             */
+            /** Fact Id */
             fact_id: string;
         };
         /**
          * AnalysisArtifactRefPart
-         * @description Structured inline artifact reference for rendered answer blocks.
+         * @description Inline anchor for an artifact emitted by the same run.
          */
         AnalysisArtifactRefPart: {
             /**
-             * Type
-             * @description Inline analysis part discriminator
-             * @default artifact_ref
-             * @constant
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
             type: "artifact_ref";
-            /**
-             * Artifact Id
-             * @description ArtifactPayload.artifact_id already emitted to the client
-             */
+            /** Artifact Id */
             artifact_id: string;
+        };
+        /**
+         * AnalysisProposalRefPart
+         * @description Inline anchor for the latest hydrated proposal-group snapshot.
+         */
+        AnalysisProposalRefPart: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "proposal_ref";
+            /** Group Id */
+            group_id: string;
         };
         /**
          * SourceRow
@@ -9315,6 +9353,11 @@ export interface components {
          */
         RunOutput: {
             answer: components["schemas"]["AnswerPayload"];
+            /**
+             * Parts
+             * @description Canonical ordered answer parts; references render at their exact position.
+             */
+            parts?: (components["schemas"]["AnalysisTextPart"] | components["schemas"]["AnalysisRefPart"] | components["schemas"]["AnalysisArtifactRefPart"] | components["schemas"]["AnalysisProposalRefPart"])[];
             evidence?: components["schemas"]["EvidencePayload"];
             /** Artifacts */
             artifacts?: components["schemas"]["ArtifactPayload"][];
@@ -9442,6 +9485,21 @@ export interface components {
             call_id: string;
             /** Tool Name */
             tool_name: string;
+            /**
+             * Item Id
+             * @default null
+             */
+            item_id: string | null;
+            /**
+             * Output Index
+             * @default null
+             */
+            output_index: number | null;
+            /**
+             * Provider Turn
+             * @default null
+             */
+            provider_turn: number | null;
             /** Arguments */
             arguments?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -9456,10 +9514,36 @@ export interface components {
          * @description Structured UI metadata for tool lifecycle events.
          */
         ToolDisplayPayload: {
+            /**
+             * Schema Version
+             * @default 1
+             * @enum {integer}
+             */
+            schema_version: 1 | 2;
             /** User Facing Name */
             user_facing_name: string;
             /** Group */
             group: string;
+            /**
+             * Capability Kind
+             * @default null
+             */
+            capability_kind: ("skill" | "read" | "search" | "command" | "analysis" | "action") | null;
+            /**
+             * Interaction Kind
+             * @default null
+             */
+            interaction_kind: ("none" | "question" | "permission" | "proposal") | null;
+            /**
+             * Activity Surface
+             * @default null
+             */
+            activity_surface: ("work" | "interaction" | "answer_body") | null;
+            /**
+             * Result Surface
+             * @default null
+             */
+            result_surface: ("work" | "interaction" | "answer_body") | null;
             /**
              * Collapse Kind
              * @default default
@@ -9546,6 +9630,21 @@ export interface components {
             call_id: string;
             /** Tool Name */
             tool_name: string;
+            /**
+             * Item Id
+             * @default null
+             */
+            item_id: string | null;
+            /**
+             * Output Index
+             * @default null
+             */
+            output_index: number | null;
+            /**
+             * Provider Turn
+             * @default null
+             */
+            provider_turn: number | null;
             /** Arguments */
             arguments?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -9588,6 +9687,21 @@ export interface components {
             /** Tool Name */
             tool_name: string;
             /**
+             * Item Id
+             * @default null
+             */
+            item_id: string | null;
+            /**
+             * Output Index
+             * @default null
+             */
+            output_index: number | null;
+            /**
+             * Provider Turn
+             * @default null
+             */
+            provider_turn: number | null;
+            /**
              * Decision
              * @enum {string}
              */
@@ -9629,6 +9743,21 @@ export interface components {
             call_id: string;
             /** Tool Name */
             tool_name: string;
+            /**
+             * Item Id
+             * @default null
+             */
+            item_id: string | null;
+            /**
+             * Output Index
+             * @default null
+             */
+            output_index: number | null;
+            /**
+             * Provider Turn
+             * @default null
+             */
+            provider_turn: number | null;
             /**
              * Status
              * @enum {string}
@@ -9752,7 +9881,56 @@ export interface components {
             /** Tooltip */
             tooltip: string;
         };
-        RuntimeStreamEvent: components["schemas"]["RunStartedEvent"] | components["schemas"]["PhaseEvent"] | components["schemas"]["RetrievalEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["ToolPermissionRequestEvent"] | components["schemas"]["ToolPermissionResolvedEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["VerificationEvent"] | components["schemas"]["ReasoningDeltaEvent"] | components["schemas"]["ReasoningEvent"] | components["schemas"]["AssistantMessageStartedEvent"] | components["schemas"]["AssistantMessageDeltaEvent"] | components["schemas"]["AssistantMessageEvent"] | components["schemas"]["AnswerDeltaEvent"] | components["schemas"]["ArtifactEvent"] | components["schemas"]["RunCompletedEvent"] | components["schemas"]["RunFailedEvent"];
+        /**
+         * WorkUpdateEvent
+         * @description Deterministic runtime status emitted when model commentary is absent.
+         *
+         *     Work updates are product state, not assistant-authored prose.  They are
+         *     replayable UI events and are intentionally excluded from model-visible
+         *     transcripts.
+         */
+        WorkUpdateEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "work_update";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Item Id */
+            item_id: string;
+            /** Provider Turn */
+            provider_turn: number;
+            /**
+             * State
+             * @default working
+             * @constant
+             */
+            state: "working";
+            /**
+             * Label Key
+             * @default working
+             * @constant
+             */
+            label_key: "working";
+            /** Related Call Ids */
+            related_call_ids?: string[];
+            /**
+             * Source
+             * @default runtime_policy
+             * @constant
+             */
+            source: "runtime_policy";
+        };
+        RuntimeStreamEvent: components["schemas"]["RunStartedEvent"] | components["schemas"]["PhaseEvent"] | components["schemas"]["WorkUpdateEvent"] | components["schemas"]["RetrievalEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["ToolPermissionRequestEvent"] | components["schemas"]["ToolPermissionResolvedEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["VerificationEvent"] | components["schemas"]["ReasoningDeltaEvent"] | components["schemas"]["ReasoningEvent"] | components["schemas"]["AssistantMessageStartedEvent"] | components["schemas"]["AssistantMessageDeltaEvent"] | components["schemas"]["AssistantMessageEvent"] | components["schemas"]["AnswerDeltaEvent"] | components["schemas"]["ArtifactEvent"] | components["schemas"]["RunCompletedEvent"] | components["schemas"]["RunFailedEvent"];
     };
     responses: never;
     parameters: never;

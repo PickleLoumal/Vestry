@@ -7,14 +7,10 @@
  */
 
 /**
- * Structured inline artifact reference for rendered answer blocks.
+ * Inline anchor for an artifact emitted by the same run.
  */
 export interface AnalysisArtifactRefPart {
-  /** Inline analysis part discriminator */
   type?: 'artifact_ref'
-  /**
-   * ArtifactPayload.artifact_id already emitted to the client
-   * @minLength 1
-   */
+  /** @minLength 1 */
   artifact_id: string
 }
