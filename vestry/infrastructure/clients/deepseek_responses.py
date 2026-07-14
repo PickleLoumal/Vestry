@@ -11,6 +11,7 @@ Docs: https://api-docs.deepseek.com/
 
 from __future__ import annotations
 
+import copy
 import json
 import uuid
 from collections.abc import AsyncGenerator, Iterable
@@ -19,8 +20,11 @@ from typing import Any
 
 from vestry.config import settings
 from vestry.infrastructure.clients.responses_types import (
+    AssistantMessagePhase,
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseAssistantMessageStart,
     ResponseCompleted,
-    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseStreamEvent,
     ResponseTextDelta,
@@ -29,6 +33,93 @@ from vestry.infrastructure.clients.responses_types import (
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
+_CONTINUATION_SCHEMA_VERSION = 1
+_CONTINUATION_PROVIDER = "deepseek"
+
+
+def _typed_assistant_turn_events(
+    *,
+    response_id: str,
+    buffered_events: list[
+        tuple[ResponseStreamEvent, AssistantMessagePhase | None]
+    ],
+) -> list[ResponseStreamEvent]:
+    """Apply DeepSeek's phase fallback only at this adapter boundary.
+
+    DeepSeek chat completions do not normally expose assistant ``phase``. A
+    client-tool turn is classified as commentary and a text-only turn as the
+    final answer. A compatible endpoint's native visible-text phase wins. Raw
+    ``reasoning_content`` is never buffered here or emitted as assistant text.
+    """
+    native_phase = next(
+        (
+            phase
+            for event, phase in buffered_events
+            if isinstance(event, ResponseTextDelta) and phase is not None
+        ),
+        None,
+    )
+    fallback_phase: AssistantMessagePhase = (
+        "commentary"
+        if any(isinstance(event, ResponseToolCall) for event, _ in buffered_events)
+        else "final_answer"
+    )
+    phase = native_phase or fallback_phase
+    assistant_item_id = f"deepseek_message_{response_id}_0"
+    assistant_output_index: int | None = None
+    assistant_text_parts: list[str] = []
+    next_output_index = 0
+    results: list[ResponseStreamEvent] = []
+
+    for event, _ in buffered_events:
+        if isinstance(event, ResponseTextDelta):
+            if assistant_output_index is None:
+                assistant_output_index = next_output_index
+                next_output_index += 1
+                results.append(
+                    ResponseAssistantMessageStart(
+                        item_id=assistant_item_id,
+                        phase=phase,
+                        output_index=assistant_output_index,
+                    )
+                )
+            assistant_text_parts.append(event.text)
+            results.append(
+                ResponseAssistantMessageDelta(
+                    item_id=assistant_item_id,
+                    phase=phase,
+                    text=event.text,
+                    output_index=assistant_output_index,
+                )
+            )
+            continue
+
+        if isinstance(event, ResponseToolCall):
+            output_index = next_output_index
+            next_output_index += 1
+            results.append(
+                ResponseToolCall(
+                    call_id=event.call_id,
+                    tool_name=event.tool_name,
+                    arguments=event.arguments,
+                    item_id=(
+                        event.item_id
+                        or f"deepseek_tool_{response_id}_{output_index}"
+                    ),
+                    output_index=output_index,
+                )
+            )
+
+    if assistant_output_index is not None:
+        results.append(
+            ResponseAssistantMessageDone(
+                item_id=assistant_item_id,
+                phase=phase,
+                text="".join(assistant_text_parts),
+                output_index=assistant_output_index,
+            )
+        )
+    return results
 
 
 def _coerce_usage(raw: object | None) -> dict[str, int]:
@@ -50,6 +141,26 @@ class _DeepSeekState:
     """Multi-turn context; DeepSeek is stateless like Gemini."""
 
     messages: list[dict[str, Any]]
+
+    def to_continuation_state(self) -> dict[str, Any]:
+        return {
+            "schema_version": _CONTINUATION_SCHEMA_VERSION,
+            "provider": _CONTINUATION_PROVIDER,
+            "messages": copy.deepcopy(self.messages),
+        }
+
+    @classmethod
+    def from_continuation_state(cls, raw: dict[str, Any]) -> _DeepSeekState:
+        if raw.get("schema_version") != _CONTINUATION_SCHEMA_VERSION:
+            raise ValueError("Unsupported DeepSeek continuation schema version")
+        if raw.get("provider") != _CONTINUATION_PROVIDER:
+            raise ValueError("Continuation state belongs to a different provider")
+        messages = raw.get("messages")
+        if not isinstance(messages, list) or not all(
+            isinstance(message, dict) for message in messages
+        ):
+            raise ValueError("DeepSeek continuation state is missing messages")
+        return cls(messages=copy.deepcopy(messages))
 
 
 @dataclass
@@ -226,6 +337,7 @@ class DeepSeekResponsesClient:
         max_tool_calls: int | None = None,
         metadata: dict[str, str] | None = None,
         extra_body: dict[str, Any] | None = None,
+        continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         _ = (
             include,
@@ -251,6 +363,7 @@ class DeepSeekResponsesClient:
             previous_response_id=previous_response_id,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
+            continuation_state=continuation_state,
         )
 
     async def _stream_turn(
@@ -262,6 +375,7 @@ class DeepSeekResponsesClient:
         previous_response_id: str | None,
         temperature: float | None,
         max_output_tokens: int | None,
+        continuation_state: dict[str, Any] | None,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         import openai
 
@@ -276,11 +390,19 @@ class DeepSeekResponsesClient:
             api_model = settings.deepseek_model
 
         state: _DeepSeekState
-        if previous_response_id and previous_response_id in self._conversations:
+        if continuation_state is not None:
+            state = _DeepSeekState.from_continuation_state(continuation_state)
+            if isinstance(input_payload, list):
+                state.messages.extend(self._tool_outputs_to_messages(input_payload))
+        elif previous_response_id and previous_response_id in self._conversations:
             state = self._conversations.pop(previous_response_id)
             if isinstance(input_payload, list):
                 state.messages.extend(self._tool_outputs_to_messages(input_payload))
         else:
+            if previous_response_id is not None:
+                raise RuntimeError(
+                    "DeepSeek continuation state is unavailable for the prior response"
+                )
             if not isinstance(input_payload, list):
                 raise TypeError("DeepSeek expected list input on first turn")
             state = self._init_state_from_input(input_payload)
@@ -320,6 +442,9 @@ class DeepSeekResponsesClient:
             "reasoning_tokens": 0,
         }
         finish_reason: str | None = None
+        buffered_output_events: list[
+            tuple[ResponseStreamEvent, AssistantMessagePhase | None]
+        ] = []
 
         try:
             async for chunk in stream:
@@ -332,25 +457,38 @@ class DeepSeekResponsesClient:
                     finish_reason = fr
 
                 rc = getattr(delta, "reasoning_content", None)
-                if isinstance(rc, str) and rc:
-                    if not reasoning_started:
-                        yield ResponseReasoningUpdate(reasoning_tokens=0)
-                        reasoning_started = True
-                    yield ResponseReasoningDelta(text=rc)
+                if isinstance(rc, str) and rc and not reasoning_started:
+                    yield ResponseReasoningUpdate(reasoning_tokens=0)
+                    reasoning_started = True
 
                 dc = getattr(delta, "content", None)
                 if isinstance(dc, str) and dc:
                     assistant_content += dc
-                    yield ResponseTextDelta(text=dc)
+                    raw_phase = getattr(delta, "phase", None) or getattr(
+                        ch0, "phase", None
+                    )
+                    native_phase: AssistantMessagePhase | None = (
+                        raw_phase
+                        if raw_phase in {"commentary", "final_answer"}
+                        else None
+                    )
+                    buffered_output_events.append(
+                        (ResponseTextDelta(text=dc), native_phase)
+                    )
 
                 raw_tcs = getattr(delta, "tool_calls", None) or []
                 for raw_tc in raw_tcs:
                     accumulators.apply_delta(raw_tc)
                 for call_id, name, arguments in accumulators.pop_completed():
-                    yield ResponseToolCall(
-                        call_id=call_id,
-                        tool_name=name,
-                        arguments=arguments,
+                    buffered_output_events.append(
+                        (
+                            ResponseToolCall(
+                                call_id=call_id,
+                                tool_name=name,
+                                arguments=arguments,
+                            ),
+                            None,
+                        )
                     )
 
                 u = getattr(chunk, "usage", None)
@@ -363,7 +501,22 @@ class DeepSeekResponsesClient:
 
         # Flush tool calls finished without trailing argument deltas (some providers)
         for call_id, name, arguments in accumulators.pop_completed():
-            yield ResponseToolCall(call_id=call_id, tool_name=name, arguments=arguments)
+            buffered_output_events.append(
+                (
+                    ResponseToolCall(
+                        call_id=call_id,
+                        tool_name=name,
+                        arguments=arguments,
+                    ),
+                    None,
+                )
+            )
+
+        for event in _typed_assistant_turn_events(
+            response_id=response_id,
+            buffered_events=buffered_output_events,
+        ):
+            yield event
 
         assistant_tool_calls = accumulators.assistant_tool_calls_openai()
 
@@ -391,6 +544,7 @@ class DeepSeekResponsesClient:
             response_id=response_id,
             usage=usage_meta,
             sources=[],
+            continuation_state=state.to_continuation_state(),
         )
 
     async def close(self) -> None:

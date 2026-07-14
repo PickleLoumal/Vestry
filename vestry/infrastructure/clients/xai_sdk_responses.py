@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 from collections.abc import AsyncGenerator, Iterable
 from typing import Any
 
 from vestry.config import settings
 from vestry.infrastructure.clients.responses_types import (
+    AssistantMessagePhase,
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseAssistantMessageStart,
     ResponseCompleted,
-    ResponseReasoningDelta,
+    ResponseReasoningUpdate,
     ResponseSource,
     ResponseStreamEvent,
     ResponseTextDelta,
@@ -19,6 +24,147 @@ from vestry.logging import get_logger
 logger = get_logger(__name__)
 
 _STREAM_DONE = object()
+_CONTINUATION_SCHEMA_VERSION = 1
+_CONTINUATION_PROVIDER = "xai_sdk"
+
+
+def _serialize_xai_chat(chat: Any) -> dict[str, Any] | None:
+    """Serialize the real SDK request without plaintext provider reasoning."""
+
+    from xai_sdk.proto import chat_pb2
+
+    proto = getattr(chat, "_proto", None)
+    if not isinstance(proto, chat_pb2.GetCompletionsRequest):
+        # Test doubles do not expose the SDK request proto. The production SDK
+        # does; fail on restore rather than inventing an incomplete transcript.
+        return None
+    encoded_messages: list[str] = []
+    for message in proto.messages:
+        sanitized = chat_pb2.Message()
+        sanitized.CopyFrom(message)
+        sanitized.reasoning_content = ""
+        encoded_messages.append(
+            base64.b64encode(sanitized.SerializeToString()).decode("ascii")
+        )
+    return {
+        "schema_version": _CONTINUATION_SCHEMA_VERSION,
+        "provider": _CONTINUATION_PROVIDER,
+        "messages": encoded_messages,
+    }
+
+
+def _restore_xai_messages(raw: dict[str, Any]) -> list[Any]:
+    from xai_sdk.proto import chat_pb2
+
+    if raw.get("schema_version") != _CONTINUATION_SCHEMA_VERSION:
+        raise ValueError("Unsupported xAI SDK continuation schema version")
+    if raw.get("provider") != _CONTINUATION_PROVIDER:
+        raise ValueError("Continuation state belongs to a different provider")
+    encoded_messages = raw.get("messages")
+    if not isinstance(encoded_messages, list) or not all(
+        isinstance(item, str) for item in encoded_messages
+    ):
+        raise ValueError("xAI SDK continuation state is missing messages")
+    messages: list[Any] = []
+    for encoded in encoded_messages:
+        message = chat_pb2.Message()
+        try:
+            message.ParseFromString(base64.b64decode(encoded, validate=True))
+        except Exception as exc:
+            raise ValueError("xAI SDK continuation message is invalid") from exc
+        message.reasoning_content = ""
+        messages.append(message)
+    return messages
+
+
+def _typed_assistant_turn_events(
+    *,
+    response_id: str,
+    buffered_events: list[
+        tuple[ResponseStreamEvent, AssistantMessagePhase | None]
+    ],
+    authoritative_text: str | None = None,
+) -> list[ResponseStreamEvent]:
+    """Apply the xAI SDK chat fallback only at this adapter boundary.
+
+    SDK chat chunks normally have no Responses assistant ``phase``. Visible
+    text in a client-tool turn is commentary; text in a tool-free turn is the
+    final answer. Native phase wins when the SDK supplies it. Reasoning chunks
+    are never accepted by this buffer and remain reasoning-only events.
+    """
+    native_phase = next(
+        (
+            phase
+            for event, phase in buffered_events
+            if isinstance(event, ResponseTextDelta) and phase is not None
+        ),
+        None,
+    )
+    fallback_phase: AssistantMessagePhase = (
+        "commentary"
+        if any(isinstance(event, ResponseToolCall) for event, _ in buffered_events)
+        else "final_answer"
+    )
+    phase = native_phase or fallback_phase
+    assistant_item_id = f"xai_sdk_message_{response_id}_0"
+    assistant_output_index: int | None = None
+    assistant_text_parts: list[str] = []
+    next_output_index = 0
+    results: list[ResponseStreamEvent] = []
+
+    for event, _ in buffered_events:
+        if isinstance(event, ResponseTextDelta):
+            if assistant_output_index is None:
+                assistant_output_index = next_output_index
+                next_output_index += 1
+                results.append(
+                    ResponseAssistantMessageStart(
+                        item_id=assistant_item_id,
+                        phase=phase,
+                        output_index=assistant_output_index,
+                    )
+                )
+            assistant_text_parts.append(event.text)
+            results.append(
+                ResponseAssistantMessageDelta(
+                    item_id=assistant_item_id,
+                    phase=phase,
+                    text=event.text,
+                    output_index=assistant_output_index,
+                )
+            )
+            continue
+
+        if isinstance(event, ResponseToolCall):
+            output_index = next_output_index
+            next_output_index += 1
+            results.append(
+                ResponseToolCall(
+                    call_id=event.call_id,
+                    tool_name=event.tool_name,
+                    arguments=event.arguments,
+                    item_id=(
+                        event.item_id
+                        or f"xai_sdk_tool_{response_id}_{output_index}"
+                    ),
+                    output_index=output_index,
+                )
+            )
+
+    if assistant_output_index is not None:
+        results.append(
+            ResponseAssistantMessageDone(
+                item_id=assistant_item_id,
+                phase=phase,
+                text=(
+                    authoritative_text
+                    if authoritative_text is not None
+                    else "".join(assistant_text_parts)
+                ),
+                output_index=assistant_output_index,
+            )
+        )
+    return results
 
 
 def _get_attr_or_item(value: Any, key: str, default: Any = None) -> Any:
@@ -259,6 +405,43 @@ class XAISDKResponsesClient:
             sdk_include.append(item)
         return sdk_include, use_encrypted_content
 
+    @staticmethod
+    def _require_chat_create_options(
+        create: Any,
+        required_options: set[str],
+    ) -> None:
+        """Fail closed when an installed SDK cannot enforce local privacy."""
+        try:
+            signature = inspect.signature(create)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(
+                "Unable to verify xAI SDK chat.create privacy options"
+            ) from exc
+        if any(
+            parameter.kind is inspect.Parameter.VAR_KEYWORD
+            for parameter in signature.parameters.values()
+        ):
+            return
+        missing = sorted(required_options.difference(signature.parameters))
+        if missing:
+            raise RuntimeError(
+                "Installed xAI SDK chat.create lacks required privacy options: "
+                + ", ".join(missing)
+            )
+
+    def _create_sdk_chat(
+        self,
+        kwargs: dict[str, Any],
+        *,
+        require_encrypted_content: bool,
+    ) -> Any:
+        create = self._get_client().chat.create
+        required_options = {"store_messages"}
+        if require_encrypted_content:
+            required_options.add("use_encrypted_content")
+        self._require_chat_create_options(create, required_options)
+        return create(**kwargs)
+
     def _chat_for_request(
         self,
         *,
@@ -269,7 +452,31 @@ class XAISDKResponsesClient:
         include: list[str] | None,
         instructions: str | None,
         max_tool_calls: int | None,
+        continuation_state: dict[str, Any] | None,
     ) -> Any:
+        if continuation_state is not None:
+            kwargs: dict[str, Any] = {
+                "model": model,
+                "messages": _restore_xai_messages(continuation_state),
+                "store_messages": False,
+                "use_encrypted_content": True,
+            }
+            sdk_tools = self._sdk_tools(tools)
+            if sdk_tools:
+                kwargs["tools"] = sdk_tools
+            sdk_include, use_encrypted_content = self._sdk_include_options(include)
+            if sdk_include:
+                kwargs["include"] = sdk_include
+            _ = use_encrypted_content
+            if isinstance(max_tool_calls, int) and max_tool_calls > 0:
+                kwargs["max_turns"] = max_tool_calls
+            chat = self._create_sdk_chat(
+                kwargs,
+                require_encrypted_content=True,
+            )
+            self._append_tool_outputs(chat, input_value)
+            return chat
+
         if previous_response_id:
             chat = self._conversations.get(previous_response_id)
             if chat is None:
@@ -284,7 +491,7 @@ class XAISDKResponsesClient:
             input_value,
             instructions=instructions,
         )
-        kwargs: dict[str, Any] = {"model": model}
+        kwargs: dict[str, Any] = {"model": model, "store_messages": False}
         if initial_messages:
             kwargs["messages"] = initial_messages
         sdk_tools = self._sdk_tools(tools)
@@ -293,12 +500,16 @@ class XAISDKResponsesClient:
         sdk_include, use_encrypted_content = self._sdk_include_options(include)
         if sdk_include:
             kwargs["include"] = sdk_include
-        if use_encrypted_content:
+        require_encrypted_content = use_encrypted_content or bool(sdk_tools)
+        if require_encrypted_content:
             kwargs["use_encrypted_content"] = True
         if isinstance(max_tool_calls, int) and max_tool_calls > 0:
             kwargs["max_turns"] = max_tool_calls
 
-        chat = self._get_client().chat.create(**kwargs)
+        chat = self._create_sdk_chat(
+            kwargs,
+            require_encrypted_content=require_encrypted_content,
+        )
         for message in append_messages:
             chat.append(message)
         return chat
@@ -322,6 +533,7 @@ class XAISDKResponsesClient:
         max_tool_calls: int | None = None,
         metadata: dict[str, str] | None = None,
         extra_body: dict[str, Any] | None = None,
+        continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
         _ = (
@@ -347,6 +559,7 @@ class XAISDKResponsesClient:
             include=include,
             instructions=instructions,
             max_tool_calls=max_tool_calls,
+            continuation_state=continuation_state,
         )
         return self._stream_chat(chat)
 
@@ -388,11 +601,38 @@ class XAISDKResponsesClient:
     ) -> None:
         source_map: dict[str, ResponseSource] = {}
         final_response: Any | None = None
+        reasoning_started = False
+        buffered_output_events: list[
+            tuple[ResponseStreamEvent, AssistantMessagePhase | None]
+        ] = []
         try:
             for response, chunk in chat.stream():
                 final_response = response
+                raw_reasoning = getattr(chunk, "reasoning_content", None) or getattr(
+                    chunk, "reasoning", None
+                )
+                if (
+                    isinstance(raw_reasoning, str)
+                    and raw_reasoning
+                    and not reasoning_started
+                ):
+                    self._put_stream_item(
+                        loop,
+                        queue,
+                        ResponseReasoningUpdate(reasoning_tokens=0),
+                    )
+                    reasoning_started = True
+                raw_phase = getattr(chunk, "phase", None)
+                native_phase: AssistantMessagePhase | None = (
+                    raw_phase
+                    if raw_phase in {"commentary", "final_answer"}
+                    else None
+                )
                 for event in self._events_from_chunk(chunk, source_map):
-                    self._put_stream_item(loop, queue, event)
+                    if isinstance(event, ResponseTextDelta | ResponseToolCall):
+                        buffered_output_events.append((event, native_phase))
+                    else:
+                        self._put_stream_item(loop, queue, event)
 
             if final_response is None:
                 raise RuntimeError("xAI SDK stream completed without a response")
@@ -404,7 +644,18 @@ class XAISDKResponsesClient:
 
             response_id = str(getattr(final_response, "id", "") or id(final_response))
             self._conversations[response_id] = chat
+            continuation_state = _serialize_xai_chat(chat)
             _collect_sources(source_map, getattr(final_response, "citations", None))
+            for event in _typed_assistant_turn_events(
+                response_id=response_id,
+                buffered_events=buffered_output_events,
+                authoritative_text=(
+                    final_response.content
+                    if isinstance(getattr(final_response, "content", None), str)
+                    else None
+                ),
+            ):
+                self._put_stream_item(loop, queue, event)
             self._put_stream_item(
                 loop,
                 queue,
@@ -412,6 +663,7 @@ class XAISDKResponsesClient:
                     response_id=response_id,
                     usage=_coerce_sdk_usage(getattr(final_response, "usage", None)),
                     sources=list(source_map.values()),
+                    continuation_state=continuation_state,
                 ),
             )
         except BaseException as exc:
@@ -429,12 +681,6 @@ class XAISDKResponsesClient:
         content = getattr(chunk, "content", None)
         if isinstance(content, str) and content:
             events.append(ResponseTextDelta(text=content))
-
-        reasoning = getattr(chunk, "reasoning_content", None) or getattr(
-            chunk, "reasoning", None
-        )
-        if isinstance(reasoning, str) and reasoning:
-            events.append(ResponseReasoningDelta(text=reasoning))
 
         _collect_sources(source_map, getattr(chunk, "inline_citations", None))
         _collect_sources(source_map, getattr(chunk, "citations", None))

@@ -12,6 +12,7 @@ Key differences from xAI:
 
 from __future__ import annotations
 
+import copy
 import json
 import uuid
 from collections.abc import AsyncGenerator, Iterable
@@ -21,8 +22,11 @@ import httpx
 
 from vestry.config import settings
 from vestry.infrastructure.clients.responses_types import (
+    AssistantMessagePhase,
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseAssistantMessageStart,
     ResponseCompleted,
-    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseSource,
     ResponseStreamEvent,
@@ -36,6 +40,8 @@ logger = get_logger(__name__)
 _GOOGLE_AI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 _NATIVE_GEMINI_SEARCH_TOOL_NAMES = frozenset({"google_search", "googleSearch"})
 _GEMINI_3X_STREAM_MAX_OUTPUT_TOKEN_FLOOR = 16_384
+_CONTINUATION_SCHEMA_VERSION = 1
+_CONTINUATION_PROVIDER = "gemini"
 
 
 def _is_gemini_3x(model: str) -> bool:
@@ -56,6 +62,113 @@ def _stream_max_output_tokens(model: str, requested: int | None) -> int | None:
         # 4k cap left only ~150 answer tokens after a deep thinking pass.
         return max(requested, _GEMINI_3X_STREAM_MAX_OUTPUT_TOKEN_FLOOR)
     return requested
+
+
+def _native_assistant_phase(data: dict[str, Any]) -> AssistantMessagePhase | None:
+    """Read a native visible-message phase when a compatible endpoint sends one."""
+    for candidate in data.get("candidates") or []:
+        if not isinstance(candidate, dict):
+            continue
+        content = candidate.get("content") or {}
+        if not isinstance(content, dict):
+            continue
+        content_phase = content.get("phase")
+        if content_phase in {"commentary", "final_answer"}:
+            return content_phase
+        for part in content.get("parts") or []:
+            if not isinstance(part, dict) or part.get("thought"):
+                continue
+            if "text" not in part:
+                continue
+            part_phase = part.get("phase")
+            if part_phase in {"commentary", "final_answer"}:
+                return part_phase
+    return None
+
+
+def _typed_assistant_turn_events(
+    *,
+    response_id: str,
+    buffered_events: list[
+        tuple[ResponseStreamEvent, AssistantMessagePhase | None]
+    ],
+) -> list[ResponseStreamEvent]:
+    """Apply Gemini's no-native-phase fallback at the adapter boundary.
+
+    Gemini normally exposes no assistant ``phase``. A turn containing a client
+    function call is therefore commentary; a text-only turn is a final answer.
+    Native phase metadata wins when a compatible endpoint provides it. Raw
+    thought parts never enter this buffer and can never become commentary.
+    """
+    native_phase = next(
+        (
+            phase
+            for event, phase in buffered_events
+            if isinstance(event, ResponseTextDelta) and phase is not None
+        ),
+        None,
+    )
+    fallback_phase: AssistantMessagePhase = (
+        "commentary"
+        if any(isinstance(event, ResponseToolCall) for event, _ in buffered_events)
+        else "final_answer"
+    )
+    phase = native_phase or fallback_phase
+    assistant_item_id = f"gemini_message_{response_id}_0"
+    assistant_output_index: int | None = None
+    assistant_text_parts: list[str] = []
+    next_output_index = 0
+    results: list[ResponseStreamEvent] = []
+
+    for event, _ in buffered_events:
+        if isinstance(event, ResponseTextDelta):
+            if assistant_output_index is None:
+                assistant_output_index = next_output_index
+                next_output_index += 1
+                results.append(
+                    ResponseAssistantMessageStart(
+                        item_id=assistant_item_id,
+                        phase=phase,
+                        output_index=assistant_output_index,
+                    )
+                )
+            assistant_text_parts.append(event.text)
+            results.append(
+                ResponseAssistantMessageDelta(
+                    item_id=assistant_item_id,
+                    phase=phase,
+                    text=event.text,
+                    output_index=assistant_output_index,
+                )
+            )
+            continue
+
+        if isinstance(event, ResponseToolCall):
+            output_index = next_output_index
+            next_output_index += 1
+            results.append(
+                ResponseToolCall(
+                    call_id=event.call_id,
+                    tool_name=event.tool_name,
+                    arguments=event.arguments,
+                    item_id=(
+                        event.item_id
+                        or f"gemini_tool_{response_id}_{output_index}"
+                    ),
+                    output_index=output_index,
+                )
+            )
+
+    if assistant_output_index is not None:
+        results.append(
+            ResponseAssistantMessageDone(
+                item_id=assistant_item_id,
+                phase=phase,
+                text="".join(assistant_text_parts),
+                output_index=assistant_output_index,
+            )
+        )
+    return results
 
 
 def _coerce_gemini_usage(usage_meta: dict[str, Any] | None) -> dict[str, int]:
@@ -123,6 +236,45 @@ class _ConversationState:
         self.system_instruction = system_instruction
         self.contents = contents
         self.pending_function_calls: list[dict[str, str]] = []
+
+    def to_continuation_state(self) -> dict[str, Any]:
+        return {
+            "schema_version": _CONTINUATION_SCHEMA_VERSION,
+            "provider": _CONTINUATION_PROVIDER,
+            "system_instruction": copy.deepcopy(self.system_instruction),
+            # Gemini requires every model Part, including thought text and its
+            # signature, to be replayed byte-for-byte and in its original
+            # position during function-calling continuation. This envelope is
+            # private provider state and must never be projected into history.
+            "contents": copy.deepcopy(self.contents),
+            "pending_function_calls": copy.deepcopy(self.pending_function_calls),
+        }
+
+    @classmethod
+    def from_continuation_state(cls, raw: dict[str, Any]) -> _ConversationState:
+        if raw.get("schema_version") != _CONTINUATION_SCHEMA_VERSION:
+            raise ValueError("Unsupported Gemini continuation schema version")
+        if raw.get("provider") != _CONTINUATION_PROVIDER:
+            raise ValueError("Continuation state belongs to a different provider")
+        contents = raw.get("contents")
+        system_instruction = raw.get("system_instruction")
+        pending_calls = raw.get("pending_function_calls")
+        if not isinstance(contents, list) or not all(
+            isinstance(item, dict) for item in contents
+        ):
+            raise ValueError("Gemini continuation state is missing contents")
+        if system_instruction is not None and not isinstance(
+            system_instruction, dict
+        ):
+            raise ValueError("Gemini continuation system instruction is invalid")
+        state = cls(copy.deepcopy(system_instruction), copy.deepcopy(contents))
+        if isinstance(pending_calls, list):
+            state.pending_function_calls = [
+                {str(key): str(value) for key, value in item.items()}
+                for item in pending_calls
+                if isinstance(item, dict)
+            ]
+        return state
 
 
 class GeminiResponsesClient:
@@ -377,6 +529,7 @@ class GeminiResponsesClient:
         max_tool_calls: int | None = None,
         metadata: dict[str, str] | None = None,
         extra_body: dict[str, Any] | None = None,
+        continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
         _ = (include, reasoning, tool_choice, metadata, extra_body)
@@ -402,6 +555,7 @@ class GeminiResponsesClient:
             max_output_tokens=max_output_tokens,
             parallel_tool_calls=parallel_tool_calls,
             max_tool_calls=max_tool_calls,
+            continuation_state=continuation_state,
         )
 
     async def _create_non_stream(
@@ -481,9 +635,19 @@ class GeminiResponsesClient:
         max_output_tokens: int | None,
         parallel_tool_calls: bool | None,
         max_tool_calls: int | None,
+        continuation_state: dict[str, Any] | None,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         _ = instructions
-        state = self._conversations.get(previous_response_id or "")
+        state = (
+            _ConversationState.from_continuation_state(continuation_state)
+            if continuation_state is not None
+            else self._conversations.get(previous_response_id or "")
+        )
+
+        if previous_response_id is not None and state is None:
+            raise RuntimeError(
+                "Gemini continuation state is unavailable for the prior response"
+            )
 
         if state is not None:
             func_resp_parts = self._tool_outputs_to_gemini(input, state)
@@ -561,6 +725,9 @@ class GeminiResponsesClient:
         }
         thinking_started = False
         source_map: dict[str, ResponseSource] = {}
+        buffered_output_events: list[
+            tuple[ResponseStreamEvent, AssistantMessagePhase | None]
+        ] = []
 
         async with client.stream(
             "POST",
@@ -610,6 +777,7 @@ class GeminiResponsesClient:
                         )
                         continue
 
+                    native_phase = _native_assistant_phase(data)
                     for event in self._process_chunk(
                         data,
                         model_parts,
@@ -621,7 +789,16 @@ class GeminiResponsesClient:
                     ):
                         if isinstance(event, ResponseReasoningUpdate):
                             thinking_started = True
-                        yield event
+                        if isinstance(event, ResponseTextDelta | ResponseToolCall):
+                            buffered_output_events.append((event, native_phase))
+                        else:
+                            yield event
+
+        for event in _typed_assistant_turn_events(
+            response_id=response_id,
+            buffered_events=buffered_output_events,
+        ):
+            yield event
 
         model_content = {"role": "model", "parts": model_parts}
         state.contents.append(model_content)
@@ -639,6 +816,7 @@ class GeminiResponsesClient:
             response_id=response_id,
             usage=usage,
             sources=list(source_map.values()),
+            continuation_state=state.to_continuation_state(),
         )
 
     @staticmethod
@@ -664,10 +842,9 @@ class GeminiResponsesClient:
             for part in content.get("parts", []):
                 if part.get("thought"):
                     text = part.get("text", "")
-                    if text:
-                        if not thinking_started:
-                            results.append(ResponseReasoningUpdate(reasoning_tokens=0))
-                        results.append(ResponseReasoningDelta(text=text))
+                    if text and not thinking_started:
+                        results.append(ResponseReasoningUpdate(reasoning_tokens=0))
+                        thinking_started = True
                     model_parts.append(part)
 
                 elif "text" in part:

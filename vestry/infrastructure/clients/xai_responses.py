@@ -1,19 +1,23 @@
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import AsyncGenerator, Iterable
+from dataclasses import replace
 from typing import Any
 
 import httpx
 
 from vestry.config import settings
 from vestry.infrastructure.clients.responses_types import (
+    AssistantMessagePhase,
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseAssistantMessageStart,
     ResponseCompleted,
-    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseSource,
     ResponseStreamEvent,
-    ResponseTextDelta,
     ResponseToolCall,
 )
 from vestry.logging import get_logger
@@ -22,6 +26,81 @@ logger = get_logger(__name__)
 
 _XAI_RESPONSES_BASE_URL = "https://api.x.ai/v1"
 _UNSUPPORTED_XAI_RESPONSE_ARGS = {"metadata"}
+_CONTINUATION_SCHEMA_VERSION = 1
+_CONTINUATION_PROVIDER = "xai_responses"
+
+
+def _input_items(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return copy.deepcopy(value)
+    if isinstance(value, str):
+        return [{"role": "user", "content": value}]
+    return [copy.deepcopy(value)]
+
+
+def _load_continuation_state(state: dict[str, Any]) -> tuple[list[Any], str | None]:
+    if state.get("schema_version") != _CONTINUATION_SCHEMA_VERSION:
+        raise ValueError("Unsupported xAI Responses continuation schema version")
+    if state.get("provider") != _CONTINUATION_PROVIDER:
+        raise ValueError("Continuation state belongs to a different provider")
+    prior_input = state.get("input")
+    if not isinstance(prior_input, list):
+        raise ValueError("xAI Responses continuation state is missing input items")
+    instructions = state.get("instructions")
+    if instructions is not None and not isinstance(instructions, str):
+        raise ValueError("xAI Responses continuation instructions must be text")
+    return _continuation_output_items(prior_input), instructions
+
+
+def _continuation_output_items(value: Any) -> list[Any]:
+    """Keep replay items while excluding plaintext provider reasoning."""
+
+    if not isinstance(value, list):
+        return []
+    items = copy.deepcopy(value)
+    for item in items:
+        if not isinstance(item, dict) or item.get("type") != "reasoning":
+            continue
+        # Stateless hydration keeps only the provider's opaque encrypted
+        # payload. Plaintext reasoning and summaries are neither rendered nor
+        # persisted in Vestry's continuation envelope.
+        item.pop("content", None)
+        item.pop("text", None)
+        item.pop("reasoning_text", None)
+        item.pop("summary", None)
+    return items
+
+
+def _native_assistant_message_phase(value: Any) -> AssistantMessagePhase | None:
+    if value == "commentary":
+        return "commentary"
+    if value == "final_answer":
+        return "final_answer"
+    return None
+
+
+def _assistant_message_phase(value: Any) -> AssistantMessagePhase:
+    """Normalize phase at the provider boundary without downstream guessing."""
+    return _native_assistant_message_phase(value) or "final_answer"
+
+
+def _event_output_index(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _message_output_text(item: dict[str, Any]) -> str:
+    text_parts: list[str] = []
+    for part in item.get("content") or []:
+        if not isinstance(part, dict) or part.get("type") != "output_text":
+            continue
+        text = part.get("text")
+        if isinstance(text, str):
+            text_parts.append(text)
+    return "".join(text_parts)
 
 
 def _coerce_usage(usage: dict[str, Any] | None) -> dict[str, int]:
@@ -71,28 +150,6 @@ def extract_response_text(response: Any) -> str:
             if isinstance(text, str) and text:
                 text_parts.append(text)
     return "".join(text_parts).strip()
-
-
-def _extract_reasoning_summary(response: dict[str, Any]) -> str:
-    """Pull human-readable summary_text from reasoning output items.
-
-    xAI may include a ``type: "reasoning"`` output item whose ``summary``
-    array contains ``{type: "summary_text", text: "…"}`` entries.  When the
-    streaming session did *not* deliver ``reasoning_summary_text.delta``
-    events (common for grok-4), this gives us the same content as a
-    one-shot fallback so the frontend can display it in the thinking
-    timeline.
-    """
-    parts: list[str] = []
-    for item in response.get("output") or []:
-        if not isinstance(item, dict) or item.get("type") != "reasoning":
-            continue
-        for entry in item.get("summary") or []:
-            if isinstance(entry, dict) and entry.get("type") == "summary_text":
-                text = entry.get("text")
-                if isinstance(text, str) and text.strip():
-                    parts.append(text.strip())
-    return "\n".join(parts)
 
 
 def _add_source(
@@ -172,6 +229,7 @@ class XAIResponsesClient:
         self._base_url = (base_url or _XAI_RESPONSES_BASE_URL).rstrip("/")
         self._timeout = timeout
         self._http: httpx.AsyncClient | None = None
+        self._continuations: dict[str, dict[str, Any]] = {}
 
     @property
     def enabled(self) -> bool:
@@ -215,10 +273,15 @@ class XAIResponsesClient:
         max_tool_calls: int | None,
         metadata: dict[str, str] | None,
     ) -> dict[str, Any]:
+        _ = metadata
         body: dict[str, Any] = {
             "model": model,
             "input": input,
             "stream": stream,
+            # Never make tool continuation depend on xAI's default 30-day
+            # response retention. Vestry persists a local stateless checkpoint
+            # containing the exact output items required for the next request.
+            "store": False,
         }
         _optionals: dict[str, Any] = {
             "tools": tools,
@@ -255,10 +318,32 @@ class XAIResponsesClient:
         max_tool_calls: int | None = None,
         metadata: dict[str, str] | None = None,
         extra_body: dict[str, Any] | None = None,
+        continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
+        _ = extra_body
 
         raw_tools = list(tools) if tools is not None else None
+
+        restored_state: dict[str, Any] | None = None
+        if continuation_state is not None:
+            restored_state = dict(continuation_state)
+        elif previous_response_id is not None:
+            restored_state = self._continuations.pop(previous_response_id, None)
+            if restored_state is None:
+                raise RuntimeError(
+                    "xAI Responses continuation state is unavailable; refusing "
+                    "to depend on remotely stored response history"
+                )
+
+        if restored_state is not None:
+            prior_input, restored_instructions = _load_continuation_state(
+                restored_state
+            )
+            input = [*prior_input, *_input_items(input)]
+            if restored_instructions is not None:
+                instructions = restored_instructions
+            previous_response_id = None
 
         body = self._build_body(
             model=model,
@@ -293,8 +378,10 @@ class XAIResponsesClient:
         body: dict[str, Any],
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         function_calls: dict[str, dict[str, Any]] = {}
+        assistant_messages: dict[str, dict[str, Any]] = {}
         source_map: dict[str, ResponseSource] = {}
-        got_reasoning_deltas = False
+        buffered_turn_events: list[ResponseStreamEvent] = []
+        reasoning_started = False
 
         async with client.stream(
             "POST",
@@ -323,11 +410,57 @@ class XAIResponsesClient:
                     evt = data.get("type", "")
 
                     for result in self._process_event(
-                        evt, data, function_calls, source_map,
-                        got_reasoning_deltas=got_reasoning_deltas,
+                        evt,
+                        data,
+                        function_calls,
+                        assistant_messages,
+                        source_map,
+                        request_input=body.get("input"),
+                        request_instructions=(
+                            body.get("instructions")
+                            if isinstance(body.get("instructions"), str)
+                            else None
+                        ),
                     ):
-                        if isinstance(result, ResponseReasoningDelta):
-                            got_reasoning_deltas = True
+                        if isinstance(
+                            result,
+                            ResponseAssistantMessageStart
+                            | ResponseAssistantMessageDelta
+                            | ResponseAssistantMessageDone
+                            | ResponseToolCall,
+                        ):
+                            buffered_turn_events.append(result)
+                            continue
+                        if isinstance(result, ResponseReasoningUpdate):
+                            if not reasoning_started:
+                                reasoning_started = True
+                                yield result
+                            continue
+                        if isinstance(result, ResponseCompleted):
+                            fallback_phase: AssistantMessagePhase = (
+                                "commentary" if function_calls else "final_answer"
+                            )
+                            for buffered_event in buffered_turn_events:
+                                if isinstance(
+                                    buffered_event,
+                                    ResponseAssistantMessageStart
+                                    | ResponseAssistantMessageDelta
+                                    | ResponseAssistantMessageDone,
+                                ):
+                                    stored = assistant_messages.get(
+                                        buffered_event.item_id,
+                                        {},
+                                    )
+                                    phase = (
+                                        _native_assistant_message_phase(
+                                            stored.get("phase")
+                                        )
+                                        or fallback_phase
+                                    )
+                                    yield replace(buffered_event, phase=phase)
+                                else:
+                                    yield buffered_event
+                            buffered_turn_events.clear()
                         yield result
 
     def _process_event(
@@ -335,44 +468,127 @@ class XAIResponsesClient:
         evt: str,
         data: dict[str, Any],
         function_calls: dict[str, dict[str, Any]],
+        assistant_messages: dict[str, dict[str, Any]],
         source_map: dict[str, ResponseSource],
         *,
-        got_reasoning_deltas: bool = False,
+        request_input: Any = None,
+        request_instructions: str | None = None,
     ) -> list[ResponseStreamEvent]:
         results: list[ResponseStreamEvent] = []
 
         if evt == "response.output_item.added":
             item = data.get("item") or {}
+            if item.get("type") == "message":
+                item_id = item.get("id")
+                output_index = _event_output_index(data.get("output_index"))
+                if isinstance(item_id, str) and item_id and output_index is not None:
+                    native_phase = _native_assistant_message_phase(item.get("phase"))
+                    assistant_messages[item_id] = {
+                        "phase": native_phase,
+                        "output_index": output_index,
+                    }
+                    results.append(
+                        ResponseAssistantMessageStart(
+                            item_id=item_id,
+                            phase=_assistant_message_phase(native_phase),
+                            output_index=output_index,
+                        )
+                    )
             if item.get("type") == "reasoning":
                 results.append(ResponseReasoningUpdate(reasoning_tokens=0))
             if item.get("type") == "function_call":
                 item_id = item.get("id")
                 if isinstance(item_id, str) and item_id:
-                    function_calls[item_id] = item
+                    function_calls[item_id] = {
+                        **item,
+                        "_output_index": _event_output_index(
+                            data.get("output_index")
+                        ),
+                    }
             if isinstance(item, dict):
                 _collect_sources_from_item(item, source_map)
 
         elif evt == "response.output_item.done":
             item = data.get("item") or {}
+            if item.get("type") == "message":
+                item_id = item.get("id")
+                stored = (
+                    assistant_messages.get(item_id, {})
+                    if isinstance(item_id, str)
+                    else {}
+                )
+                output_index = _event_output_index(data.get("output_index"))
+                if output_index is None:
+                    output_index = _event_output_index(stored.get("output_index"))
+                native_phase = _native_assistant_message_phase(item.get("phase"))
+                if native_phase is None:
+                    native_phase = _native_assistant_message_phase(
+                        stored.get("phase")
+                    )
+                phase = _assistant_message_phase(native_phase)
+                if isinstance(item_id, str) and item_id and output_index is not None:
+                    assistant_messages[item_id] = {
+                        "phase": native_phase,
+                        "output_index": output_index,
+                    }
+                    results.append(
+                        ResponseAssistantMessageDone(
+                            item_id=item_id,
+                            phase=phase,
+                            text=_message_output_text(item),
+                            output_index=output_index,
+                        )
+                    )
             if item.get("type") == "function_call":
                 item_id = item.get("id")
                 if isinstance(item_id, str) and item_id:
-                    function_calls[item_id] = item
+                    prior = function_calls.get(item_id, {})
+                    output_index = _event_output_index(data.get("output_index"))
+                    if output_index is None:
+                        output_index = _event_output_index(
+                            prior.get("_output_index")
+                        )
+                    function_calls[item_id] = {
+                        **item,
+                        "_output_index": output_index,
+                    }
             if isinstance(item, dict):
                 _collect_sources_from_item(item, source_map)
 
         elif evt == "response.output_text.delta":
             delta = data.get("delta")
-            if isinstance(delta, str) and delta:
-                results.append(ResponseTextDelta(text=delta))
+            item_id = data.get("item_id")
+            stored = (
+                assistant_messages.get(item_id, {})
+                if isinstance(item_id, str)
+                else {}
+            )
+            output_index = _event_output_index(data.get("output_index"))
+            if output_index is None:
+                output_index = _event_output_index(stored.get("output_index"))
+            phase = _assistant_message_phase(stored.get("phase"))
+            if (
+                isinstance(item_id, str)
+                and item_id
+                and output_index is not None
+                and isinstance(delta, str)
+                and delta
+            ):
+                results.append(
+                    ResponseAssistantMessageDelta(
+                        item_id=item_id,
+                        phase=phase,
+                        text=delta,
+                        output_index=output_index,
+                    )
+                )
 
         elif evt in (
             "response.reasoning_summary_text.delta",
             "response.reasoning_text.delta",
         ):
-            delta = data.get("delta")
-            if isinstance(delta, str) and delta:
-                results.append(ResponseReasoningDelta(text=delta))
+            if isinstance(data.get("delta"), str) and data["delta"]:
+                results.append(ResponseReasoningUpdate(reasoning_tokens=0))
 
         elif evt == "response.function_call_arguments.done":
             item_id = data.get("item_id")
@@ -380,6 +596,9 @@ class XAIResponsesClient:
             call_id = stored.get("call_id") or item_id
             tool_name = stored.get("name") or data.get("name")
             arguments = data.get("arguments") or stored.get("arguments")
+            output_index = _event_output_index(data.get("output_index"))
+            if output_index is None:
+                output_index = _event_output_index(stored.get("_output_index"))
             if (
                 isinstance(call_id, str)
                 and call_id
@@ -392,28 +611,38 @@ class XAIResponsesClient:
                         call_id=call_id,
                         tool_name=tool_name,
                         arguments=arguments,
+                        item_id=item_id,
+                        output_index=output_index,
                     )
                 )
 
         elif evt == "response.completed":
             response = data.get("response") or {}
 
-            if not got_reasoning_deltas:
-                summary_text = _extract_reasoning_summary(response)
-                if summary_text:
-                    results.append(ResponseReasoningDelta(text=summary_text))
-
             for item in response.get("output") or []:
                 if isinstance(item, dict):
                     _collect_sources_from_item(item, source_map)
 
             usage = _coerce_usage(response.get("usage"))
+            response_id = str(response.get("id", ""))
+            continuation = {
+                "schema_version": _CONTINUATION_SCHEMA_VERSION,
+                "provider": _CONTINUATION_PROVIDER,
+                "input": [
+                    *_input_items(request_input),
+                    *_continuation_output_items(response.get("output")),
+                ],
+                "instructions": request_instructions,
+            }
+            if response_id:
+                self._continuations[response_id] = continuation
 
             results.append(
                 ResponseCompleted(
-                    response_id=str(response.get("id", "")),
+                    response_id=response_id,
                     usage=usage,
                     sources=list(source_map.values()),
+                    continuation_state=continuation,
                 )
             )
 
@@ -429,6 +658,7 @@ class XAIResponsesClient:
         return results
 
     async def close(self) -> None:
+        self._continuations.clear()
         if self._http and not self._http.is_closed:
             await self._http.aclose()
             self._http = None
