@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { parseSseResponse } from './sse'
+import { ToolDisplayPayloadSchema, normalizeToolDisplay, parseSseResponse } from './sse'
 
 const encoder = new TextEncoder()
 
@@ -28,6 +28,85 @@ const splitEncoded = (input: string, splitAt: number): Uint8Array[] => {
 }
 
 describe('stream parsers', () => {
+  it('preserves strict v2 tool semantics and explicitly adapts legacy v1 displays', () => {
+    const v2 = ToolDisplayPayloadSchema.parse({
+      schema_version: 2,
+      user_facing_name: 'Ledger recent spending',
+      group: 'ledger',
+      capability_kind: 'read',
+      interaction_kind: 'none',
+      activity_surface: 'work',
+      result_surface: 'work',
+      collapse_kind: 'read',
+      result_kind: 'text',
+      state: 'success',
+      future_transport_field: 'preserved',
+    })
+
+    expect(v2).toMatchObject({
+      schema_version: 2,
+      capability_kind: 'read',
+      interaction_kind: 'none',
+      activity_surface: 'work',
+      result_surface: 'work',
+      future_transport_field: 'preserved',
+    })
+    expect(
+      ToolDisplayPayloadSchema.safeParse({
+        ...v2,
+        result_surface: undefined,
+      }).success
+    ).toBe(false)
+
+    const legacy = normalizeToolDisplay({
+      user_facing_name: 'Legacy tool',
+      group: 'legacy',
+      collapse_kind: 'default',
+      result_kind: 'text',
+      state: 'success',
+    })
+    expect(legacy).toMatchObject({
+      schema_version: 1,
+      user_facing_name: 'Legacy tool',
+      group: 'legacy',
+      capability_kind: 'legacy_unknown',
+      interaction_kind: 'none',
+      activity_surface: 'work',
+      result_surface: 'work',
+    })
+    expect(
+      normalizeToolDisplay({
+        user_facing_name: 'Legacy ledger read',
+        group: 'ledger',
+        collapse_kind: 'read',
+        result_kind: 'text',
+        state: 'success',
+      })
+    ).toMatchObject({
+      schema_version: 1,
+      capability_kind: 'read',
+      interaction_kind: 'none',
+      activity_surface: 'work',
+      result_surface: 'work',
+    })
+    expect(
+      normalizeToolDisplay({
+        user_facing_name: 'Legacy proposal',
+        group: 'proposal',
+        collapse_kind: 'default',
+        result_kind: 'approval',
+        state: 'success',
+      })
+    ).toMatchObject({
+      schema_version: 1,
+      capability_kind: 'action',
+      interaction_kind: 'proposal',
+      activity_surface: 'work',
+      result_surface: 'interaction',
+    })
+    expect(normalizeToolDisplay({ schema_version: 2, state: 'success' })).toBeNull()
+  })
+
   it('parses optional parallel execution metadata on tool calls and results', async () => {
     const onToolCall = vi.fn()
     const onToolResult = vi.fn()

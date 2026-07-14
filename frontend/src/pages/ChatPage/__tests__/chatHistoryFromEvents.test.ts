@@ -132,6 +132,22 @@ const toolResult = (runId: string, callId: string, sequence: number): Record<str
   duration_ms: 10,
 })
 
+const questionDisplay = (state: 'ask' | 'allow' | 'success'): Record<string, unknown> => ({
+  schema_version: 2,
+  user_facing_name: 'Questions',
+  group: 'chat',
+  collapse_kind: 'default',
+  result_kind: 'approval',
+  transparent_wrapper: false,
+  render_grouped: false,
+  hidden: false,
+  state,
+  capability_kind: 'action',
+  interaction_kind: 'question',
+  activity_surface: 'interaction',
+  result_surface: 'interaction',
+})
+
 const verification = (runId: string, sequence: number): Record<string, unknown> => ({
   event: 'verification',
   run_id: runId,
@@ -285,7 +301,8 @@ describe('buildChatHistoryFromEvents', () => {
           run_id: runId,
           sequence: 2,
           call_id: 'call-question',
-          tool_name: 'ask_user_question',
+          tool_name: 'clarify_user',
+          display: questionDisplay('ask'),
           arguments: {
             request_id: 'request-account',
             questions: [
@@ -307,17 +324,19 @@ describe('buildChatHistoryFromEvents', () => {
           run_id: runId,
           sequence: 3,
           call_id: 'call-question',
-          tool_name: 'ask_user_question',
+          tool_name: 'clarify_user',
           decision: 'allow',
+          display: questionDisplay('allow'),
         }),
         envelope(5, {
           event: 'tool_result',
           run_id: runId,
           sequence: 4,
           call_id: 'call-question',
-          tool_name: 'ask_user_question',
+          tool_name: 'clarify_user',
           status: 'success',
           summary: 'Captured answer.',
+          display: questionDisplay('success'),
           output: {
             answers: { 'Which account?': 'Savings' },
             answers_by_id: { 'question-account': 'Checking' },

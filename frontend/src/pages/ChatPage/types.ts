@@ -11,6 +11,7 @@ import type {
   FactRow,
   FormulaFactIds,
   LogChunk,
+  NormalizedToolDisplay,
   SourceRow,
   ToolExecutionGroup,
   ToolPermissionRequestEvent,
@@ -37,6 +38,14 @@ export type ThinkingTimelineEvent = LogChunk | ReasoningDeltaEvent
 /** Ordered, replayable user-visible items produced while a run is in progress. */
 export type RunTimelineItem =
   | {
+      kind: 'work_update'
+      itemId: string
+      providerTurn: number
+      state: 'working'
+      labelKey: 'working'
+      relatedCallIds: string[]
+    }
+  | {
       kind: 'commentary'
       itemId: string
       phase: 'commentary'
@@ -52,7 +61,12 @@ export type RunTimelineItem =
       kind: 'tool'
       callId: string
       toolName: string
+      itemId?: string | null
+      outputIndex?: number | null
+      providerTurn?: number | null
       step: LogChunk
+      /** Canonical display contract; absent only on pre-contract legacy rows. */
+      display?: NormalizedToolDisplay | null
       executionGroup?: ToolExecutionGroup
     }
   | {
@@ -102,6 +116,9 @@ export type ToolPermissionState = {
   status: ToolPermissionStatus
   reason?: string | null
   matchedRule?: string | null
+  itemId?: string | null
+  outputIndex?: number | null
+  providerTurn?: number | null
 }
 
 export type ToolPermissionRuntimeEvent = ToolPermissionRequestEvent | ToolPermissionResolvedEvent
@@ -114,6 +131,8 @@ export interface ChatMessage {
   mentions?: ChatMention[]
   timestamp: string
   interactionId?: string
+  /** Runtime contract version; only pre-v2 rows may use unanchored proposal fallback. */
+  streamVersion?: string | null
   ref?: string
   response?: ChatResponse
   isLoading?: boolean
@@ -122,7 +141,7 @@ export interface ChatMessage {
   progress?: number // Progress percentage (0.0 - 1.0) for loading messages
   /** Responses-native thinking timeline (plus legacy log chunks for history compatibility) */
   thinkingSteps?: ThinkingTimelineEvent[]
-  /** Timestamp when thinking started (for "Thought for Xs" display) */
+  /** Timestamp when work started (for the "Worked for Xs" display). */
   thinkingStartTime?: number
   /** Streaming reasoning summary text from the model's thinking phase */
   reasoningText?: string

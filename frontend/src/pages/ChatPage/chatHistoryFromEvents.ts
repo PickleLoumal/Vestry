@@ -124,7 +124,7 @@ export const buildChatHistoryFromEvents = (
     const loadingMessageId = nextId++
 
     // Reconstruct the original start instant from the latest reasoning elapsed
-    // so an in-flight "Thought for Xs" timer keeps counting from the right base
+    // so an in-flight "Worked for Xs" timer keeps counting from the right base
     // (the wire events carry no wall-clock; reasoning_delta carries elapsed_ms).
     let maxElapsed = 0
     for (const { event } of group.envelopes) {

@@ -7,6 +7,7 @@ import type {
   UsageSummary,
   VerifiedClaim,
 } from '@/shared/api/streaming'
+import { normalizeToolDisplay } from '@/shared/api/streaming'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   EMPTY_PARTS,
@@ -133,6 +134,10 @@ const buildCanonicalAssistantParts = (
 ): AnalysisPart[] | null => {
   if (event.output.answer.visibility === 'transient') {
     return null
+  }
+
+  if (event.output.parts?.length > 0) {
+    return event.output.parts.map((part) => ({ ...part }))
   }
 
   const answerText = event.output.answer.text.trim()
@@ -391,6 +396,7 @@ export const projectRuntimeEvent = (
   const isOrderedActivityEvent = event.event === 'retrieval'
   const isDedicatedTimelineEvent =
     isOrderedActivityEvent ||
+    event.event === 'work_update' ||
     event.event === 'tool_permission_request' ||
     event.event === 'tool_permission_resolved' ||
     event.event === 'assistant_message_started' ||
@@ -421,11 +427,11 @@ export const projectRuntimeEvent = (
   }
 
   const toolTimelineItem = (): RunTimelineItem | null => {
-    if (
-      (event.event !== 'tool_call' && event.event !== 'tool_result') ||
-      event.tool_name === 'ask_user_question' ||
-      event.display?.hidden === true
-    ) {
+    if (event.event !== 'tool_call' && event.event !== 'tool_result') {
+      return null
+    }
+    const display = normalizeToolDisplay(event.display)
+    if (display?.interaction_kind === 'question' || display?.hidden === true) {
       return null
     }
     const step = thinkingChunks.find(
@@ -438,7 +444,11 @@ export const projectRuntimeEvent = (
       kind: 'tool',
       callId: event.call_id,
       toolName: event.tool_name,
+      ...(event.item_id != null ? { itemId: event.item_id } : {}),
+      ...(event.output_index != null ? { outputIndex: event.output_index } : {}),
+      ...(event.provider_turn != null ? { providerTurn: event.provider_turn } : {}),
       step,
+      display,
       ...(event.execution_group
         ? {
             executionGroup: {
@@ -453,6 +463,20 @@ export const projectRuntimeEvent = (
   }
 
   switch (event.event) {
+    case 'work_update':
+      effects.push({
+        type: 'run_timeline_item',
+        item: {
+          kind: 'work_update',
+          itemId: event.item_id,
+          providerTurn: event.provider_turn,
+          state: event.state,
+          labelKey: event.label_key,
+          relatedCallIds: [...event.related_call_ids],
+        },
+      })
+      break
+
     case 'retrieval':
       nextState = withSources(
         nextState,
@@ -463,11 +487,12 @@ export const projectRuntimeEvent = (
 
     case 'tool_permission_request':
       {
+        const display = normalizeToolDisplay(event.display)
         const permission = toolPermissionFromRuntimeRequest(event)
         effects.push({
           type: 'run_timeline_item',
           item: {
-            kind: event.tool_name === 'ask_user_question' ? 'ask_question' : 'permission',
+            kind: display?.interaction_kind === 'question' ? 'ask_question' : 'permission',
             callId: event.call_id,
             permission,
           },
@@ -478,11 +503,12 @@ export const projectRuntimeEvent = (
 
     case 'tool_permission_resolved':
       {
+        const display = normalizeToolDisplay(event.display)
         const permission = toolPermissionFromRuntimeResolved(event)
         effects.push({
           type: 'run_timeline_item',
           item: {
-            kind: event.tool_name === 'ask_user_question' ? 'ask_question' : 'permission',
+            kind: display?.interaction_kind === 'question' ? 'ask_question' : 'permission',
             callId: event.call_id,
             permission,
           },
@@ -537,7 +563,10 @@ export const projectRuntimeEvent = (
       if (item) {
         effects.push({ type: 'run_timeline_item', item })
       }
-      if (event.tool_name === 'ask_user_question' && event.status === 'success') {
+      if (
+        normalizeToolDisplay(event.display)?.interaction_kind === 'question' &&
+        event.status === 'success'
+      ) {
         const output = jsonObject(event.output)
         const answersById = stringMap(output?.answers_by_id)
         const answers =
@@ -730,6 +759,7 @@ export const projectRuntimeEvent = (
 
   const startedThinking =
     thinkingChunks.length > 0 ||
+    event.event === 'work_update' ||
     event.event === 'assistant_message_started' ||
     event.event === 'assistant_message_delta' ||
     event.event === 'assistant_message' ||

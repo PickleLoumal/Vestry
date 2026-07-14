@@ -4,6 +4,21 @@
 
 import { z } from 'zod'
 
+export {
+  AnalysisArtifactRefPartSchema,
+  AnalysisPartSchema,
+  AnalysisProposalRefPartSchema,
+  AnalysisRefPartSchema,
+  AnalysisTextPartSchema,
+} from './analysisParts'
+export type {
+  AnalysisArtifactRefPart,
+  AnalysisPart,
+  AnalysisProposalRefPart,
+  AnalysisRefPart,
+  AnalysisTextPart,
+} from './analysisParts'
+
 export const FactSourceSchema = z.enum(['quant', 'calc', 'scout'])
 export const FactKindSchema = z.enum([
   'metric',
@@ -37,27 +52,6 @@ export const FactRowSchema = z.object({
   metadata: z.record(z.unknown()).nullable().optional(),
   display_order: z.number().nullable().optional(),
 })
-
-export const AnalysisTextPartSchema = z.object({
-  type: z.literal('text'),
-  text: z.string(),
-})
-
-export const AnalysisRefPartSchema = z.object({
-  type: z.literal('ref'),
-  fact_id: z.string().min(1),
-})
-
-export const AnalysisArtifactRefPartSchema = z.object({
-  type: z.literal('artifact_ref'),
-  artifact_id: z.string().min(1),
-})
-
-export const AnalysisPartSchema = z.discriminatedUnion('type', [
-  AnalysisTextPartSchema,
-  AnalysisRefPartSchema,
-  AnalysisArtifactRefPartSchema,
-])
 
 export const FormulaFactIdsSchema = z.record(z.array(z.string())).default({})
 
@@ -195,10 +189,6 @@ export type LogChunk = z.infer<typeof LogChunkSchema>
 export type VerifiedClaim = z.infer<typeof VerifiedClaimSchema>
 export type VerificationMap = z.infer<typeof VerificationMapSchema>
 export type FactRow = z.infer<typeof FactRowSchema>
-export type AnalysisTextPart = z.infer<typeof AnalysisTextPartSchema>
-export type AnalysisRefPart = z.infer<typeof AnalysisRefPartSchema>
-export type AnalysisArtifactRefPart = z.infer<typeof AnalysisArtifactRefPartSchema>
-export type AnalysisPart = z.infer<typeof AnalysisPartSchema>
 export type FormulaFactIds = z.infer<typeof FormulaFactIdsSchema>
 export type SourceRow = z.infer<typeof SourceRowSchema>
 export type UsageSummary = z.infer<typeof UsageSummarySchema>
@@ -227,16 +217,30 @@ export type {
   RuntimeEnvelope,
   RuntimeStreamEvent,
   TokenUsage,
+  NormalizedToolDisplay,
+  ToolCapabilityKind,
+  ToolDisplayPayload,
+  ToolDisplayPayloadV1,
+  ToolDisplayPayloadV2,
   ToolExecutionGroup,
+  ToolInteractionKind,
   ToolCallEvent,
   ToolPermissionRequestEvent,
   ToolPermissionResolvedEvent,
   ToolResultEvent,
+  ToolSurface,
   VerificationEvent,
   VerificationIssue,
+  WorkUpdateEvent,
 } from './sse'
 
 // Runtime consumers import schemas through the shared API barrel. Re-export the
-// execution-group schema as a value (not just its inferred TypeScript type) so
-// Vite can resolve the ESM binding at runtime.
-export { ToolExecutionGroupSchema } from './sse'
+// Runtime consumers need these schemas/functions as ESM values, not only their
+// inferred TypeScript types.
+export {
+  normalizeToolDisplay,
+  ToolDisplayPayloadSchema,
+  ToolDisplayPayloadV1Schema,
+  ToolDisplayPayloadV2Schema,
+  ToolExecutionGroupSchema,
+} from './sse'

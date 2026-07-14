@@ -285,6 +285,10 @@ const events = parseJson<RuntimeStreamEvent[]>(`
         "text": "Runway is stable.",
         "visibility": "user"
       },
+      "parts": [
+        { "type": "text", "text": "Runway is stable. " },
+        { "type": "proposal_ref", "group_id": "proposal-group-1" }
+      ],
       "evidence": {
         "records": [
           {
@@ -335,6 +339,43 @@ const events = parseJson<RuntimeStreamEvent[]>(`
 `)
 
 describe('runtimeEventProjector', () => {
+  it('keeps deterministic work updates distinct from assistant commentary', () => {
+    const [event] = parseJson<RuntimeStreamEvent[]>(`
+      [
+        {
+          "event": "work_update",
+          "run_id": "run-tool-only",
+          "sequence": 1,
+          "node": "synthesis",
+          "item_id": "run-tool-only:work:provider-turn:0",
+          "provider_turn": 0,
+          "state": "working",
+          "label_key": "working",
+          "related_call_ids": ["call-match"],
+          "source": "runtime_policy"
+        }
+      ]
+    `)
+
+    const projection = projectRuntimeEvent(event, createRuntimeEventProjectionState())
+
+    expect(projection.effects).toContainEqual({
+      type: 'run_timeline_item',
+      item: {
+        kind: 'work_update',
+        itemId: 'run-tool-only:work:provider-turn:0',
+        providerTurn: 0,
+        state: 'working',
+        labelKey: 'working',
+        relatedCallIds: ['call-match'],
+      },
+    })
+    expect(projection.effects).not.toContainEqual(
+      expect.objectContaining({ item: expect.objectContaining({ kind: 'commentary' }) })
+    )
+    expect(projection.startedThinking).toBe(true)
+  })
+
   it('copies optional execution-group metadata onto tool timeline items', () => {
     const groupedEvents = parseJson<RuntimeStreamEvent[]>(`
       [
@@ -344,7 +385,22 @@ describe('runtimeEventProjector', () => {
           "sequence": 1,
           "call_id": "call-1",
           "tool_name": "ledger_read",
+          "item_id": "fc-ledger-1",
+          "output_index": 2,
+          "provider_turn": 3,
           "arguments": {},
+          "display": {
+            "schema_version": 2,
+            "user_facing_name": "Ledger Read",
+            "group": "ledger",
+            "capability_kind": "read",
+            "interaction_kind": "none",
+            "activity_surface": "work",
+            "result_surface": "work",
+            "collapse_kind": "read",
+            "result_kind": "text",
+            "state": "running"
+          },
           "execution_group": {
             "id": "parallel-1",
             "mode": "parallel",
@@ -358,6 +414,9 @@ describe('runtimeEventProjector', () => {
           "sequence": 2,
           "call_id": "call-1",
           "tool_name": "ledger_read",
+          "item_id": "fc-ledger-1",
+          "output_index": 2,
+          "provider_turn": 3,
           "status": "success",
           "summary": "Ledger loaded.",
           "output": {},
@@ -365,6 +424,18 @@ describe('runtimeEventProjector', () => {
           "evidence": [],
           "artifacts": [],
           "duration_ms": 12,
+          "display": {
+            "schema_version": 2,
+            "user_facing_name": "Ledger Read",
+            "group": "ledger",
+            "capability_kind": "read",
+            "interaction_kind": "none",
+            "activity_surface": "work",
+            "result_surface": "work",
+            "collapse_kind": "read",
+            "result_kind": "text",
+            "state": "success"
+          },
           "execution_group": {
             "id": "parallel-1",
             "mode": "parallel",
@@ -391,11 +462,29 @@ describe('runtimeEventProjector', () => {
       {
         kind: 'tool',
         callId: 'call-1',
+        itemId: 'fc-ledger-1',
+        outputIndex: 2,
+        providerTurn: 3,
+        display: {
+          schema_version: 2,
+          capability_kind: 'read',
+          interaction_kind: 'none',
+          activity_surface: 'work',
+          result_surface: 'work',
+        },
         executionGroup: { id: 'parallel-1', mode: 'parallel', index: 0, size: 2 },
       },
       {
         kind: 'tool',
         callId: 'call-1',
+        itemId: 'fc-ledger-1',
+        outputIndex: 2,
+        providerTurn: 3,
+        display: {
+          schema_version: 2,
+          capability_kind: 'read',
+          state: 'success',
+        },
         executionGroup: { id: 'parallel-1', mode: 'parallel', index: 0, size: 2 },
       },
     ])
@@ -779,6 +868,10 @@ describe('runtimeEventProjector', () => {
     const done = effects.find((effect) => effect.type === 'assistant_done')
     expect(done).toMatchObject({
       interactionId: 'run-projector-1',
+      parts: [
+        { type: 'text', text: 'Runway is stable. ' },
+        { type: 'proposal_ref', group_id: 'proposal-group-1' },
+      ],
       facts: expect.arrayContaining([
         expect.objectContaining({ id: 'q_tool' }),
         expect.objectContaining({ id: 'q_final' }),
@@ -848,7 +941,7 @@ describe('runtimeEventProjector', () => {
     expect(hiddenProjection.effects).toEqual([])
   })
 
-  it('projects permission and question lifecycles as ordered transcript items', () => {
+  it('projects permission and question lifecycles from semantic display metadata', () => {
     const permissionRequest = parseJson<RuntimeStreamEvent>(`
       {
         "event": "tool_permission_request",
@@ -877,7 +970,22 @@ describe('runtimeEventProjector', () => {
         "run_id": "run-permission",
         "sequence": 3,
         "call_id": "call-question",
-        "tool_name": "ask_user_question",
+        "tool_name": "clarify_user",
+        "display": {
+          "schema_version": 2,
+          "user_facing_name": "Questions",
+          "group": "chat",
+          "collapse_kind": "default",
+          "result_kind": "approval",
+          "transparent_wrapper": false,
+          "render_grouped": false,
+          "hidden": false,
+          "state": "ask",
+          "capability_kind": "action",
+          "interaction_kind": "question",
+          "activity_surface": "interaction",
+          "result_surface": "interaction"
+        },
         "arguments": {
           "questions": [
             {
@@ -900,8 +1008,23 @@ describe('runtimeEventProjector', () => {
         "run_id": "run-permission",
         "sequence": 3,
         "call_id": "call-question",
-        "tool_name": "ask_user_question",
-        "arguments": {}
+        "tool_name": "clarify_user",
+        "arguments": {},
+        "display": {
+          "schema_version": 2,
+          "user_facing_name": "Questions",
+          "group": "chat",
+          "collapse_kind": "default",
+          "result_kind": "approval",
+          "transparent_wrapper": false,
+          "render_grouped": false,
+          "hidden": false,
+          "state": "running",
+          "capability_kind": "action",
+          "interaction_kind": "question",
+          "activity_surface": "interaction",
+          "result_surface": "interaction"
+        }
       }
     `)
     const questionResult = parseJson<RuntimeStreamEvent>(`
@@ -910,8 +1033,23 @@ describe('runtimeEventProjector', () => {
         "run_id": "run-permission",
         "sequence": 4,
         "call_id": "call-question",
-        "tool_name": "ask_user_question",
+        "tool_name": "clarify_user",
         "status": "success",
+        "display": {
+          "schema_version": 2,
+          "user_facing_name": "Questions",
+          "group": "chat",
+          "collapse_kind": "default",
+          "result_kind": "approval",
+          "transparent_wrapper": false,
+          "render_grouped": false,
+          "hidden": false,
+          "state": "success",
+          "capability_kind": "action",
+          "interaction_kind": "question",
+          "activity_surface": "interaction",
+          "result_surface": "interaction"
+        },
         "output": { "answers_by_id": { "question-account": "Checking" } },
         "provenance": [],
         "evidence": [],
@@ -971,6 +1109,30 @@ describe('runtimeEventProjector', () => {
       permission: expect.objectContaining({
         callId: 'call-question',
         arguments: { answers: { 'question-account': 'Checking' } },
+      }),
+    })
+  })
+
+  it('does not infer a question interaction from the legacy tool name', () => {
+    const projection = projectRuntimeEvent(
+      parseJson<RuntimeStreamEvent>(`
+        {
+          "event": "tool_permission_request",
+          "run_id": "run-permission",
+          "sequence": 1,
+          "call_id": "call-question-name-only",
+          "tool_name": "ask_user_question",
+          "arguments": {}
+        }
+      `),
+      createRuntimeEventProjectionState()
+    )
+
+    expect(projection.effects).toContainEqual({
+      type: 'run_timeline_item',
+      item: expect.objectContaining({
+        kind: 'permission',
+        callId: 'call-question-name-only',
       }),
     })
   })

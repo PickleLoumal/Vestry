@@ -204,7 +204,7 @@ describe('useAgentAnalyzeStream — send', () => {
       query: 'hello glm thinking',
       provider: 'glm',
       provider_model: 'glm-5.2',
-      provider_options: { thinking: true, reasoning_effort: 'max' },
+      provider_options: { thinking: true, reasoning_effort: 'high' },
     })
   })
 

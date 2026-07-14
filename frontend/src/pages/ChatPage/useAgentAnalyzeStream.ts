@@ -80,7 +80,7 @@ const providerOptionsFor = (selectedModel: ReturnType<typeof getModelById>) =>
   selectedModel.provider === 'glm'
     ? {
         thinking: selectedModel.id === 'glm-thinking',
-        ...(selectedModel.id === 'glm-thinking' ? { reasoning_effort: 'max' as const } : {}),
+        ...(selectedModel.id === 'glm-thinking' ? { reasoning_effort: 'high' as const } : {}),
       }
     : undefined
 

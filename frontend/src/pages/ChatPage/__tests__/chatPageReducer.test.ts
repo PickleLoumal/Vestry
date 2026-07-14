@@ -176,6 +176,15 @@ describe('chatPageReducer', () => {
       {
         kind: 'tool',
         callId: 'call-1',
+        display: {
+          schema_version: 1,
+          capability_kind: 'read',
+          interaction_kind: 'none',
+          activity_surface: 'work',
+          result_surface: 'work',
+          state: 'success',
+          label: 'Ledger loaded.',
+        },
         step: {
           action: 'Finished Ledger Read',
           metadata: {

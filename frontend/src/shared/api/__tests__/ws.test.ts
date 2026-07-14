@@ -169,6 +169,54 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
     )
   })
 
+  it('keeps v2 tool semantic metadata intact across the websocket validation boundary', async () => {
+    const onEnvelope = vi.fn()
+    const onToolCall = vi.fn()
+    const client = new ChatWsClient({ onEnvelope, onToolCall })
+    const socket = await drive(client, 's1')
+
+    socket.emit({
+      type: 'event',
+      seq: 6,
+      data: {
+        event: 'tool_call',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'tool_execution',
+        call_id: 'call-read-1',
+        tool_name: 'ledger_recent_spending_read',
+        arguments: {},
+        display: {
+          schema_version: 2,
+          user_facing_name: 'Ledger recent spending',
+          group: 'ledger',
+          capability_kind: 'read',
+          interaction_kind: 'none',
+          activity_surface: 'work',
+          result_surface: 'work',
+          collapse_kind: 'read',
+          result_kind: 'text',
+          state: 'running',
+        },
+      },
+    })
+
+    const expectedDisplay = expect.objectContaining({
+      schema_version: 2,
+      capability_kind: 'read',
+      interaction_kind: 'none',
+      activity_surface: 'work',
+      result_surface: 'work',
+    })
+    expect(onToolCall).toHaveBeenCalledWith(expect.objectContaining({ display: expectedDisplay }))
+    expect(onEnvelope).toHaveBeenCalledWith(
+      expect.objectContaining({
+        globalSeq: 6,
+        event: expect.objectContaining({ display: expectedDisplay }),
+      })
+    )
+  })
+
   it('validates and dispatches all assistant commentary lifecycle events', async () => {
     const onAssistantMessageStarted = vi.fn()
     const onAssistantMessageDelta = vi.fn()

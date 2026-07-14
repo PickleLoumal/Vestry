@@ -521,8 +521,13 @@ describe('metadataForRuntimeToolResult', () => {
       artifacts: [],
       duration_ms: 15,
       display: {
+        schema_version: 2,
         user_facing_name: 'Remember',
         group: 'memory',
+        capability_kind: 'action',
+        interaction_kind: 'none',
+        activity_surface: 'work',
+        result_surface: 'work',
         collapse_kind: 'default',
         result_kind: 'text',
         transparent_wrapper: false,
@@ -534,7 +539,10 @@ describe('metadataForRuntimeToolResult', () => {
 
     expect(meta.summary).toBe('Saved 影音订阅无需去重')
     expect(meta.display).toMatchObject({
+      schema_version: 2,
       user_facing_name: 'Remember',
+      capability_kind: 'action',
+      activity_surface: 'work',
       label: 'Saved 影音订阅无需去重',
     })
   })
@@ -1796,6 +1804,18 @@ describe('analysis parts and facts', () => {
     ])
   })
 
+  it('analysisPartsFromMarkdown keeps a proposal anchor between surrounding narrative text', () => {
+    expect(
+      analysisPartsFromMarkdown(
+        '请在下方查看提案。｛｛ PROPOSAL：proposal-group-1 ｝｝审批后继续。'
+      )
+    ).toEqual([
+      { type: 'text', text: '请在下方查看提案。' },
+      { type: 'proposal_ref', group_id: 'proposal-group-1' },
+      { type: 'text', text: '审批后继续。' },
+    ])
+  })
+
   it('analysisPartsFromMarkdown leaves incomplete FACT tokens as text', () => {
     expect(analysisPartsFromMarkdown('Runway {{FACT:q_0')).toEqual([
       { type: 'text', text: 'Runway {{FACT:q_0' },
@@ -1808,13 +1828,20 @@ describe('analysis parts and facts', () => {
         { type: 'text', text: 'a' },
         { type: 'ref', fact_id: 'f1' },
         { type: 'artifact_ref', artifact_id: 'table_001' },
+        { type: 'proposal_ref', group_id: 'proposal-group-1' },
+        { type: 'text', text: 'before {{PROPOSAL:proposal-group-legacy}} after' },
         { type: 'ref', fact_id: '' },
+        { type: 'proposal_ref', group_id: '' },
         null,
       ] as unknown[])
     ).toEqual([
       { type: 'text', text: 'a' },
       { type: 'ref', fact_id: 'f1' },
       { type: 'artifact_ref', artifact_id: 'table_001' },
+      { type: 'proposal_ref', group_id: 'proposal-group-1' },
+      { type: 'text', text: 'before ' },
+      { type: 'proposal_ref', group_id: 'proposal-group-legacy' },
+      { type: 'text', text: ' after' },
     ])
   })
 

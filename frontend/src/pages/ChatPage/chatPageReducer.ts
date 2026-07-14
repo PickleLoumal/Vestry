@@ -107,7 +107,8 @@ const tokenizedMarkdownFromParts = (parts: AnalysisPart[] | null | undefined): s
     .map((part) => {
       if (part.type === 'text') return part.text
       if (part.type === 'ref') return `{{FACT:${part.fact_id}}}`
-      return `{{ARTIFACT:${part.artifact_id}}}`
+      if (part.type === 'artifact_ref') return `{{ARTIFACT:${part.artifact_id}}}`
+      return `{{PROPOSAL:${part.group_id}}}`
     })
     .join('')
 

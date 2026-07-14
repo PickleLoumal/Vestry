@@ -112,6 +112,9 @@ const dispatchRuntimeEvent = (
     case 'phase':
       handlers.onPhase?.(event)
       break
+    case 'work_update':
+      handlers.onWorkUpdate?.(event)
+      break
     case 'retrieval':
       handlers.onRetrieval?.(event)
       break
