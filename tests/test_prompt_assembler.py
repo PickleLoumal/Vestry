@@ -63,6 +63,7 @@ class TestPromptRegistry:
         prompt = get_prompt("strategist/unified-system-v1")
 
         assert "Visible progress, never private reasoning" in prompt
+        assert "single-step and short operational" in prompt
         assert "Never expose chain-of-thought" in prompt
         assert "unverified financial conclusion" in prompt
 

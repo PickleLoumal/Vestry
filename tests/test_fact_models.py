@@ -28,6 +28,7 @@ if "vestry.presentation.schemas" not in sys.modules:
 
 from vestry.presentation.schemas.streaming import (  # noqa: E402
     AnalysisArtifactRefPart,
+    AnalysisProposalRefPart,
     AnalysisRefPart,
     AnalysisTextPart,
     DataReference,
@@ -109,6 +110,7 @@ def test_analysis_part_v2_shape() -> None:
     text = AnalysisTextPart(text="Liquidity remains healthy.")
     ref = AnalysisRefPart(fact_id="fact-net-worth")
     artifact_ref = AnalysisArtifactRefPart(artifact_id="table-travel")
+    proposal_ref = AnalysisProposalRefPart(group_id="proposal-group-1")
 
     assert text.model_dump(mode="python") == {
         "type": "text",
@@ -122,11 +124,17 @@ def test_analysis_part_v2_shape() -> None:
         "type": "artifact_ref",
         "artifact_id": "table-travel",
     }
+    assert proposal_ref.model_dump(mode="python") == {
+        "type": "proposal_ref",
+        "group_id": "proposal-group-1",
+    }
 
     with pytest.raises(ValidationError):
         AnalysisRefPart(fact_id="")  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
         AnalysisArtifactRefPart(artifact_id="")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        AnalysisProposalRefPart(group_id="")  # type: ignore[arg-type]
 
 
 def test_result_chunk_exposes_flat_parts_and_formula_fields() -> None:
@@ -167,6 +175,7 @@ def test_result_chunk_exposes_flat_parts_and_formula_fields() -> None:
             AnalysisTextPart(text="Runway remains stable."),
             AnalysisRefPart(fact_id="f-runway"),
             AnalysisArtifactRefPart(artifact_id="table-travel"),
+            AnalysisProposalRefPart(group_id="proposal-group-1"),
         ],
         stream_version="sse-v2",
     )
@@ -183,6 +192,7 @@ def test_result_chunk_exposes_flat_parts_and_formula_fields() -> None:
         {"type": "text", "text": "Runway remains stable."},
         {"type": "ref", "fact_id": "f-runway"},
         {"type": "artifact_ref", "artifact_id": "table-travel"},
+        {"type": "proposal_ref", "group_id": "proposal-group-1"},
     ]
     assert dumped["stream_version"] == "sse-v2"
 

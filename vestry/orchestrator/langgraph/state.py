@@ -42,6 +42,7 @@ class RuntimeGraphState(TypedDict):
     provenance: Annotated[list[ProvenanceRecord], operator.add]
     evidence: Annotated[list[EvidenceRecord], operator.add]
     artifacts: Annotated[list[ArtifactPayload], operator.add]
+    proposal_group_ids: Annotated[list[str], operator.add]
     answer_chunks: Annotated[list[str], operator.add]
     collected_facts: list[FactRow]
     verified_claims: list[VerifiedClaim]
@@ -54,6 +55,8 @@ class RuntimeGraphState(TypedDict):
     revise_count: int
     critic_feedback: str | None
     critic_directive: dict[str, JsonValue] | None
+    rollout_response_items: list[dict[str, JsonValue]]
+    final_response_identity: dict[str, JsonValue] | None
 
 
 def build_initial_state(
@@ -73,6 +76,7 @@ def build_initial_state(
         provenance=[],
         evidence=[],
         artifacts=[],
+        proposal_group_ids=[],
         answer_chunks=[],
         collected_facts=[],
         verified_claims=[],
@@ -85,6 +89,8 @@ def build_initial_state(
         revise_count=0,
         critic_feedback=None,
         critic_directive=None,
+        rollout_response_items=[],
+        final_response_identity=None,
     )
 
 
@@ -116,6 +122,8 @@ def build_node_context(
         revise_count=int(state.get("revise_count", 0) or 0),
         critic_feedback=state.get("critic_feedback"),
         critic_directive=state.get("critic_directive"),
+        rollout_response_items=tuple(state.get("rollout_response_items", []) or []),
+        final_response_identity=state.get("final_response_identity"),
     )
 
 

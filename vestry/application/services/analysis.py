@@ -11,34 +11,14 @@ from typing import Any
 from vestry.application.services.session_history import SessionHistoryBackend
 from vestry.application.services.session_read_state import SessionReadStateService
 from vestry.logging import get_logger
+from vestry.runtime.answer_parts import normalize_analysis_parts_json
 
 _LEGACY_PLACEHOLDER_RUNWAY_TOOLS = {"quant_get_cashflow", "quant_get_balance"}
 logger = get_logger(__name__)
 
 
 def _normalize_parts_list(value: Any) -> list[dict[str, Any]] | None:
-    if not isinstance(value, list):
-        return None
-
-    parts: list[dict[str, Any]] = []
-    for item in value:
-        if not isinstance(item, dict):
-            continue
-
-        if item.get("type") == "text" and isinstance(item.get("text"), str):
-            text = item["text"]
-            if parts and parts[-1].get("type") == "text":
-                parts[-1]["text"] += text
-            else:
-                parts.append({"type": "text", "text": text})
-            continue
-
-        if item.get("type") == "ref" and isinstance(item.get("fact_id"), str):
-            fact_id = item["fact_id"].strip()
-            if fact_id:
-                parts.append({"type": "ref", "fact_id": fact_id})
-
-    return parts
+    return normalize_analysis_parts_json(value)
 
 
 def _legacy_document_to_parts(document: Any) -> list[dict[str, Any]] | None:
@@ -281,12 +261,11 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         raw_artifacts = meta.get("artifacts")
         if isinstance(raw_artifacts, list):
             artifacts = raw_artifacts
-    return {
+    normalized = {
         "id": item.get("id"),
         "query": item.get("query"),
         "response_summary": item.get("response_summary"),
         "markdown": item.get("markdown"),
-        "markdown_compat": item.get("markdown_compat"),
         "tools_used": item.get("tools_used") or [],
         "output_schema": item.get("output_schema"),
         "source_urls": item.get("source_urls") or [],
@@ -311,6 +290,14 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "feedback_vote": item.get("feedback_vote"),
         "created_at": item.get("created_at"),
     }
+    stream_version = item.get("stream_version")
+    if isinstance(stream_version, str) and stream_version.strip():
+        # The renderer uses this contract version to decide whether an
+        # unanchored proposal is genuine legacy history. Never erase it from a
+        # canonical response or a v2 row could silently enter the legacy
+        # after-body compatibility path.
+        normalized["stream_version"] = stream_version.strip()
+    return normalized
 
 
 class AnalysisService:

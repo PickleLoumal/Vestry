@@ -27,6 +27,7 @@ from vestry.infrastructure.rag.models import (
 )
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
+from vestry.runtime.answer_parts import normalize_analysis_parts_json
 from vestry.runtime.chat_run_events import ATTENTION_RUNTIME_EVENTS
 
 if TYPE_CHECKING:
@@ -1082,30 +1083,7 @@ class MemoryService:
     @staticmethod
     def _parts_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
         raw = MemoryService._parse_jsonb(value)
-        if raw is None:
-            return None
-        if not isinstance(raw, list):
-            return None
-
-        parts: list[dict[str, Any]] = []
-        for item in raw:
-            if not isinstance(item, dict):
-                continue
-
-            if item.get("type") == "text" and isinstance(item.get("text"), str):
-                text = item["text"]
-                if parts and parts[-1].get("type") == "text":
-                    parts[-1]["text"] += text
-                else:
-                    parts.append({"type": "text", "text": text})
-                continue
-
-            if item.get("type") == "ref" and isinstance(item.get("fact_id"), str):
-                fact_id = item["fact_id"].strip()
-                if fact_id:
-                    parts.append({"type": "ref", "fact_id": fact_id})
-
-        return parts
+        return normalize_analysis_parts_json(raw)
 
     @staticmethod
     def _legacy_document_to_parts(value: Any) -> list[dict[str, Any]] | None:

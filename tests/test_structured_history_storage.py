@@ -820,7 +820,12 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
                     "thinking_start_ms": None,
                     "references": [],
                     "formulas": {"k": "v"},
-                    "parts": [{"type": "text", "text": "Structured answer"}],
+                    "parts": [
+                        {"type": "text", "text": "Review below."},
+                        {"type": "artifact_ref", "artifact_id": "travel-table"},
+                        {"type": "proposal_ref", "group_id": "proposal-group-1"},
+                        {"type": "text", "text": "Continue after approval."},
+                    ],
                     "facts": [{"id": "fact_0001", "label": "L"}],
                     "verified_claims": [
                         {
@@ -868,7 +873,12 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
     assert "display_markdown" not in legacy
 
     new = hist[1]
-    assert new["parts"] == [{"type": "text", "text": "Structured answer"}]
+    assert new["parts"] == [
+        {"type": "text", "text": "Review below."},
+        {"type": "artifact_ref", "artifact_id": "travel-table"},
+        {"type": "proposal_ref", "group_id": "proposal-group-1"},
+        {"type": "text", "text": "Continue after approval."},
+    ]
     assert new["facts"] == [{"id": "fact_0001", "label": "L"}]
     assert new["verified_claims"] == [
         {
@@ -904,8 +914,27 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
     }
     assert new["success"] is True
     assert "document" not in new
-    assert "stream_version" not in new
+    assert new["stream_version"] == "ndjson_v1"
+    assert "markdown_compat" not in new
     assert "display_markdown" not in new
+
+
+def test_memory_canonical_parts_preserve_inline_surface_references() -> None:
+    parts = MemoryService._parts_list_from_jsonb(
+        [
+            {"type": "text", "text": "Review below."},
+            {"type": "artifact_ref", "artifact_id": "travel-table"},
+            {"type": "proposal_ref", "group_id": "proposal-group-1"},
+            {"type": "text", "text": "Continue after approval."},
+        ]
+    )
+
+    assert parts == [
+        {"type": "text", "text": "Review below."},
+        {"type": "artifact_ref", "artifact_id": "travel-table"},
+        {"type": "proposal_ref", "group_id": "proposal-group-1"},
+        {"type": "text", "text": "Continue after approval."},
+    ]
 
 
 @pytest.mark.asyncio
