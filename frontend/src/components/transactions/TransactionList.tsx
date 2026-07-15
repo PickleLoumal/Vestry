@@ -1,6 +1,9 @@
+import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
+import type { AccountResponse } from '@/shared/api/generated/model'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { useEffect, useMemo, useState } from 'react'
 import { cn } from '../../lib/utils'
+import { MoneyParts } from '../common/MoneyParts'
 import { StatementTimeline } from '../timeline/StatementTimeline'
 import { DatePicker } from '../ui/DatePicker'
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs'
@@ -70,22 +73,17 @@ function getPeriodDates(
   }
 }
 
-function summaryMoneyFormat(currency: string, signDisplay?: Format['signDisplay']): Format {
-  return {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-    ...(signDisplay ? { signDisplay } : {}),
-  }
-}
-
 const DELTA_PCT_FORMAT: Format = {
   style: 'percent',
   maximumFractionDigits: 1,
   minimumFractionDigits: 0,
   signDisplay: 'never',
 }
+
+const TRANSACTION_MONEY_OPTIONS = {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+} as const
 
 const DELTA_TONE = {
   up: 'text-emerald-600',
@@ -179,7 +177,7 @@ function SummaryRowWithDelta({
   kind,
   current,
   prior,
-  valueFormat,
+  currency,
   mainClassName,
   summarySkeleton,
   showComparison,
@@ -190,7 +188,7 @@ function SummaryRowWithDelta({
   kind: MetricKind
   current: number
   prior: number
-  valueFormat: Format
+  currency: string
   mainClassName: string
   summarySkeleton: boolean
   showComparison: boolean
@@ -207,12 +205,11 @@ function SummaryRowWithDelta({
         summarySkeleton && 'animate-pulse text-zinc-300'
       )}
     >
-      <NumberFlow
-        value={current}
-        locales="en-HK"
-        format={valueFormat}
-        animated={!summarySkeleton}
-        className="tabular-nums"
+      <MoneyParts
+        amount={current}
+        currency={currency}
+        options={TRANSACTION_MONEY_OPTIONS}
+        sign={kind === 'balance' ? (current < 0 ? '−' : '+') : ''}
       />
     </div>
   )
@@ -275,7 +272,11 @@ function buildTagViewOptions(businessTags: string[]): { value: string; label: st
   ]
 }
 
-const DAY_TOTAL_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
+function extractAccounts(payload: unknown): AccountResponse[] {
+  if (!payload || typeof payload !== 'object' || !('data' in payload)) return []
+  const data = (payload as { data?: unknown }).data
+  return Array.isArray(data) ? (data as AccountResponse[]) : []
+}
 
 export function TransactionList({
   onEdit,
@@ -299,9 +300,14 @@ export function TransactionList({
   const setSelectedTag = isControlled ? onTagChange : setInternalTag
 
   const { data: businessTagsData } = useTransactionBusinessTags()
+  const { data: accountsResponse } = useListAccountsAccountsGet()
   const tagViewOptions = useMemo(
     () => buildTagViewOptions(resolveBusinessTagOptions(businessTagsData)),
     [businessTagsData]
+  )
+  const accountsById = useMemo(
+    () => new Map(extractAccounts(accountsResponse).map((account) => [account.id, account])),
+    [accountsResponse]
   )
 
   // Calculate dates based on period
@@ -367,8 +373,6 @@ export function TransactionList({
     priorSummaryData?.currency ??
     data?.transactions?.[0]?.reporting_currency ??
     'HKD'
-  const summaryValueFormat = summaryMoneyFormat(summaryCurrency)
-  const balanceSummaryFormat = summaryMoneyFormat(summaryCurrency, 'always')
   const entryCount = summaryData?.entries ?? data?.total ?? 0
 
   // Group transactions by date
@@ -489,7 +493,7 @@ export function TransactionList({
             kind="expense"
             current={summary.expense}
             prior={priorExpense}
-            valueFormat={summaryValueFormat}
+            currency={summaryCurrency}
             mainClassName="text-zinc-900"
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
@@ -500,7 +504,7 @@ export function TransactionList({
             kind="income"
             current={summary.income}
             prior={priorIncome}
-            valueFormat={summaryValueFormat}
+            currency={summaryCurrency}
             mainClassName="text-zinc-900"
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
@@ -511,7 +515,7 @@ export function TransactionList({
             kind="balance"
             current={summary.balance}
             prior={priorBalance}
-            valueFormat={balanceSummaryFormat}
+            currency={summaryCurrency}
             mainClassName={
               summarySkeleton ? '' : summary.balance >= 0 ? 'text-zinc-900' : 'text-rose-600'
             }
@@ -585,20 +589,32 @@ export function TransactionList({
                 summary: (
                   <div className="flex shrink-0 items-center gap-4 text-[12px] tabular-nums text-zinc-500">
                     {group.totalIncome > 0 ? (
-                      <span>+{group.totalIncome.toLocaleString('en-HK', DAY_TOTAL_DECIMALS)}</span>
+                      <MoneyParts
+                        amount={group.totalIncome}
+                        currency={summaryCurrency}
+                        options={TRANSACTION_MONEY_OPTIONS}
+                        sign="+"
+                      />
                     ) : null}
                     {group.totalExpense > 0 ? (
-                      <span>
-                        {'\u2212'}
-                        {group.totalExpense.toLocaleString('en-HK', DAY_TOTAL_DECIMALS)}
-                      </span>
+                      <MoneyParts
+                        amount={group.totalExpense}
+                        currency={summaryCurrency}
+                        options={TRANSACTION_MONEY_OPTIONS}
+                        sign="−"
+                      />
                     ) : null}
                   </div>
                 ),
                 children: (
                   <div className="flex flex-col divide-y divide-zinc-100">
                     {group.transactions.map((tx) => (
-                      <TransactionCard key={tx.id} transaction={tx} onEdit={onEdit} />
+                      <TransactionCard
+                        key={tx.id}
+                        transaction={tx}
+                        accountsById={accountsById}
+                        onEdit={onEdit}
+                      />
                     ))}
                   </div>
                 ),

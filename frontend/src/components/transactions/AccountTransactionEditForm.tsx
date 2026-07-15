@@ -1,10 +1,12 @@
 /**
  * Light, shadcn-based editor for an existing transaction.
- * Independent from QuickAddForm (Transactions page keeps the editorial dark layout).
  */
 
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
-import { ArrowLeftRight } from 'lucide-react'
+import { ArrowLeftRightIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -18,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/Select'
-import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldError, FieldLabel } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -211,6 +213,21 @@ function buildTransactionUpdatedToastDescription(input: {
   return lines.join('\n')
 }
 
+function EditAccountPill({ account }: { account: AccountOption }) {
+  return (
+    <AccountCardPill
+      value={account.name}
+      accountName={account.name}
+      cardLast4={account.card_last4}
+      network={account.card_network}
+      variant="account"
+      size="xs"
+      className="max-w-[15rem] bg-zinc-50/80"
+      textClassName="max-w-[10rem]"
+    />
+  )
+}
+
 export interface AccountTransactionEditFormProps {
   transaction: TransactionResponse
   defaultAccountId?: string
@@ -255,21 +272,6 @@ export function AccountTransactionEditForm({
     categoriesRes && 'items' in categoriesRes && Array.isArray(categoriesRes.items)
       ? categoriesRes.items
       : []
-
-  /** `narrowSymbol` maps HKD to bare "$" in V8 — use `symbol` so HKD stays "HK$". */
-  const currencyLabel = useMemo(() => {
-    const code = (currency || 'USD').toUpperCase()
-    try {
-      const parts = new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: code,
-        currencyDisplay: 'symbol',
-      }).formatToParts(0)
-      return parts.find((p) => p.type === 'currency')?.value ?? code
-    } catch {
-      return code
-    }
-  }, [currency])
 
   const currencyOptions = useMemo(() => {
     if (CURRENCIES.includes(currency)) return CURRENCIES
@@ -338,6 +340,17 @@ export function AccountTransactionEditForm({
   const sourceLabel = type === 'income' ? 'Source' : 'Account'
   const sourceAccounts = accountsData?.source_accounts || []
   const destinationAccounts = accountsData?.destination_accounts || []
+  const userCurrencyCodes = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          currency,
+          ...(accountsData?.source_accounts ?? []).map((account) => account.currency_code),
+          ...(accountsData?.destination_accounts ?? []).map((account) => account.currency_code),
+        ])
+      ),
+    [currency, accountsData]
+  )
   const selectedSourceAccount = sourceAccounts.find((account) => account.id === sourceAccountId)
   const selectedDestinationAccount = destinationAccounts.find(
     (account) => account.id === destinationAccountId
@@ -471,285 +484,114 @@ export function AccountTransactionEditForm({
   }
 
   return (
-    <form onSubmit={(ev) => void handleSubmit(ev)} className="flex flex-col h-full">
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_380px] gap-10">
-        <div className="flex flex-col gap-8 pt-2">
-          <Tabs
-            value={type}
-            onValueChange={(v) => {
-              setAccountPickDraft(null)
-              setType(v as TransactionType)
-            }}
-            className="w-full"
-          >
-            <TabsList className="grid w-full max-w-[400px] grid-cols-3">
-              <TabsTrigger value="expense" disabled={updateTransaction.isPending}>
-                Expense
-              </TabsTrigger>
-              <TabsTrigger value="income" disabled={updateTransaction.isPending}>
-                Income
-              </TabsTrigger>
-              <TabsTrigger value="transfer" disabled={updateTransaction.isPending}>
-                Transfer
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-
-          {/* Amount Input - The Hero */}
-          <div className="relative flex items-baseline gap-2 border-b border-zinc-100 focus-within:border-zinc-900 transition-colors pb-2">
-            <Select
-              value={currency}
-              onValueChange={(value) => setCurrency(value.toUpperCase())}
-              disabled={updateTransaction.isPending}
-            >
-              <SelectTrigger
-                id="acct-tx-currency"
-                aria-label="Currency"
+    <form
+      onSubmit={(ev) => void handleSubmit(ev)}
+      className="flex min-h-0 h-full flex-col"
+      data-testid="transaction-edit-form"
+    >
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <Tabs
+          value={type}
+          onValueChange={(value) => {
+            setAccountPickDraft(null)
+            setType(value as TransactionType)
+          }}
+        >
+          <TabsList className="h-8 w-full justify-start gap-6 rounded-none bg-transparent p-0">
+            {(['expense', 'income', 'transfer'] as const).map((value) => (
+              <TabsTrigger
+                key={value}
+                value={value}
+                disabled={updateTransaction.isPending}
                 className={cn(
-                  'h-auto w-[6.75rem] shrink-0 border-0 bg-transparent px-0 py-0 text-muted-foreground shadow-none',
-                  'focus:ring-0 focus:ring-offset-0 disabled:opacity-50'
+                  'relative h-8 rounded-none bg-transparent px-0 py-0 text-[12px] font-normal text-zinc-400 shadow-none',
+                  'after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-zinc-900 after:transition-transform',
+                  'data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none data-[state=active]:after:scale-x-100'
                 )}
               >
-                <div className="flex min-w-0 flex-col items-start leading-none">
-                  <span className="text-2xl font-medium tabular-nums">{currencyLabel}</span>
-                  <span className="mt-0.5 text-[10px] font-semibold tracking-[0.14em]">
-                    {currency}
-                  </span>
-                </div>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {currencyOptions.map((item) => (
-                    <SelectItem key={item} value={item}>
-                      {item}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={amount}
-              onChange={(ev) => {
-                const val = ev.target.value.replace(/[\uFF0E，]/g, '.')
-                if (val === '' || /^\d*\.?\d*$/.test(val)) setAmount(val)
-              }}
-              placeholder="0.00"
-              required
-              disabled={updateTransaction.isPending}
-              className={cn(
-                'w-full text-6xl lg:text-7xl font-light tracking-tighter bg-transparent',
-                'border-none focus:outline-none focus:ring-0 p-0',
-                'placeholder:text-zinc-200 text-zinc-900',
-                'disabled:opacity-50'
-              )}
-            />
-          </div>
+                {value === 'expense' ? 'Expense' : value === 'income' ? 'Income' : 'Transfer'}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
 
-          {/* Description */}
-          <div className="group relative">
-            <input
-              value={description}
-              onChange={(ev) => setDescription(ev.target.value)}
-              placeholder="What is this for?"
-              required
-              disabled={updateTransaction.isPending}
-              className={cn(
-                'w-full text-3xl font-light border-b pb-4 focus:outline-none transition-all bg-transparent',
-                'border-zinc-100 focus:border-zinc-900 text-zinc-900 placeholder:text-zinc-200'
-              )}
-            />
-            <span
-              className={cn(
-                'absolute bottom-0 left-0 right-0 h-px scale-x-0 group-focus-within:scale-x-100 transition-transform duration-500 origin-left',
-                'bg-zinc-900'
-              )}
-            />
-          </div>
+        <section className="mt-5 border-b border-zinc-100 pb-5">
+          <CurrencyAmountInput
+            id="acct-tx"
+            currency={currency}
+            currencyOptions={currencyOptions}
+            userCurrencyCodes={userCurrencyCodes}
+            amount={amount}
+            onCurrencyChange={setCurrency}
+            onAmountChange={(rawValue) => {
+              const value = rawValue.replace(/[\uFF0E，]/g, '.')
+              if (value === '' || /^\d*\.?\d*$/.test(value)) setAmount(value)
+            }}
+            required
+            disabled={updateTransaction.isPending}
+          />
+          <input
+            aria-label="Description"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="What is this for?"
+            required
+            disabled={updateTransaction.isPending}
+            className="mt-5 w-full border-0 bg-transparent p-0 text-[17px] font-normal tracking-[-0.015em] text-zinc-900 outline-none placeholder:text-zinc-300 disabled:opacity-50"
+          />
+        </section>
 
-          <FieldGroup className="gap-6 mt-4">
-            <Field>
-              <FieldLabel htmlFor="acct-tx-date">Date</FieldLabel>
+        <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+          <Field className="gap-1 border-b border-zinc-100 py-4">
+            <FieldLabel htmlFor="acct-tx-date" className="text-[10px] font-normal text-zinc-400">
+              Date
+            </FieldLabel>
+            <FieldContent>
+              <Input
+                id="acct-tx-date"
+                type="date"
+                value={date}
+                onChange={(event) => setDate(event.target.value)}
+                disabled={updateTransaction.isPending}
+                required
+                className="h-7 rounded-none border-0 bg-transparent px-0 py-0 text-[13px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              />
+            </FieldContent>
+          </Field>
+
+          {type !== 'transfer' ? (
+            <Field className="gap-1 border-b border-zinc-100 py-4">
+              <FieldLabel
+                htmlFor="acct-tx-source-account"
+                className="text-[10px] font-normal text-zinc-400"
+              >
+                {sourceLabel}
+              </FieldLabel>
               <FieldContent>
-                <Input
-                  id="acct-tx-date"
-                  type="date"
-                  value={date}
-                  onChange={(ev) => setDate(ev.target.value)}
-                  disabled={updateTransaction.isPending}
-                  required
-                />
-              </FieldContent>
-            </Field>
-
-            {type === 'transfer' ? (
-              <Field>
-                <FieldLabel>Accounts</FieldLabel>
-                <FieldContent>
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <div className="flex flex-1 flex-col gap-1.5">
-                      <span className="text-muted-foreground text-xs font-medium">From</span>
-                      <Select
-                        value={sourceAccountId || undefined}
-                        onValueChange={pickSourceAccount}
-                        disabled={updateTransaction.isPending || accountsLoading}
-                      >
-                        <SelectTrigger>
-                          <SelectValue
-                            placeholder={accountsLoading ? 'Loading…' : 'From account'}
-                          />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            {sourceAccounts.map((acc) => (
-                              <SelectItem key={acc.id} value={acc.id}>
-                                {acc.name}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div
-                      className="flex shrink-0 justify-center pb-2 text-muted-foreground sm:px-1"
-                      aria-hidden
-                    >
-                      <ArrowLeftRight className="size-4" strokeWidth={1.25} />
-                    </div>
-                    <div className="flex flex-1 flex-col gap-1.5">
-                      <span className="text-muted-foreground text-xs font-medium">To</span>
-                      <Select
-                        value={destinationAccountId || undefined}
-                        onValueChange={pickDestinationAccount}
-                        disabled={updateTransaction.isPending || accountsLoading}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder={accountsLoading ? 'Loading…' : 'To account'} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            {destinationAccounts.map((acc) => (
-                              <SelectItem key={acc.id} value={acc.id}>
-                                {acc.name}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                </FieldContent>
-              </Field>
-            ) : (
-              <Field>
-                <FieldLabel>{sourceLabel}</FieldLabel>
-                <FieldContent>
-                  <Select
-                    value={sourceAccountId || undefined}
-                    onValueChange={pickSourceAccount}
-                    disabled={updateTransaction.isPending || accountsLoading}
+                <Select
+                  value={sourceAccountId || undefined}
+                  onValueChange={pickSourceAccount}
+                  disabled={updateTransaction.isPending || accountsLoading}
+                >
+                  <SelectTrigger
+                    id="acct-tx-source-account"
+                    className="h-7 rounded-none border-0 bg-transparent px-0 py-0 shadow-none focus:ring-0 focus:ring-offset-0"
                   >
-                    <SelectTrigger>
+                    {selectedSourceAccount ? (
+                      <EditAccountPill account={selectedSourceAccount} />
+                    ) : (
                       <SelectValue
                         placeholder={
                           accountsLoading ? 'Loading…' : `Select ${sourceLabel.toLowerCase()}`
                         }
                       />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {sourceAccounts.map((acc) => (
-                          <SelectItem key={acc.id} value={acc.id}>
-                            {acc.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </FieldContent>
-              </Field>
-            )}
-          </FieldGroup>
-        </div>
-
-        <div className="flex flex-col gap-6 pt-2">
-          <FieldGroup className="gap-6">
-            {showType && (
-              <Field>
-                <FieldLabel>Category</FieldLabel>
-                <FieldContent>
-                  <div className="flex flex-col gap-4">
-                    <div className="grid grid-cols-4 gap-2">
-                      {parentCategories.map((cat) => {
-                        const Icon = resolveCategoryIcon({ iconKey: cat.icon_key, label: cat.name })
-                        const isActive = activeParentId === cat.id
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => setCategoryId(cat.id)}
-                            disabled={updateTransaction.isPending}
-                            className={cn(
-                              'flex flex-col items-center justify-center gap-1.5 rounded-xl p-3 text-xs transition-colors',
-                              isActive
-                                ? 'bg-zinc-900 text-white'
-                                : 'bg-zinc-50 text-zinc-600 hover:bg-zinc-100',
-                              updateTransaction.isPending && 'opacity-50 cursor-not-allowed'
-                            )}
-                          >
-                            <Icon {...CATEGORY_ICON_DISPLAY} className="shrink-0" />
-                            <span className="truncate w-full text-center">{cat.name}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-
-                    {activeParentId && subcategoryMap.has(activeParentId) && (
-                      <div className="flex flex-wrap gap-2 rounded-xl bg-zinc-50 p-3">
-                        {subcategoryMap.get(activeParentId)!.map((sub) => {
-                          const isSubActive = categoryId === sub.id
-                          return (
-                            <button
-                              key={sub.id}
-                              type="button"
-                              onClick={() => setCategoryId(sub.id)}
-                              disabled={updateTransaction.isPending}
-                              className={cn(
-                                'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
-                                isSubActive
-                                  ? 'bg-zinc-200 text-zinc-900'
-                                  : 'bg-white text-zinc-600 hover:bg-zinc-100 border border-zinc-200',
-                                updateTransaction.isPending && 'opacity-50 cursor-not-allowed'
-                              )}
-                            >
-                              {sub.name}
-                            </button>
-                          )
-                        })}
-                      </div>
                     )}
-                  </div>
-                </FieldContent>
-              </Field>
-            )}
-
-            <Field>
-              <FieldLabel htmlFor="acct-tx-tag">Ledger tag</FieldLabel>
-              <FieldContent>
-                <Select
-                  value={formTag}
-                  onValueChange={(v) => setFormTag(v)}
-                  disabled={updateTransaction.isPending}
-                >
-                  <SelectTrigger id="acct-tx-tag">
-                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
-                      {tagOptions.map((tag) => (
-                        <SelectItem key={tag} value={tag}>
-                          {tag}
+                      {sourceAccounts.map((account) => (
+                        <SelectItem key={account.id} value={account.id}>
+                          <EditAccountPill account={account} />
                         </SelectItem>
                       ))}
                     </SelectGroup>
@@ -757,52 +599,240 @@ export function AccountTransactionEditForm({
                 </Select>
               </FieldContent>
             </Field>
-
-            {showType && (
-              <Field>
-                <FieldLabel htmlFor="acct-tx-include-ei">Monthly income/expense</FieldLabel>
-                <FieldContent>
-                  <div className="flex items-center justify-between gap-4 rounded-lg border border-zinc-100 px-3 py-2.5">
-                    <span className="text-sm font-medium text-zinc-700">
-                      {includeInEi ? 'Included' : 'Excluded'}
-                    </span>
-                    <Switch
-                      id="acct-tx-include-ei"
-                      aria-label="Include in monthly income/expense"
-                      checked={includeInEi}
-                      onCheckedChange={setIncludeInEi}
-                      disabled={updateTransaction.isPending}
-                    />
-                  </div>
-                </FieldContent>
-              </Field>
-            )}
-          </FieldGroup>
+          ) : null}
         </div>
+
+        {type === 'transfer' ? (
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3 border-b border-zinc-100 py-4">
+            <Field className="min-w-0 gap-1">
+              <FieldLabel
+                htmlFor="acct-tx-source-account"
+                className="text-[10px] font-normal text-zinc-400"
+              >
+                From
+              </FieldLabel>
+              <FieldContent>
+                <Select
+                  value={sourceAccountId || undefined}
+                  onValueChange={pickSourceAccount}
+                  disabled={updateTransaction.isPending || accountsLoading}
+                >
+                  <SelectTrigger
+                    id="acct-tx-source-account"
+                    className="h-7 rounded-none border-0 bg-transparent px-0 py-0 shadow-none focus:ring-0 focus:ring-offset-0"
+                  >
+                    {selectedSourceAccount ? (
+                      <EditAccountPill account={selectedSourceAccount} />
+                    ) : (
+                      <SelectValue placeholder={accountsLoading ? 'Loading…' : 'From account'} />
+                    )}
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {sourceAccounts.map((account) => (
+                        <SelectItem key={account.id} value={account.id}>
+                          <EditAccountPill account={account} />
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </FieldContent>
+            </Field>
+            <HugeiconsIcon
+              icon={ArrowLeftRightIcon}
+              size={14}
+              strokeWidth={1.5}
+              className="mb-1.5 text-zinc-300"
+              aria-hidden
+            />
+            <Field className="min-w-0 gap-1">
+              <FieldLabel
+                htmlFor="acct-tx-destination-account"
+                className="text-[10px] font-normal text-zinc-400"
+              >
+                To
+              </FieldLabel>
+              <FieldContent>
+                <Select
+                  value={destinationAccountId || undefined}
+                  onValueChange={pickDestinationAccount}
+                  disabled={updateTransaction.isPending || accountsLoading}
+                >
+                  <SelectTrigger
+                    id="acct-tx-destination-account"
+                    className="h-7 rounded-none border-0 bg-transparent px-0 py-0 shadow-none focus:ring-0 focus:ring-offset-0"
+                  >
+                    {selectedDestinationAccount ? (
+                      <EditAccountPill account={selectedDestinationAccount} />
+                    ) : (
+                      <SelectValue placeholder={accountsLoading ? 'Loading…' : 'To account'} />
+                    )}
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {destinationAccounts.map((account) => (
+                        <SelectItem key={account.id} value={account.id}>
+                          <EditAccountPill account={account} />
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </FieldContent>
+            </Field>
+          </div>
+        ) : null}
+
+        {showType && parentCategories.length > 0 ? (
+          <section className="border-b border-zinc-100 py-5" aria-labelledby="edit-category-label">
+            <div id="edit-category-label" className="text-[10px] font-normal text-zinc-400">
+              Category
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {parentCategories.map((category) => {
+                const Icon = resolveCategoryIcon({
+                  iconKey: category.icon_key,
+                  label: category.name,
+                })
+                const isActive = activeParentId === category.id
+                return (
+                  <button
+                    key={category.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setCategoryId(category.id)}
+                    disabled={updateTransaction.isPending}
+                    className={cn(
+                      'inline-flex h-7 max-w-[9rem] items-center gap-1.5 rounded-full border px-2.5 text-[11px] transition-colors',
+                      isActive
+                        ? 'border-zinc-900 bg-zinc-900 text-white'
+                        : 'border-zinc-200 bg-white text-zinc-500 hover:border-zinc-300 hover:text-zinc-900',
+                      updateTransaction.isPending && 'cursor-not-allowed opacity-50'
+                    )}
+                  >
+                    <Icon
+                      {...CATEGORY_ICON_DISPLAY}
+                      size={13}
+                      strokeWidth={1.5}
+                      className="shrink-0"
+                    />
+                    <span className="truncate">{category.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {activeParentId && subcategoryMap.has(activeParentId) ? (
+              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 border-l border-zinc-200 pl-3">
+                {subcategoryMap.get(activeParentId)?.map((subcategory) => {
+                  const isActive = categoryId === subcategory.id
+                  return (
+                    <button
+                      key={subcategory.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => setCategoryId(subcategory.id)}
+                      disabled={updateTransaction.isPending}
+                      className={cn(
+                        'text-[11px] transition-colors',
+                        isActive
+                          ? 'font-medium text-zinc-900'
+                          : 'text-zinc-400 hover:text-zinc-700',
+                        updateTransaction.isPending && 'cursor-not-allowed opacity-50'
+                      )}
+                    >
+                      {subcategory.name}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+          <Field className="gap-1 border-b border-zinc-100 py-4 sm:border-b-0">
+            <FieldLabel htmlFor="acct-tx-tag" className="text-[10px] font-normal text-zinc-400">
+              Ledger tag
+            </FieldLabel>
+            <FieldContent>
+              <Select
+                value={formTag}
+                onValueChange={setFormTag}
+                disabled={updateTransaction.isPending}
+              >
+                <SelectTrigger
+                  id="acct-tx-tag"
+                  className="h-7 rounded-none border-0 bg-transparent px-0 py-0 text-[13px] shadow-none focus:ring-0 focus:ring-offset-0"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {tagOptions.map((tag) => (
+                      <SelectItem key={tag} value={tag}>
+                        {tag}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </FieldContent>
+          </Field>
+
+          {showType ? (
+            <Field className="gap-1 py-4">
+              <FieldLabel
+                htmlFor="acct-tx-include-ei"
+                className="text-[10px] font-normal text-zinc-400"
+              >
+                Monthly income/expense
+              </FieldLabel>
+              <FieldContent>
+                <div className="flex h-7 items-center justify-between gap-3">
+                  <span className="text-[13px] text-zinc-700">
+                    {includeInEi ? 'Included' : 'Excluded'}
+                  </span>
+                  <Switch
+                    id="acct-tx-include-ei"
+                    aria-label="Include in monthly income/expense"
+                    checked={includeInEi}
+                    onCheckedChange={setIncludeInEi}
+                    disabled={updateTransaction.isPending}
+                  />
+                </div>
+              </FieldContent>
+            </Field>
+          ) : null}
+        </div>
+
+        {updateTransaction.isError ? (
+          <FieldError className="mt-3 text-[12px]">
+            {updateTransaction.error instanceof Error
+              ? updateTransaction.error.message
+              : 'Update failed'}
+          </FieldError>
+        ) : null}
       </div>
 
-      {updateTransaction.isError ? (
-        <FieldError className="mt-4">
-          {updateTransaction.error instanceof Error
-            ? updateTransaction.error.message
-            : 'Update failed'}
-        </FieldError>
-      ) : null}
-
-      <div className="mt-8 flex flex-row flex-wrap justify-between gap-3 border-t border-border pt-6">
+      <div className="flex flex-row flex-wrap items-center justify-between gap-3 border-t border-zinc-100 bg-white px-6 py-4">
         <Button
           type="button"
           variant="ghost"
-          className="text-red-600 hover:bg-red-50 hover:text-red-700"
+          size="sm"
+          className="-ml-2 text-[12px] font-normal text-red-500 hover:bg-red-50 hover:text-red-700"
           disabled={updateTransaction.isPending || deleteTransaction.isPending}
           onClick={() => void handleDelete()}
         >
           Delete
         </Button>
-        <div className="flex gap-3">
+        <div className="flex gap-1.5">
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
+            size="sm"
+            className="font-normal text-zinc-500"
             disabled={updateTransaction.isPending || deleteTransaction.isPending}
             onClick={onCancel}
           >
@@ -810,6 +840,8 @@ export function AccountTransactionEditForm({
           </Button>
           <Button
             type="submit"
+            size="sm"
+            className="px-3"
             disabled={submitDisabled || deleteTransaction.isPending}
             aria-busy={updateTransaction.isPending}
           >

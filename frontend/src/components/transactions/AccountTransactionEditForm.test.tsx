@@ -66,7 +66,15 @@ vi.mock('sonner', () => ({
 
 const ACCOUNTS_DATA = {
   source_accounts: [
-    { id: 'acc-1', name: 'HSBC Checking', type: 'asset', currency_code: 'HKD', current_balance: 0 },
+    {
+      id: 'acc-1',
+      name: 'HSBC Checking',
+      type: 'asset',
+      currency_code: 'HKD',
+      current_balance: 0,
+      card_network: 'visa',
+      card_last4: '3197',
+    },
   ],
   destination_accounts: [
     { id: 'acc-2', name: 'Savings', type: 'asset', currency_code: 'HKD', current_balance: 0 },
@@ -130,6 +138,120 @@ describe('AccountTransactionEditForm — business tag integration', () => {
     categoriesApiMocks.useListCategoriesCategoriesGet.mockReturnValue({
       data: { items: [] },
     })
+  })
+
+  it('uses the shared currency-amount control with account identifiers', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { AccountTransactionEditForm } = await import('./AccountTransactionEditForm')
+    renderWithClient(
+      <AccountTransactionEditForm
+        transaction={BASE_TRANSACTION}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    const form = screen.getByTestId('transaction-edit-form')
+    const currencyAmountInput = form.querySelector('[data-currency-amount-input]')
+    expect(currencyAmountInput).toHaveClass('h-16', 'rounded-[18px]')
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveClass('text-[28px]')
+    expect(
+      currencyAmountInput?.querySelector('[data-currency-flag-variant="default"]')
+    ).not.toBeNull()
+    expect(screen.getByText('•••• 3197')).toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox', { name: 'Currency' }))
+    expect(screen.getByPlaceholderText('Type a currency / country')).toBeInTheDocument()
+    expect(screen.getByText('Your currency')).toBeInTheDocument()
+    expect(screen.getByText('Popular currencies')).toBeInTheDocument()
+    expect(screen.getByText('All currencies')).toBeInTheDocument()
+
+    const commandList = document.querySelector<HTMLElement>('[data-currency-command-list]')!
+    expect(commandList).toHaveClass('overflow-y-auto', 'touch-pan-y', 'overscroll-contain')
+    const documentWheelListener = vi.fn()
+    document.addEventListener('wheel', documentWheelListener)
+    fireEvent.wheel(commandList, { deltaY: 120 })
+    document.removeEventListener('wheel', documentWheelListener)
+    expect(documentWheelListener).not.toHaveBeenCalled()
+  })
+
+  it('renders the selected category as a compact parent chip with a secondary child row', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+    categoriesApiMocks.useListCategoriesCategoriesGet.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: 'cat-dining',
+            name: 'Dining',
+            type: 'expense',
+            parent_id: null,
+            full_path: 'Dining',
+            depth: 0,
+            is_leaf: false,
+            is_budgetable: true,
+          },
+          {
+            id: 'cat-restaurants',
+            name: 'Restaurants',
+            type: 'expense',
+            parent_id: 'cat-dining',
+            full_path: 'Dining / Restaurants',
+            depth: 1,
+            is_leaf: true,
+            is_budgetable: true,
+          },
+        ],
+      },
+    })
+
+    const { AccountTransactionEditForm } = await import('./AccountTransactionEditForm')
+    renderWithClient(
+      <AccountTransactionEditForm
+        transaction={{ ...BASE_TRANSACTION, category_id: 'cat-restaurants' }}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Dining' })).toHaveClass('rounded-full')
+    expect(screen.getByRole('button', { name: 'Dining' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Restaurants' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+
+  it('switches to the compact from-to account row for transfers', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { AccountTransactionEditForm } = await import('./AccountTransactionEditForm')
+    renderWithClient(
+      <AccountTransactionEditForm
+        transaction={BASE_TRANSACTION}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('tab', { name: 'Transfer' }))
+
+    expect(screen.getByRole('combobox', { name: 'From' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'To' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('switch', { name: /include in monthly income\/expense/i })
+    ).not.toBeInTheDocument()
   })
 
   it('renders tag selector with API-driven options', async () => {

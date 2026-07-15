@@ -1,13 +1,19 @@
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { ArrowLeftRight, CalendarRange, Pencil, Scale, Trash2 } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
 import { toast } from 'sonner'
-import { cn, formatCurrency } from '../../lib/utils'
+import { cn } from '../../lib/utils'
 import { MoneyParts } from '../common/MoneyParts'
 import { SubscriptionBrandMark } from '../subscriptions/SubscriptionBrandMark'
 import { useDeleteTransaction } from './api'
 import { resolveCategoryIcon } from './categoryResolve'
 import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from './categoryUi'
-import { type TransactionResponse, isBalanceReconciliationTransaction } from './types'
+import {
+  type AccountOption,
+  type TransactionResponse,
+  isBalanceReconciliationTransaction,
+} from './types'
 
 const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
@@ -15,10 +21,12 @@ const SUBSCRIPTION_DESCRIPTION_PREFIX = /^subscription:\s*/i
 
 interface TransactionCardProps {
   transaction: TransactionResponse
+  accountsById?: ReadonlyMap<string, TransactionAccountMeta>
   onEdit?: (transaction: TransactionResponse) => void
   className?: string
-  amountFormat?: 'symbol' | 'parts'
 }
+
+type TransactionAccountMeta = Pick<AccountOption, 'name' | 'card_network' | 'card_last4'>
 
 /**
  * Leading mark — the row's identity at a glance:
@@ -77,6 +85,30 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
   )
 }
 
+function TransactionAccountPill({
+  account,
+  fallback,
+}: {
+  account?: TransactionAccountMeta
+  fallback?: string | null
+}) {
+  const accountName = account?.name?.trim() || fallback?.trim()
+  if (!accountName) return null
+
+  return (
+    <AccountCardPill
+      value={accountName}
+      accountName={accountName}
+      cardLast4={account?.card_last4}
+      network={account?.card_network}
+      variant="account"
+      size="xs"
+      className="max-w-[11rem] border-transparent bg-zinc-50/80"
+      textClassName="max-w-[7rem]"
+    />
+  )
+}
+
 /**
  * One journal line in the statement-activity language: flat hairline rows
  * (separation owned by the parent `divide-y`), grayscale, tabular numbers,
@@ -85,9 +117,9 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
  */
 export function TransactionCard({
   transaction,
+  accountsById,
   onEdit,
   className,
-  amountFormat = 'symbol',
 }: TransactionCardProps) {
   const deleteTransaction = useDeleteTransaction()
   const readOnly = isBalanceReconciliationTransaction(transaction)
@@ -101,6 +133,14 @@ export function TransactionCard({
   const visibleTags = (transaction.tags ?? []).filter(Boolean)
 
   const type = transaction.type as 'expense' | 'income' | 'transfer'
+  const sourceAccount = transaction.source_account_id
+    ? accountsById?.get(transaction.source_account_id)
+    : undefined
+  const destinationAccount = transaction.destination_account_id
+    ? accountsById?.get(transaction.destination_account_id)
+    : undefined
+  const hasSourceAccount = Boolean(sourceAccount?.name || transaction.source_account)
+  const hasDestinationAccount = Boolean(destinationAccount?.name || transaction.destination_account)
 
   const handleDelete = async () => {
     if (readOnly) return
@@ -125,20 +165,9 @@ export function TransactionCard({
   const originalAmount = transaction.original_amount ?? transaction.amount
   const originalCurrency = transaction.original_currency ?? transaction.currency
 
-  // Format amount with sign (journal list: always 2 decimal places)
-  const magnitude = formatCurrency(reportingAmount, reportingCurrency, TX_LIST_DECIMALS)
   const amountSign = type === 'expense' ? '\u2212' : type === 'income' ? '+' : ''
-  const displayAmount =
-    type === 'expense'
-      ? `${amountSign}${magnitude}`
-      : type === 'income'
-        ? `${amountSign}${magnitude}`
-        : magnitude
   const shouldShowOriginalAmount =
     originalCurrency.toUpperCase() !== reportingCurrency.toUpperCase()
-  const originalAmountDisplay = shouldShowOriginalAmount
-    ? formatCurrency(originalAmount, originalCurrency, TX_LIST_DECIMALS)
-    : null
   const handleOpenEdit = () => {
     if (canMutate) onEdit?.(transaction)
   }
@@ -174,21 +203,24 @@ export function TransactionCard({
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-snug text-zinc-400">
           {categoryLabel ? <span className="truncate">{categoryLabel}</span> : null}
-          {type === 'transfer' &&
-          (transaction.source_account || transaction.destination_account) ? (
+          {type === 'transfer' && (hasSourceAccount || hasDestinationAccount) ? (
             <span className="flex min-w-0 items-center gap-1.5">
-              {transaction.source_account ? (
-                <span className="truncate">{transaction.source_account}</span>
-              ) : null}
+              <TransactionAccountPill
+                account={sourceAccount}
+                fallback={transaction.source_account}
+              />
               <ArrowLeftRight className="size-3 shrink-0" strokeWidth={1.5} aria-hidden />
-              {transaction.destination_account ? (
-                <span className="truncate">{transaction.destination_account}</span>
+              {hasDestinationAccount ? (
+                <TransactionAccountPill
+                  account={destinationAccount}
+                  fallback={transaction.destination_account}
+                />
               ) : (
                 <span className="truncate">{'\u2014'}</span>
               )}
             </span>
-          ) : transaction.source_account ? (
-            <span className="truncate">{transaction.source_account}</span>
+          ) : hasSourceAccount ? (
+            <TransactionAccountPill account={sourceAccount} fallback={transaction.source_account} />
           ) : null}
           {visibleTags.length > 0 ? (
             <span className="flex min-w-0 items-center gap-1.5">
@@ -243,29 +275,21 @@ export function TransactionCard({
               readOnly ? 'text-zinc-500' : 'text-zinc-900'
             )}
           >
-            {amountFormat === 'parts' ? (
-              <MoneyParts
-                amount={reportingAmount}
-                currency={reportingCurrency}
-                options={TX_LIST_DECIMALS}
-                sign={amountSign}
-              />
-            ) : (
-              displayAmount
-            )}
+            <MoneyParts
+              amount={reportingAmount}
+              currency={reportingCurrency}
+              options={TX_LIST_DECIMALS}
+              sign={amountSign}
+            />
           </span>
-          {originalAmountDisplay ? (
-            <span className="mt-0.5 text-[10px] text-zinc-400">
-              Original{' '}
-              {amountFormat === 'parts' ? (
-                <MoneyParts
-                  amount={originalAmount}
-                  currency={originalCurrency}
-                  options={TX_LIST_DECIMALS}
-                />
-              ) : (
-                originalAmountDisplay
-              )}
+          {shouldShowOriginalAmount ? (
+            <span className="mt-0.5 inline-flex items-center gap-1.5 text-[10px] text-zinc-400">
+              <CurrencyFlag code={originalCurrency} variant="small" className="size-2.5" />
+              <MoneyParts
+                amount={originalAmount}
+                currency={originalCurrency}
+                options={TX_LIST_DECIMALS}
+              />
             </span>
           ) : null}
         </div>

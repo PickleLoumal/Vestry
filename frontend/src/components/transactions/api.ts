@@ -58,7 +58,7 @@ export const transactionKeys = {
  * Also invalidates all account-balance-derived queries (`/accounts/...` and
  * `/transactions/accounts/...`) so the Accounts overview and Account Detail pages
  * pick up the new balance after a transaction is created or updated from any
- * surface (QuickAddForm, AccountTransactionEditForm, etc.).
+ * transaction-writing surface (AccountTransactionEditForm, agent tools, etc.).
  */
 export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
   await Promise.all([

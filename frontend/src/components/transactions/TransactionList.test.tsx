@@ -13,6 +13,10 @@ const businessTagsMocks = vi.hoisted(() => ({
   useTransactionBusinessTags: vi.fn(),
 }))
 
+const accountsApiMocks = vi.hoisted(() => ({
+  useListAccountsAccountsGet: vi.fn(),
+}))
+
 vi.mock('./api', async () => {
   const actual = await vi.importActual<typeof import('./api')>('./api')
   return {
@@ -29,6 +33,10 @@ vi.mock('./useTransactionBusinessTags', async (importOriginal) => {
     useTransactionBusinessTags: businessTagsMocks.useTransactionBusinessTags,
   }
 })
+
+vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
+  useListAccountsAccountsGet: accountsApiMocks.useListAccountsAccountsGet,
+}))
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -60,6 +68,7 @@ function renderWithClient(ui: React.ReactElement) {
 
 describe('TransactionList — tag filter tabs', () => {
   beforeEach(() => {
+    accountsApiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
     transactionApiMocks.useTransactionsList.mockReturnValue({
       data: EMPTY_LIST,
       isPending: false,
@@ -139,13 +148,79 @@ describe('TransactionList — tag filter tabs', () => {
     const { TAG_FILTER_UNTAGGED } = await import('./TransactionList')
     expect(TAG_FILTER_UNTAGGED).toBe('__untagged__')
   })
+
+  it('uses shared MoneyParts and account pill displays across the journal', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: { tags: [], total_transactions_with_business_tag: 0 },
+      isLoading: false,
+    })
+    accountsApiMocks.useListAccountsAccountsGet.mockReturnValue({
+      data: {
+        data: [
+          {
+            id: 'acc-1',
+            name: 'HSBC Visa',
+            type: 'asset',
+            currency_code: 'HKD',
+            current_balance: 1000,
+            include_net_worth: true,
+            card_network: 'visa',
+            card_last4: '3197',
+          },
+        ],
+      },
+    })
+    transactionApiMocks.useTransactionsList.mockReturnValue({
+      data: {
+        transactions: [
+          {
+            id: 'tx-money-parts',
+            type: 'expense',
+            amount: 49,
+            currency: 'HKD',
+            amount_base: 49,
+            reporting_currency: 'HKD',
+            description: 'Dinner',
+            date: '2026-07-15',
+            source_account: 'HSBC',
+            source_account_id: 'acc-1',
+            destination_account: '',
+            destination_account_id: null,
+            tags: [],
+          },
+        ],
+        total: 1,
+        page: 1,
+        limit: 500,
+      },
+      isPending: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
+    transactionApiMocks.useTransactionSummary.mockReturnValue({
+      data: { income: 0, expense: 49, balance: -49, entries: 1, currency: 'HKD' },
+      isPending: false,
+      isError: false,
+      error: undefined,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    const { container } = renderWithClient(<TransactionList />)
+
+    expect(screen.getByLabelText('49.00 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('0.00 HKD')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('−49.00 HKD')).toHaveLength(3)
+    expect(screen.getByText('HSBC Visa')).toBeInTheDocument()
+    expect(screen.getByText('•••• 3197')).toBeInTheDocument()
+    expect(container.querySelector('[data-card-network="visa"]')).not.toBeNull()
+  })
 })
 
 describe('TransactionCard — reporting currency display', () => {
   it('renders reporting-currency amount as primary and original transaction currency as secondary', async () => {
     const { TransactionCard } = await import('./TransactionCard')
 
-    renderWithClient(
+    const { container } = renderWithClient(
       <TransactionCard
         transaction={{
           id: 'tx-1',
@@ -167,9 +242,13 @@ describe('TransactionCard — reporting currency display', () => {
       />
     )
 
-    expect(screen.getByText(/US\$128\.21/)).toBeInTheDocument()
-    expect(screen.getByText(/Original HK\$1,000\.00/)).toBeInTheDocument()
-    expect(screen.queryByText(/^-HK\$1,000\.00$/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('−128.21 USD')).toBeInTheDocument()
+    expect(screen.getByLabelText('1,000.00 HKD')).toBeInTheDocument()
+    expect(screen.queryByText('Original')).not.toBeInTheDocument()
+    expect(
+      container.querySelector('[data-currency-flag][data-currency-flag-variant="small"]')
+    ).toHaveClass('size-2.5')
+    expect(screen.queryByText(/HK\$/)).not.toBeInTheDocument()
   })
 
   it('renders business tags in the transaction meta line', async () => {
@@ -197,6 +276,42 @@ describe('TransactionCard — reporting currency display', () => {
     )
 
     expect(screen.getByText('#Daily Expenses')).toBeInTheDocument()
+  })
+
+  it('renders both transfer accounts with shared account pills and last four digits', async () => {
+    const { TransactionCard } = await import('./TransactionCard')
+
+    renderWithClient(
+      <TransactionCard
+        transaction={{
+          id: 'tx-transfer',
+          type: 'transfer',
+          amount: 500,
+          currency: 'HKD',
+          amount_base: 500,
+          reporting_currency: 'HKD',
+          description: 'Card payment',
+          date: '2026-05-14',
+          source_account: 'HSBC Visa',
+          source_account_id: 'acc-source',
+          destination_account: 'DBS Mastercard',
+          destination_account_id: 'acc-destination',
+          tags: [],
+        }}
+        accountsById={
+          new Map([
+            ['acc-source', { name: 'HSBC Visa', card_network: 'visa', card_last4: '3197' }],
+            [
+              'acc-destination',
+              { name: 'DBS Mastercard', card_network: 'mastercard', card_last4: '4821' },
+            ],
+          ])
+        }
+      />
+    )
+
+    expect(screen.getByText('•••• 3197')).toBeInTheDocument()
+    expect(screen.getByText('•••• 4821')).toBeInTheDocument()
   })
 
   it('uses subscription icon metadata from the transaction response', async () => {
