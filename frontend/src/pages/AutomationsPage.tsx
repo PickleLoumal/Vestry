@@ -14,20 +14,17 @@ import {
   automationCreateAiPrefill,
 } from '@/features/automations/AutomationCreateMenu'
 import { AutomationFormDialog } from '@/features/automations/AutomationFormDialog'
-import { AutomationReviewQueue } from '@/features/automations/AutomationReviewQueue'
 import { AutomationRoster } from '@/features/automations/AutomationRoster'
 import {
   useAutomations,
   useCreateAutomation,
   useDeleteAutomation,
-  useMarkAutomationRunReviewed,
   usePauseAutomation,
   useResumeAutomation,
   useRunAutomationNow,
-  useUnreadAutomationRuns,
   useUpdateAutomation,
 } from '@/features/automations/hooks'
-import type { Automation, AutomationRun, AutomationUpsertInput } from '@/features/automations/types'
+import type { Automation, AutomationUpsertInput } from '@/features/automations/types'
 import {
   Calendar03Icon,
   MessageNotification02Icon,
@@ -80,23 +77,19 @@ const SUGGESTIONS = [
 export function AutomationsPage() {
   const navigate = useNavigate()
   const automations = useAutomations()
-  const unreadRuns = useUnreadAutomationRuns()
   const createAutomation = useCreateAutomation()
   const updateAutomation = useUpdateAutomation()
   const runNow = useRunAutomationNow()
   const pause = usePauseAutomation()
   const resume = useResumeAutomation()
   const remove = useDeleteAutomation()
-  const markReviewed = useMarkAutomationRunReviewed()
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Automation | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Automation | null>(null)
   const [busyAction, setBusyAction] = useState<string | null>(null)
-  const [openingRunId, setOpeningRunId] = useState<string | null>(null)
 
   const items = automations.data ?? []
-  const reviews = unreadRuns.data ?? []
 
   const openCreate = () => {
     setEditing(null)
@@ -165,29 +158,13 @@ export function AutomationsPage() {
     }
   }
 
-  const openRun = async (run: AutomationRun) => {
-    const latestAttempt = run.attempts.at(-1)
-    if (!latestAttempt?.session_id) {
-      toast.error('This run does not have an attempt Chat yet')
-      return
-    }
-    setOpeningRunId(run.id)
-    try {
-      if (run.status !== 'needs_approval') await markReviewed.mutateAsync(run.id)
-    } catch (error) {
-      toast.error('Could not mark this result reviewed', {
-        description: error instanceof Error ? error.message : 'The chat will still open.',
-      })
-    } finally {
-      setOpeningRunId(null)
-      navigate(`/chat?session=${encodeURIComponent(latestAttempt.session_id)}`)
-    }
-  }
-
   return (
     <div className="relative min-h-0 flex-1 overflow-y-auto bg-white text-zinc-950 antialiased">
       <div className="absolute right-6 top-5 z-10 md:right-8">
-        <AutomationCreateMenu onCreateWithAI={() => openCreateWithAI()} onManualSetup={openCreate} />
+        <AutomationCreateMenu
+          onCreateWithAI={() => openCreateWithAI()}
+          onManualSetup={openCreate}
+        />
       </div>
 
       <main className="mx-auto w-full max-w-[800px] px-6 pb-20 pt-16 md:px-8 md:pt-14">
@@ -258,18 +235,6 @@ export function AutomationsPage() {
             ))}
           </div>
         </section>
-
-        {(unreadRuns.isLoading || reviews.length > 0) && (
-          <section className="mt-10" aria-label="Automation results">
-            <AutomationReviewQueue
-              runs={reviews}
-              automations={items}
-              loading={unreadRuns.isLoading}
-              openingRunId={openingRunId}
-              onOpenRun={(run) => void openRun(run)}
-            />
-          </section>
-        )}
       </main>
 
       <AutomationFormDialog
