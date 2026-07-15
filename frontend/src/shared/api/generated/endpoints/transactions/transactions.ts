@@ -34,6 +34,8 @@ import type {
   TransactionCategoryBreakdownTransactionsCategoryBreakdownGetParams,
   TransactionCreateRequest,
   TransactionCreateResponse,
+  TransactionDefaultsSuggestionRequest,
+  TransactionDefaultsSuggestionResponse,
   TransactionDeleteResponse,
   TransactionListResponse,
   TransactionParseRequest,
@@ -1127,6 +1129,122 @@ export const useParseTransactionTransactionsParsePost = <
   TContext
 > => {
   const mutationOptions = getParseTransactionTransactionsParsePostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Suggest validated defaults with GLM 5.2 and thinking disabled.
+ * @summary Suggest Transaction Defaults
+ */
+export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse200 = {
+  data: TransactionDefaultsSuggestionResponse
+  status: 200
+}
+
+export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseSuccess =
+  suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse200 & {
+    headers: Headers
+  }
+export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseError =
+  suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse422 & {
+    headers: Headers
+  }
+
+export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
+  | suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseSuccess
+  | suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseError
+
+export const getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostUrl = () => {
+  return `/transactions/suggest-defaults`
+}
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPost = async (
+  transactionDefaultsSuggestionRequest: TransactionDefaultsSuggestionRequest,
+  options?: RequestInit
+): Promise<suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse> => {
+  return customFetch<suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse>(
+    getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(transactionDefaultsSuggestionRequest),
+    }
+  )
+}
+
+export const getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>,
+    TError,
+    { data: TransactionDefaultsSuggestionRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>,
+  TError,
+  { data: TransactionDefaultsSuggestionRequest },
+  TContext
+> => {
+  const mutationKey = ['suggestTransactionDefaultsTransactionsSuggestDefaultsPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>,
+    { data: TransactionDefaultsSuggestionRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return suggestTransactionDefaultsTransactionsSuggestDefaultsPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type SuggestTransactionDefaultsTransactionsSuggestDefaultsPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>
+>
+export type SuggestTransactionDefaultsTransactionsSuggestDefaultsPostMutationBody =
+  TransactionDefaultsSuggestionRequest
+export type SuggestTransactionDefaultsTransactionsSuggestDefaultsPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Suggest Transaction Defaults
+ */
+export const useSuggestTransactionDefaultsTransactionsSuggestDefaultsPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>,
+      TError,
+      { data: TransactionDefaultsSuggestionRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>,
+  TError,
+  { data: TransactionDefaultsSuggestionRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

@@ -544,6 +544,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/suggest-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest Transaction Defaults
+         * @description Suggest validated defaults with GLM 5.2 and thinking disabled.
+         */
+        post: operations["suggest_transaction_defaults_transactions_suggest_defaults_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions": {
         parameters: {
             query?: never;
@@ -4651,7 +4671,11 @@ export interface components {
             /** Currency */
             currency: string | null;
             account: components["schemas"]["CsvImportRowEntityResponse"] | null;
+            counter_account: components["schemas"]["CsvImportRowEntityResponse"] | null;
             category: components["schemas"]["CsvImportRowEntityResponse"] | null;
+            /** Transaction Type */
+            transaction_type: string | null;
+            semantic: components["schemas"]["CsvImportRowSemanticResponse"] | null;
             /**
              * Decision
              * @enum {string}
@@ -4670,6 +4694,25 @@ export interface components {
             raw: {
                 [key: string]: string | null;
             };
+        };
+        /** CsvImportRowSemanticResponse */
+        CsvImportRowSemanticResponse: {
+            /** Layer */
+            layer: number;
+            /** Status */
+            status: string;
+            /** Classification */
+            classification: string;
+            /** Confidence */
+            confidence: number;
+            /** Reason */
+            reason: string;
+            /** Related Row Numbers */
+            related_row_numbers: number[];
+            /** Source Account */
+            source_account?: string | null;
+            /** Destination Account */
+            destination_account?: string | null;
         };
         /** CsvImportSessionResponse */
         CsvImportSessionResponse: {
@@ -8215,6 +8258,142 @@ export interface components {
             message: string;
         };
         /**
+         * TransactionDefaultsAccountSuggestion
+         * @description Canonical account candidate selected from safe ledger choices.
+         */
+        TransactionDefaultsAccountSuggestion: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Count */
+            count: number;
+            /** Score */
+            score?: number | null;
+        };
+        /**
+         * TransactionDefaultsCategorySuggestion
+         * @description Canonical leaf-category candidate selected from safe ledger choices.
+         */
+        TransactionDefaultsCategorySuggestion: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Count */
+            count: number;
+            /** Score */
+            score?: number | null;
+        };
+        /**
+         * TransactionDefaultsRecentMatch
+         * @description Compact evidence row supporting a deterministic bookkeeping suggestion.
+         */
+        TransactionDefaultsRecentMatch: {
+            /** Description */
+            description: string;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /** Date */
+            date: string;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Source Account */
+            source_account?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category Path */
+            category_path?: string | null;
+            /** Score */
+            score?: number | null;
+            /** Matched Terms */
+            matched_terms?: string[];
+        };
+        /**
+         * TransactionDefaultsSuggestionRequest
+         * @description Sensitive manual-entry text sent to the GLM-backed suggestion service.
+         */
+        TransactionDefaultsSuggestionRequest: {
+            /** Query */
+            query: string;
+            /** Amount */
+            amount?: number | string | null;
+            /**
+             * Transaction Type
+             * @enum {string}
+             */
+            transaction_type: "expense" | "income" | "transfer";
+        };
+        /**
+         * TransactionDefaultsSuggestionResponse
+         * @description Validated GLM defaults with deterministic ledger-history fallback.
+         */
+        TransactionDefaultsSuggestionResponse: {
+            /** Summary */
+            summary: string;
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "none" | "low" | "medium" | "high";
+            /**
+             * Top Account Confidence
+             * @enum {string}
+             */
+            top_account_confidence: "none" | "low" | "medium" | "high";
+            /**
+             * Top Category Confidence
+             * @enum {string}
+             */
+            top_category_confidence: "none" | "low" | "medium" | "high";
+            /** Match Count */
+            match_count: number;
+            /**
+             * Match Basis
+             * @enum {string}
+             */
+            match_basis: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "glm_rerank";
+            top_account?: components["schemas"]["TransactionDefaultsAccountSuggestion"] | null;
+            top_category?: components["schemas"]["TransactionDefaultsCategorySuggestion"] | null;
+            /** Top Accounts */
+            top_accounts?: components["schemas"]["TransactionDefaultsAccountSuggestion"][];
+            /** Top Categories */
+            top_categories?: components["schemas"]["TransactionDefaultsCategorySuggestion"][];
+            /** Suggested Tags */
+            suggested_tags?: string[];
+            /** Recent Matches */
+            recent_matches?: components["schemas"]["TransactionDefaultsRecentMatch"][];
+            /** Description Signal */
+            description_signal: string;
+            /**
+             * Match Strategy
+             * @enum {string}
+             */
+            match_strategy: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "glm_rerank";
+            /** Overall Score */
+            overall_score?: number | null;
+            /** Top Account Score */
+            top_account_score?: number | null;
+            /** Top Category Score */
+            top_category_score?: number | null;
+            /** Matched Terms */
+            matched_terms?: string[];
+            /**
+             * Candidate Source
+             * @enum {string}
+             */
+            candidate_source: "none" | "recent_rows" | "expanded_history" | "category_profile" | "glm_canonical";
+            /**
+             * Tag Confidence
+             * @enum {string}
+             */
+            tag_confidence: "none" | "low" | "medium" | "high";
+        };
+        /**
          * TransactionDeleteResponse
          * @description Response schema for transaction deletion.
          */
@@ -11069,6 +11248,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TransactionParseResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_transaction_defaults_transactions_suggest_defaults_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionDefaultsSuggestionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionDefaultsSuggestionResponse"];
                 };
             };
             /** @description Validation Error */

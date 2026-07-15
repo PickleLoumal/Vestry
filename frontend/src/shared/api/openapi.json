@@ -2783,6 +2783,82 @@
         }
       }
     },
+    "/transactions/suggest-defaults": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Suggest Transaction Defaults",
+        "description": "Suggest validated defaults with GLM 5.2 and thinking disabled.",
+        "operationId": "suggest_transaction_defaults_transactions_suggest_defaults_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionDefaultsSuggestionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionDefaultsSuggestionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/transactions": {
       "post": {
         "tags": [
@@ -18428,10 +18504,41 @@
               }
             ]
           },
+          "counter_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CsvImportRowEntityResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "category": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/CsvImportRowEntityResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transaction_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Type"
+          },
+          "semantic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CsvImportRowSemanticResponse"
               },
               {
                 "type": "null"
@@ -18491,7 +18598,10 @@
           "amount",
           "currency",
           "account",
+          "counter_account",
           "category",
+          "transaction_type",
+          "semantic",
           "decision",
           "duplicate_status",
           "confidence",
@@ -18499,6 +18609,69 @@
           "raw"
         ],
         "title": "CsvImportRowResponse"
+      },
+      "CsvImportRowSemanticResponse": {
+        "properties": {
+          "layer": {
+            "type": "integer",
+            "title": "Layer"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "classification": {
+            "type": "string",
+            "title": "Classification"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "related_row_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Related Row Numbers"
+          },
+          "source_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account"
+          },
+          "destination_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Account"
+          }
+        },
+        "type": "object",
+        "required": [
+          "layer",
+          "status",
+          "classification",
+          "confidence",
+          "reason",
+          "related_row_numbers"
+        ],
+        "title": "CsvImportRowSemanticResponse"
       },
       "CsvImportSessionResponse": {
         "properties": {
@@ -27447,6 +27620,430 @@
         ],
         "title": "TransactionCreateResponse",
         "description": "Response schema for transaction creation."
+      },
+      "TransactionDefaultsAccountSuggestion": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "title": "TransactionDefaultsAccountSuggestion",
+        "description": "Canonical account candidate selected from safe ledger choices."
+      },
+      "TransactionDefaultsCategorySuggestion": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "path",
+          "count"
+        ],
+        "title": "TransactionDefaultsCategorySuggestion",
+        "description": "Canonical leaf-category candidate selected from safe ledger choices."
+      },
+      "TransactionDefaultsRecentMatch": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "source_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account Id"
+          },
+          "source_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Path"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Terms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "description",
+          "amount",
+          "currency",
+          "date"
+        ],
+        "title": "TransactionDefaultsRecentMatch",
+        "description": "Compact evidence row supporting a deterministic bookkeeping suggestion."
+      },
+      "TransactionDefaultsSuggestionRequest": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Query"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "transaction_type": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income",
+              "transfer"
+            ],
+            "title": "Transaction Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query",
+          "transaction_type"
+        ],
+        "title": "TransactionDefaultsSuggestionRequest",
+        "description": "Sensitive manual-entry text sent to the GLM-backed suggestion service."
+      },
+      "TransactionDefaultsSuggestionResponse": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Confidence"
+          },
+          "top_account_confidence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Top Account Confidence"
+          },
+          "top_category_confidence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Top Category Confidence"
+          },
+          "match_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Match Count"
+          },
+          "match_basis": {
+            "type": "string",
+            "enum": [
+              "none",
+              "text_similarity",
+              "tag_similarity",
+              "amount_only_fallback",
+              "amount_only",
+              "category_profile",
+              "glm_rerank"
+            ],
+            "title": "Match Basis"
+          },
+          "top_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionDefaultsAccountSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "top_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionDefaultsCategorySuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "top_accounts": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionDefaultsAccountSuggestion"
+            },
+            "type": "array",
+            "title": "Top Accounts"
+          },
+          "top_categories": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionDefaultsCategorySuggestion"
+            },
+            "type": "array",
+            "title": "Top Categories"
+          },
+          "suggested_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Suggested Tags"
+          },
+          "recent_matches": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionDefaultsRecentMatch"
+            },
+            "type": "array",
+            "title": "Recent Matches"
+          },
+          "description_signal": {
+            "type": "string",
+            "title": "Description Signal"
+          },
+          "match_strategy": {
+            "type": "string",
+            "enum": [
+              "none",
+              "text_similarity",
+              "tag_similarity",
+              "amount_only_fallback",
+              "amount_only",
+              "category_profile",
+              "glm_rerank"
+            ],
+            "title": "Match Strategy"
+          },
+          "overall_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Score"
+          },
+          "top_account_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Account Score"
+          },
+          "top_category_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Category Score"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Terms"
+          },
+          "candidate_source": {
+            "type": "string",
+            "enum": [
+              "none",
+              "recent_rows",
+              "expanded_history",
+              "category_profile",
+              "glm_canonical"
+            ],
+            "title": "Candidate Source"
+          },
+          "tag_confidence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Tag Confidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "confidence",
+          "top_account_confidence",
+          "top_category_confidence",
+          "match_count",
+          "match_basis",
+          "description_signal",
+          "match_strategy",
+          "candidate_source",
+          "tag_confidence"
+        ],
+        "title": "TransactionDefaultsSuggestionResponse",
+        "description": "Validated GLM defaults with deterministic ledger-history fallback."
       },
       "TransactionDeleteResponse": {
         "properties": {

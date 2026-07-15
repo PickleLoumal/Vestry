@@ -10,7 +10,10 @@ import type { CsvImportRowResponseDescription } from './csvImportRowResponseDesc
 import type { CsvImportRowResponseAmount } from './csvImportRowResponseAmount'
 import type { CsvImportRowResponseCurrency } from './csvImportRowResponseCurrency'
 import type { CsvImportRowResponseAccount } from './csvImportRowResponseAccount'
+import type { CsvImportRowResponseCounterAccount } from './csvImportRowResponseCounterAccount'
 import type { CsvImportRowResponseCategory } from './csvImportRowResponseCategory'
+import type { CsvImportRowResponseTransactionType } from './csvImportRowResponseTransactionType'
+import type { CsvImportRowResponseSemantic } from './csvImportRowResponseSemantic'
 import type { CsvImportRowResponseDecision } from './csvImportRowResponseDecision'
 import type { CsvImportRowResponseDuplicateStatus } from './csvImportRowResponseDuplicateStatus'
 import type { CsvImportRowResponseRaw } from './csvImportRowResponseRaw'
@@ -23,7 +26,10 @@ export interface CsvImportRowResponse {
   amount: CsvImportRowResponseAmount
   currency: CsvImportRowResponseCurrency
   account: CsvImportRowResponseAccount
+  counter_account: CsvImportRowResponseCounterAccount
   category: CsvImportRowResponseCategory
+  transaction_type: CsvImportRowResponseTransactionType
+  semantic: CsvImportRowResponseSemantic
   decision: CsvImportRowResponseDecision
   duplicate_status: CsvImportRowResponseDuplicateStatus
   confidence: number
