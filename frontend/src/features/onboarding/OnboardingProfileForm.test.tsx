@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { OnboardingProfileForm, profileProgress } from './OnboardingProfileForm'
@@ -114,7 +114,16 @@ describe('OnboardingProfileForm', () => {
     expect(screen.getByRole('group', { name: '现金流基线' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '关于我' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: '称呼' })).toHaveValue('Jacky')
-    expect(screen.getByRole('textbox', { name: '平均每月到手收入' })).toHaveValue('30000')
+    const reportingCurrency = screen.getByRole('textbox', { name: '币种' })
+    expect(reportingCurrency).toHaveValue('HKD')
+    expect(
+      reportingCurrency.closest('[data-profile-field]')?.querySelector('[data-currency-flag] img')
+    ).toHaveAttribute('src', 'https://flagcdn.com/w80/hk.png')
+    expect(screen.getByLabelText('平均每月到手收入')).toHaveTextContent('30,000 HKD')
+    expect(screen.getByLabelText('平均每月总支出')).toHaveTextContent('20,000 HKD')
+    expect(
+      screen.getByLabelText('平均每月到手收入').querySelector('[data-currency-flag]')
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: '职业状态' })).toHaveValue('Student')
     expect(screen.getByRole('textbox', { name: '主要财务目标' })).toHaveValue('建立六个月应急储备')
     expect(screen.getByRole('textbox', { name: '称呼' })).toHaveClass('bg-transparent', 'px-0')
@@ -131,9 +140,231 @@ describe('OnboardingProfileForm', () => {
     )
     expect(screen.getByRole('group', { name: '账户' })).toHaveTextContent('尚未开始')
 
-    const scroller = container.querySelector('.overflow-y-auto')
+    const scroller = container.querySelector('[data-profile-scroll-surface]')
     fireEvent.wheel(scroller as Element)
-    expect(screen.getByRole('button', { name: '回到当前项' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '回到当前项' })).not.toBeInTheDocument()
+  })
+
+  it('keeps its natural height instead of creating an inner scroll area', () => {
+    const { container } = renderForm()
+    const form = screen.getByRole('form', { name: '你的财务资料' })
+    const content = container.querySelector('[data-profile-scroll-surface]')
+
+    expect(form).toHaveClass('h-auto', 'min-h-full', 'shrink-0')
+    expect(form).not.toHaveClass('h-full', 'min-h-0')
+    expect(content).toHaveClass('overflow-visible')
+    expect(content).not.toHaveClass('overflow-y-auto', 'flex-1')
+  })
+
+  it('shows the three baseline expense shares on a dedicated segmented row', () => {
+    const { container } = renderForm()
+    const strip = screen.getByTestId('baseline-percentage-strip')
+    const baseline = container.querySelector('[data-profile-section="baseline"]')
+
+    expect(strip.querySelectorAll('[data-profile-field]')).toHaveLength(3)
+    expect(baseline?.querySelector(':scope > dl')?.children).toHaveLength(5)
+    const fixedPercentage = screen.getByRole('textbox', { name: '固定支出比例' })
+    expect(fixedPercentage).toHaveValue('50')
+    expect(fixedPercentage).toHaveClass('text-[13px]', 'font-medium', 'leading-5')
+    expect(fixedPercentage).not.toHaveClass('text-[28px]', 'leading-10')
+    expect(fixedPercentage).toHaveStyle({ width: '2ch' })
+    expect(screen.getByRole('textbox', { name: '日常支出比例' })).toHaveValue('40')
+    expect(screen.getByRole('textbox', { name: '意外支出比例' })).toHaveValue('10')
+    expect(strip.querySelector('[data-baseline-percentage-metric="fixed"]')).toHaveStyle({
+      left: '0%',
+    })
+    expect(strip.querySelector('[data-baseline-percentage-metric="daily"]')).toHaveStyle({
+      left: '50%',
+    })
+    expect(strip.querySelector('[data-baseline-percentage-metric="unexpected"]')).toHaveStyle({
+      left: '90%',
+    })
+    expect(strip.querySelector('[data-baseline-percentage-segment="fixed"]')).toHaveStyle({
+      width: '50%',
+    })
+    expect(strip.querySelector('[data-baseline-percentage-segment="daily"]')).toHaveStyle({
+      width: '40%',
+    })
+    expect(strip.querySelector('[data-baseline-percentage-segment="unexpected"]')).toHaveStyle({
+      width: '10%',
+    })
+  })
+
+  it('renders every account as its own row instead of mixing records in one grid', () => {
+    const accountsState: OnboardingState = {
+      ...readyState,
+      currentStep: 'accounts',
+      steps: readyState.steps.map((step) => {
+        if (step.step === 'accounts') {
+          return {
+            ...step,
+            status: 'draft',
+            draft: {
+              cash_accounts: [
+                {
+                  name: 'HSBC One',
+                  subtype: 'checking',
+                  balance: 1000,
+                  currency_code: 'HKD',
+                },
+                {
+                  name: 'Mox Savings',
+                  subtype: 'savings',
+                  balance: 2500,
+                  currency_code: 'HKD',
+                },
+              ],
+              credit_cards: [
+                {
+                  draft_id: 'card-visa',
+                  name: 'Visa',
+                  currency_code: 'HKD',
+                  bank_total_exposure: 400,
+                  credit_limit: 10_000,
+                },
+                {
+                  draft_id: 'card-mastercard',
+                  name: 'Mastercard',
+                  currency_code: 'USD',
+                  bank_total_exposure: 200,
+                  credit_limit: 5000,
+                },
+              ],
+              installments: [
+                {
+                  name: 'Laptop',
+                  credit_card_draft_id: 'card-visa',
+                  original_total_repayment_amount: 12_000,
+                },
+                {
+                  name: 'Phone',
+                  credit_card_draft_id: 'card-mastercard',
+                  original_total_repayment_amount: 1200,
+                },
+              ],
+            },
+          }
+        }
+        if (step.step === 'budget') {
+          return {
+            ...step,
+            status: 'draft',
+            draft: {
+              month: '2026-08',
+              currency: 'USD',
+              planned_monthly_savings: 5000,
+              ordinary_expense_budget: 12_500,
+            },
+          }
+        }
+        return step
+      }),
+    }
+
+    const { container } = renderForm(accountsState)
+    const cashRows = container.querySelectorAll('[data-profile-account-row="cash"]')
+    const cardRows = container.querySelectorAll('[data-profile-account-row="card"]')
+    const installmentRows = container.querySelectorAll('[data-profile-account-row="installment"]')
+
+    expect(cashRows).toHaveLength(2)
+    expect(cardRows).toHaveLength(2)
+    expect(installmentRows).toHaveLength(2)
+    expect(cashRows[0]?.children).toHaveLength(3)
+    expect(cardRows[0]?.children).toHaveLength(4)
+    expect(installmentRows[0]?.children).toHaveLength(3)
+    expect(screen.getByLabelText('1,000 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('10,000 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('1,200 USD')).toBeInTheDocument()
+    expect(screen.getByLabelText('计划每月储蓄')).toHaveTextContent('5,000 USD')
+    expect(screen.getByLabelText('普通支出预算')).toHaveTextContent('12,500 USD')
+    expect(screen.getByRole('group', { name: '账户' })).not.toHaveTextContent('余额日期')
+    expect(screen.getByRole('group', { name: '账户' })).not.toHaveTextContent('币种')
+    expect(screen.getByRole('group', { name: '预算' })).not.toHaveTextContent('币种')
+  })
+
+  it('groups category nodes under one expense and one income subtitle', () => {
+    const categoriesState: OnboardingState = {
+      ...readyState,
+      currentStep: 'categories',
+      steps: readyState.steps.map((step) =>
+        step.step === 'categories'
+          ? {
+              ...step,
+              status: 'draft',
+              draft: {
+                hierarchy_mode: 'multi',
+                categories: [
+                  { draft_id: 'expense-housing', name: 'Housing', category_type: 'expense' },
+                  {
+                    draft_id: 'expense-housing-rent',
+                    name: 'Rent',
+                    category_type: 'expense',
+                    parent_draft_id: 'expense-housing',
+                  },
+                  {
+                    draft_id: 'expense-housing-utilities',
+                    name: 'Utilities',
+                    category_type: 'expense',
+                    parent_draft_id: 'expense-housing',
+                  },
+                  { draft_id: 'expense-food', name: 'Food', category_type: 'expense' },
+                  {
+                    draft_id: 'income-employment',
+                    name: 'Employment',
+                    category_type: 'income',
+                  },
+                  {
+                    draft_id: 'income-employment-salary',
+                    name: 'Salary',
+                    category_type: 'income',
+                    parent_draft_id: 'income-employment',
+                  },
+                ],
+              },
+            }
+          : step
+      ),
+    }
+
+    const { container } = renderForm(categoriesState)
+    const categoriesSection = screen.getByRole('group', { name: '分类' })
+
+    expect(within(categoriesSection).getAllByText('Expense')).toHaveLength(1)
+    expect(within(categoriesSection).getAllByText('Income')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-category-depth="0"]')).toHaveLength(3)
+    expect(container.querySelectorAll('[data-category-depth="1"]')).toHaveLength(3)
+    const rentNode = screen
+      .getByLabelText('Rent')
+      .closest('[data-category-node="expense-housing-rent"]')
+    const utilitiesNode = screen
+      .getByLabelText('Utilities')
+      .closest('[data-category-node="expense-housing-utilities"]')
+    const housingNode = screen
+      .getByLabelText('Housing')
+      .closest('[data-category-node="expense-housing"]')
+    const housingChildren = housingNode?.querySelector('[data-category-children]')
+
+    expect(rentNode).toBeInTheDocument()
+    expect(housingChildren?.querySelectorAll('[data-category-spine]')).toHaveLength(1)
+    expect(housingChildren).toHaveClass('mt-3', 'ml-2', 'pl-4')
+    expect(housingChildren?.querySelector('[data-category-spine]')).toHaveClass('-top-2')
+    expect(
+      housingChildren?.querySelectorAll('[data-category-connector-continuation]')
+    ).toHaveLength(0)
+    expect(rentNode?.querySelector('[data-category-connector]')).toHaveClass(
+      '-left-4',
+      'h-2.5',
+      'w-2',
+      'rounded-bl-[6px]',
+      'border-b',
+      'border-l'
+    )
+    expect(rentNode?.querySelector('[data-category-connector] svg')).not.toBeInTheDocument()
+    expect(utilitiesNode).toHaveAttribute('data-category-last', 'true')
+    expect(utilitiesNode?.querySelector('[data-category-spine-mask]')).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('Salary').closest('[data-category-node="income-employment-salary"]')
+    ).toBeInTheDocument()
   })
 
   it('reveals and moves the actual form around its own logo during the entrance', async () => {
@@ -354,7 +585,7 @@ describe('OnboardingProfileForm', () => {
       })
       expect(onActiveFieldChange).toHaveBeenLastCalledWith('baseline.preferred_name')
       expect(screen.getByRole('textbox', { name: '称呼' })).toHaveValue('Jacky')
-      expect(screen.getByRole('textbox', { name: '平均每月到手收入' })).toHaveValue('30000')
+      expect(screen.getByLabelText('平均每月到手收入')).toHaveTextContent('30,000 USD')
 
       for (let fieldIndex = 0; fieldIndex < 3; fieldIndex += 1) {
         await act(async () => {
@@ -369,13 +600,13 @@ describe('OnboardingProfileForm', () => {
       ])
       expect(screen.getByRole('textbox', { name: '称呼' })).toHaveValue('Ada')
       expect(screen.getByRole('textbox', { name: '币种' })).toHaveValue('USD')
-      expect(screen.getByRole('textbox', { name: '平均每月到手收入' })).toHaveValue('42000')
+      expect(screen.getByLabelText('平均每月到手收入')).toHaveTextContent('42,000 USD')
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('pauses automatic following when the draggable canvas reports manual movement', () => {
+  it('keeps the follow control out of the form when automatic following is paused', () => {
     const { rerender } = renderForm(readyState, { pauseFollowRequestKey: 0 })
 
     rerender(
@@ -384,7 +615,7 @@ describe('OnboardingProfileForm', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByRole('button', { name: '回到当前项' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '回到当前项' })).not.toBeInTheDocument()
   })
 
   it('returns to the next pending field instead of a section or the last changed field', async () => {
@@ -612,7 +843,7 @@ describe('OnboardingProfileForm', () => {
     }
   })
 
-  it('shows the first check-up and Enter Vestry action inside the original form', () => {
+  it('keeps completion stages, check-up metrics, and the Enter Vestry action out of the form', () => {
     const completed: OnboardingState = {
       ...readyState,
       status: 'completed',
@@ -630,10 +861,10 @@ describe('OnboardingProfileForm', () => {
     }
 
     renderForm(completed)
-    expect(screen.getByRole('group', { name: '最终确认与财务体检' })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Savings Rate · User Estimate' })).toHaveValue(
-      '0.33'
-    )
-    expect(screen.getByRole('link', { name: '进入 Vestry' })).toHaveAttribute('href', '/chat')
+    expect(screen.queryByRole('group', { name: '最终确认与财务体检' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('textbox', { name: 'Savings Rate · User Estimate' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '进入 Vestry' })).not.toBeInTheDocument()
   })
 })

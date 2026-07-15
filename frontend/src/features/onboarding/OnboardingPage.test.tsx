@@ -382,7 +382,7 @@ describe('OnboardingPage', () => {
     renderPage()
 
     const profile = await screen.findByTestId('onboarding-profile-region')
-    const scroller = profile.querySelector('.overflow-y-auto')
+    const scroller = profile.querySelector('[data-profile-scroll-surface]')
     expect(scroller).not.toBeNull()
     fireEvent.wheel(scroller as Element)
 

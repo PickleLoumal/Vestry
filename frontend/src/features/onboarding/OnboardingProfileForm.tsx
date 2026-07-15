@@ -1,5 +1,8 @@
 import { VestryLogo } from '@/components/brand/VestryLogo'
-import { LockIcon, Navigation03Icon } from '@hugeicons/core-free-icons'
+import { CategoryTreeBranch } from '@/components/common/CategoryTreeBranch'
+import { CurrencyFlag } from '@/components/common/CurrencyFlag'
+import { MoneyParts } from '@/components/common/MoneyParts'
+import { LockIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { animate, motion, useMotionValue, useReducedMotion } from 'framer-motion'
 import {
@@ -12,7 +15,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link } from 'react-router-dom'
 import { onboardingCopy } from './localization'
 import type { OnboardingDraft, OnboardingLocale, OnboardingState, OnboardingStep } from './types'
 
@@ -184,7 +186,6 @@ function onboardingFieldValues(state: OnboardingState): Record<string, string> {
     values[`accounts.cash.${index}.subtype`] = textValue(account.subtype)
     values[`accounts.cash.${index}.balance`] = textValue(account.balance)
     values[`accounts.cash.${index}.currency_code`] = textValue(account.currency_code)
-    values[`accounts.cash.${index}.balance_as_of`] = textValue(account.balance_as_of)
   })
   creditCards.forEach((card, index) => {
     values[`accounts.cards.${index}.name`] = textValue(card.name)
@@ -204,13 +205,6 @@ function onboardingFieldValues(state: OnboardingState): Record<string, string> {
   categoryRows.forEach((category, index) => {
     values[`categories.item.${index}`] = textValue(category.name)
   })
-  state.steps.forEach((step) => {
-    values[`review.stage.${step.step}`] = textValue(step.status)
-  })
-  Object.entries(state.initialHealthSnapshot?.metrics ?? {}).forEach(([metric, detail]) => {
-    values[`review.metric.${metric}`] = textValue(detail.value)
-  })
-  values['review.first_action'] = textValue(state.initialHealthSnapshot?.first_action?.risk)
 
   return values
 }
@@ -252,21 +246,7 @@ function scrollToProfileAnchor(scroller: HTMLElement, target: HTMLElement) {
   return targetTop
 }
 
-function AnimatedValue({
-  value,
-  empty,
-  label,
-  current,
-  id,
-  fieldKey,
-}: {
-  value: unknown
-  empty: string
-  label: string
-  current: boolean
-  id: string
-  fieldKey: string
-}) {
+function useAnimatedText(value: unknown, current: boolean, fieldKey: string) {
   const target = textValue(value)
   const { animateUpdates, onFieldAnimationComplete } = useContext(ProfileAnimationContext)
   const [shown, setShown] = useState(() => (animateUpdates ? '' : target))
@@ -318,6 +298,44 @@ function AnimatedValue({
     }
   }, [current, fieldKey, onFieldAnimationComplete, target])
 
+  return { fading, shown }
+}
+
+function AnimatedValue({
+  value,
+  empty,
+  label,
+  current,
+  id,
+  fieldKey,
+  variant = 'field',
+  tone = 'default',
+}: {
+  value: unknown
+  empty: string
+  label: string
+  current: boolean
+  id: string
+  fieldKey: string
+  variant?: 'field' | 'percentage'
+  tone?: 'default' | 'fixed' | 'daily' | 'unexpected'
+}) {
+  const { fading, shown } = useAnimatedText(value, current, fieldKey)
+
+  const populatedColor =
+    tone === 'fixed'
+      ? 'text-[#0f766e]'
+      : tone === 'daily'
+        ? 'text-[#e85d3f]'
+        : tone === 'unexpected'
+          ? 'text-zinc-600'
+          : 'text-zinc-900'
+  const valueLayout =
+    variant === 'percentage'
+      ? 'min-h-9 shrink-0 text-[13px] font-medium leading-5'
+      : 'min-h-9 w-full text-[13px] font-medium leading-5'
+  const percentageWidth = `${Math.max(1, [...(textValue(value) || empty)].length)}ch`
+
   return (
     <input
       id={id}
@@ -325,7 +343,8 @@ function AnimatedValue({
       readOnly
       value={shown || empty}
       data-current={current || undefined}
-      className={`min-h-9 w-full min-w-0 cursor-default border-0 bg-transparent px-0 text-[13px] font-medium leading-5 outline-none transition-opacity duration-300 ${shown ? 'text-zinc-900' : 'text-zinc-300'} ${fading ? 'opacity-0' : 'opacity-100'}`}
+      style={variant === 'percentage' ? { width: percentageWidth } : undefined}
+      className={`${valueLayout} min-w-0 cursor-default border-0 bg-transparent px-0 outline-none transition-opacity duration-300 ${shown ? populatedColor : 'text-zinc-300'} ${fading ? 'opacity-0' : 'opacity-100'}`}
     />
   )
 }
@@ -373,6 +392,423 @@ function Field({
   )
 }
 
+type CategoryTreeNode = {
+  id: string
+  name: unknown
+  categoryType: string
+  parentId: string
+  sourceIndex: number
+  children: CategoryTreeNode[]
+}
+
+function buildCategoryTree(rows: Record<string, unknown>[]): CategoryTreeNode[] {
+  const nodes = rows.map((row, sourceIndex) => ({
+    id: textValue(row.draft_id) || `category-${sourceIndex}`,
+    name: row.name,
+    categoryType: textValue(row.category_type).toLowerCase(),
+    parentId: textValue(row.parent_draft_id),
+    sourceIndex,
+    children: [],
+  }))
+  const nodesById = new Map(nodes.map((node) => [node.id, node]))
+  const roots: CategoryTreeNode[] = []
+
+  for (const node of nodes) {
+    const parent = node.parentId ? nodesById.get(node.parentId) : undefined
+    if (parent && parent.categoryType === node.categoryType) {
+      parent.children.push(node)
+    } else {
+      roots.push(node)
+    }
+  }
+
+  return roots
+}
+
+function CategoryTreeValue({
+  node,
+  depth,
+  activeFieldKey,
+}: {
+  node: CategoryTreeNode
+  depth: number
+  activeFieldKey: string | null
+}) {
+  const fieldKey = `categories.item.${node.sourceIndex}`
+  const current = activeFieldKey === fieldKey
+  const { fading, shown } = useAnimatedText(node.name, current, fieldKey)
+  const label = textValue(node.name)
+
+  return (
+    <output
+      aria-label={label}
+      data-animation-order={62 + node.sourceIndex}
+      data-profile-field={fieldKey}
+      data-current={current || undefined}
+      className={`block min-w-0 transition-all duration-300 ${depth === 0 ? 'text-[13px] font-medium leading-5' : 'text-[12px] leading-5'} ${shown ? 'text-zinc-900' : 'text-zinc-300'} ${current ? 'translate-x-0.5 text-zinc-950' : ''} ${fading ? 'opacity-0' : 'opacity-100'}`}
+    >
+      {shown}
+    </output>
+  )
+}
+
+function CategoryTree({
+  rows,
+  activeFieldKey,
+}: {
+  rows: Record<string, unknown>[]
+  activeFieldKey: string | null
+}) {
+  const roots = buildCategoryTree(rows)
+
+  return (
+    <div className="mt-6 space-y-8" data-category-tree>
+      {(['expense', 'income'] as const).map((categoryType) => {
+        const groupRoots = roots.filter((node) => node.categoryType === categoryType)
+        if (!groupRoots.length) return null
+
+        const headingId = `onboarding-categories-${categoryType}-heading`
+        return (
+          <section
+            key={categoryType}
+            data-category-group={categoryType}
+            aria-labelledby={headingId}
+          >
+            <h4 id={headingId} className="mb-4 text-[11px] font-medium leading-4 text-zinc-500">
+              {humanizePreferenceValue(categoryType)}
+            </h4>
+            <div
+              role="tree"
+              aria-labelledby={headingId}
+              className="grid grid-cols-4 gap-x-8 gap-y-6"
+            >
+              {groupRoots.map((node) => (
+                <CategoryTreeBranch
+                  key={node.id}
+                  node={node}
+                  getNodeId={(branchNode) => branchNode.id}
+                  getChildren={(branchNode) => branchNode.children}
+                  renderNode={(branchNode, depth) => (
+                    <CategoryTreeValue
+                      node={branchNode}
+                      depth={depth}
+                      activeFieldKey={activeFieldKey}
+                    />
+                  )}
+                />
+              ))}
+            </div>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+function CurrencyField({
+  label,
+  value,
+  order,
+  fieldKey,
+  current,
+}: {
+  label: string
+  value: unknown
+  order: number
+  fieldKey: string
+  current: boolean
+}) {
+  const inputId = `onboarding-profile-${fieldKey.replaceAll('.', '-')}`
+  const { fading, shown } = useAnimatedText(value, current, fieldKey)
+  const showFlag = /^[A-Z]{3}$/.test(shown.trim().toUpperCase())
+
+  return (
+    <div
+      className="min-w-0"
+      data-animation-order={order}
+      data-profile-field={fieldKey}
+      data-current={current || undefined}
+    >
+      <label className="block" htmlFor={inputId}>
+        <span
+          data-current={current || undefined}
+          className="mb-1.5 block text-[11px] font-medium leading-4 text-zinc-500 transition-colors duration-300 data-[current=true]:text-zinc-950"
+        >
+          {label}
+        </span>
+        <span
+          className={`flex min-h-9 items-center gap-1.5 transition-opacity duration-300 ${fading ? 'opacity-0' : 'opacity-100'}`}
+        >
+          {showFlag ? <CurrencyFlag code={shown} variant="small" /> : null}
+          <input
+            id={inputId}
+            aria-label={label}
+            readOnly
+            value={shown}
+            data-current={current || undefined}
+            className={`min-h-9 min-w-0 flex-1 cursor-default border-0 bg-transparent px-0 text-[13px] font-medium leading-5 outline-none ${shown ? 'text-zinc-900' : 'text-zinc-300'}`}
+          />
+        </span>
+      </label>
+    </div>
+  )
+}
+
+const ONBOARDING_MONEY_OPTIONS = { maximumFractionDigits: 2 } as const
+
+function AnimatedMoneyValue({
+  value,
+  currency,
+  empty,
+  label,
+  current,
+  id,
+  fieldKey,
+}: {
+  value: unknown
+  currency: unknown
+  empty: string
+  label: string
+  current: boolean
+  id: string
+  fieldKey: string
+}) {
+  const { fading, shown } = useAnimatedText(value, current, fieldKey)
+  const amount = Number(shown)
+  const hasAmount = shown !== '' && Number.isFinite(amount)
+
+  return (
+    <output
+      id={id}
+      aria-label={label}
+      data-current={current || undefined}
+      className={`block min-h-9 w-full min-w-0 text-[13px] font-medium leading-9 outline-none transition-opacity duration-300 ${shown ? 'text-zinc-900' : 'text-zinc-300'} ${fading ? 'opacity-0' : 'opacity-100'}`}
+    >
+      {hasAmount ? (
+        <MoneyParts
+          amount={amount}
+          currency={textValue(currency)}
+          options={ONBOARDING_MONEY_OPTIONS}
+        />
+      ) : (
+        empty
+      )}
+    </output>
+  )
+}
+
+function MoneyField({
+  label,
+  value,
+  currency,
+  empty = '',
+  order,
+  fieldKey,
+  currencyFieldKey,
+  currencyOrder,
+  activeFieldKey,
+}: {
+  label: string
+  value: unknown
+  currency: unknown
+  empty?: string
+  order: number
+  fieldKey: string
+  currencyFieldKey?: string
+  currencyOrder?: number
+  activeFieldKey: string | null
+}) {
+  const outputId = `onboarding-profile-${fieldKey.replaceAll('.', '-')}`
+  const currentFieldKey =
+    activeFieldKey === currencyFieldKey
+      ? currencyFieldKey
+      : activeFieldKey === fieldKey
+        ? fieldKey
+        : null
+  const current = currentFieldKey !== null
+
+  return (
+    <div
+      className="relative min-w-0"
+      data-animation-order={order}
+      data-profile-field={fieldKey}
+      data-current={current || undefined}
+    >
+      {currencyFieldKey ? (
+        <span
+          aria-hidden
+          data-animation-order={currencyOrder ?? order}
+          data-profile-field={currencyFieldKey}
+          data-current={activeFieldKey === currencyFieldKey || undefined}
+          className="pointer-events-none absolute inset-0"
+        />
+      ) : null}
+      <span
+        data-current={current || undefined}
+        className="mb-1.5 block text-[11px] font-medium leading-4 text-zinc-500 transition-colors duration-300 data-[current=true]:text-zinc-950"
+      >
+        {label}
+      </span>
+      <AnimatedMoneyValue
+        value={value}
+        currency={currency}
+        empty={empty}
+        label={label}
+        current={current}
+        id={outputId}
+        fieldKey={currentFieldKey ?? fieldKey}
+      />
+    </div>
+  )
+}
+
+type PercentageTone = 'fixed' | 'daily' | 'unexpected'
+
+function percentageValue(value: unknown): number {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : 0
+}
+
+function PercentageMetric({
+  label,
+  value,
+  order,
+  fieldKey,
+  current,
+  tone,
+  position,
+  align,
+}: {
+  label: string
+  value: unknown
+  order: number
+  fieldKey: string
+  current: boolean
+  tone: PercentageTone
+  position: number
+  align: 'start' | 'center' | 'end'
+}) {
+  const inputId = `onboarding-profile-${fieldKey.replaceAll('.', '-')}`
+  const labelColor =
+    tone === 'fixed' ? 'text-[#0f766e]' : tone === 'daily' ? 'text-[#e85d3f]' : 'text-zinc-600'
+  const hasValue = textValue(value) !== ''
+
+  return (
+    <div
+      className={`absolute top-0 w-max min-w-0 ${align === 'start' ? '' : align === 'end' ? '-translate-x-full text-right' : '-translate-x-1/2'}`}
+      style={{ left: `${position}%` }}
+      data-animation-order={order}
+      data-profile-field={fieldKey}
+      data-baseline-percentage-metric={tone}
+      data-current={current || undefined}
+    >
+      <label className="block" htmlFor={inputId}>
+        <span
+          data-current={current || undefined}
+          className={`mb-0.5 block text-[11px] font-medium leading-4 transition-colors duration-300 ${labelColor} data-[current=true]:text-zinc-950`}
+        >
+          {label}
+        </span>
+        <span className="flex min-h-9 items-center">
+          <AnimatedValue
+            value={value}
+            empty="—"
+            label={label}
+            current={current}
+            id={inputId}
+            fieldKey={fieldKey}
+            variant="percentage"
+            tone={tone}
+          />
+          <span
+            aria-hidden
+            className={`ml-0.5 text-[13px] font-medium leading-5 ${labelColor} ${hasValue ? 'opacity-100' : 'opacity-0'}`}
+          >
+            %
+          </span>
+        </span>
+      </label>
+    </div>
+  )
+}
+
+function BaselinePercentageStrip({
+  fixed,
+  daily,
+  unexpected,
+  labels,
+  activeFieldKey,
+}: {
+  fixed: unknown
+  daily: unknown
+  unexpected: unknown
+  labels: { fixed: string; daily: string; unexpected: string }
+  activeFieldKey: string | null
+}) {
+  const fixedShare = percentageValue(fixed)
+  const dailyShare = percentageValue(daily)
+  const metrics = [
+    {
+      label: labels.fixed,
+      value: fixed,
+      fieldKey: 'baseline.fixed_percentage',
+      order: 5,
+      tone: 'fixed' as const,
+      segmentClassName: 'bg-[#0f766e]',
+      position: 0,
+    },
+    {
+      label: labels.daily,
+      value: daily,
+      fieldKey: 'baseline.daily_percentage',
+      order: 6,
+      tone: 'daily' as const,
+      segmentClassName: 'bg-[#e85d3f]',
+      position: fixedShare,
+    },
+    {
+      label: labels.unexpected,
+      value: unexpected,
+      fieldKey: 'baseline.unexpected_percentage',
+      order: 7,
+      tone: 'unexpected' as const,
+      segmentClassName: 'bg-[#9ca3af]',
+      position: Math.min(100, fixedShare + dailyShare),
+    },
+  ]
+
+  return (
+    <div data-testid="baseline-percentage-strip" className="mt-6">
+      <div className="relative h-14 w-full">
+        {metrics.map((metric) => (
+          <PercentageMetric
+            key={metric.fieldKey}
+            {...metric}
+            align="start"
+            current={activeFieldKey === metric.fieldKey}
+          />
+        ))}
+      </div>
+      <div
+        role="img"
+        aria-label={metrics
+          .map((metric) => `${metric.label} ${textValue(metric.value) || 0}%`)
+          .join(', ')}
+        className="mt-1.5 flex h-2.5 w-full overflow-hidden rounded-full bg-zinc-100"
+      >
+        {metrics.map((metric) => (
+          <span
+            key={metric.fieldKey}
+            data-baseline-percentage-segment={metric.tone}
+            className={`h-full shrink-0 transition-[width] duration-500 ease-out ${metric.segmentClassName}`}
+            style={{ width: `${percentageValue(metric.value)}%` }}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function LockedSection({
   title,
   fields,
@@ -381,7 +817,7 @@ function LockedSection({
   return (
     <fieldset className="px-6 py-6 opacity-35 transition-opacity duration-300">
       <legend className="sr-only">{title}</legend>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-3 border-b border-zinc-100 pb-2">
         <h3 className="text-[12px] font-medium text-zinc-700">{title}</h3>
         <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400">
           <HugeiconsIcon icon={LockIcon} size={11} strokeWidth={1.8} aria-hidden />
@@ -413,7 +849,6 @@ export function profileProgress(state: OnboardingState): number {
 export function OnboardingProfileForm({
   state,
   locale,
-  showCurrentControl = true,
   followUpdatesRequestKey = 0,
   pauseFollowRequestKey = 0,
   onFollowUpdatesChange,
@@ -425,7 +860,6 @@ export function OnboardingProfileForm({
 }: {
   state: OnboardingState
   locale: OnboardingLocale
-  showCurrentControl?: boolean
   followUpdatesRequestKey?: number
   pauseFollowRequestKey?: number
   onFollowUpdatesChange?: (following: boolean) => void
@@ -448,6 +882,11 @@ export function OnboardingProfileForm({
   const categoryRows = asRecords(categories.categories)
   const categoryAllocations = asRecords(budget.category_allocations)
   const tagAllocations = asRecords(budget.tag_allocations)
+  const reportingCurrency = textValue(baseline.reporting_currency)
+  const budgetCurrency = textValue(budget.currency) || reportingCurrency
+  const cardCurrencyByDraftId = new Map(
+    creditCards.map((card) => [textValue(card.draft_id), textValue(card.currency_code)] as const)
+  )
   const formRef = useRef<HTMLFormElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const reportedActiveFieldRef = useRef<string | null>(null)
@@ -483,7 +922,7 @@ export function OnboardingProfileForm({
     [state.formProgress?.fields]
   )
   const previousFieldValuesRef = useRef(fieldValues)
-  const activeSection = state.status === 'completed' ? 'review' : (state.currentStep ?? 'review')
+  const activeSection = state.currentStep ?? 'budget'
   const sectionIsCurrent = (step: OnboardingStep) => activeSection === step
   const stageIsAvailable = (step: OnboardingStep) => {
     const stage = state.steps.find((candidate) => candidate.step === step)
@@ -509,7 +948,6 @@ export function OnboardingProfileForm({
           installments: '分期',
           accountType: '账户类型',
           balance: '精确余额',
-          balanceDate: '余额日期',
           exposure: '总占用额',
           creditLimit: '信用额度',
           repayment: '还款行为',
@@ -520,9 +958,6 @@ export function OnboardingProfileForm({
           ordinaryBudget: '普通支出预算',
           allocationCount: '分类预算项',
           tagAllocationCount: 'Tag 预算项',
-          review: '最终确认与财务体检',
-          enter: '进入 Vestry',
-          firstAction: '第一项行动',
           stageStatus: '阶段状态',
         }
       : locale === 'zh-Hant'
@@ -542,7 +977,6 @@ export function OnboardingProfileForm({
             installments: '分期',
             accountType: '帳戶類型',
             balance: '精確餘額',
-            balanceDate: '餘額日期',
             exposure: '總佔用額',
             creditLimit: '信用額度',
             repayment: '還款行為',
@@ -553,9 +987,6 @@ export function OnboardingProfileForm({
             ordinaryBudget: '普通支出預算',
             allocationCount: '分類預算項',
             tagAllocationCount: 'Tag 預算項',
-            review: '最終確認與財務體檢',
-            enter: '進入 Vestry',
-            firstAction: '第一項行動',
             stageStatus: '階段狀態',
           }
         : {
@@ -574,7 +1005,6 @@ export function OnboardingProfileForm({
             installments: 'Installments',
             accountType: 'Account type',
             balance: 'Exact balance',
-            balanceDate: 'Balance date',
             exposure: 'Total exposure',
             creditLimit: 'Credit limit',
             repayment: 'Repayment behavior',
@@ -585,9 +1015,6 @@ export function OnboardingProfileForm({
             ordinaryBudget: 'Ordinary expense budget',
             allocationCount: 'Category allocations',
             tagAllocationCount: 'Tag allocations',
-            review: 'Final review and financial check-up',
-            enter: 'Enter Vestry',
-            firstAction: 'First action',
             stageStatus: 'Stage status',
           }
 
@@ -1001,7 +1428,7 @@ export function OnboardingProfileForm({
             : undefined
         }
         onDragStart={entranceActive ? undefined : pauseFollowing}
-        className={`isolate flex h-full min-h-0 flex-col bg-white ${
+        className={`isolate flex h-auto min-h-full shrink-0 flex-col bg-white ${
           draggableCanvas
             ? 'relative z-10 w-full max-w-[82rem] cursor-grab touch-none overflow-hidden rounded-[24px] shadow-[0_1px_0_rgba(0,0,0,0.025)] active:cursor-grabbing'
             : ''
@@ -1061,7 +1488,7 @@ export function OnboardingProfileForm({
             delay: entranceActive && entranceStage === 'form' ? 0.16 : 0,
             ease: [0.22, 1, 0.36, 1],
           }}
-          className="relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-hide"
+          className="relative z-10 overflow-visible"
           onWheel={pauseFollowing}
           onTouchMove={pauseFollowing}
         >
@@ -1070,8 +1497,10 @@ export function OnboardingProfileForm({
             data-current={sectionIsCurrent('baseline') || undefined}
             className="px-6 pb-6 opacity-35 transition-opacity duration-300 data-[current=true]:opacity-100"
           >
-            <legend className="text-[12px] font-medium text-zinc-800">{labels.baseline}</legend>
-            <dl className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <legend className="w-full border-b border-zinc-100 pb-2 text-[12px] font-medium text-zinc-800">
+              {labels.baseline}
+            </legend>
+            <dl className="mt-4 grid grid-cols-5 gap-3">
               <Field
                 label={copy.fields.preferredName}
                 value={baseline.preferred_name}
@@ -1079,26 +1508,28 @@ export function OnboardingProfileForm({
                 fieldKey="baseline.preferred_name"
                 current={activeFieldKey === 'baseline.preferred_name'}
               />
-              <Field
+              <CurrencyField
                 label={copy.fields.currency}
                 value={baseline.reporting_currency}
                 order={1}
                 fieldKey="baseline.reporting_currency"
                 current={activeFieldKey === 'baseline.reporting_currency'}
               />
-              <Field
+              <MoneyField
                 label={labels.income}
                 value={baseline.average_monthly_take_home_income}
+                currency={reportingCurrency}
                 order={2}
                 fieldKey="baseline.average_monthly_take_home_income"
-                current={activeFieldKey === 'baseline.average_monthly_take_home_income'}
+                activeFieldKey={activeFieldKey}
               />
-              <Field
+              <MoneyField
                 label={labels.spending}
                 value={baseline.average_monthly_all_in_expenses}
+                currency={reportingCurrency}
                 order={3}
                 fieldKey="baseline.average_monthly_all_in_expenses"
-                current={activeFieldKey === 'baseline.average_monthly_all_in_expenses'}
+                activeFieldKey={activeFieldKey}
               />
               <Field
                 label={labels.stability}
@@ -1107,28 +1538,14 @@ export function OnboardingProfileForm({
                 fieldKey="baseline.income_stability"
                 current={activeFieldKey === 'baseline.income_stability'}
               />
-              <Field
-                label={labels.fixed}
-                value={tagPercentages['Fixed Expenses']}
-                order={5}
-                fieldKey="baseline.fixed_percentage"
-                current={activeFieldKey === 'baseline.fixed_percentage'}
-              />
-              <Field
-                label={labels.daily}
-                value={tagPercentages['Daily Expenses']}
-                order={6}
-                fieldKey="baseline.daily_percentage"
-                current={activeFieldKey === 'baseline.daily_percentage'}
-              />
-              <Field
-                label={labels.unexpected}
-                value={tagPercentages['Unexpected Expenses']}
-                order={7}
-                fieldKey="baseline.unexpected_percentage"
-                current={activeFieldKey === 'baseline.unexpected_percentage'}
-              />
             </dl>
+            <BaselinePercentageStrip
+              fixed={tagPercentages['Fixed Expenses']}
+              daily={tagPercentages['Daily Expenses']}
+              unexpected={tagPercentages['Unexpected Expenses']}
+              labels={labels}
+              activeFieldKey={activeFieldKey}
+            />
           </fieldset>
           <fieldset
             data-profile-section="profile"
@@ -1136,7 +1553,10 @@ export function OnboardingProfileForm({
             aria-labelledby="onboarding-profile-heading"
             className="px-6 py-6 opacity-35 transition-opacity duration-300 data-[current=true]:opacity-100"
           >
-            <h3 id="onboarding-profile-heading" className="text-[12px] font-medium text-zinc-800">
+            <h3
+              id="onboarding-profile-heading"
+              className="border-b border-zinc-100 pb-2 text-[12px] font-medium text-zinc-800"
+            >
               {copy.aboutMe}
             </h3>
             <dl className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -1179,133 +1599,135 @@ export function OnboardingProfileForm({
             >
               <h3
                 id="onboarding-accounts-heading"
-                className="text-[12px] font-medium text-zinc-800"
+                className="border-b border-zinc-100 pb-2 text-[12px] font-medium text-zinc-800"
               >
                 {copy.accounts}
               </h3>
               <div className="mt-2 space-y-3">
-                <div className="border-t border-zinc-100 py-4 first:border-t-0 first:pt-0">
+                <div className="py-4 first:pt-0">
                   <p className="mb-3 text-[11px] font-medium text-zinc-500">{labels.cashAssets}</p>
-                  <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    {(cashAccounts.length ? cashAccounts : [{}]).flatMap((account, index) => [
-                      <Field
-                        key={`cash-name-${index}`}
-                        label={copy.fields.accounts[1]}
-                        value={account.name}
-                        order={12 + index * 5}
-                        fieldKey={`accounts.cash.${index}.name`}
-                        current={activeFieldKey === `accounts.cash.${index}.name`}
-                      />,
-                      <Field
-                        key={`cash-type-${index}`}
-                        label={labels.accountType}
-                        value={humanizePreferenceValue(account.subtype)}
-                        order={13 + index * 5}
-                        fieldKey={`accounts.cash.${index}.subtype`}
-                        current={activeFieldKey === `accounts.cash.${index}.subtype`}
-                      />,
-                      <Field
-                        key={`cash-balance-${index}`}
-                        label={labels.balance}
-                        value={account.balance}
-                        order={14 + index * 5}
-                        fieldKey={`accounts.cash.${index}.balance`}
-                        current={activeFieldKey === `accounts.cash.${index}.balance`}
-                      />,
-                      <Field
-                        key={`cash-currency-${index}`}
-                        label={copy.fields.currency}
-                        value={account.currency_code}
-                        order={15 + index * 5}
-                        fieldKey={`accounts.cash.${index}.currency_code`}
-                        current={activeFieldKey === `accounts.cash.${index}.currency_code`}
-                      />,
-                      <Field
-                        key={`cash-date-${index}`}
-                        label={labels.balanceDate}
-                        value={account.balance_as_of}
-                        order={16 + index * 5}
-                        fieldKey={`accounts.cash.${index}.balance_as_of`}
-                        current={activeFieldKey === `accounts.cash.${index}.balance_as_of`}
-                      />,
-                    ])}
-                  </dl>
+                  <div className="space-y-4">
+                    {(cashAccounts.length ? cashAccounts : [{}]).map((account, index) => (
+                      <dl
+                        key={`cash-account-${index}`}
+                        data-profile-account-row="cash"
+                        className="grid grid-cols-3 gap-3"
+                      >
+                        <Field
+                          label={copy.fields.accounts[1]}
+                          value={account.name}
+                          order={12 + index * 4}
+                          fieldKey={`accounts.cash.${index}.name`}
+                          current={activeFieldKey === `accounts.cash.${index}.name`}
+                        />
+                        <Field
+                          label={labels.accountType}
+                          value={humanizePreferenceValue(account.subtype)}
+                          order={13 + index * 4}
+                          fieldKey={`accounts.cash.${index}.subtype`}
+                          current={activeFieldKey === `accounts.cash.${index}.subtype`}
+                        />
+                        <MoneyField
+                          label={labels.balance}
+                          value={account.balance}
+                          currency={account.currency_code}
+                          order={14 + index * 4}
+                          fieldKey={`accounts.cash.${index}.balance`}
+                          currencyFieldKey={`accounts.cash.${index}.currency_code`}
+                          currencyOrder={15 + index * 4}
+                          activeFieldKey={activeFieldKey}
+                        />
+                      </dl>
+                    ))}
+                  </div>
                 </div>
-                <div className="border-t border-zinc-100 py-4">
+                <div className="py-4">
                   <p className="mb-3 text-[11px] font-medium text-zinc-500">
                     {labels.cardLiabilities}
                   </p>
-                  <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    {(creditCards.length ? creditCards : [{}]).flatMap((card, index) => [
-                      <Field
-                        key={`card-name-${index}`}
-                        label={copy.fields.accounts[1]}
-                        value={card.name}
-                        empty={accounts.has_credit_cards === false ? 'None' : ''}
-                        order={32 + index * 4}
-                        fieldKey={`accounts.cards.${index}.name`}
-                        current={activeFieldKey === `accounts.cards.${index}.name`}
-                      />,
-                      <Field
-                        key={`card-exposure-${index}`}
-                        label={labels.exposure}
-                        value={card.bank_total_exposure}
-                        order={33 + index * 4}
-                        fieldKey={`accounts.cards.${index}.exposure`}
-                        current={activeFieldKey === `accounts.cards.${index}.exposure`}
-                      />,
-                      <Field
-                        key={`card-limit-${index}`}
-                        label={labels.creditLimit}
-                        value={card.credit_limit}
-                        order={34 + index * 4}
-                        fieldKey={`accounts.cards.${index}.limit`}
-                        current={activeFieldKey === `accounts.cards.${index}.limit`}
-                      />,
-                      <Field
-                        key={`card-repayment-${index}`}
-                        label={labels.repayment}
-                        value={humanizePreferenceValue(card.repayment_behavior)}
-                        order={35 + index * 4}
-                        fieldKey={`accounts.cards.${index}.repayment`}
-                        current={activeFieldKey === `accounts.cards.${index}.repayment`}
-                      />,
-                    ])}
-                  </dl>
+                  <div className="space-y-4">
+                    {(creditCards.length ? creditCards : [{}]).map((card, index) => (
+                      <dl
+                        key={`credit-card-${index}`}
+                        data-profile-account-row="card"
+                        className="grid grid-cols-4 gap-3"
+                      >
+                        <Field
+                          label={copy.fields.accounts[1]}
+                          value={card.name}
+                          empty={accounts.has_credit_cards === false ? 'None' : ''}
+                          order={32 + index * 4}
+                          fieldKey={`accounts.cards.${index}.name`}
+                          current={activeFieldKey === `accounts.cards.${index}.name`}
+                        />
+                        <MoneyField
+                          label={labels.exposure}
+                          value={card.bank_total_exposure}
+                          currency={card.currency_code || reportingCurrency}
+                          order={33 + index * 4}
+                          fieldKey={`accounts.cards.${index}.exposure`}
+                          activeFieldKey={activeFieldKey}
+                        />
+                        <MoneyField
+                          label={labels.creditLimit}
+                          value={card.credit_limit}
+                          currency={card.currency_code || reportingCurrency}
+                          order={34 + index * 4}
+                          fieldKey={`accounts.cards.${index}.limit`}
+                          activeFieldKey={activeFieldKey}
+                        />
+                        <Field
+                          label={labels.repayment}
+                          value={humanizePreferenceValue(card.repayment_behavior)}
+                          order={35 + index * 4}
+                          fieldKey={`accounts.cards.${index}.repayment`}
+                          current={activeFieldKey === `accounts.cards.${index}.repayment`}
+                        />
+                      </dl>
+                    ))}
+                  </div>
                 </div>
                 {installments.length ? (
-                  <div className="border-t border-zinc-100 py-4">
+                  <div className="py-4">
                     <p className="mb-3 text-[11px] font-medium text-zinc-500">
                       {labels.installments}
                     </p>
-                    <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                      {installments.flatMap((installment, index) => [
-                        <Field
-                          key={`installment-name-${index}`}
-                          label={copy.fields.goalTitle}
-                          value={installment.name}
-                          order={48 + index * 3}
-                          fieldKey={`accounts.installments.${index}.name`}
-                          current={activeFieldKey === `accounts.installments.${index}.name`}
-                        />,
-                        <Field
-                          key={`installment-total-${index}`}
-                          label={labels.exposure}
-                          value={installment.original_total_repayment_amount}
-                          order={49 + index * 3}
-                          fieldKey={`accounts.installments.${index}.total`}
-                          current={activeFieldKey === `accounts.installments.${index}.total`}
-                        />,
-                        <Field
-                          key={`installment-progress-${index}`}
-                          label={labels.stageStatus}
-                          value={`${textValue(installment.installments_paid)}/${textValue(installment.installments_total)}`}
-                          order={50 + index * 3}
-                          fieldKey={`accounts.installments.${index}.progress`}
-                          current={activeFieldKey === `accounts.installments.${index}.progress`}
-                        />,
-                      ])}
-                    </dl>
+                    <div className="space-y-4">
+                      {installments.map((installment, index) => (
+                        <dl
+                          key={`installment-${index}`}
+                          data-profile-account-row="installment"
+                          className="grid grid-cols-3 gap-3"
+                        >
+                          <Field
+                            label={copy.fields.goalTitle}
+                            value={installment.name}
+                            order={48 + index * 3}
+                            fieldKey={`accounts.installments.${index}.name`}
+                            current={activeFieldKey === `accounts.installments.${index}.name`}
+                          />
+                          <MoneyField
+                            label={labels.exposure}
+                            value={installment.original_total_repayment_amount}
+                            currency={
+                              cardCurrencyByDraftId.get(
+                                textValue(installment.credit_card_draft_id)
+                              ) || reportingCurrency
+                            }
+                            order={49 + index * 3}
+                            fieldKey={`accounts.installments.${index}.total`}
+                            activeFieldKey={activeFieldKey}
+                          />
+                          <Field
+                            label={labels.stageStatus}
+                            value={`${textValue(installment.installments_paid)}/${textValue(installment.installments_total)}`}
+                            order={50 + index * 3}
+                            fieldKey={`accounts.installments.${index}.progress`}
+                            current={activeFieldKey === `accounts.installments.${index}.progress`}
+                          />
+                        </dl>
+                      ))}
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -1326,11 +1748,11 @@ export function OnboardingProfileForm({
             >
               <h3
                 id="onboarding-categories-heading"
-                className="text-[12px] font-medium text-zinc-800"
+                className="border-b border-zinc-100 pb-2 text-[12px] font-medium text-zinc-800"
               >
                 {copy.categories}
               </h3>
-              <dl className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <dl className="mt-2 grid grid-cols-5 gap-3">
                 <Field
                   label={labels.hierarchy}
                   value={humanizePreferenceValue(categories.hierarchy_mode)}
@@ -1345,17 +1767,8 @@ export function OnboardingProfileForm({
                   fieldKey="categories.count"
                   current={activeFieldKey === 'categories.count'}
                 />
-                {categoryRows.map((category, index) => (
-                  <Field
-                    key={textValue(category.draft_id) || `category-${index}`}
-                    label={humanizePreferenceValue(category.category_type) || copy.categories}
-                    value={category.name}
-                    order={62 + index}
-                    fieldKey={`categories.item.${index}`}
-                    current={activeFieldKey === `categories.item.${index}`}
-                  />
-                ))}
               </dl>
+              <CategoryTree rows={categoryRows} activeFieldKey={activeFieldKey} />
             </fieldset>
           ) : (
             <LockedSection
@@ -1371,7 +1784,10 @@ export function OnboardingProfileForm({
               aria-labelledby="onboarding-budget-heading"
               className="px-6 py-6 opacity-35 transition-opacity duration-300 data-[current=true]:opacity-100"
             >
-              <h3 id="onboarding-budget-heading" className="text-[12px] font-medium text-zinc-800">
+              <h3
+                id="onboarding-budget-heading"
+                className="border-b border-zinc-100 pb-2 text-[12px] font-medium text-zinc-800"
+              >
                 {copy.budget}
               </h3>
               <dl className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -1382,26 +1798,23 @@ export function OnboardingProfileForm({
                   fieldKey="budget.month"
                   current={activeFieldKey === 'budget.month'}
                 />
-                <Field
-                  label={copy.fields.currency}
-                  value={budget.currency}
-                  order={101}
-                  fieldKey="budget.currency"
-                  current={activeFieldKey === 'budget.currency'}
-                />
-                <Field
+                <MoneyField
                   label={labels.savings}
                   value={budget.planned_monthly_savings}
+                  currency={budgetCurrency}
                   order={102}
                   fieldKey="budget.planned_monthly_savings"
-                  current={activeFieldKey === 'budget.planned_monthly_savings'}
+                  currencyFieldKey="budget.currency"
+                  currencyOrder={101}
+                  activeFieldKey={activeFieldKey}
                 />
-                <Field
+                <MoneyField
                   label={labels.ordinaryBudget}
                   value={budget.ordinary_expense_budget}
+                  currency={budgetCurrency}
                   order={103}
                   fieldKey="budget.ordinary_expense_budget"
-                  current={activeFieldKey === 'budget.ordinary_expense_budget'}
+                  activeFieldKey={activeFieldKey}
                 />
                 <Field
                   label={labels.allocationCount}
@@ -1422,70 +1835,7 @@ export function OnboardingProfileForm({
           ) : (
             <LockedSection title={copy.budget} label={copy.locked} fields={copy.fields.budget} />
           )}
-          {stageIsAvailable('review') || state.status === 'completed' ? (
-            <fieldset
-              data-profile-section="review"
-              data-current={activeSection === 'review' || undefined}
-              aria-labelledby="onboarding-review-heading"
-              className="px-6 py-6 opacity-35 transition-opacity duration-300 data-[current=true]:opacity-100"
-            >
-              <h3 id="onboarding-review-heading" className="text-[12px] font-medium text-zinc-800">
-                {labels.review}
-              </h3>
-              <dl className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {state.steps.map((step, index) => (
-                  <Field
-                    key={step.step}
-                    label={`${labels.stageStatus} · ${humanizePreferenceValue(step.step)}`}
-                    value={humanizePreferenceValue(step.status)}
-                    order={110 + index}
-                    fieldKey={`review.stage.${step.step}`}
-                    current={activeFieldKey === `review.stage.${step.step}`}
-                  />
-                ))}
-                {Object.entries(state.initialHealthSnapshot?.metrics ?? {}).map(
-                  ([metric, detail], index) => (
-                    <Field
-                      key={metric}
-                      label={`${humanizePreferenceValue(metric)} · ${humanizePreferenceValue(detail.source)}`}
-                      value={detail.value}
-                      order={120 + index}
-                      fieldKey={`review.metric.${metric}`}
-                      current={activeFieldKey === `review.metric.${metric}`}
-                    />
-                  )
-                )}
-                {state.initialHealthSnapshot?.first_action ? (
-                  <Field
-                    label={labels.firstAction}
-                    value={humanizePreferenceValue(state.initialHealthSnapshot.first_action.risk)}
-                    order={140}
-                    fieldKey="review.first_action"
-                    current={activeFieldKey === 'review.first_action'}
-                  />
-                ) : null}
-              </dl>
-              {state.status === 'completed' ? (
-                <Link
-                  to="/chat"
-                  className="mt-6 inline-flex h-9 items-center justify-center rounded-full bg-zinc-900 px-4 text-[11px] font-medium text-white"
-                >
-                  {labels.enter}
-                </Link>
-              ) : null}
-            </fieldset>
-          ) : null}
         </motion.div>
-        {!entranceActive && showCurrentControl && !followUpdates ? (
-          <button
-            type="button"
-            className="relative z-10 m-3 inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 text-[11px] text-zinc-600 shadow-sm"
-            onClick={resumeFollowing}
-          >
-            <HugeiconsIcon icon={Navigation03Icon} size={13} strokeWidth={1.8} aria-hidden />
-            {copy.current}
-          </button>
-        ) : null}
       </motion.form>
     </ProfileAnimationContext.Provider>
   )
