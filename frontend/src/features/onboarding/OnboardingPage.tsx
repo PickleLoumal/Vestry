@@ -3,6 +3,7 @@ import { Navigation03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useCallback, useState } from 'react'
+import { OnboardingCompletion } from './OnboardingCompletion'
 import { useOnboarding } from './OnboardingGate'
 import { OnboardingProfileForm, profileProgress } from './OnboardingProfileForm'
 import { OnboardingWelcome } from './OnboardingWelcome'
@@ -65,6 +66,10 @@ export function OnboardingPage() {
     )
   }
 
+  if (state.status === 'completed') {
+    return <OnboardingCompletion state={state} locale={locale} />
+  }
+
   return (
     <AnimatePresence mode="wait">
       <motion.div
@@ -121,7 +126,6 @@ export function OnboardingPage() {
               <OnboardingProfileForm
                 state={state}
                 locale={locale}
-                showCurrentControl={false}
                 followUpdatesRequestKey={profileFollowRequestKey}
                 onFollowUpdatesChange={handleProfileFollowUpdatesChange}
                 draggableCanvas
@@ -140,7 +144,6 @@ export function OnboardingPage() {
                   <OnboardingProfileForm
                     state={state}
                     locale={locale}
-                    showCurrentControl={false}
                     followUpdatesRequestKey={profileFollowRequestKey}
                     onFollowUpdatesChange={handleProfileFollowUpdatesChange}
                   />

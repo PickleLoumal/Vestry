@@ -131,6 +131,27 @@ const profileState = (welcomeCompleted: boolean): OnboardingState => ({
   completedAt: null,
 })
 
+const completedProfileState = (): OnboardingState => {
+  const state = profileState(true)
+  return {
+    ...state,
+    status: 'completed',
+    currentStep: null,
+    steps: state.steps.map((step) => ({ ...step, status: 'confirmed' })),
+    completedAt: '2026-07-15T02:00:00Z',
+    initialHealthSnapshot: {
+      metrics: {
+        savings_rate: { value: 0.2, status: 'healthy', source: 'user_estimate' },
+        cash_coverage_months: { value: 6.76, status: 'healthy', source: 'ledger' },
+        debt_service_ratio: { value: 0.08, status: 'healthy', source: 'ledger' },
+      },
+      risks: [],
+      first_action: { risk: 'review_insurance_coverage', severity: 2 },
+      source_legend: {},
+    },
+  }
+}
+
 function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -339,6 +360,21 @@ describe('OnboardingPage', () => {
 
     expect(await screen.findByTestId('shared-chat-page')).toBeInTheDocument()
     expect(screen.getByTestId('onboarding-intro')).toBeEmptyDOMElement()
+  })
+
+  it('replaces the form and chat with the full-screen completion sequence', async () => {
+    vi.mocked(onboardingApi.getState)
+      .mockResolvedValueOnce(profileState(true))
+      .mockResolvedValueOnce(completedProfileState())
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'settle assistant turn' }))
+
+    const completion = await screen.findByTestId('onboarding-completion')
+    expect(completion).toHaveClass('min-h-screen', 'items-center', 'justify-center')
+    expect(screen.getByTestId('onboarding-completion-scene')).toHaveTextContent('现金流基线')
+    expect(screen.queryByTestId('shared-chat-page')).not.toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: '你的财务资料' })).not.toBeInTheDocument()
   })
 
   it('moves the profile follow control above the onboarding composer', async () => {
