@@ -19,6 +19,15 @@ frontend/.env.*
 docs/
 .agent/
 .agents/
+# Keep the repo-owned Vestry workflow skill and its design module versionable.
+!.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/vestry-workflow/
+.agents/skills/vestry-workflow/*
+!.agents/skills/vestry-workflow/SKILL.md
+!.agents/skills/vestry-workflow/frontend-design.md
 .claude/
 data/
 .venv/

@@ -1,11 +1,19 @@
 ---
 name: vestry-workflow
-description: Enforces Vestry-specific work boundaries, validation, closeout, commit hygiene, and Linear release handoff. Use when working in the Vestry repo, especially for bug fixes, chat/SSE/orchestrator changes, generated API updates, preparing commits, creating PRs, merging release-tracked work, reviewing dirty work, or wrapping up a session.
+description: Enforces Vestry-specific work boundaries, frontend design language, validation, closeout, commit hygiene, and Linear release handoff. Use when working in the Vestry repo, especially for frontend settings, category tables, forms, filters, UI polish, bug fixes, chat/SSE/orchestrator changes, generated API updates, preparing commits, creating PRs, merging release-tracked work, reviewing dirty work, or wrapping up a session.
 ---
 
 # Vestry Workflow
 
 Use this skill to keep Vestry work reviewable and recoverable. It complements implementation skills such as `diagnose`, `tdd`, `frontend-design`, and `shadcn`; use those for the work itself, then use this for boundaries and closeout.
+
+## Companion Modules
+
+- **Frontend design**: For any Vestry frontend layout, settings, form, table,
+  filter, hover/focus, selection, or visual-polish task, read
+  [frontend-design.md](frontend-design.md) completely before editing UI. Treat
+  it as the current Vestry design baseline; the user's latest explicit
+  instruction always overrides an older recorded decision.
 
 ## Start Of Work
 
