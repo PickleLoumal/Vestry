@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { SettingsLayout } from './SettingsLayout'
 
@@ -13,6 +13,10 @@ vi.mock('@/shared/api/runtime', () => ({
 }))
 
 describe('SettingsLayout', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'vestryDesktop')
+  })
+
   it('exposes archived chats in an independent Archived section', () => {
     render(
       <MemoryRouter initialEntries={['/settings/archived-chats']}>
@@ -32,6 +36,34 @@ describe('SettingsLayout', () => {
     expect(screen.getByRole('heading', { name: 'Archived' }).parentElement).toHaveClass('h-4')
     expect(screen.getByRole('heading', { name: 'Archived' }).parentElement).not.toHaveClass(
       'h-[13px]'
+    )
+    expect(screen.getByText('Archived chats page').closest('[data-settings-layout]')).toHaveClass(
+      'select-none',
+      '[&_input]:select-text',
+      '[&_textarea]:select-text',
+      '[&_[contenteditable=true]]:select-text'
+    )
+  })
+
+  it('exposes AI providers as a separate desktop settings page', () => {
+    Object.defineProperty(window, 'vestryDesktop', {
+      configurable: true,
+      value: {},
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/settings/ai-providers']}>
+        <Routes>
+          <Route path="/settings" element={<SettingsLayout />}>
+            <Route path="ai-providers" element={<div>AI provider keys page</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByRole('link', { name: 'AI providers' })).toHaveAttribute(
+      'href',
+      '/settings/ai-providers'
     )
   })
 })

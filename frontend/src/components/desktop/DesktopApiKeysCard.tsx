@@ -1,7 +1,7 @@
-import { Button } from '@/components/ui/Button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
-import { useCallback, useEffect, useState } from 'react'
+import { Tick02Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { type FormEvent, useCallback, useEffect, useState } from 'react'
 
 /**
  * BYOK key management for the desktop app.
@@ -16,30 +16,37 @@ const KEY_FIELDS = [
   {
     name: 'XAI_API_KEY',
     label: 'xAI API key',
-    hint: 'Powers agent chat, live search, and the reasoning pipeline.',
   },
   {
     name: 'GEMINI_API_KEY',
     label: 'Google Gemini API key',
-    hint: 'Optional alternative LLM provider.',
   },
   {
     name: 'ZAI_API_KEY',
     label: 'Z.ai API key',
-    hint: 'Enables the GLM 5.2 chat provider.',
   },
   {
     name: 'VOYAGE_API_KEY',
     label: 'Voyage AI API key',
-    hint: 'Optional; enables semantic memory and RAG embeddings.',
   },
 ] as const
+
+export const DESKTOP_API_KEYS_FORM_ID = 'desktop-api-keys-form'
+
+export type DesktopApiKeysSaveState = {
+  hasChanges: boolean
+  isSaving: boolean
+}
 
 export function isDesktopApp(): boolean {
   return typeof window !== 'undefined' && Boolean(window.vestryDesktop)
 }
 
-export function DesktopApiKeysCard() {
+export function DesktopApiKeysCard({
+  onSaveStateChange,
+}: {
+  onSaveStateChange?: (state: DesktopApiKeysSaveState) => void
+}) {
   const bridge = typeof window !== 'undefined' ? window.vestryDesktop : undefined
   const [status, setStatus] = useState<Record<string, boolean>>({})
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -47,6 +54,8 @@ export function DesktopApiKeysCard() {
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [restarting, setRestarting] = useState(false)
+  const hasChanges = KEY_FIELDS.some((field) => Boolean((drafts[field.name] ?? '').trim()))
+  const isSaving = busyKey !== null || restarting
 
   const refreshStatus = useCallback(async () => {
     if (!bridge) return
@@ -61,6 +70,10 @@ export function DesktopApiKeysCard() {
     void refreshStatus()
   }, [refreshStatus])
 
+  useEffect(() => {
+    onSaveStateChange?.({ hasChanges, isSaving })
+  }, [hasChanges, isSaving, onSaveStateChange])
+
   if (!bridge) return null
 
   async function applyKeyChanges(successMessage: string) {
@@ -74,111 +87,88 @@ export function DesktopApiKeysCard() {
     }
   }
 
-  async function handleSave(name: string) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
     if (!bridge) return
-    const value = (drafts[name] ?? '').trim()
-    if (!value) return
-    setBusyKey(name)
+    const pendingKeys = KEY_FIELDS.flatMap((field) => {
+      const value = (drafts[field.name] ?? '').trim()
+      return value ? [{ name: field.name, value }] : []
+    })
+    if (pendingKeys.length === 0) return
+    setBusyKey('all')
     setMessage(null)
     setError(null)
     try {
-      setStatus(await bridge.setSecret(name, value))
-      setDrafts((current) => ({ ...current, [name]: '' }))
-      await applyKeyChanges('Key saved and local services updated.')
+      let nextStatus = status
+      for (const key of pendingKeys) {
+        nextStatus = await bridge.setSecret(key.name, key.value)
+      }
+      setStatus(nextStatus)
+      setDrafts((current) => {
+        const next = { ...current }
+        for (const key of pendingKeys) next[key.name] = ''
+        return next
+      })
+      await applyKeyChanges(
+        pendingKeys.length === 1
+          ? 'Key saved and local services updated.'
+          : 'Keys saved and local services updated.'
+      )
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save and apply key.')
-    } finally {
-      setBusyKey(null)
-    }
-  }
-
-  async function handleClear(name: string) {
-    if (!bridge) return
-    setBusyKey(name)
-    setMessage(null)
-    setError(null)
-    try {
-      setStatus(await bridge.clearSecret(name))
-      await applyKeyChanges('Key removed and local services updated.')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to remove and apply key.')
+      setError(err instanceof Error ? err.message : 'Failed to save and apply keys.')
     } finally {
       setBusyKey(null)
     }
   }
 
   return (
-    <Card data-profile-card className="rounded-[18px] border-zinc-200 bg-white shadow-none">
-      <CardHeader>
-        <CardTitle className="text-base tracking-[-0.02em]">AI provider keys</CardTitle>
-        <CardDescription>
-          Bring your own keys. They are encrypted into the macOS Keychain and used only by the local
-          Vestry services on this Mac — your ledger data never leaves the machine.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="flex flex-col gap-5">
-          {KEY_FIELDS.map((field) => {
-            const isSet = status[field.name] === true
-            return (
-              <div key={field.name} className="grid gap-2">
-                <div className="flex items-center justify-between">
-                  <label
-                    className="text-sm font-medium text-zinc-900"
-                    htmlFor={`desktop-key-${field.name}`}
-                  >
-                    {field.label}
-                  </label>
+    <form id={DESKTOP_API_KEYS_FORM_ID} onSubmit={handleSubmit}>
+      <section aria-label="Provider credentials" className="flex flex-col gap-5">
+        {KEY_FIELDS.map((field) => {
+          const isSet = status[field.name] === true
+          const draftValue = drafts[field.name] ?? ''
+          const showSavedIcon = isSet && !draftValue
+          return (
+            <div key={field.name} className="grid gap-2">
+              <label
+                className="text-sm font-medium text-zinc-900"
+                htmlFor={`desktop-key-${field.name}`}
+              >
+                {field.label}
+              </label>
+              <div className="relative min-w-0 flex-1">
+                <Input
+                  id={`desktop-key-${field.name}`}
+                  type="password"
+                  autoComplete="off"
+                  value={draftValue}
+                  onChange={(event) =>
+                    setDrafts((current) => ({
+                      ...current,
+                      [field.name]: event.target.value,
+                    }))
+                  }
+                  className="pr-10"
+                  placeholder={isSet ? '••••••••' : 'Paste key'}
+                  disabled={isSaving}
+                />
+                {showSavedIcon ? (
                   <span
-                    className={`text-xs font-medium ${isSet ? 'text-zinc-700' : 'text-zinc-400'}`}
+                    aria-label="Saved"
+                    className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 text-zinc-500"
                   >
-                    {isSet ? 'Configured' : 'Not set'}
+                    <HugeiconsIcon icon={Tick02Icon} size={17} strokeWidth={1.9} aria-hidden />
                   </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id={`desktop-key-${field.name}`}
-                    type="password"
-                    autoComplete="off"
-                    value={drafts[field.name] ?? ''}
-                    onChange={(event) =>
-                      setDrafts((current) => ({
-                        ...current,
-                        [field.name]: event.target.value,
-                      }))
-                    }
-                    placeholder={isSet ? '••••••••  (saved)' : 'Paste key'}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={busyKey !== null || restarting || !(drafts[field.name] ?? '').trim()}
-                    onClick={() => void handleSave(field.name)}
-                  >
-                    {busyKey === field.name ? 'Applying...' : 'Save'}
-                  </Button>
-                  {isSet ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={busyKey !== null || restarting}
-                      onClick={() => void handleClear(field.name)}
-                    >
-                      {busyKey === field.name ? 'Applying...' : 'Remove'}
-                    </Button>
-                  ) : null}
-                </div>
-                <p className="text-xs leading-5 text-zinc-500">{field.hint}</p>
+                ) : null}
               </div>
-            )
-          })}
+            </div>
+          )
+        })}
 
-          {message ? <p className="text-sm text-zinc-700">{message}</p> : null}
-          {error ? <p className="text-sm text-red-600">{error}</p> : null}
-          {restarting ? <p className="text-sm text-zinc-500">Applying key changes...</p> : null}
-        </div>
-      </CardContent>
-    </Card>
+        {message ? <p className="text-sm text-zinc-700">{message}</p> : null}
+        {error ? <p className="text-sm text-red-600">{error}</p> : null}
+        {restarting ? <p className="text-sm text-zinc-500">Applying key changes...</p> : null}
+      </section>
+    </form>
   )
 }

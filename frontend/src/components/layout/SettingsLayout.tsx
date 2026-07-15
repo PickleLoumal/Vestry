@@ -2,6 +2,7 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
+  AiSettingIcon,
   Archive03Icon,
   ArrowLeft01Icon,
   Bookmark02Icon,
@@ -35,7 +36,7 @@ type SettingsNavSection = {
 
 const SETTINGS_SIDEBAR_WIDTH = 248
 
-function buildSettingsSections(showTools: boolean): SettingsNavSection[] {
+function buildSettingsSections(showTools: boolean, showAiProviders: boolean): SettingsNavSection[] {
   const intelligenceItems: SettingsNavItem[] = [
     { text: 'Skills', href: '/settings/skills', icon: File02Icon },
     {
@@ -56,7 +57,18 @@ function buildSettingsSections(showTools: boolean): SettingsNavSection[] {
   return [
     {
       title: 'Personal',
-      items: [{ text: 'Profile', href: '/settings/profile', icon: UserCircleIcon }],
+      items: [
+        { text: 'Profile', href: '/settings/profile', icon: UserCircleIcon },
+        ...(showAiProviders
+          ? [
+              {
+                text: 'AI providers',
+                href: '/settings/ai-providers',
+                icon: AiSettingIcon,
+              },
+            ]
+          : []),
+      ],
     },
     {
       title: 'Finance',
@@ -100,12 +112,19 @@ export function SettingsLayout() {
   const navigate = useNavigate()
   const { me } = useUserAuth()
   const showTools = Boolean(me?.isAdmin)
-  const sections = useMemo(() => buildSettingsSections(showTools), [showTools])
+  const showAiProviders = typeof window !== 'undefined' && Boolean(window.vestryDesktop)
+  const sections = useMemo(
+    () => buildSettingsSections(showTools, showAiProviders),
+    [showTools, showAiProviders]
+  )
   const isDesktopShell =
     isLocalAppMode() || (typeof window !== 'undefined' && Boolean(window.vestryDesktop))
 
   return (
-    <div className="relative flex h-screen w-full overflow-hidden bg-[#F3F3F4] text-zinc-900 font-sans">
+    <div
+      className="relative flex h-screen w-full select-none overflow-hidden bg-[#F3F3F4] font-sans text-zinc-900 [&_[contenteditable=true]]:select-text [&_input]:select-text [&_textarea]:select-text"
+      data-settings-layout
+    >
       <div className="flex min-h-0 min-w-0 flex-1">
         <aside
           className={cn(
@@ -188,7 +207,7 @@ export function SettingsLayout() {
           </div>
         </aside>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#fbfbfa] md:pl-0">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white md:pl-0">
           <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <Outlet />
           </main>

@@ -493,7 +493,7 @@ export function ToolPlaygroundPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#f7f7f5] text-zinc-900">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white text-zinc-900">
       <main className="min-h-0 flex-1 overflow-y-auto px-6 pb-16 pt-8 lg:px-10">
         <div className="mx-auto flex max-w-[1500px] flex-col gap-6">
           <header className="flex flex-col gap-4 border-b border-zinc-200 pb-6 lg:flex-row lg:items-end lg:justify-between">

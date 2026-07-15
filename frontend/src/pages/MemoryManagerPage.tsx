@@ -152,11 +152,18 @@ export function MemoryManagerPage() {
           </>
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <main
-          className="mx-auto flex min-h-full w-full max-w-[82rem] flex-col gap-4 p-3 select-none [&_input]:select-text [&_textarea]:select-text"
-          aria-label="Memory workspace"
-        >
+      <main
+        className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12"
+        aria-label="Memory workspace"
+      >
+        <div className="mx-auto flex w-full max-w-4xl flex-col select-none [&_input]:select-text [&_textarea]:select-text">
+          <header className="mb-8">
+            <h1 className="text-2xl font-medium tracking-[-0.03em]">Memory</h1>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
+              Review and manage the facts Vestry remembers about you.
+            </p>
+          </header>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2">
               {userId
@@ -196,7 +203,7 @@ export function MemoryManagerPage() {
             </Button>
           </div>
 
-          <div className="min-w-0">
+          <div className="mt-6 min-w-0">
             {!userId ? (
               <Card className={MEMORY_CARD_SURFACE_CLASS}>
                 <CardContent className="py-10 text-center text-sm text-zinc-500">
@@ -215,23 +222,23 @@ export function MemoryManagerPage() {
               </div>
             )}
           </div>
-        </main>
+        </div>
+      </main>
 
-        {/* ── Dialogs ───────────────────────────────────────────────────── */}
-        <MemoryCreateDialog
-          open={createOpen}
-          onOpenChange={setCreateOpen}
-          userId={userId}
-          initialType={memoryTypeFilter}
-        />
-        <MemoryDetailDialog
-          open={selectedMemory !== null}
-          onOpenChange={(open) => {
-            if (!open) setSelectedMemory(null)
-          }}
-          memory={selectedMemory}
-        />
-      </div>
+      {/* ── Dialogs ───────────────────────────────────────────────────── */}
+      <MemoryCreateDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        userId={userId}
+        initialType={memoryTypeFilter}
+      />
+      <MemoryDetailDialog
+        open={selectedMemory !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedMemory(null)
+        }}
+        memory={selectedMemory}
+      />
     </div>
   )
 }

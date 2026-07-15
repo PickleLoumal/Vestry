@@ -1,3 +1,4 @@
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -71,6 +72,7 @@ const SKILL_SKELETON_KEYS = [
 ]
 
 const EMPTY_SOURCE_FILES: string[] = []
+const FRONTEND_HIDDEN_SKILL_IDS = new Set(['dream-profile'])
 
 const GENERAL_DOMAIN: SkillDomain = {
   id: 'general',
@@ -691,10 +693,12 @@ export function SkillsPage() {
 
   const skillsWithDomains = useMemo(
     () =>
-      (catalogQuery.data?.items ?? []).map((item) => ({
-        item,
-        domain: getSkillDomain(item),
-      })),
+      (catalogQuery.data?.items ?? [])
+        .filter((item) => !FRONTEND_HIDDEN_SKILL_IDS.has(item.id))
+        .map((item) => ({
+          item,
+          domain: getSkillDomain(item),
+        })),
     [catalogQuery.data?.items]
   )
 
@@ -743,37 +747,36 @@ export function SkillsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white text-zinc-950 antialiased">
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[1480px] flex-col px-6 py-8 md:px-10 lg:px-12">
-          <header className="border-b border-zinc-200 pb-8">
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-              <div className="min-w-0">
-                <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-zinc-950">
-                  Skills
-                </h1>
-              </div>
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Skills' }]} />
 
-              <div className="w-full lg:w-[440px]">
-                <div className="relative">
-                  <HugeiconsIcon
-                    icon={Search01Icon}
-                    size={16}
-                    strokeWidth={1.7}
-                    className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-zinc-500"
-                    aria-hidden
-                  />
-                  <Input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
-                    placeholder="Search skills"
-                    className="h-10 rounded-[10px] border-zinc-200 bg-white pl-9 text-[14px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-                    aria-label="Search skills"
-                  />
-                </div>
-              </div>
-            </div>
+      <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
+        <div className="mx-auto flex w-full max-w-4xl flex-col">
+          <header className="mb-8">
+            <h1 className="text-2xl font-medium tracking-[-0.03em]">Skills</h1>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
+              Browse the specialized capabilities Vestry can use for your work.
+            </p>
           </header>
+
+          <div className="w-full max-w-md">
+            <div className="relative">
+              <HugeiconsIcon
+                icon={Search01Icon}
+                size={16}
+                strokeWidth={1.7}
+                className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-zinc-500"
+                aria-hidden
+              />
+              <Input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search skills"
+                className="h-10 rounded-[10px] border-zinc-200 bg-white pl-9 text-[14px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                aria-label="Search skills"
+              />
+            </div>
+          </div>
 
           {error ? (
             <div
@@ -846,7 +849,7 @@ export function SkillsPage() {
             </Card>
           ) : null}
         </div>
-      </div>
+      </main>
       <SkillPreviewDialog
         entry={previewingSkill}
         open={previewingSkill !== null}

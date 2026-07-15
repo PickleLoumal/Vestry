@@ -53,6 +53,8 @@ function renderProfilePage() {
 
 describe('ProfilePage', () => {
   beforeEach(() => {
+    authMocks.updateProfile.mockReset().mockResolvedValue(undefined)
+    authMocks.uploadAvatar.mockReset()
     apiMocks.useListLedgersLedgersGet.mockReset()
     apiMocks.useListAccountsAccountsGet.mockReset()
     apiMocks.mutateAsync.mockReset()
@@ -80,10 +82,21 @@ describe('ProfilePage', () => {
 
     renderProfilePage()
 
+    expect(
+      screen.getByText('Used for totals and financial summaries across Vestry.')
+    ).toBeInTheDocument()
+    const currencyPicker = screen.getByRole('combobox', { name: 'Reporting currency' })
+    expect(currencyPicker).toHaveClass('h-10')
+    expect(currencyPicker).toHaveTextContent('HKD')
     await userEvent.click(screen.getByRole('combobox'))
 
     expect(screen.getByText('Your currency')).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'HKD' })).toBeInTheDocument()
+    const hkdOption = screen.getByRole('option', { name: 'HKD' })
+    expect(hkdOption).toBeInTheDocument()
+    expect(hkdOption.querySelector('[data-currency-flag-variant="default"] img')).toHaveAttribute(
+      'src',
+      'https://flagcdn.com/w80/hk.png'
+    )
     expect(screen.getByRole('option', { name: 'CNY' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'USD' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'EUR' })).toBeInTheDocument()
@@ -116,7 +129,7 @@ describe('ProfilePage', () => {
 
     await userEvent.click(screen.getByRole('combobox'))
     await userEvent.click(screen.getByRole('option', { name: 'USD' }))
-    await userEvent.click(screen.getByRole('button', { name: /save financial preferences/i }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() => {
       expect(apiMocks.mutateAsync).toHaveBeenCalledWith({
@@ -136,5 +149,41 @@ describe('ProfilePage', () => {
     expect(invalidatedKeys).toContainEqual(['piggy-banks'])
 
     invalidateSpy.mockRestore()
+  })
+
+  it('saves profile changes from the shared page footer', async () => {
+    apiMocks.useListLedgersLedgersGet.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: 'ledger-1',
+            name: 'Primary',
+            reporting_currency: 'HKD',
+            created_at: '2026-05-14T00:00:00Z',
+          },
+        ],
+      },
+    })
+
+    renderProfilePage()
+
+    const saveButton = screen.getByRole('button', { name: 'Save changes' })
+    expect(saveButton).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Save profile' })).not.toBeInTheDocument()
+
+    const displayNameInput = screen.getByLabelText('Display name')
+    await userEvent.clear(displayNameInput)
+    await userEvent.type(displayNameInput, 'Updated Name')
+    expect(saveButton).toBeEnabled()
+
+    await userEvent.click(saveButton)
+
+    await waitFor(() => {
+      expect(authMocks.updateProfile).toHaveBeenCalledWith({
+        username: 'homemini',
+        displayName: 'Updated Name',
+        avatarUrl: null,
+      })
+    })
   })
 })

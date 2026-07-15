@@ -30,11 +30,13 @@ describe('DesktopApiKeysCard', () => {
 
     render(<DesktopApiKeysCard />)
 
-    expect(screen.getByLabelText('Z.ai API key')).toBeInTheDocument()
+    const field = screen.getByLabelText('Z.ai API key')
+    expect(field).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getByText('Enables the GLM 5.2 chat provider.')).toBeInTheDocument()
+      expect(field).toHaveAttribute('placeholder', '••••••••')
     })
-    const fieldRow = screen.getByLabelText('Z.ai API key').closest('.grid')
-    expect(fieldRow).toHaveTextContent('Configured')
+    expect(screen.getByLabelText('Saved')).toBeInTheDocument()
+    expect(screen.queryByText('Configured')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
   })
 })

@@ -65,9 +65,10 @@ export function AccountsWorkspaceHeader({
   return (
     <div
       className={cn(
-        'z-10 flex h-[45px] shrink-0 select-none items-center justify-between border-b-[0.5px] border-border bg-white/95 px-4 py-0 backdrop-blur supports-[backdrop-filter]:bg-white/60',
+        'electron-drag-region z-10 flex h-[45px] shrink-0 select-none items-center justify-between border-b-[0.5px] border-border bg-white/95 px-4 py-0 backdrop-blur supports-[backdrop-filter]:bg-white/60',
         className
       )}
+      data-electron-drag-region
     >
       <div className="flex min-w-0 items-center gap-2">
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-[13px]">
