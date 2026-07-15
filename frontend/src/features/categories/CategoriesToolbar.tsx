@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
-import { Search01Icon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, Search01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { CategoryType } from './types'
 
@@ -27,7 +27,7 @@ export function CategoriesToolbar({
 }: CategoriesToolbarProps) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <label className="relative min-w-[220px] flex-1">
+      <label className="relative w-80 max-w-full flex-none">
         <HugeiconsIcon
           icon={Search01Icon}
           size={14}
@@ -44,17 +44,27 @@ export function CategoriesToolbar({
         />
       </label>
 
-      <select
-        value={typeFilter}
-        onChange={(event) => onTypeFilterChange(event.target.value as 'all' | CategoryType)}
-        disabled={disabled}
-        className="h-8 rounded-lg border border-zinc-200 bg-white px-2.5 text-[13px] text-zinc-700 outline-none focus:border-zinc-400"
-        aria-label="Filter by type"
-      >
-        <option value="all">All</option>
-        <option value="expense">Expense</option>
-        <option value="income">Income</option>
-      </select>
+      <div className="relative w-28 shrink-0">
+        <select
+          value={typeFilter}
+          onChange={(event) => onTypeFilterChange(event.target.value as 'all' | CategoryType)}
+          disabled={disabled}
+          className="h-8 w-full appearance-none rounded-lg border border-zinc-200 bg-white pr-8 pl-3 text-[13px] text-zinc-700 outline-none focus:border-zinc-400"
+          aria-label="Filter by type"
+        >
+          <option value="all">All</option>
+          <option value="expense">Expense</option>
+          <option value="income">Income</option>
+        </select>
+        <HugeiconsIcon
+          icon={ArrowDown01Icon}
+          size={12}
+          strokeWidth={1.8}
+          className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500"
+          data-category-type-chevron
+          aria-hidden
+        />
+      </div>
 
       <div className="ml-auto flex items-center gap-2">
         <Button

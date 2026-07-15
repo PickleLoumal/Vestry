@@ -1,17 +1,24 @@
+import {
+  CategoryTreeChildConnector,
+  CategoryTreeMarker,
+} from '@/components/common/CategoryTreeBranch'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
-  ArrowDown01Icon,
-  ArrowRight01Icon,
-  DragDropVerticalIcon,
+  CubeIcon,
+  Delete02Icon,
+  Edit02Icon,
   MoreHorizontalIcon,
+  MoveToIcon,
+  TriangleRightIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useEffect, useRef, useState } from 'react'
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { CategorySelectionCheckbox } from './CategorySelectionCheckbox'
 import {
   CATEGORY_COLORS,
   defaultColorForName,
@@ -26,7 +33,11 @@ type CategoryRowProps = {
   isGroup?: boolean
   expanded?: boolean
   onToggleExpand?: () => void
+  isLast?: boolean
   selected: boolean
+  selectionState?: boolean | 'indeterminate'
+  selectedAbove?: boolean
+  selectedBelow?: boolean
   onToggleSelect: (id: string) => void
   roots: CategoryRecord[]
   focusNameToken?: number
@@ -42,13 +53,20 @@ type CategoryRowProps = {
   onDelete: (item: CategoryRecord) => void
 }
 
+export const CATEGORY_TREE_TABLE_GRID =
+  'grid-cols-[minmax(280px,1.4fr)_minmax(180px,1.2fr)_80px_110px_88px]'
+
 export function CategoryRow({
   item,
   depth,
   isGroup = false,
   expanded = true,
   onToggleExpand,
+  isLast = false,
   selected,
+  selectionState = selected,
+  selectedAbove = false,
+  selectedBelow = false,
   onToggleSelect,
   roots,
   focusNameToken,
@@ -59,8 +77,10 @@ export function CategoryRow({
   const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(item.name)
   const [notes, setNotes] = useState(item.notes ?? '')
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const [groupsOpen, setGroupsOpen] = useState(false)
   const color = item.color || defaultColorForName(item.name)
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
   })
 
@@ -96,110 +116,134 @@ export function CategoryRow({
     await onPatch(item.id, { notes: next || null })
   }
 
+  const handleRowPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    if (target.closest('a, button, input, select, textarea')) return
+    listeners?.onPointerDown?.(event)
+  }
+
   return (
     <div
       ref={setNodeRef}
       style={style}
+      onPointerDown={handleRowPointerDown}
+      data-category-row
       className={cn(
-        'group grid grid-cols-[28px_28px_minmax(180px,1.4fr)_minmax(160px,1.2fr)_72px_110px_88px_36px] items-center gap-2 border-b border-zinc-100 px-2 py-2 text-[13px]',
-        'hover:bg-zinc-50/80',
-        selected && 'bg-zinc-50',
-        isDragging && 'z-20 bg-white opacity-90 shadow-sm'
+        'group relative isolate grid h-11 items-center gap-2 rounded-[10px] py-2 text-[13px]',
+        CATEGORY_TREE_TABLE_GRID,
+        isDragging && 'z-20 opacity-90 shadow-sm'
       )}
     >
-      <input
-        type="checkbox"
-        checked={selected}
-        onChange={() => onToggleSelect(item.id)}
-        className="mx-auto size-3.5 rounded border-zinc-300"
-        aria-label={`Select ${item.name}`}
+      <span
+        aria-hidden
+        data-category-row-background
+        className={cn(
+          'pointer-events-auto absolute inset-y-0 -left-[72px] -right-16 z-0 cursor-default transition-colors',
+          selected
+            ? [
+                'bg-[#504B04]/[0.06] group-hover:bg-[#504B04]/[0.09]',
+                selectedAbove ? 'rounded-t-none' : 'rounded-t-[10px]',
+                selectedBelow ? 'rounded-b-none' : 'rounded-b-[10px]',
+              ]
+            : 'rounded-[10px] group-hover:bg-[#504B04]/[0.05]',
+          isDragging && 'bg-white'
+        )}
       />
 
-      <button
-        type="button"
-        className="flex size-7 cursor-grab items-center justify-center text-zinc-300 active:cursor-grabbing group-hover:text-zinc-500"
-        aria-label={`Drag ${item.name}`}
-        {...attributes}
-        {...listeners}
-      >
-        <HugeiconsIcon icon={DragDropVerticalIcon} size={14} strokeWidth={1.7} />
-      </button>
+      <div className="relative z-[1] min-w-0" data-category-name-cell>
+        <CategorySelectionCheckbox
+          checked={selectionState}
+          onCheckedChange={() => onToggleSelect(item.id)}
+          label={`Select ${item.name}`}
+          className={cn(
+            'absolute -left-14 top-1/2 z-[3] -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+            selectionState !== false && 'opacity-100'
+          )}
+        />
 
-      <div className={cn('flex min-w-0 items-center gap-2', depth === 1 && 'pl-5')}>
-        {depth === 1 ? (
-          <span
-            className="mr-1 inline-block h-4 w-3 border-b border-l border-zinc-200"
-            aria-hidden
-          />
-        ) : null}
-        {isGroup ? (
-          <button
-            type="button"
-            onClick={onToggleExpand}
-            className="flex size-5 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100"
-            aria-label={expanded ? 'Collapse group' : 'Expand group'}
-          >
-            <HugeiconsIcon
-              icon={expanded ? ArrowDown01Icon : ArrowRight01Icon}
-              size={12}
-              strokeWidth={1.8}
+        <div
+          className={cn(
+            'relative z-[2] flex min-w-0 items-center gap-2',
+            depth === 1 && 'pl-[26px]'
+          )}
+          data-category-depth={depth}
+          data-category-last={isLast || undefined}
+        >
+          {depth === 1 ? (
+            <CategoryTreeChildConnector
+              isLast={isLast}
+              showEndMask={false}
+              connectorClassName="left-[7.5px] top-1/2 h-3 w-2 -translate-y-full rounded-bl-[8px]"
             />
-          </button>
-        ) : (
-          <span className="size-5" />
-        )}
-
-        <Popover>
-          <PopoverTrigger asChild>
+          ) : null}
+          {isGroup ? (
             <button
               type="button"
-              className="size-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: color }}
-              aria-label="Change color"
-            />
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-auto rounded-xl p-2">
-            <div className="grid grid-cols-5 gap-1.5">
-              {CATEGORY_COLORS.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  className={cn(
-                    'size-5 rounded-full border border-black/5',
-                    color === swatch && 'ring-2 ring-zinc-900 ring-offset-1'
-                  )}
-                  style={{ backgroundColor: swatch }}
-                  onClick={() => void onPatch(item.id, { color: swatch })}
-                  aria-label={`Set color ${swatch}`}
-                />
-              ))}
-            </div>
-          </PopoverContent>
-        </Popover>
+              onClick={onToggleExpand}
+              className="absolute -left-8 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-zinc-500"
+              aria-label={expanded ? 'Collapse group' : 'Expand group'}
+              data-category-expand-control
+            >
+              <HugeiconsIcon
+                icon={TriangleRightIcon}
+                size={8}
+                strokeWidth={1}
+                fill="currentColor"
+                className={cn('transition-transform duration-150', expanded && 'rotate-90')}
+              />
+            </button>
+          ) : null}
 
-        <input
-          ref={nameRef}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          onBlur={() => void commitName()}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              void commitName()
-              nameRef.current?.blur()
-            }
-            if (event.key === 'Escape') {
-              setName(item.name)
-              nameRef.current?.blur()
-            }
-          }}
-          className="min-w-0 flex-1 bg-transparent text-[13px] font-medium text-zinc-900 outline-none"
-        />
-        {item.type === 'income' || item.type === 'expense' ? (
-          <span className="hidden shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] capitalize text-zinc-500 sm:inline">
-            {item.type}
-          </span>
-        ) : null}
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="mr-1.5 flex size-4 shrink-0 items-center justify-center rounded-sm bg-transparent transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.06)] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                aria-label="Change color"
+              >
+                <CategoryTreeMarker color={color} group={isGroup} />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-auto rounded-xl p-2">
+              <div className="grid grid-cols-5 gap-1.5">
+                {CATEGORY_COLORS.map((swatch) => (
+                  <button
+                    key={swatch}
+                    type="button"
+                    className={cn(
+                      'size-5 rounded-full border border-black/5',
+                      color === swatch && 'ring-2 ring-zinc-900 ring-offset-1'
+                    )}
+                    style={{ backgroundColor: swatch }}
+                    onClick={() => void onPatch(item.id, { color: swatch })}
+                    aria-label={`Set color ${swatch}`}
+                  />
+                ))}
+              </div>
+            </PopoverContent>
+          </Popover>
+
+          <input
+            ref={nameRef}
+            data-category-name-input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={() => void commitName()}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                void commitName()
+                nameRef.current?.blur()
+              }
+              if (event.key === 'Escape') {
+                setName(item.name)
+                nameRef.current?.blur()
+              }
+            }}
+            className="-ml-1.5 box-border h-6 w-32 max-w-full rounded-md bg-transparent px-1.5 text-[13px] leading-5 font-medium text-zinc-900 outline-none transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)]"
+          />
+        </div>
       </div>
 
       <input
@@ -207,76 +251,157 @@ export function CategoryRow({
         onChange={(event) => setNotes(event.target.value)}
         onBlur={() => void commitNotes()}
         placeholder="Add label description..."
-        className="min-w-0 bg-transparent text-[13px] text-zinc-500 outline-none placeholder:text-zinc-300"
+        className="relative z-[1] min-w-0 bg-transparent text-[13px] text-zinc-500 outline-none transition-colors placeholder:text-transparent group-hover:placeholder:text-zinc-300 focus:placeholder:text-zinc-300"
       />
 
-      <div className="text-right tabular-nums text-zinc-600">{item.transaction_count ?? 0}</div>
-      <div className="text-right text-zinc-500">{formatRelativeApplied(item.last_applied_at)}</div>
-      <div className="text-right text-zinc-500">{formatCreated(item.created_at)}</div>
+      <div className="relative z-[1] text-right tabular-nums text-zinc-600">
+        {item.transaction_count ?? 0}
+      </div>
+      <div className="relative z-[1] text-right text-zinc-500">
+        {formatRelativeApplied(item.last_applied_at)}
+      </div>
+      <div className="relative z-[1] text-right text-zinc-500">
+        {formatCreated(item.created_at)}
+      </div>
 
-      <Popover>
+      <Popover open={actionsOpen} onOpenChange={setActionsOpen}>
         <PopoverTrigger asChild>
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7 text-zinc-400 opacity-0 group-hover:opacity-100"
+            className="absolute -right-12 top-1/2 z-[1] size-7 -translate-y-1/2 rounded-none bg-transparent text-zinc-400 opacity-0 hover:bg-transparent hover:text-zinc-800 aria-expanded:bg-transparent aria-expanded:text-zinc-800 data-[state=open]:bg-transparent data-[state=open]:text-zinc-800 data-[state=open]:opacity-100 group-hover:opacity-100"
             aria-label={`Actions for ${item.name}`}
           >
             <HugeiconsIcon icon={MoreHorizontalIcon} size={14} strokeWidth={1.7} />
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-48 rounded-xl p-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="w-full justify-between rounded-lg text-[12px]"
-            onClick={() => nameRef.current?.focus()}
-          >
-            Edit name
-            <span className="text-zinc-400">E</span>
-          </Button>
-          <div className="px-2 py-1.5">
-            <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-zinc-400">
-              Change group
-            </p>
-            <select
-              className="h-7 w-full rounded-md border border-zinc-200 bg-white px-2 text-[12px]"
-              value={item.parent_id ?? ''}
-              onChange={(event) => {
-                const value = event.target.value
-                void onPatch(item.id, { parent_id: value ? value : null })
+        <PopoverContent
+          align="end"
+          sideOffset={8}
+          className="w-56 rounded-2xl border-zinc-200 bg-white p-1.5 shadow-[0_14px_40px_-14px_rgba(0,0,0,0.32)]"
+          data-category-row-menu
+        >
+          <div className="space-y-0.5">
+            <button
+              type="button"
+              className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50"
+              onClick={() => {
+                setActionsOpen(false)
+                window.setTimeout(() => {
+                  nameRef.current?.focus()
+                  nameRef.current?.select()
+                }, 0)
               }}
             >
-              <option value="">No group</option>
-              {roots
-                .filter((root) => root.id !== item.id && root.type === item.type && !root.parent_id)
-                .map((root) => (
-                  <option key={root.id} value={root.id}>
-                    {root.name}
-                  </option>
-                ))}
-            </select>
+              <HugeiconsIcon
+                icon={Edit02Icon}
+                size={15}
+                strokeWidth={1.7}
+                className="text-zinc-500"
+                aria-hidden
+              />
+              <span className="min-w-0 flex-1">Edit label name</span>
+              <span className="text-[12px] text-zinc-400">E</span>
+            </button>
+
+            <Popover open={groupsOpen} onOpenChange={setGroupsOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50 data-[state=open]:bg-zinc-50"
+                >
+                  <HugeiconsIcon
+                    icon={MoveToIcon}
+                    size={15}
+                    strokeWidth={1.7}
+                    className="text-zinc-500"
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1">Change group</span>
+                  <HugeiconsIcon
+                    icon={TriangleRightIcon}
+                    size={7}
+                    strokeWidth={1}
+                    fill="currentColor"
+                    className="text-zinc-400"
+                    aria-hidden
+                  />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                side="left"
+                align="start"
+                sideOffset={8}
+                className="max-h-64 w-52 overflow-y-auto rounded-2xl border-zinc-200 bg-white p-1.5 shadow-[0_14px_40px_-14px_rgba(0,0,0,0.32)]"
+                data-category-group-menu
+              >
+                <button
+                  type="button"
+                  className="flex h-9 w-full items-center rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50"
+                  onClick={() => {
+                    setGroupsOpen(false)
+                    setActionsOpen(false)
+                    void onPatch(item.id, { parent_id: null })
+                  }}
+                >
+                  No group
+                </button>
+                {roots
+                  .filter(
+                    (root) => root.id !== item.id && root.type === item.type && !root.parent_id
+                  )
+                  .map((root) => (
+                    <button
+                      key={root.id}
+                      type="button"
+                      className="flex h-9 w-full items-center rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50"
+                      onClick={() => {
+                        setGroupsOpen(false)
+                        setActionsOpen(false)
+                        void onPatch(item.id, { parent_id: root.id })
+                      }}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{root.name}</span>
+                    </button>
+                  ))}
+              </PopoverContent>
+            </Popover>
           </div>
-          <Button
+
+          <div className="my-1 border-t border-zinc-100" />
+
+          <button
             type="button"
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start rounded-lg text-[12px]"
-            onClick={() => navigate(`/transactions?category=${encodeURIComponent(item.id)}`)}
+            className="flex h-10 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50"
+            onClick={() => {
+              setActionsOpen(false)
+              navigate(`/transactions?category=${encodeURIComponent(item.id)}`)
+            }}
           >
+            <HugeiconsIcon
+              icon={CubeIcon}
+              size={15}
+              strokeWidth={1.7}
+              className="text-zinc-500"
+              aria-hidden
+            />
             View transactions
-          </Button>
-          <Button
+          </button>
+
+          <div className="my-1 border-t border-zinc-100" />
+
+          <button
             type="button"
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start rounded-lg text-[12px] text-red-600 hover:bg-red-50 hover:text-red-700"
-            onClick={() => onDelete(item)}
+            className="flex h-10 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-red-600 transition-colors hover:bg-red-50"
+            onClick={() => {
+              setActionsOpen(false)
+              onDelete(item)
+            }}
           >
+            <HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={1.7} aria-hidden />
             Delete
-          </Button>
+          </button>
         </PopoverContent>
       </Popover>
     </div>
@@ -337,18 +462,22 @@ export function CategoryDraftRow({
   }
 
   return (
-    <div className="grid grid-cols-[28px_28px_minmax(180px,1.4fr)_minmax(160px,1.2fr)_72px_110px_88px_36px] items-center gap-2 border-b border-zinc-100 bg-zinc-50/70 px-2 py-2">
-      <span />
-      <span />
-      <div className={cn('flex min-w-0 items-center gap-2', mode === 'label' && 'pl-8')}>
+    <div
+      className={cn(
+        'relative grid min-h-11 items-center gap-2 rounded-[10px] border-b border-zinc-100 bg-zinc-50/70 py-2',
+        CATEGORY_TREE_TABLE_GRID
+      )}
+    >
+      <div className={cn('flex min-w-0 items-center gap-2', mode === 'label' && 'pl-[26px]')}>
         <Popover>
           <PopoverTrigger asChild>
             <button
               type="button"
-              className="size-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: color }}
+              className="mr-1.5 flex size-4 shrink-0 items-center justify-center rounded-sm"
               aria-label="Pick color"
-            />
+            >
+              <CategoryTreeMarker color={color} group={mode === 'group'} />
+            </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-auto rounded-xl p-2">
             <div className="grid grid-cols-5 gap-1.5">
@@ -417,7 +546,8 @@ export function CategoryDraftRow({
       />
       <div />
       <div />
-      <div className="flex justify-end gap-1">
+      <div />
+      <div className="absolute -right-12 top-1/2 flex -translate-y-1/2 justify-end gap-1">
         <Button
           type="button"
           variant="ghost"
@@ -428,7 +558,6 @@ export function CategoryDraftRow({
           Esc
         </Button>
       </div>
-      <div />
     </div>
   )
 }

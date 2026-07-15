@@ -1,3 +1,4 @@
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
 import {
   AlertDialog,
@@ -12,7 +13,11 @@ import {
 import { CategoriesToolbar } from '@/features/categories/CategoriesToolbar'
 import { CategoryBulkBar } from '@/features/categories/CategoryBulkBar'
 import { CategoryTreeTable } from '@/features/categories/CategoryTreeTable'
-import { buildCategoryTree, filterCategoryTree } from '@/features/categories/categoryTree'
+import {
+  buildCategoryTree,
+  filterCategoryTree,
+  toggleCategoryTreeSelection,
+} from '@/features/categories/categoryTree'
 import {
   useCategories,
   useCreateCategory,
@@ -98,14 +103,12 @@ export function CategoriesPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [selectedIds])
 
-  const toggleSelect = useCallback((id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }, [])
+  const toggleSelect = useCallback(
+    (id: string) => {
+      setSelectedIds((prev) => toggleCategoryTreeSelection(prev, tree, id))
+    },
+    [tree]
+  )
 
   const toggleSelectAll = useCallback((ids: string[]) => {
     setSelectedIds((prev) => {
@@ -242,91 +245,95 @@ export function CategoriesPage() {
   const defaultDraftType: CategoryType = typeFilter === 'all' ? 'expense' : typeFilter
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Categories' }]} />
+
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <main className="mx-auto w-full max-w-[1100px] px-6 py-8 md:px-8">
-          <header className="mb-6">
-            <h1 className="text-[28px] font-medium tracking-[-0.035em] text-zinc-950">
-              Categories
-            </h1>
-            <p className="mt-1 text-[14px] text-zinc-500">
-              Groups and labels for organizing ledger activity
-            </p>
-          </header>
+        <main className="px-10 pb-20 pt-10 lg:px-20 lg:pt-12">
+          <div className="w-full">
+            <header className="mb-8">
+              <h1 className="text-2xl font-medium tracking-[-0.03em] text-zinc-950">Categories</h1>
+              <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
+                Organize transactions with reusable groups and nested labels.
+              </p>
+            </header>
 
-          {!canonicalLedger ? (
-            <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              System not initialized. Please initialize the system in the Accounts page first.
-            </div>
-          ) : null}
+            {!canonicalLedger ? (
+              <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                System not initialized. Please initialize the system in the Accounts page first.
+              </div>
+            ) : null}
 
-          <div className="mb-4">
-            <CategoriesToolbar
-              query={query}
-              typeFilter={typeFilter}
-              onQueryChange={setQuery}
-              onTypeFilterChange={setTypeFilter}
-              disabled={!canonicalLedger}
-              disableNewLabel={availableGroups.length === 0}
-              onNewGroup={() => setDraft({ mode: 'group', defaultType: defaultDraftType })}
-              onNewLabel={() =>
-                setDraft({
-                  mode: 'label',
-                  defaultType: defaultDraftType,
-                  defaultParentId: activeGroupId,
-                })
-              }
-            />
-          </div>
-
-          <CategoryBulkBar
-            selectedCount={selectedIds.size}
-            roots={roots}
-            busy={bulkDeleting}
-            onClear={() => setSelectedIds(new Set())}
-            onDelete={() => void onBulkDelete()}
-            onChangeGroup={(parentId) => void onBulkChangeGroup(parentId)}
-          />
-
-          {categoriesQuery.isLoading ? (
-            <div className="py-16 text-center text-sm text-zinc-500">Loading categories…</div>
-          ) : (
-            <CategoryTreeTable
-              nodes={visibleTree}
-              selectedIds={selectedIds}
-              onToggleSelect={toggleSelect}
-              onToggleSelectAll={toggleSelectAll}
-              onPatch={onPatch}
-              onDelete={setDeleteTarget}
-              onReorder={(activeId, overId) => void onReorder(activeId, overId)}
-              draft={draft}
-              roots={roots}
-              focusNameId={focusNameId}
-              focusNameNonce={focusNameNonce}
-              onCancelDraft={() => setDraft(null)}
-              onCreateDraft={async (input) => {
-                try {
-                  const created = await createCategory.mutateAsync({
-                    name: input.name,
-                    category_type: input.category_type,
-                    parent_id: input.parent_id,
-                    notes: input.notes || null,
-                    color: input.color,
-                  })
-                  setDraft(null)
-                  if (created.parent_id) setActiveGroupId(created.parent_id)
-                  setFocusNameId(created.id)
-                  toast.success(input.parent_id ? 'Label created' : 'Group created')
-                } catch (error) {
-                  toast.error('Could not create category', {
-                    description: getErrorMessage(error),
+            <div className="mb-4">
+              <CategoriesToolbar
+                query={query}
+                typeFilter={typeFilter}
+                onQueryChange={setQuery}
+                onTypeFilterChange={setTypeFilter}
+                disabled={!canonicalLedger}
+                disableNewLabel={availableGroups.length === 0}
+                onNewGroup={() => setDraft({ mode: 'group', defaultType: defaultDraftType })}
+                onNewLabel={() =>
+                  setDraft({
+                    mode: 'label',
+                    defaultType: defaultDraftType,
+                    defaultParentId: activeGroupId,
                   })
                 }
-              }}
-            />
-          )}
+              />
+            </div>
+
+            {categoriesQuery.isLoading ? (
+              <div className="py-16 text-center text-sm text-zinc-500">Loading categories…</div>
+            ) : (
+              <div className="-ml-[72px] -mr-16 w-[calc(100%+8.5rem)] min-w-0 overflow-x-auto pl-[72px] pr-16">
+                <CategoryTreeTable
+                  nodes={visibleTree}
+                  selectedIds={selectedIds}
+                  onToggleSelect={toggleSelect}
+                  onToggleSelectAll={toggleSelectAll}
+                  onPatch={onPatch}
+                  onDelete={setDeleteTarget}
+                  onReorder={(activeId, overId) => void onReorder(activeId, overId)}
+                  draft={draft}
+                  roots={roots}
+                  focusNameId={focusNameId}
+                  focusNameNonce={focusNameNonce}
+                  onCancelDraft={() => setDraft(null)}
+                  onCreateDraft={async (input) => {
+                    try {
+                      const created = await createCategory.mutateAsync({
+                        name: input.name,
+                        category_type: input.category_type,
+                        parent_id: input.parent_id,
+                        notes: input.notes || null,
+                        color: input.color,
+                      })
+                      setDraft(null)
+                      if (created.parent_id) setActiveGroupId(created.parent_id)
+                      setFocusNameId(created.id)
+                      toast.success(input.parent_id ? 'Label created' : 'Group created')
+                    } catch (error) {
+                      toast.error('Could not create category', {
+                        description: getErrorMessage(error),
+                      })
+                    }
+                  }}
+                />
+              </div>
+            )}
+          </div>
         </main>
       </div>
+
+      <CategoryBulkBar
+        selectedCount={selectedIds.size}
+        roots={roots}
+        busy={bulkDeleting}
+        onClear={() => setSelectedIds(new Set())}
+        onDelete={() => void onBulkDelete()}
+        onChangeGroup={(parentId) => void onBulkChangeGroup(parentId)}
+      />
 
       <AlertDialog
         open={deleteTarget !== null}

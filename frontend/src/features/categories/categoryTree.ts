@@ -120,6 +120,24 @@ export function filterCategoryTree(
     .filter((node): node is CategoryTreeNode => node !== null)
 }
 
+export function toggleCategoryTreeSelection(
+  selectedIds: Set<string>,
+  nodes: CategoryTreeNode[],
+  id: string
+): Set<string> {
+  const node = nodes.find((candidate) => candidate.id === id)
+  const targetIds = node ? [node.id, ...node.children.map((child) => child.id)] : [id]
+  const allSelected = targetIds.every((targetId) => selectedIds.has(targetId))
+  const next = new Set(selectedIds)
+
+  for (const targetId of targetIds) {
+    if (allSelected) next.delete(targetId)
+    else next.add(targetId)
+  }
+
+  return next
+}
+
 export function formatRelativeApplied(value: string | null | undefined): string {
   if (!value) return '—'
   const date = new Date(value)

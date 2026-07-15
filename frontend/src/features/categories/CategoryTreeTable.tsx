@@ -1,3 +1,5 @@
+import { CategoryTreeTableGroupRail } from '@/components/common/CategoryTreeBranch'
+import { cn } from '@/lib/utils'
 import {
   DndContext,
   type DragEndEvent,
@@ -8,7 +10,8 @@ import {
 } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { useMemo, useState } from 'react'
-import { CategoryDraftRow, CategoryRow } from './CategoryRow'
+import { CATEGORY_TREE_TABLE_GRID, CategoryDraftRow, CategoryRow } from './CategoryRow'
+import { CategorySelectionCheckbox } from './CategorySelectionCheckbox'
 import type { CategoryRecord, CategoryTreeNode, CategoryType } from './types'
 
 type SortKey = 'name' | 'transactions' | 'last_applied' | 'created'
@@ -108,6 +111,29 @@ export function CategoryTreeTable({
   }, [expanded, sortedNodes])
 
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id))
+  const someSelected = visibleIds.some((id) => selectedIds.has(id))
+  const groupSelectionStates = useMemo(() => {
+    const states = new Map<string, boolean | 'indeterminate'>()
+    for (const node of sortedNodes) {
+      const targetIds = [node.id, ...node.children.map((child) => child.id)]
+      const selectedCount = targetIds.filter((id) => selectedIds.has(id)).length
+      if (selectedCount === 0) states.set(node.id, false)
+      else if (selectedCount === targetIds.length) states.set(node.id, true)
+      else states.set(node.id, 'indeterminate')
+    }
+    return states
+  }, [selectedIds, sortedNodes])
+  const selectedAdjacency = useMemo(() => {
+    const adjacency = new Map<string, { above: boolean; below: boolean }>()
+    visibleIds.forEach((id, index) => {
+      if (!selectedIds.has(id)) return
+      adjacency.set(id, {
+        above: index > 0 && selectedIds.has(visibleIds[index - 1]),
+        below: index < visibleIds.length - 1 && selectedIds.has(visibleIds[index + 1]),
+      })
+    })
+    return adjacency
+  }, [selectedIds, visibleIds])
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -157,22 +183,26 @@ export function CategoryTreeTable({
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
-      <div className="grid grid-cols-[28px_28px_minmax(180px,1.4fr)_minmax(160px,1.2fr)_72px_110px_88px_36px] items-center gap-2 border-b border-zinc-200 bg-zinc-50/80 px-2 py-2 text-[11px] font-medium text-zinc-500">
-        <input
-          type="checkbox"
-          checked={allSelected}
-          onChange={() => onToggleSelectAll(visibleIds)}
-          className="mx-auto size-3.5 rounded border-zinc-300"
-          aria-label="Select all visible categories"
-        />
-        <span />
-        <SortHeader label="Name" column="name" />
+    <div className="min-w-[900px] overflow-visible bg-white" data-category-table>
+      <div
+        className={`grid ${CATEGORY_TREE_TABLE_GRID} items-center gap-2 py-3 text-[11px] font-medium text-zinc-500`}
+      >
+        <div className="group/header relative" data-category-name-header>
+          <CategorySelectionCheckbox
+            checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+            onCheckedChange={() => onToggleSelectAll(visibleIds)}
+            label="Select all visible categories"
+            className={cn(
+              'absolute -left-14 top-1/2 -translate-y-1/2 focus-visible:opacity-100',
+              someSelected ? 'opacity-100' : 'opacity-0 group-hover/header:opacity-100'
+            )}
+          />
+          <SortHeader label="Name" column="name" />
+        </div>
         <span>Description</span>
-        <SortHeader label="Issues" column="transactions" align="right" />
+        <SortHeader label="Transactions" column="transactions" align="right" />
         <SortHeader label="Last applied" column="last_applied" align="right" />
         <SortHeader label="Created" column="created" align="right" />
-        <span />
       </div>
 
       {draft ? (
@@ -191,7 +221,11 @@ export function CategoryTreeTable({
           {sortedNodes.map((node) => {
             const isOpen = expanded[node.id] ?? true
             return (
-              <div key={node.id}>
+              <CategoryTreeTableGroupRail
+                key={node.id}
+                gridClassName={CATEGORY_TREE_TABLE_GRID}
+                showRail={node.isGroup && isOpen && node.children.length > 0}
+              >
                 <CategoryRow
                   item={node}
                   depth={0}
@@ -199,6 +233,9 @@ export function CategoryTreeTable({
                   expanded={isOpen}
                   onToggleExpand={() => setExpanded((prev) => ({ ...prev, [node.id]: !isOpen }))}
                   selected={selectedIds.has(node.id)}
+                  selectionState={groupSelectionStates.get(node.id)}
+                  selectedAbove={selectedAdjacency.get(node.id)?.above}
+                  selectedBelow={selectedAdjacency.get(node.id)?.below}
                   onToggleSelect={onToggleSelect}
                   roots={roots}
                   focusNameToken={focusNameId === node.id ? focusNameNonce : undefined}
@@ -206,12 +243,15 @@ export function CategoryTreeTable({
                   onDelete={onDelete}
                 />
                 {node.isGroup && isOpen
-                  ? node.children.map((child) => (
+                  ? node.children.map((child, index) => (
                       <CategoryRow
                         key={child.id}
                         item={child}
                         depth={1}
+                        isLast={index === node.children.length - 1}
                         selected={selectedIds.has(child.id)}
+                        selectedAbove={selectedAdjacency.get(child.id)?.above}
+                        selectedBelow={selectedAdjacency.get(child.id)?.below}
                         onToggleSelect={onToggleSelect}
                         roots={roots}
                         focusNameToken={focusNameId === child.id ? focusNameNonce : undefined}
@@ -220,7 +260,7 @@ export function CategoryTreeTable({
                       />
                     ))
                   : null}
-              </div>
+              </CategoryTreeTableGroupRail>
             )
           })}
         </SortableContext>
