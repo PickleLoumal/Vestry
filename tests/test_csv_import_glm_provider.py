@@ -83,6 +83,7 @@ async def test_async_llm_client_uses_glm_responses_json_mode(
         max_tokens=4096,
         temperature=0.0,
         json_mode=True,
+        provider_options={"thinking": False},
     )
     await client.close()
 
@@ -97,6 +98,7 @@ async def test_async_llm_client_uses_glm_responses_json_mode(
         "temperature": 0.0,
         "text": {"format": {"type": "json_object"}},
         "stream": False,
+        "extra_body": {"provider_options": {"thinking": False}},
     }
     assert closed is True
 

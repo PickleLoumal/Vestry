@@ -128,6 +128,16 @@ class TransactionParseRequest(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=200)]
 
 
+class TransactionDefaultsSuggestionRequest(BaseModel):
+    """Sensitive manual-entry text sent to the GLM-backed suggestion service."""
+
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    query: Annotated[str, Field(min_length=1, max_length=500)]
+    amount: Decimal | None = Field(default=None, gt=0)
+    transaction_type: Literal["expense", "income", "transfer"]
+
+
 class TransactionParseResponse(BaseModel):
     """Parsed transaction, ready for the create API."""
 
@@ -144,6 +154,96 @@ class TransactionParseResponse(BaseModel):
     category_name: str | None = None
     category_path: str | None = None
     confidence: float = Field(default=1.0, ge=0, le=1)
+
+
+SuggestionConfidence = Literal["none", "low", "medium", "high"]
+SuggestionMatchStrategy = Literal[
+    "none",
+    "text_similarity",
+    "tag_similarity",
+    "amount_only_fallback",
+    "amount_only",
+    "category_profile",
+    "glm_rerank",
+]
+SuggestionCandidateSource = Literal[
+    "none",
+    "recent_rows",
+    "expanded_history",
+    "category_profile",
+    "glm_canonical",
+]
+
+
+class TransactionDefaultsAccountSuggestion(BaseModel):
+    """Canonical account candidate selected from safe ledger choices."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    id: str
+    name: str
+    count: int = Field(ge=0)
+    score: float | None = Field(default=None, ge=0, le=1)
+
+
+class TransactionDefaultsCategorySuggestion(BaseModel):
+    """Canonical leaf-category candidate selected from safe ledger choices."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    id: str
+    name: str
+    path: str
+    count: int = Field(ge=0)
+    score: float | None = Field(default=None, ge=0, le=1)
+
+
+class TransactionDefaultsRecentMatch(BaseModel):
+    """Compact evidence row supporting a deterministic bookkeeping suggestion."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    description: str
+    amount: str
+    currency: str
+    date: str
+    source_account_id: str | None = None
+    source_account: str | None = None
+    category_id: str | None = None
+    category_path: str | None = None
+    score: float | None = Field(default=None, ge=0, le=1)
+    matched_terms: list[str] = Field(default_factory=list)
+
+
+class TransactionDefaultsSuggestionResponse(BaseModel):
+    """Validated GLM defaults with deterministic ledger-history fallback."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    summary: str
+    confidence: SuggestionConfidence
+    top_account_confidence: SuggestionConfidence
+    top_category_confidence: SuggestionConfidence
+    match_count: int = Field(ge=0)
+    match_basis: SuggestionMatchStrategy
+    top_account: TransactionDefaultsAccountSuggestion | None = None
+    top_category: TransactionDefaultsCategorySuggestion | None = None
+    top_accounts: list[TransactionDefaultsAccountSuggestion] = Field(
+        default_factory=list
+    )
+    top_categories: list[TransactionDefaultsCategorySuggestion] = Field(
+        default_factory=list
+    )
+    suggested_tags: list[str] = Field(default_factory=list)
+    recent_matches: list[TransactionDefaultsRecentMatch] = Field(default_factory=list)
+    description_signal: str
+    match_strategy: SuggestionMatchStrategy
+    overall_score: float | None = Field(default=None, ge=0, le=1)
+    top_account_score: float | None = Field(default=None, ge=0, le=1)
+    top_category_score: float | None = Field(default=None, ge=0, le=1)
+    matched_terms: list[str] = Field(default_factory=list)
+    candidate_source: SuggestionCandidateSource
+    tag_confidence: SuggestionConfidence
 
 
 class TransactionUpdateRequest(BaseModel):

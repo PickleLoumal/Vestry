@@ -450,6 +450,7 @@ class AsyncLLMClient:
         json_mode: bool = False,
         enable_web_search: bool = False,
         model: str | None = None,
+        provider_options: dict[str, Any] | None = None,
     ) -> str:
         self._require_enabled()
 
@@ -462,14 +463,21 @@ class AsyncLLMClient:
                     if enable_web_search and self._provider == "xai"
                     else None
                 )
+                response_kwargs: dict[str, Any] = {
+                    "model": effective_model,
+                    "input": messages,
+                    "tools": tools,
+                    "max_output_tokens": max_tokens,
+                    "temperature": temperature,
+                    "text": self._response_text_config(json_mode),
+                    "stream": False,
+                }
+                if self._provider == "glm" and provider_options is not None:
+                    response_kwargs["extra_body"] = {
+                        "provider_options": provider_options
+                    }
                 response = await self._responses.create(
-                    model=effective_model,
-                    input=messages,
-                    tools=tools,
-                    max_output_tokens=max_tokens,
-                    temperature=temperature,
-                    text=self._response_text_config(json_mode),
-                    stream=False,
+                    **response_kwargs,
                 )
                 final_content = extract_response_text(response)
                 logger.debug(
