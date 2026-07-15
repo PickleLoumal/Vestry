@@ -224,6 +224,18 @@ class LedgerOnboardingCompletionApplier:
         for cash in draft["cash_accounts"]:
             key = cash["name"].strip().casefold()
             row = existing.get(key)
+            account_payload = {
+                "name": cash["name"],
+                "account_type": "asset",
+                "subtype": cash["subtype"],
+                "currency_code": cash["currency_code"],
+                "opening_balance": cash["balance"],
+                "include_net_worth": True,
+                "notes": None,
+                "card_network": "generic",
+                "card_last4": None,
+                "credit_card": None,
+            }
             if row is None:
                 row = await repo.create_account(
                     name=cash["name"],
@@ -231,9 +243,19 @@ class LedgerOnboardingCompletionApplier:
                     subtype=cash["subtype"],
                     currency_code=cash["currency_code"],
                     opening_balance=cash["balance"],
-                    opening_balance_as_of=date.fromisoformat(cash["balance_as_of"]),
+                    opening_balance_as_of=(
+                        date.fromisoformat(str(cash["balance_as_of"]))
+                        if cash.get("balance_as_of")
+                        else None
+                    ),
                 )
                 existing[key] = row
+            else:
+                LedgerOnboardingStageApplier._assert_account_matches(
+                    row,
+                    account_payload,
+                    compare_balance=False,
+                )
             result[cash["draft_id"]] = str(row["id"])
 
         remaining_by_card: dict[str, Decimal] = {}
@@ -248,6 +270,29 @@ class LedgerOnboardingCompletionApplier:
             funding_draft_id = card.get("default_funding_cash_account_draft_id")
             card_remaining = remaining_by_card.get(card["draft_id"], Decimal("0"))
             underlying = Decimal(str(card["bank_total_exposure"])) - card_remaining
+            credit_card = {
+                "credit_limit": card["credit_limit"],
+                "statement_day": card["statement_day"],
+                "payment_due_day": card["payment_due_day"],
+                "repayment_behavior": card["repayment_behavior"],
+                "apr": card.get("apr"),
+                "planned_monthly_payment": card.get("planned_monthly_payment"),
+                "default_funding_account_id": (
+                    result.get(funding_draft_id) if funding_draft_id else None
+                ),
+            }
+            account_payload = {
+                "name": card["name"],
+                "account_type": "liability",
+                "subtype": "credit_card",
+                "currency_code": card["currency_code"],
+                "opening_balance": -underlying,
+                "include_net_worth": True,
+                "notes": None,
+                "card_network": card["card_network"],
+                "card_last4": card["card_last4"],
+                "credit_card": credit_card,
+            }
             if row is None:
                 row = await repo.create_account(
                     name=card["name"],
@@ -257,19 +302,15 @@ class LedgerOnboardingCompletionApplier:
                     opening_balance=-underlying,
                     card_network=card["card_network"],
                     card_last4=card["card_last4"],
-                    credit_card={
-                        "credit_limit": card["credit_limit"],
-                        "statement_day": card["statement_day"],
-                        "payment_due_day": card["payment_due_day"],
-                        "repayment_behavior": card["repayment_behavior"],
-                        "apr": card.get("apr"),
-                        "planned_monthly_payment": card.get("planned_monthly_payment"),
-                        "default_funding_account_id": (
-                            result.get(funding_draft_id) if funding_draft_id else None
-                        ),
-                    },
+                    credit_card=credit_card,
                 )
                 existing[key] = row
+            else:
+                LedgerOnboardingStageApplier._assert_account_matches(
+                    row,
+                    account_payload,
+                    compare_balance=False,
+                )
             result[card["draft_id"]] = str(row["id"])
         return result
 
@@ -632,6 +673,8 @@ class LedgerOnboardingStageApplier:
     def _assert_account_matches(
         existing: dict[str, Any],
         expected: dict[str, Any],
+        *,
+        compare_balance: bool = True,
     ) -> None:
         expected_type = expected.get("account_type")
         if expected.get("subtype") in {
@@ -643,16 +686,17 @@ class LedgerOnboardingStageApplier:
         opening_balance = float(expected.get("opening_balance") or 0)
         if expected_type == "liability":
             opening_balance = -abs(opening_balance)
-        comparisons = {
+        comparisons: dict[str, Any] = {
             "type": expected.get("account_type"),
             "subtype": expected.get("subtype"),
             "currency_code": str(expected.get("currency_code") or "").upper(),
-            "current_balance": opening_balance,
             "include_net_worth": bool(expected.get("include_net_worth", True)),
             "notes": expected.get("notes"),
             "card_network": expected.get("card_network") or "generic",
             "card_last4": expected.get("card_last4"),
         }
+        if compare_balance:
+            comparisons["current_balance"] = opening_balance
         comparisons["type"] = expected_type
         for field, value in comparisons.items():
             actual = existing.get(field)

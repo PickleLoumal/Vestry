@@ -1574,11 +1574,6 @@
                       "balance": {
                         "type": "number"
                       },
-                      "balance_as_of": {
-                        "description": "Exact user-supplied balance date. Never assume today.",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                        "type": "string"
-                      },
                       "currency_code": {
                         "pattern": "^[A-Za-z]{3}$",
                         "type": "string"
@@ -1606,8 +1601,7 @@
                       "name",
                       "subtype",
                       "currency_code",
-                      "balance",
-                      "balance_as_of"
+                      "balance"
                     ],
                     "type": "object"
                   },
@@ -2064,6 +2058,9 @@
                       },
                       "parent_draft_id": {
                         "type": "string"
+                      },
+                      "semantic_id": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -2219,8 +2216,47 @@
                   ],
                   "type": "string"
                 },
+                "household_responsibilities": {
+                  "items": {
+                    "enum": [
+                      "dependent_children",
+                      "adult_dependents",
+                      "recurring_family_support",
+                      "pets"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "housing_status": {
+                  "enum": [
+                    "no_direct_cost",
+                    "rent",
+                    "own_with_mortgage",
+                    "own_outright",
+                    "other_shared"
+                  ],
+                  "type": "string"
+                },
+                "off_ledger_assets": {
+                  "items": {
+                    "enum": [
+                      "investment_portfolio",
+                      "income_property",
+                      "business_ownership",
+                      "retirement_pension"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "primary_financial_goal": {
                   "type": "string"
+                },
+                "recommendation_inputs_version": {
+                  "maximum": 1,
+                  "minimum": 1,
+                  "type": "integer"
                 },
                 "risk_posture": {
                   "enum": [

@@ -39,6 +39,38 @@ def test_profile_confirm_tolerates_forward_compatible_draft_fields() -> None:
     assert validated["goals"][0]["title"] == "Emergency fund"
 
 
+def test_profile_recommendation_inputs_are_required_only_for_versioned_drafts() -> None:
+    legacy_profile = {
+        "age_band": "25_34",
+        "employment_status": "employed",
+        "risk_posture": "balanced",
+        "primary_financial_goal": "Build an emergency fund",
+    }
+
+    legacy = validate_stage_draft(OnboardingStep.PROFILE, legacy_profile)
+
+    assert legacy["household_responsibilities"] == []
+    assert legacy["housing_status"] == "other_shared"
+    assert legacy["off_ledger_assets"] == []
+    with pytest.raises(InvalidStageDraftError):
+        validate_stage_draft(
+            OnboardingStep.PROFILE,
+            {**legacy_profile, "recommendation_inputs_version": 1},
+        )
+
+    current = validate_stage_draft(
+        OnboardingStep.PROFILE,
+        {
+            **legacy_profile,
+            "recommendation_inputs_version": 1,
+            "household_responsibilities": [],
+            "housing_status": "rent",
+            "off_ledger_assets": [],
+        },
+    )
+    assert current["recommendation_inputs_version"] == 1
+
+
 def test_budget_confirm_rejects_duplicate_category_allocations() -> None:
     draft = {
         "month": "2026-07",

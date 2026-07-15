@@ -9,125 +9,24 @@ from vestry.onboarding.budgeting import (
     suggested_category_allocations,
     suggested_tag_allocations,
 )
+from vestry.onboarding.category_recommendations import recommended_categories_draft
 from vestry.onboarding.drafts import validate_stage_draft
 from vestry.onboarding.models import OnboardingState, OnboardingStep
 
 
 def starter_categories_draft() -> dict[str, Any]:
-    """Return a fresh hierarchical starter taxonomy with stable draft IDs."""
-    roots: tuple[tuple[str, str, str, tuple[tuple[str, str], ...]], ...] = (
-        (
-            "expense-housing",
-            "Housing",
-            "expense",
-            (
-                ("rent-housing-payment", "Rent / housing payment"),
-                ("utilities", "Utilities"),
-                ("home-maintenance", "Home maintenance"),
-            ),
-        ),
-        (
-            "expense-food",
-            "Food",
-            "expense",
-            (("groceries", "Groceries"), ("dining-out", "Dining out")),
-        ),
-        (
-            "expense-transport",
-            "Transport",
-            "expense",
-            (
-                ("public-transport", "Public transport"),
-                ("ride-hailing", "Ride hailing"),
-                ("fuel-parking", "Fuel & parking"),
-            ),
-        ),
-        (
-            "expense-health",
-            "Health",
-            "expense",
-            (("medical", "Medical"), ("health-insurance", "Health insurance")),
-        ),
-        (
-            "expense-lifestyle",
-            "Lifestyle",
-            "expense",
-            (
-                ("shopping", "Shopping"),
-                ("entertainment", "Entertainment"),
-                ("subscriptions", "Subscriptions"),
-                ("personal-care", "Personal care"),
-            ),
-        ),
-        (
-            "expense-family",
-            "Family",
-            "expense",
-            (
-                ("childcare-education", "Childcare & education"),
-                ("family-support", "Family support"),
-                ("pets", "Pets"),
-            ),
-        ),
-        (
-            "expense-travel",
-            "Travel",
-            "expense",
-            (
-                ("flights-transport", "Flights / transport"),
-                ("accommodation", "Accommodation"),
-                ("in-trip-spending", "In-trip spending"),
-            ),
-        ),
-        (
-            "expense-other",
-            "Other",
-            "expense",
-            (
-                ("taxes-government-fees", "Taxes & government fees"),
-                ("gifts-donations", "Gifts & donations"),
-                ("uncategorized", "Uncategorized"),
-            ),
-        ),
-        (
-            "income-employment",
-            "Employment",
-            "income",
-            (("salary", "Salary"), ("bonus", "Bonus")),
-        ),
-        (
-            "income-business",
-            "Business",
-            "income",
-            (("business-revenue", "Business revenue"), ("freelance", "Freelance")),
-        ),
-        (
-            "income-investment",
-            "Investment",
-            "income",
-            (("dividends", "Dividends"), ("interest", "Interest")),
-        ),
-        ("income-other", "Other income", "income", ()),
+    """Return the neutral compatibility recommendation with stable draft IDs."""
+
+    return recommended_categories_draft(
+        profile_draft={
+            "employment_status": "employed",
+            "household_responsibilities": [],
+            "housing_status": "other_shared",
+            "off_ledger_assets": [],
+        },
+        accounts_draft={},
+        locale="en",
     )
-    rows: list[dict[str, Any]] = []
-    for root_id, root_name, category_type, children in roots:
-        rows.append(
-            {
-                "draft_id": root_id,
-                "name": root_name,
-                "category_type": category_type,
-            }
-        )
-        for child_suffix, child_name in children:
-            rows.append(
-                {
-                    "draft_id": f"{root_id}-{child_suffix}",
-                    "name": child_name,
-                    "category_type": category_type,
-                    "parent_draft_id": root_id,
-                }
-            )
-    return {"hierarchy_mode": "multi", "categories": rows}
 
 
 def default_draft_for_next_step(step: OnboardingStep) -> dict[str, Any]:

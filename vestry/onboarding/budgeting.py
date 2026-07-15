@@ -5,27 +5,37 @@ from __future__ import annotations
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
-ROOT_WEIGHTS: dict[str, Decimal] = {
-    "expense-housing": Decimal("35"),
-    "expense-food": Decimal("15"),
-    "expense-transport": Decimal("10"),
-    "expense-health": Decimal("5"),
-    "expense-lifestyle": Decimal("10"),
-    "expense-family": Decimal("5"),
-    "expense-travel": Decimal("10"),
-    "expense-other": Decimal("10"),
+NEUTRAL_ROOT_WEIGHT = Decimal("5")
+
+ROOT_WEIGHTS_BY_SEMANTIC_ID: dict[str, Decimal] = {
+    "expense.housing": Decimal("35"),
+    "expense.food": Decimal("15"),
+    "expense.transport": Decimal("10"),
+    "expense.health_wellbeing": Decimal("5"),
+    "expense.health_protection": NEUTRAL_ROOT_WEIGHT,
+    "expense.lifestyle": Decimal("10"),
+    "expense.household_care": NEUTRAL_ROOT_WEIGHT,
+    "expense.education_development": NEUTRAL_ROOT_WEIGHT,
+    "expense.work_taxes": NEUTRAL_ROOT_WEIGHT,
+    "expense.property_costs": NEUTRAL_ROOT_WEIGHT,
+    "expense.bank_financial_fees": NEUTRAL_ROOT_WEIGHT,
+    "expense.other": Decimal("10"),
 }
 
-CHILD_WEIGHTS: dict[str, tuple[Decimal, ...]] = {
-    "expense-housing": (Decimal("80"), Decimal("15"), Decimal("5")),
-    "expense-food": (Decimal("65"), Decimal("35")),
-    "expense-transport": (Decimal("40"), Decimal("30"), Decimal("30")),
-    "expense-health": (Decimal("50"), Decimal("50")),
-    "expense-lifestyle": (Decimal("30"), Decimal("25"), Decimal("20"), Decimal("25")),
-    "expense-family": (Decimal("50"), Decimal("30"), Decimal("20")),
-    "expense-travel": (Decimal("50"), Decimal("30"), Decimal("20")),
-    "expense-other": (Decimal("40"), Decimal("30"), Decimal("30")),
+CHILD_WEIGHTS_BY_SEMANTIC_ID: dict[str, Decimal] = {
+    "expense.housing.contribution": Decimal("80"),
+    "expense.housing.rent": Decimal("80"),
+    "expense.housing.mortgage_property_charges": Decimal("80"),
+    "expense.housing.property_charges": Decimal("80"),
+    "expense.housing.utilities": Decimal("15"),
+    "expense.housing.home_maintenance": Decimal("5"),
+    "expense.food.groceries": Decimal("65"),
+    "expense.food.dining_out": Decimal("35"),
 }
+
+
+def _semantic_id(row: dict[str, Any]) -> str:
+    return str(row.get("semantic_id") or row["draft_id"])
 
 
 def _allocate(total: Decimal, rows: list[tuple[str, Decimal]]) -> dict[str, Decimal]:
@@ -57,7 +67,13 @@ def suggested_category_allocations(
     expense_rows = [row for row in rows if row.get("category_type") == "expense"]
     roots = [row for row in expense_rows if row.get("parent_draft_id") is None]
     weighted_roots = [
-        (str(row["draft_id"]), ROOT_WEIGHTS.get(str(row["draft_id"]), Decimal("1")))
+        (
+            str(row["draft_id"]),
+            ROOT_WEIGHTS_BY_SEMANTIC_ID.get(
+                _semantic_id(row),
+                NEUTRAL_ROOT_WEIGHT,
+            ),
+        )
         for row in roots
     ]
     root_amounts = _allocate(total, weighted_roots)
@@ -78,15 +94,15 @@ def suggested_category_allocations(
                 {"category_draft_id": root_id, "amount": float(root_amounts[root_id])}
             )
             continue
-        approved_weights = CHILD_WEIGHTS.get(root_id)
         weights = [
             (
                 str(row["draft_id"]),
-                approved_weights[index]
-                if approved_weights is not None and index < len(approved_weights)
-                else Decimal("1"),
+                CHILD_WEIGHTS_BY_SEMANTIC_ID.get(
+                    _semantic_id(row),
+                    Decimal("1"),
+                ),
             )
-            for index, row in enumerate(children)
+            for row in children
         ]
         child_amounts = _allocate(root_amounts[root_id], weights)
         result.extend(

@@ -404,6 +404,7 @@ _CATEGORIES_DRAFT_SCHEMA = _draft_object_schema(
             "items": _object_schema(
                 {
                     "draft_id": {"type": "string"},
+                    "semantic_id": {"type": "string"},
                     "name": {"type": "string"},
                     "category_type": {
                         "type": "string",
@@ -537,6 +538,45 @@ _DRAFT_SCHEMA_BY_STEP = {
                 "enum": ["conservative", "balanced", "growth"],
             },
             "primary_financial_goal": {"type": "string"},
+            "recommendation_inputs_version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1,
+            },
+            "household_responsibilities": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": [
+                        "dependent_children",
+                        "adult_dependents",
+                        "recurring_family_support",
+                        "pets",
+                    ],
+                },
+            },
+            "housing_status": {
+                "type": "string",
+                "enum": [
+                    "no_direct_cost",
+                    "rent",
+                    "own_with_mortgage",
+                    "own_outright",
+                    "other_shared",
+                ],
+            },
+            "off_ledger_assets": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": [
+                        "investment_portfolio",
+                        "income_property",
+                        "business_ownership",
+                        "retirement_pension",
+                    ],
+                },
+            },
         }
     ),
     "accounts": _draft_object_schema(
@@ -556,13 +596,6 @@ _DRAFT_SCHEMA_BY_STEP = {
                             "pattern": r"^[A-Za-z]{3}$",
                         },
                         "balance": {"type": "number"},
-                        "balance_as_of": {
-                            "type": "string",
-                            "pattern": r"^\d{4}-\d{2}-\d{2}$",
-                            "description": (
-                                "Exact user-supplied balance date. Never assume today."
-                            ),
-                        },
                     },
                     required=(
                         "draft_id",
@@ -570,7 +603,6 @@ _DRAFT_SCHEMA_BY_STEP = {
                         "subtype",
                         "currency_code",
                         "balance",
-                        "balance_as_of",
                     ),
                 ),
             },
@@ -777,6 +809,57 @@ def _normalize_profile_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(raw_employment, str):
         normalized["employment_status"] = employment_aliases.get(
             raw_employment.strip().casefold(), raw_employment.strip()
+        )
+    list_aliases = {
+        "household_responsibilities": {
+            "children": "dependent_children",
+            "dependent children": "dependent_children",
+            "adult dependents": "adult_dependents",
+            "adult care": "adult_dependents",
+            "family support": "recurring_family_support",
+            "recurring family support": "recurring_family_support",
+            "pets": "pets",
+        },
+        "off_ledger_assets": {
+            "investments": "investment_portfolio",
+            "investment portfolio": "investment_portfolio",
+            "rental property": "income_property",
+            "income property": "income_property",
+            "business": "business_ownership",
+            "business ownership": "business_ownership",
+            "pension": "retirement_pension",
+            "retirement pension": "retirement_pension",
+        },
+    }
+    for field, aliases in list_aliases.items():
+        raw_values = normalized.get(field)
+        if not isinstance(raw_values, list):
+            continue
+        values: list[Any] = []
+        for raw_value in raw_values:
+            value = (
+                aliases.get(raw_value.strip().casefold(), raw_value.strip())
+                if isinstance(raw_value, str)
+                else raw_value
+            )
+            if value not in values:
+                values.append(value)
+        normalized[field] = values
+    raw_housing = normalized.get("housing_status")
+    if isinstance(raw_housing, str):
+        housing_aliases = {
+            "no direct cost": "no_direct_cost",
+            "rent free": "no_direct_cost",
+            "rent": "rent",
+            "renting": "rent",
+            "own with mortgage": "own_with_mortgage",
+            "mortgage": "own_with_mortgage",
+            "own outright": "own_outright",
+            "other shared": "other_shared",
+            "shared": "other_shared",
+        }
+        normalized["housing_status"] = housing_aliases.get(
+            raw_housing.strip().casefold(), raw_housing.strip()
         )
     return normalized
 
@@ -1530,7 +1613,14 @@ def render_onboarding_system_prompt(
             "Collect age band and employment status via AskQuestion. Collect risk "
             "posture with the existing three scenario choices without showing the "
             "internal labels. Ask one open question for the primary financial goal. "
-            "Do not create a formal Goal or Piggy Bank."
+            "When recommendation_inputs_version is 1, ask the user three chat-only "
+            "recommendation questions before review, in this exact order: household "
+            "responsibilities as a multi-select; off-ledger assets as a multi-select; "
+            "then housing status as a single-select. Empty multi-select answers are "
+            "valid and must be persisted as empty arrays. Persist only the canonical "
+            "values in the profile draft and do not add them to form progress. Never "
+            "infer student, retired, or family categories from age. Do not create a "
+            "formal Goal or Piggy Bank."
         ),
         "accounts": (
             "Collect at least one exact cash/checking/savings/e-wallet balance and its "

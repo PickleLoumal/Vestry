@@ -210,6 +210,9 @@ def test_completion_applies_all_reviewed_drafts_once_and_returns_health() -> Non
             "employment_status": "employed",
             "risk_posture": "balanced",
             "primary_financial_goal": "Build a six-month emergency fund",
+            "household_responsibilities": [],
+            "housing_status": "rent",
+            "off_ledger_assets": [],
         },
     )
     _save_and_review(
@@ -223,7 +226,6 @@ def test_completion_applies_all_reviewed_drafts_once_and_returns_health() -> Non
                     "subtype": "checking",
                     "currency_code": "HKD",
                     "balance": 70000,
-                    "balance_as_of": date.today().isoformat(),
                 }
             ],
             "has_credit_cards": False,

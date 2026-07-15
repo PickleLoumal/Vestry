@@ -115,6 +115,9 @@ async def test_categories_review_seeds_a_complete_cent_exact_budget_draft() -> N
         "employment_status": "employed",
         "risk_posture": "conservative",
         "primary_financial_goal": "Accumulate 10,000 USD in total wealth",
+        "household_responsibilities": [],
+        "housing_status": "rent",
+        "off_ledger_assets": [],
     }
     state = await service.replace_stage_draft(
         owner, "profile", profile, state.stage(OnboardingStep.PROFILE).version
@@ -133,7 +136,6 @@ async def test_categories_review_seeds_a_complete_cent_exact_budget_draft() -> N
                 "subtype": "checking",
                 "currency_code": "USD",
                 "balance": 8000,
-                "balance_as_of": "2026-07-13",
             }
         ],
         "has_credit_cards": False,
@@ -150,7 +152,7 @@ async def test_categories_review_seeds_a_complete_cent_exact_budget_draft() -> N
     ).state
 
     categories_stage = state.stage(OnboardingStep.CATEGORIES)
-    assert len(categories_stage.draft["categories"]) == 41
+    assert len(categories_stage.draft["categories"]) == 13
     state = (
         await service.review_stage(
             owner, "categories", categories_stage.version
@@ -162,7 +164,7 @@ async def test_categories_review_seeds_a_complete_cent_exact_budget_draft() -> N
     assert budget["currency"] == "USD"
     assert budget["planned_monthly_savings"] == 1500
     assert budget["ordinary_expense_budget"] == 3500
-    assert len(budget["category_allocations"]) == 23
+    assert len(budget["category_allocations"]) == 8
     assert sum(row["amount"] for row in budget["category_allocations"]) == 3500
     assert sum(row["amount"] for row in budget["tag_allocations"]) == 3500
     assert {row["tag"]: row["amount"] for row in budget["tag_allocations"]} == {

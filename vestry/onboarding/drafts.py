@@ -74,6 +74,52 @@ class ProfileDraft(_DraftModel):
     ]
     risk_posture: Literal["conservative", "balanced", "growth"]
     primary_financial_goal: str = Field(min_length=1, max_length=2000)
+    recommendation_inputs_version: Literal[1] | None = None
+    household_responsibilities: list[
+        Literal[
+            "dependent_children",
+            "adult_dependents",
+            "recurring_family_support",
+            "pets",
+        ]
+    ] | None = None
+    housing_status: Literal[
+        "no_direct_cost",
+        "rent",
+        "own_with_mortgage",
+        "own_outright",
+        "other_shared",
+    ] | None = None
+    off_ledger_assets: list[
+        Literal[
+            "investment_portfolio",
+            "income_property",
+            "business_ownership",
+            "retirement_pension",
+        ]
+    ] | None = None
+
+    @model_validator(mode="after")
+    def validate_recommendation_inputs(self) -> ProfileDraft:
+        inputs = (
+            self.household_responsibilities,
+            self.housing_status,
+            self.off_ledger_assets,
+        )
+        if self.recommendation_inputs_version == 1 and any(
+            value is None for value in inputs
+        ):
+            raise ValueError(
+                "versioned profile drafts must include household responsibilities, "
+                "housing status, and off-ledger assets"
+            )
+        if self.household_responsibilities is None:
+            self.household_responsibilities = []
+        if self.housing_status is None:
+            self.housing_status = "other_shared"
+        if self.off_ledger_assets is None:
+            self.off_ledger_assets = []
+        return self
 
 
 class ProfilePreferencesDraft(_DraftModel):
@@ -182,7 +228,6 @@ class CashAccountDraft(_DraftModel):
     subtype: Literal["cash", "checking", "savings", "e_wallet"]
     currency_code: str = Field(min_length=3, max_length=3)
     balance: float
-    balance_as_of: date
 
 
 class CreditCardDraft(_DraftModel):
@@ -285,6 +330,7 @@ class AccountsDraft(_DraftModel):
 
 class CategoryDraft(_DraftModel):
     draft_id: str = Field(min_length=1, max_length=128)
+    semantic_id: str | None = Field(default=None, min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=255)
     category_type: Literal["income", "expense"] = "expense"
     parent_draft_id: str | None = Field(default=None, max_length=128)

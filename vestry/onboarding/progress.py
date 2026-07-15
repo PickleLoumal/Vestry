@@ -109,11 +109,6 @@ def _accounts_fields(draft: dict[str, Any]) -> list[_FieldSnapshot]:
                     step,
                     _present(account, "currency_code"),
                 ),
-                _field(
-                    f"{prefix}.balance_as_of",
-                    step,
-                    _present(account, "balance_as_of"),
-                ),
             ]
         )
 

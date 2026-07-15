@@ -105,6 +105,9 @@ async def test_realistic_runtime_journey_reviews_each_stage_once_without_errors(
                     "primary_financial_goal": (
                         "Accumulate 10,000 USD in total wealth"
                     ),
+                    "household_responsibilities": [],
+                    "housing_status": "rent",
+                    "off_ledger_assets": [],
                 },
                 "expected_version": state.stage(OnboardingStep.PROFILE).version,
             },
@@ -134,7 +137,6 @@ async def test_realistic_runtime_journey_reviews_each_stage_once_without_errors(
                             "subtype": "checking",
                             "currency_code": "USD",
                             "balance": 8000,
-                            "balance_as_of": "2026-07-13",
                         }
                     ],
                     "has_credit_cards": True,
@@ -177,7 +179,7 @@ async def test_realistic_runtime_journey_reviews_each_stage_once_without_errors(
         )
 
         state = await service.get_state(owner)
-        assert len(state.stage(OnboardingStep.CATEGORIES).draft["categories"]) == 41
+        assert len(state.stage(OnboardingStep.CATEGORIES).draft["categories"]) == 13
         review_results.append(
             await review_onboarding_stage_for_runtime(
                 arguments={
@@ -192,7 +194,7 @@ async def test_realistic_runtime_journey_reviews_each_stage_once_without_errors(
 
         state = await service.get_state(owner)
         budget = state.stage(OnboardingStep.BUDGET).draft
-        assert len(budget["category_allocations"]) == 23
+        assert len(budget["category_allocations"]) == 8
         assert sum(row["amount"] for row in budget["category_allocations"]) == 3500
         review_results.append(
             await review_onboarding_stage_for_runtime(

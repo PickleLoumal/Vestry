@@ -200,6 +200,9 @@ class OnboardingState:
         timestamp = now or datetime.now(UTC)
         stages = [OnboardingStage(step=step) for step in ONBOARDING_STEP_ORDER]
         stages[0].status = OnboardingStageStatus.DRAFT
+        next(
+            stage for stage in stages if stage.step == OnboardingStep.PROFILE
+        ).draft = {"recommendation_inputs_version": 1}
         return cls(
             owner_user_id=owner_user_id,
             status=OnboardingStatus.IN_PROGRESS,

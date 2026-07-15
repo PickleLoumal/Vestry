@@ -16,6 +16,7 @@ from vestry.onboarding.apply import (
     UnavailableOnboardingCompletionApplier,
     UnavailableOnboardingStageApplier,
 )
+from vestry.onboarding.category_recommendations import recommended_categories_draft
 from vestry.onboarding.defaults import (
     budget_draft_from_confirmed_categories,
     budget_draft_from_reviewed_stages,
@@ -136,11 +137,20 @@ class OnboardingService:
                 "Only the current onboarding stage can be changed",
                 current_step=(state.current_step.value if state.current_step else None),
             )
+        replacement_draft = dict(draft)
+        if (
+            normalized_step == OnboardingStep.PROFILE
+            and state.stage(OnboardingStep.PROFILE).draft.get(
+                "recommendation_inputs_version"
+            )
+            == 1
+        ):
+            replacement_draft["recommendation_inputs_version"] = 1
         try:
             return await self._repository.replace_stage_draft(
                 owner_user_id=owner_user_id,
                 step=normalized_step,
-                draft=dict(draft),
+                draft=replacement_draft,
                 expected_version=expected_version,
             )
         except DraftVersionConflictError as exc:
@@ -352,7 +362,17 @@ class OnboardingService:
         next_stage_draft: dict[str, Any] | None = None
         index = ONBOARDING_STEP_ORDER.index(normalized_step)
         if index < len(ONBOARDING_STEP_ORDER) - 1:
-            if normalized_step == OnboardingStep.CATEGORIES:
+            if normalized_step == OnboardingStep.ACCOUNTS:
+                profile_draft = validate_stage_draft(
+                    OnboardingStep.PROFILE,
+                    state.stage(OnboardingStep.PROFILE).draft,
+                )
+                next_stage_draft = recommended_categories_draft(
+                    profile_draft=profile_draft,
+                    accounts_draft=validated_draft,
+                    locale=state.locale,
+                )
+            elif normalized_step == OnboardingStep.CATEGORIES:
                 next_stage_draft = budget_draft_from_reviewed_stages(
                     state,
                     validated_draft,

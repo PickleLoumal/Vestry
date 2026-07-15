@@ -135,6 +135,26 @@ async def test_prompt_encodes_fixed_stage_order_and_no_early_formal_writes() -> 
     assert "Never call Skill" in prompt
 
 
+@pytest.mark.asyncio
+async def test_profile_prompt_collects_chat_only_recommendation_inputs_in_order() -> (
+    None
+):
+    prepared = await prepare_onboarding_turn_context(
+        _turn(),
+        facade_factory=lambda: _Facade("profile"),
+    )
+    prompt = render_onboarding_system_prompt(prepared)
+
+    assert prompt is not None
+    household = prompt.index("household responsibilities as a multi-select")
+    assets = prompt.index("off-ledger assets as a multi-select")
+    housing = prompt.index("housing status as a single-select")
+    assert household < assets < housing
+    assert "recommendation_inputs_version is 1" in prompt
+    assert "do not add them to form progress" in prompt
+    assert "Never infer student, retired, or family categories from age" in prompt
+
+
 def test_runtime_definitions_include_six_stage_flow_tools() -> None:
     names = {definition.name for definition in make_onboarding_tool_defs()}
 
@@ -214,6 +234,32 @@ def test_runtime_schemas_match_strict_profile_account_and_budget_contracts() -> 
         "not_working",
         "retired",
     ]
+    assert profile["properties"]["recommendation_inputs_version"] == {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1,
+    }
+    assert profile["properties"]["household_responsibilities"]["items"][
+        "enum"
+    ] == [
+        "dependent_children",
+        "adult_dependents",
+        "recurring_family_support",
+        "pets",
+    ]
+    assert profile["properties"]["housing_status"]["enum"] == [
+        "no_direct_cost",
+        "rent",
+        "own_with_mortgage",
+        "own_outright",
+        "other_shared",
+    ]
+    assert profile["properties"]["off_ledger_assets"]["items"]["enum"] == [
+        "investment_portfolio",
+        "income_property",
+        "business_ownership",
+        "retirement_pension",
+    ]
 
     accounts = definitions[ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME].input_schema[
         "properties"
@@ -221,9 +267,10 @@ def test_runtime_schemas_match_strict_profile_account_and_budget_contracts() -> 
     cash = accounts["properties"]["cash_accounts"]["items"]
     card = accounts["properties"]["credit_cards"]["items"]
     assert cash["additionalProperties"] is False
-    assert {"draft_id", "subtype", "currency_code", "balance_as_of"} <= set(
+    assert {"draft_id", "subtype", "currency_code", "balance"} <= set(
         cash["properties"]
     )
+    assert "balance_as_of" not in cash["properties"]
     assert card["additionalProperties"] is False
     assert {
         "card_network",
@@ -245,6 +292,58 @@ def test_runtime_schemas_match_strict_profile_account_and_budget_contracts() -> 
     allocation = budget["properties"]["category_allocations"]["items"]
     assert allocation["additionalProperties"] is False
     assert set(allocation["properties"]) == {"category_draft_id", "amount"}
+
+    categories = next(
+        definition
+        for definition in definitions.values()
+        if definition.name == "onboarding_categories_draft_update"
+    ).input_schema["properties"]["draft"]
+    assert "semantic_id" in categories["properties"]["categories"]["items"][
+        "properties"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_profile_runtime_normalizes_recommendation_input_aliases() -> None:
+    facade = _Facade("profile")
+    with set_runtime_identity(
+        user_id="user-1",
+        session_id="onboarding-session-1",
+        current_route="/onboarding",
+    ):
+        result = await replace_onboarding_draft_for_runtime(
+            step="profile",
+            arguments={
+                "draft": {
+                    "age_band": "25-34",
+                    "employment_status": "Employed",
+                    "risk_posture": "balanced",
+                    "primary_financial_goal": "Build an emergency fund",
+                    "recommendation_inputs_version": 1,
+                    "household_responsibilities": [
+                        "children",
+                        "Pets",
+                        "children",
+                    ],
+                    "housing_status": "Own with mortgage",
+                    "off_ledger_assets": ["investments", "Rental property"],
+                },
+                "expected_version": 0,
+            },
+            facade_factory=lambda: facade,
+        )
+
+    assert facade.replaced_draft is not None
+    assert facade.replaced_draft["household_responsibilities"] == [
+        "dependent_children",
+        "pets",
+    ]
+    assert facade.replaced_draft["housing_status"] == "own_with_mortgage"
+    assert facade.replaced_draft["off_ledger_assets"] == [
+        "investment_portfolio",
+        "income_property",
+    ]
+    assert result["review_readiness"]["ready"] is True
 
 
 @pytest.mark.asyncio
@@ -376,7 +475,7 @@ async def test_account_patch_normalizes_aliases_but_never_invents_missing_facts(
     error_locations = {
         tuple(error["loc"]) for error in result["review_readiness"]["errors"]
     }
-    assert ("cash_accounts", 0, "balance_as_of") in error_locations
+    assert ("cash_accounts", 0, "balance_as_of") not in error_locations
     assert ("credit_cards", 0, "card_last4") in error_locations
 
 
