@@ -7,6 +7,7 @@
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { Button } from '@/components/ui/Button'
 import {
   Dialog,
   DialogContent,
@@ -16,20 +17,27 @@ import {
 } from '@/components/ui/dialog'
 import { useCategories } from '@/features/categories/hooks'
 import { FloatingChatInputDock } from '@/pages/ChatPage/FloatingChatInputDock'
-import { Cancel01Icon } from '@hugeicons/core-free-icons'
+import { Cancel01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import {
+  AccountTransactionCreateForm,
   AccountTransactionEditForm,
   TransactionList,
   type TransactionResponse,
   isBalanceReconciliationTransaction,
 } from '../../components/transactions'
 
+type TransactionDialogState =
+  | { mode: 'create' }
+  | { mode: 'edit'; transaction: TransactionResponse }
+  | null
+
 export function TransactionsPage() {
-  const [editingTransaction, setEditingTransaction] = useState<TransactionResponse | null>(null)
+  const [transactionDialog, setTransactionDialog] = useState<TransactionDialogState>(null)
+  const [createSubmitting, setCreateSubmitting] = useState(false)
   const [activeTag, setActiveTag] = useState<string>('all')
   const [searchParams, setSearchParams] = useSearchParams()
   const categoriesQuery = useCategories()
@@ -54,12 +62,32 @@ export function TransactionsPage() {
 
   const handleEdit = (transaction: TransactionResponse) => {
     if (isBalanceReconciliationTransaction(transaction)) return
-    setEditingTransaction(transaction)
+    setCreateSubmitting(false)
+    setTransactionDialog({ mode: 'edit', transaction })
   }
+
+  const editingTransaction =
+    transactionDialog?.mode === 'edit' ? transactionDialog.transaction : null
+
+  const headerActions = (
+    <Button
+      type="button"
+      size="sm"
+      onClick={() => {
+        setCreateSubmitting(false)
+        setTransactionDialog({ mode: 'create' })
+      }}
+      disabled={Boolean(categoryFilter && categoriesQuery.isLoading)}
+      className="h-8 px-2.5 text-[13px] font-medium shadow-none"
+    >
+      <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+      Add transaction
+    </Button>
+  )
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Transactions' }]} />
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Transactions' }]} actions={headerActions} />
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto xl:overflow-hidden">
         <main
@@ -113,13 +141,49 @@ export function TransactionsPage() {
       </div>
 
       <Dialog
-        open={editingTransaction !== null}
+        open={transactionDialog !== null}
         onOpenChange={(open) => {
-          if (!open) setEditingTransaction(null)
+          if (!open) {
+            if (transactionDialog?.mode === 'create' && createSubmitting) return
+            setTransactionDialog(null)
+          }
         }}
       >
-        <DialogContent className="flex max-h-[min(90vh,720px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]">
-          {editingTransaction ? (
+        <DialogContent
+          onEscapeKeyDown={(event) => {
+            if (transactionDialog?.mode === 'create' && createSubmitting) event.preventDefault()
+          }}
+          onPointerDownOutside={(event) => {
+            if (transactionDialog?.mode === 'create' && createSubmitting) event.preventDefault()
+          }}
+          onOpenAutoFocus={(event) => {
+            if (transactionDialog?.mode !== 'create') return
+            event.preventDefault()
+            document.getElementById('new-transaction-amount')?.focus()
+          }}
+          motion={transactionDialog?.mode === 'create' ? 'default' : 'none'}
+          overlayClassName={
+            transactionDialog?.mode === 'create' ? 'bg-zinc-950/30 backdrop-blur-[1px]' : undefined
+          }
+          className={
+            transactionDialog?.mode === 'create'
+              ? 'flex h-[min(540px,calc(100vh-2rem))] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[760px]'
+              : 'flex max-h-[min(90vh,720px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]'
+          }
+        >
+          {transactionDialog?.mode === 'create' ? (
+            <AccountTransactionCreateForm
+              categories={categoriesQuery.data?.items ?? []}
+              initialCategoryId={categoryFilter}
+              initialTag={activeTag}
+              onCancel={() => setTransactionDialog(null)}
+              onCreated={() => {
+                setCreateSubmitting(false)
+                setTransactionDialog(null)
+              }}
+              onSubmittingChange={setCreateSubmitting}
+            />
+          ) : editingTransaction ? (
             <>
               <DialogHeader className="border-b border-zinc-100 px-6 py-4 text-left">
                 <DialogTitle className="text-[16px] font-medium tracking-[-0.02em]">
@@ -133,8 +197,8 @@ export function TransactionsPage() {
                 <AccountTransactionEditForm
                   key={editingTransaction.id}
                   transaction={editingTransaction}
-                  onCancel={() => setEditingTransaction(null)}
-                  onSaved={() => setEditingTransaction(null)}
+                  onCancel={() => setTransactionDialog(null)}
+                  onSaved={() => setTransactionDialog(null)}
                 />
               </div>
             </>

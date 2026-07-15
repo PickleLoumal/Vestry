@@ -1,9 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
-  AccountsWorkspaceHeader: () => <div data-testid="workspace-header" />,
+  AccountsWorkspaceHeader: ({ actions }: { actions?: ReactNode }) => (
+    <div data-testid="workspace-header">{actions}</div>
+  ),
 }))
 
 vi.mock('@/pages/ChatPage/FloatingChatInputDock', () => ({
@@ -27,25 +30,59 @@ vi.mock('@/features/categories/hooks', () => ({
   }),
 }))
 
-vi.mock('../../components/transactions', () => ({
-  AccountTransactionEditForm: () => <div data-testid="transaction-editor" />,
-  TransactionList: ({
-    onEdit,
-    categoryId,
-  }: {
-    onEdit: (transaction: { id: string }) => void
-    categoryId?: string | null
-  }) => (
-    <button
-      type="button"
-      data-category-id={categoryId ?? ''}
-      onClick={() => onEdit({ id: 'tx-1' })}
-    >
-      Open editor
-    </button>
-  ),
-  isBalanceReconciliationTransaction: () => false,
-}))
+vi.mock('../../components/transactions', async () => {
+  const { DialogDescription, DialogTitle } = await import('@/components/ui/dialog')
+  return {
+    AccountTransactionCreateForm: ({
+      initialCategoryId,
+      initialTag,
+      onCancel,
+      onCreated,
+      onSubmittingChange,
+    }: {
+      initialCategoryId?: string | null
+      initialTag?: string | null
+      onCancel: () => void
+      onCreated: () => void
+      onSubmittingChange?: (isSubmitting: boolean) => void
+    }) => (
+      <div
+        data-testid="transaction-create-form"
+        data-category-id={initialCategoryId ?? ''}
+        data-tag={initialTag ?? ''}
+      >
+        <DialogTitle className="sr-only">New transaction</DialogTitle>
+        <DialogDescription className="sr-only">Add a transaction.</DialogDescription>
+        <button type="button" onClick={onCancel}>
+          Cancel create
+        </button>
+        <button type="button" onClick={onCreated}>
+          Complete create
+        </button>
+        <button type="button" onClick={() => onSubmittingChange?.(true)}>
+          Start submitting
+        </button>
+      </div>
+    ),
+    AccountTransactionEditForm: () => <div data-testid="transaction-editor" />,
+    TransactionList: ({
+      onEdit,
+      categoryId,
+    }: {
+      onEdit: (transaction: { id: string }) => void
+      categoryId?: string | null
+    }) => (
+      <button
+        type="button"
+        data-category-id={categoryId ?? ''}
+        onClick={() => onEdit({ id: 'tx-1' })}
+      >
+        Open editor
+      </button>
+    ),
+    isBalanceReconciliationTransaction: () => false,
+  }
+})
 
 import { TransactionsPage } from './index'
 
@@ -78,6 +115,50 @@ describe('TransactionsPage', () => {
     expect(
       screen.getByText('Update type, amount, description, date, accounts, or category.')
     ).toHaveClass('sr-only')
+  })
+
+  it('opens manual entry from the workspace header without changing the journal layout', () => {
+    render(
+      <MemoryRouter initialEntries={['/transactions?category=cat-ai']}>
+        <TransactionsPage />
+      </MemoryRouter>
+    )
+
+    const journalMain = screen.getByRole('main', { name: 'Transactions' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add transaction' }))
+
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveClass(
+      'h-[min(540px,calc(100vh-2rem))]',
+      'sm:max-w-[760px]',
+      'gap-0',
+      'p-0'
+    )
+    expect(screen.getByTestId('transaction-create-form')).toHaveAttribute(
+      'data-category-id',
+      'cat-ai'
+    )
+    expect(screen.getByTestId('transaction-create-form')).toHaveAttribute('data-tag', 'all')
+    expect(journalMain).toHaveClass('max-w-4xl')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel create' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('does not dismiss the create dialog while a transaction is submitting', () => {
+    render(
+      <MemoryRouter initialEntries={['/transactions']}>
+        <TransactionsPage />
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add transaction' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start submitting' }))
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Complete create' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('shows the filtered category path and clears the URL filter', () => {

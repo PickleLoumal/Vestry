@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import type { Ref } from 'react'
 
 import { CurrencyPicker } from './CurrencyPicker'
 
@@ -10,7 +11,12 @@ export interface CurrencyAmountInputProps {
   amount: string
   onCurrencyChange: (currency: string) => void
   onAmountChange: (amount: string) => void
+  amountInputRef?: Ref<HTMLInputElement>
+  amountAriaInvalid?: boolean
+  amountInputClassName?: string
+  currencyLabelClassName?: string
   disabled?: boolean
+  currencyDisabled?: boolean
   required?: boolean
   className?: string
 }
@@ -28,7 +34,12 @@ export function CurrencyAmountInput({
   amount,
   onCurrencyChange,
   onAmountChange,
+  amountInputRef,
+  amountAriaInvalid,
+  amountInputClassName,
+  currencyLabelClassName,
   disabled = false,
+  currencyDisabled = false,
   required = false,
   className,
 }: CurrencyAmountInputProps) {
@@ -51,27 +62,33 @@ export function CurrencyAmountInput({
         userCurrencyCodes={userCurrencyCodes}
         variant="embedded"
         onValueChange={onCurrencyChange}
-        disabled={disabled}
+        disabled={disabled || currencyDisabled}
       />
 
       <div className="ml-3 flex min-w-0 flex-1 items-baseline justify-end gap-1 sm:ml-4">
         <input
+          ref={amountInputRef}
           id={`${id}-amount`}
           type="text"
           inputMode="decimal"
           aria-label="Amount"
+          aria-invalid={amountAriaInvalid}
           value={amount}
           onChange={(event) => onAmountChange(event.target.value)}
           placeholder="0.00"
           required={required}
           disabled={disabled}
-          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[28px] font-light leading-none tracking-[-0.06em] text-zinc-950 outline-none placeholder:text-zinc-300 sm:text-[30px]"
+          className={cn(
+            'min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[28px] font-light leading-none tracking-[-0.06em] text-zinc-950 outline-none placeholder:text-zinc-300 sm:text-[30px]',
+            amountInputClassName
+          )}
         />
         <span
           aria-hidden="true"
           className={cn(
             'shrink-0 text-[19px] font-light leading-none tracking-[-0.04em] sm:text-[21px]',
-            amount ? 'text-zinc-500' : 'text-zinc-300'
+            amount ? 'text-zinc-500' : 'text-zinc-300',
+            currencyLabelClassName
           )}
         >
           {normalizedCurrency}
