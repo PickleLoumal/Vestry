@@ -15,13 +15,28 @@ from typing import Any
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
-from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS
+from vestry.ledger.tag_query import (
+    CANONICAL_LEDGER_TAGS,
+    long_business_tag_label,
+)
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
 
 _MODEL = "glm-5.2"
 _CONFIDENCE_ORDER = {"none": 0, "low": 1, "medium": 2, "high": 3}
+
+
+def _canonical_suggested_tags(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    allowed = set(CANONICAL_LEDGER_TAGS)
+    normalized: list[str] = []
+    for value in raw:
+        tag = long_business_tag_label(str(value).strip())
+        if tag in allowed and tag not in normalized:
+            normalized.append(tag)
+    return normalized[:1]
 
 
 def _normalized_confidence(value: object, *, has_value: bool) -> str:
@@ -315,11 +330,18 @@ class TransactionDefaultsSuggestionService:
         if normalized_type not in {"expense", "income", "transfer"}:
             raise ValueError("transaction_type must be expense, income, or transfer")
 
-        fallback = await self._deterministic.suggest(
-            query=query,
-            amount=amount,
-            transaction_type=normalized_type,
+        fallback = dict(
+            await self._deterministic.suggest(
+                query=query,
+                amount=amount,
+                transaction_type=normalized_type,
+            )
         )
+        fallback["suggested_tags"] = _canonical_suggested_tags(
+            fallback.get("suggested_tags")
+        )
+        if not fallback["suggested_tags"]:
+            fallback["tag_confidence"] = "none"
         if normalized_type == "transfer" or not self._llm.enabled:
             if self._owns_llm:
                 await self._llm.close()
@@ -330,18 +352,7 @@ class TransactionDefaultsSuggestionService:
                 self._canonical_accounts(normalized_type),
                 self._canonical_categories(normalized_type),
             )
-            allowed_tags = list(
-                dict.fromkeys(
-                    [
-                        *CANONICAL_LEDGER_TAGS,
-                        *[
-                            str(tag).strip()
-                            for tag in fallback.get("suggested_tags", [])
-                            if str(tag).strip()
-                        ],
-                    ]
-                )
-            )
+            allowed_tags = list(CANONICAL_LEDGER_TAGS)
             content = await self._llm.chat(
                 messages=self._prompt(
                     query=query,

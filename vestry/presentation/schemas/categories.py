@@ -25,6 +25,15 @@ def _normalize_color(value: str | None) -> str | None:
     return f"#{body.upper()}"
 
 
+def _normalize_name(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = str(value).strip()
+    if not normalized:
+        raise ValueError("category name cannot be blank")
+    return normalized
+
+
 class CategoryCreateRequest(BaseModel):
     """Request payload for creating a category."""
 
@@ -42,6 +51,14 @@ class CategoryCreateRequest(BaseModel):
     @classmethod
     def validate_color(cls, value: str | None) -> str | None:
         return _normalize_color(value)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        normalized = _normalize_name(value)
+        if normalized is None:  # pragma: no cover - required field
+            raise ValueError("category name is required")
+        return normalized
 
 
 class CategoryUpdateRequest(BaseModel):
@@ -62,6 +79,11 @@ class CategoryUpdateRequest(BaseModel):
     def validate_color(cls, value: str | None) -> str | None:
         return _normalize_color(value)
 
+    @field_validator("name", mode="before")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        return _normalize_name(value)
+
 
 class CategoryReorderItem(BaseModel):
     """One row in a sibling reorder / reparent batch."""
@@ -79,6 +101,24 @@ class CategoryReorderRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     items: list[CategoryReorderItem] = Field(..., min_length=1)
+
+
+class CategoryBulkDeleteRequest(BaseModel):
+    """Delete a validated category selection atomically."""
+
+    model_config = ConfigDict(strict=False)
+
+    category_ids: list[str] = Field(..., min_length=1, max_length=500)
+
+
+class CategoryBulkDeleteResponse(BaseModel):
+    """Result of an atomic category selection deletion."""
+
+    model_config = ConfigDict(strict=True)
+
+    success: bool
+    deleted_count: int
+    message: str
 
 
 class CategoryResponse(BaseModel):

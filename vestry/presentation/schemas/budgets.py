@@ -78,7 +78,11 @@ class BudgetUpsertRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     period_type: Literal["month"]
-    period_value: str = Field(..., min_length=4, max_length=16)
+    period_value: str = Field(
+        ...,
+        pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
+        description="Budget month in YYYY-MM format",
+    )
     amount: float = Field(..., gt=0)
     currency: str = Field(default="HKD", min_length=3, max_length=3)
     comparison_amount_base: float | None = Field(
@@ -327,8 +331,13 @@ class BudgetPlanSaveRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     scope: BudgetPlanSaveScope
-    month: str = Field(..., min_length=7, max_length=7)
-    total_amount: float = Field(ge=0)
+    month: str = Field(..., pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    total_amount: float = Field(gt=0)
     currency: str = Field(default="HKD", min_length=3, max_length=3)
     allocations: list[BudgetPlanCategoryAllocation] = Field(default_factory=list)
     tag_allocations: list[BudgetPlanTagAllocation] = Field(default_factory=list)
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency_code(cls, value: str) -> str:
+        return normalize_currency_code(value)

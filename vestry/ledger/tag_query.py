@@ -4,8 +4,10 @@ Tag taxonomy
 ------------
 CANONICAL_BUSINESS_TAGS   — short synonyms (writes normalize to user-facing labels).
 CANONICAL_LEDGER_TAGS     — user-facing labels; API / frontend options and writes use these.
-SYSTEM_AND_IMPORT_TAGS    — operational markers written by recurring/import services; never
-                            written by user-facing API paths and stripped before budget allocation.
+SYSTEM_AND_IMPORT_TAGS    — legacy operational literals that may remain in historical ``tags``
+                            arrays. New backend rules use ``entry_kind`` and
+                            ``source_type/source_id`` instead; these literals are scrubbed from
+                            every user-facing read, suggestion, and write path.
 """
 
 from __future__ import annotations
@@ -21,7 +23,14 @@ TAG_QUERY_UNTAGGED = "__untagged__"
 # Business tags — user-visible budget labels.
 # Keep in sync with frontend TAG_OPTIONS and the budgeting spec.
 # ---------------------------------------------------------------------------
-CANONICAL_BUSINESS_TAGS: tuple[str, ...] = ("daily", "exceptional", "fixed", "日常", "意外", "固定")
+CANONICAL_BUSINESS_TAGS: tuple[str, ...] = (
+    "daily",
+    "exceptional",
+    "fixed",
+    "日常",
+    "意外",
+    "固定",
+)
 
 # ---------------------------------------------------------------------------
 # Legacy full-form aliases used in older data and backward-compat read queries.
@@ -113,6 +122,7 @@ SYSTEM_AND_IMPORT_TAGS: frozenset[str] = frozenset(
         "auto_post",
         "installment",
         "settle",
+        "credit-card-payment",
         "默认",
         "cookie_balance_update",
     }
@@ -158,7 +168,9 @@ def normalize_transaction_tags_for_write(raw: Sequence[str]) -> list[str]:
             seen.add(tag)
             deduped.append(tag)
 
-    business_tags = [long_business_tag_label(t) for t in deduped if t in _ALL_BUSINESS_TAGS]
+    business_tags = [
+        long_business_tag_label(t) for t in deduped if t in _ALL_BUSINESS_TAGS
+    ]
     if len(set(business_tags)) > 1:
         raise ValueError(
             f"A transaction may carry at most one business tag; "
@@ -195,12 +207,12 @@ def extract_business_tag_from_stored(tags: Sequence[str] | None) -> str | None:
 
 
 def normalize_tags_for_api(tags: Sequence[str] | None) -> list[str]:
-    """Normalize tags on read responses (business synonyms → 长标签)."""
+    """Return user-visible tags only, normalizing business synonyms to long labels."""
     if not tags:
         return []
     out: list[str] = []
     seen: set[str] = set()
-    for tag in tags:
+    for tag in _strip_system_tags(tags):
         if tag in _ALL_BUSINESS_TAGS:
             n = long_business_tag_label(tag)
         else:
@@ -218,15 +230,23 @@ def business_tag_literals_for_filter(filter_tag: str) -> frozenset[str]:
         return frozenset()
     long_key = long_business_tag_label(raw)
     literals: set[str] = {raw}
-    for label in (*CANONICAL_BUSINESS_TAGS, *CANONICAL_LEDGER_TAGS, *LEGACY_LEDGER_TAGS):
+    for label in (
+        *CANONICAL_BUSINESS_TAGS,
+        *CANONICAL_LEDGER_TAGS,
+        *LEGACY_LEDGER_TAGS,
+    ):
         if long_business_tag_label(label) == long_key:
             literals.add(label)
     return frozenset(literals)
 
 
-def row_matches_business_tag_filter(tags: Sequence[str] | None, filter_tag: str) -> bool:
+def row_matches_business_tag_filter(
+    tags: Sequence[str] | None, filter_tag: str
+) -> bool:
     """Whether stored tags match a tag query (equivalence via :func:`long_business_tag_label`)."""
     raw = extract_business_tag_from_stored(tags)
     if raw is None:
         return False
-    return long_business_tag_label(raw) == long_business_tag_label((filter_tag or "").strip())
+    return long_business_tag_label(raw) == long_business_tag_label(
+        (filter_tag or "").strip()
+    )

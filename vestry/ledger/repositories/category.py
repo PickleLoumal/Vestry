@@ -11,7 +11,15 @@ from sqlalchemy.exc import IntegrityError
 
 from vestry.ledger.category_visibility import is_internal_category_name
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import CategoryModel, TransactionModel
+from vestry.ledger.models import (
+    BudgetModel,
+    CategoryModel,
+    InstallmentModel,
+    JournalEntryModel,
+    PostingModel,
+    SubscriptionModel,
+    TransactionModel,
+)
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 
 
@@ -21,6 +29,15 @@ class CategoryHasChildrenError(ValueError):
 
 class CategoryReorderError(ValueError):
     """Raised when a reorder/reparent batch is invalid."""
+
+
+def _normalize_category_name(raw: str) -> str:
+    name = str(raw).strip()
+    if not name:
+        raise ValueError("Category name cannot be blank")
+    if len(name) > 255:
+        raise ValueError("Category name must be at most 255 characters")
+    return name
 
 
 def _coerce_category_icon_key(raw: str | None) -> str | None:
@@ -113,6 +130,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         color: str | None = None,
         sort_order: int | None = None,
     ) -> dict[str, Any]:
+        normalized_name = _normalize_category_name(name)
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             parent_uuid = self._coerce_uuid(parent_id)
@@ -131,7 +149,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
                 category_type=category_type,
-                name=name,
+                name=normalized_name,
                 parent_id=parent_uuid,
             )
             resolved_sort = sort_order
@@ -145,7 +163,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             row = CategoryModel(
                 ledger_id=ledger_id,
                 parent_id=parent_uuid,
-                name=name,
+                name=normalized_name,
                 type=category_type,
                 notes=notes,
                 icon_key=_coerce_category_icon_key(icon_key),
@@ -154,7 +172,12 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 is_budgetable=category_type == "expense",
             )
             session.add(row)
-            await session.flush()
+            try:
+                await session.flush()
+            except IntegrityError as exc:
+                raise ValueError(
+                    "Category name must be unique within the same parent"
+                ) from exc
             rows = (
                 await session.execute(
                     select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
@@ -184,8 +207,9 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             row = await session.get(CategoryModel, self._coerce_uuid(category_id))
             if row is None or row.ledger_id != ledger_id:
                 return None
+            structural_dependencies_checked = False
             if name is not None:
-                row.name = name
+                row.name = _normalize_category_name(name)
             if patch_parent_id:
                 parent_uuid = self._coerce_uuid(parent_id)
                 if parent_uuid is not None:
@@ -223,6 +247,14 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                     ):
                         msg = "Category parent cycle detected"
                         raise ValueError(msg)
+                if parent_uuid != row.parent_id:
+                    await self._assert_no_financial_dependencies(
+                        session=session,
+                        ledger_id=ledger_id,
+                        category_id=row.id,
+                        action="reclassify",
+                    )
+                    structural_dependencies_checked = True
                 row.parent_id = parent_uuid
             if patch_notes:
                 row.notes = notes
@@ -232,7 +264,38 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 row.color = _coerce_category_color(color)
             if sort_order is not None:
                 row.sort_order = sort_order
-            if category_type is not None:
+            if category_type is not None and category_type != row.type:
+                if row.parent_id is not None:
+                    parent = await session.get(CategoryModel, row.parent_id)
+                    if (
+                        parent is None
+                        or parent.ledger_id != ledger_id
+                        or parent.type != category_type
+                    ):
+                        raise ValueError(
+                            "Category type must match its parent category type"
+                        )
+                incompatible_children = await session.scalar(
+                    select(func.count())
+                    .select_from(CategoryModel)
+                    .where(
+                        CategoryModel.ledger_id == ledger_id,
+                        CategoryModel.parent_id == row.id,
+                        CategoryModel.type != category_type,
+                    )
+                )
+                if incompatible_children:
+                    raise ValueError(
+                        "Change or move child categories before changing this "
+                        "category type"
+                    )
+                if not structural_dependencies_checked:
+                    await self._assert_no_financial_dependencies(
+                        session=session,
+                        ledger_id=ledger_id,
+                        category_id=row.id,
+                        action="change the type of",
+                    )
                 row.type = category_type
                 row.is_budgetable = category_type == "expense"
             await self._assert_unique_name_within_parent(
@@ -243,7 +306,12 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 parent_id=row.parent_id,
                 exclude_category_id=row.id,
             )
-            await session.flush()
+            try:
+                await session.flush()
+            except IntegrityError as exc:
+                raise ValueError(
+                    "Category name must be unique within the same parent"
+                ) from exc
             rows = (
                 await session.execute(
                     select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
@@ -268,6 +336,12 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 raise CategoryHasChildrenError(
                     "Move or delete child categories before deleting this group"
                 )
+            await self._assert_no_financial_dependencies(
+                session=session,
+                ledger_id=ledger_id,
+                category_id=row.id,
+                action="delete",
+            )
             try:
                 await session.delete(row)
                 await session.flush()
@@ -275,6 +349,117 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 msg = "Category is still referenced and cannot be deleted"
                 raise ValueError(msg) from exc
             return True
+
+    async def delete_many(self, category_ids: list[str]) -> int:
+        category_uuids = list(
+            dict.fromkeys(
+                category_uuid
+                for category_id in category_ids
+                if (category_uuid := self._coerce_uuid(category_id)) is not None
+            )
+        )
+        if not category_uuids:
+            raise ValueError("At least one category is required")
+
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            rows: list[CategoryModel] = []
+            for category_uuid in category_uuids:
+                row = await session.get(CategoryModel, category_uuid)
+                if row is None or row.ledger_id != ledger_id:
+                    raise ValueError("Category not found in ledger")
+                rows.append(row)
+
+            external_child_count = await session.scalar(
+                select(func.count())
+                .select_from(CategoryModel)
+                .where(
+                    CategoryModel.ledger_id == ledger_id,
+                    CategoryModel.parent_id.in_(category_uuids),
+                    CategoryModel.id.notin_(category_uuids),
+                )
+            )
+            if external_child_count:
+                raise CategoryHasChildrenError(
+                    "Move or include child categories before deleting this selection"
+                )
+
+            for row in rows:
+                await self._assert_no_financial_dependencies(
+                    session=session,
+                    ledger_id=ledger_id,
+                    category_id=row.id,
+                    action="delete",
+                )
+
+            try:
+                for row in rows:
+                    await session.delete(row)
+                await session.flush()
+            except IntegrityError as exc:
+                raise ValueError(
+                    "One or more categories are still referenced and cannot be deleted"
+                ) from exc
+            return len(rows)
+
+    async def _assert_no_financial_dependencies(
+        self,
+        *,
+        session,
+        ledger_id,
+        category_id,
+        action: str,
+    ) -> None:
+        dependency_checks = (
+            (
+                "transactions",
+                select(TransactionModel.id).where(
+                    TransactionModel.ledger_id == ledger_id,
+                    TransactionModel.category_id == category_id,
+                ),
+            ),
+            (
+                "journal entries",
+                select(JournalEntryModel.id).where(
+                    JournalEntryModel.ledger_id == ledger_id,
+                    JournalEntryModel.primary_category_id == category_id,
+                ),
+            ),
+            (
+                "postings",
+                select(PostingModel.id).where(
+                    PostingModel.category_id == category_id,
+                ),
+            ),
+            (
+                "budgets",
+                select(BudgetModel.id).where(
+                    BudgetModel.ledger_id == ledger_id,
+                    (BudgetModel.category_id == category_id)
+                    | (BudgetModel.scope_ref_id == category_id),
+                ),
+            ),
+            (
+                "subscriptions",
+                select(SubscriptionModel.id).where(
+                    SubscriptionModel.ledger_id == ledger_id,
+                    SubscriptionModel.category_id == category_id,
+                ),
+            ),
+            (
+                "installments",
+                select(InstallmentModel.id).where(
+                    InstallmentModel.ledger_id == ledger_id,
+                    InstallmentModel.category_id == category_id,
+                ),
+            ),
+        )
+        for dependency_name, stmt in dependency_checks:
+            if await session.scalar(stmt.limit(1)):
+                raise ValueError(
+                    f"Cannot {action} a category with financial history or active "
+                    f"dependencies ({dependency_name})"
+                )
 
     async def reorder(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         async with session_scope() as session:
@@ -319,10 +504,35 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                         raise CategoryReorderError(
                             "Move or delete child categories before nesting this group"
                         )
+                if parent_uuid != row.parent_id:
+                    try:
+                        await self._assert_no_financial_dependencies(
+                            session=session,
+                            ledger_id=ledger_id,
+                            category_id=row.id,
+                            action="reclassify",
+                        )
+                    except ValueError as exc:
+                        raise CategoryReorderError(str(exc)) from exc
                 row.parent_id = parent_uuid
                 row.sort_order = int(item["sort_order"])
 
-            await session.flush()
+            names_by_parent: dict[tuple[str, Any, str], Any] = {}
+            for row in rows:
+                identity = (row.type, row.parent_id, row.name.strip().casefold())
+                existing_id = names_by_parent.get(identity)
+                if existing_id is not None and existing_id != row.id:
+                    raise CategoryReorderError(
+                        "Category name must be unique within the same parent"
+                    )
+                names_by_parent[identity] = row.id
+
+            try:
+                await session.flush()
+            except IntegrityError as exc:
+                raise CategoryReorderError(
+                    "Category reorder conflicts with an existing sibling"
+                ) from exc
             visible = [row for row in rows if not is_internal_category_name(row.name)]
             stats = await self._transaction_stats(session, [row.id for row in visible])
             ctx_by_id, child_ids = self._category_context(visible)
@@ -345,26 +555,35 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         name: str,
         category_type: str = "expense",
     ) -> CategoryModel:
+        normalized_name = _normalize_category_name(name)
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            row = await session.scalar(
-                select(CategoryModel).where(
-                    CategoryModel.ledger_id == ledger_id,
-                    CategoryModel.name == name,
-                    CategoryModel.type == category_type,
+            rows = (
+                await session.execute(
+                    select(CategoryModel).where(
+                        CategoryModel.ledger_id == ledger_id,
+                        CategoryModel.type == category_type,
+                        CategoryModel.parent_id.is_(None),
+                    )
                 )
-            )
-            if row is not None:
-                return row
+            ).scalars().all()
+            for existing in rows:
+                if existing.name.strip().casefold() == normalized_name.casefold():
+                    return existing
             row = CategoryModel(
                 ledger_id=ledger_id,
-                name=name,
+                name=normalized_name,
                 type=category_type,
                 is_budgetable=category_type == "expense",
                 sort_order=0,
             )
             session.add(row)
-            await session.flush()
+            try:
+                await session.flush()
+            except IntegrityError as exc:
+                raise ValueError(
+                    "Category name must be unique within the same parent"
+                ) from exc
             return row
 
     async def _next_sort_order(
@@ -421,18 +640,20 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         parent_id,
         exclude_category_id=None,
     ) -> None:
+        normalized_name = _normalize_category_name(name)
         rows = (
             await session.execute(
                 select(CategoryModel).where(
                     CategoryModel.ledger_id == ledger_id,
                     CategoryModel.type == category_type,
                     CategoryModel.parent_id == parent_id,
-                    CategoryModel.name == name,
                 )
             )
         ).scalars().all()
         for existing in rows:
             if exclude_category_id is not None and existing.id == exclude_category_id:
+                continue
+            if existing.name.strip().casefold() != normalized_name.casefold():
                 continue
             msg = "Category name must be unique within the same parent"
             raise ValueError(msg)

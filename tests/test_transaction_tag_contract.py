@@ -19,10 +19,10 @@ from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     is_system_or_import_tag,
     long_business_tag_label,
+    normalize_tags_for_api,
     normalize_transaction_tags_for_write,
     short_business_tag_label,
 )
-
 
 # ---------------------------------------------------------------------------
 # is_system_or_import_tag
@@ -51,6 +51,9 @@ class TestIsSystemOrImportTag:
     def test_cookie_refund_prefix_is_system(self):
         assert is_system_or_import_tag("cookie_refund_of:abc123") is True
         assert is_system_or_import_tag("cookie_refund_of:") is True
+
+    def test_credit_card_payment_is_system(self):
+        assert is_system_or_import_tag("credit-card-payment") is True
 
     def test_business_tag_is_not_system(self):
         for tag in CANONICAL_BUSINESS_TAGS:
@@ -92,7 +95,9 @@ class TestNormalizeTransactionTagsForWrite:
         assert result == ["Daily Expenses"]
 
     def test_all_system_tags_stripped_returns_empty(self):
-        result = normalize_transaction_tags_for_write(["subscription", "auto_post", "installment"])
+        result = normalize_transaction_tags_for_write(
+            ["subscription", "auto_post", "installment"]
+        )
         assert result == []
 
     def test_cookie_refund_tag_stripped(self):
@@ -127,7 +132,9 @@ class TestNormalizeTransactionTagsForWrite:
         assert result == ["Daily Expenses"]
 
     def test_same_bucket_aliases_deduplicated_no_error(self):
-        result = normalize_transaction_tags_for_write(["daily", "日常开支", "Daily Expenses"])
+        result = normalize_transaction_tags_for_write(
+            ["daily", "日常开支", "Daily Expenses"]
+        )
         assert result == ["Daily Expenses"]
 
     def test_order_preserved(self):
@@ -136,7 +143,9 @@ class TestNormalizeTransactionTagsForWrite:
 
     def test_system_tags_stripped_before_business_check(self):
         # subscription + one business tag → valid after strip
-        result = normalize_transaction_tags_for_write(["subscription", "auto_post", "意外"])
+        result = normalize_transaction_tags_for_write(
+            ["subscription", "auto_post", "意外"]
+        )
         assert result == ["Unexpected Expenses"]
 
     def test_defaults_chinese_stripped(self):
@@ -181,6 +190,19 @@ class TestExtractBusinessTagFromStored:
     def test_cookie_refund_stripped_before_check(self):
         result = extract_business_tag_from_stored(["cookie_refund_of:abc", "意外"])
         assert result == "意外"
+
+
+class TestNormalizeTagsForApi:
+    def test_backend_markers_never_reach_user_visible_tags(self):
+        assert normalize_tags_for_api(
+            ["subscription", "auto_post", "credit-card-payment", "fixed"]
+        ) == ["Fixed Expenses"]
+
+    def test_preserves_free_form_user_labels(self):
+        assert normalize_tags_for_api(["travel", "Daily Expenses"]) == [
+            "travel",
+            "Daily Expenses",
+        ]
 
 
 class TestLongBusinessTagLabel:

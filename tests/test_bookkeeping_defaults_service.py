@@ -161,6 +161,44 @@ async def test_suggest_falls_back_to_amount_for_generic_meal_wording(
 
 
 @pytest.mark.asyncio
+async def test_suggested_tags_exclude_backend_workflow_markers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.application.services.bookkeeping_defaults as bd_mod
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    txs = [
+        _tx(
+            tid="subscription-1",
+            description="Linear subscription",
+            amount="80",
+            source_id="account-1",
+            source_name="Visa Gold",
+            category_id="category-1",
+            category_path="App subscriptions / Productivity",
+            tags=["subscription", "auto_post", "fixed"],
+        )
+    ]
+
+    async def fake_get_all(_self: object, *_a: object, **_k: object):
+        return txs
+
+    monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
+
+    result = await BookkeepingDefaultsService().suggest(
+        query="Linear subscription",
+        amount=Decimal("80"),
+        transaction_type="expense",
+    )
+
+    assert result["suggested_tags"] == ["Fixed Expenses"]
+    assert "subscription" not in result["suggested_tags"]
+    assert "auto_post" not in result["suggested_tags"]
+
+
+@pytest.mark.asyncio
 async def test_suggest_matches_short_chinese_lifestyle_description_without_same_amount(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -489,8 +527,9 @@ async def test_bookkeeping_suggest_defaults_tool_handler(
     assert out["confidence"] == "high"
 
 
-def test_bookkeeping_suggest_tool_summary_softens_amount_only_fallback_language(
-) -> None:
+def test_bookkeeping_suggest_tool_summary_softens_amount_only_fallback_language() -> (
+    None
+):
     from vestry.orchestrator.tools import create_all_tools
 
     registry = create_all_tools(

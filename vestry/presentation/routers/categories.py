@@ -14,6 +14,8 @@ from vestry.ledger.repositories.category import (
 )
 from vestry.presentation.dependencies.ledger import CategoryRepositoryDep
 from vestry.presentation.schemas.categories import (
+    CategoryBulkDeleteRequest,
+    CategoryBulkDeleteResponse,
     CategoryCreateRequest,
     CategoryDeleteResponse,
     CategoryListResponse,
@@ -89,6 +91,23 @@ async def reorder_categories(
     return CategoryListResponse(
         items=[CategoryResponse.model_validate(item) for item in items],
         total=len(items),
+    )
+
+
+@router.post("/bulk-delete", response_model=CategoryBulkDeleteResponse)
+async def bulk_delete_categories(
+    request: CategoryBulkDeleteRequest,
+    repo: CategoryRepositoryDep,
+) -> CategoryBulkDeleteResponse:
+    """Delete a category selection only when the full operation is valid."""
+    try:
+        deleted_count = await repo.delete_many(request.category_ids)
+    except (CategoryHasChildrenError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return CategoryBulkDeleteResponse(
+        success=True,
+        deleted_count=deleted_count,
+        message=f"Deleted {deleted_count} categories",
     )
 
 

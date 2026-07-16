@@ -258,6 +258,34 @@ async def test_missing_glm_configuration_returns_deterministic_fallback() -> Non
 
 
 @pytest.mark.asyncio
+async def test_backend_markers_are_removed_even_when_glm_is_disabled() -> None:
+    fallback = _fallback()
+    fallback["suggested_tags"] = ["subscription", "credit-card-payment"]
+    fallback["tag_confidence"] = "high"
+
+    class _DisabledLLM(_FakeLLM):
+        enabled = False
+
+        async def chat(self, **_kwargs: Any) -> str:
+            raise AssertionError("disabled GLM must not be called")
+
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=_DeterministicDefaults(fallback),
+        llm=_DisabledLLM({}),
+        repository=_CanonicalRepository(),
+    )
+
+    result = await service.suggest(
+        query="Linear subscription",
+        amount=Decimal("80"),
+        transaction_type="expense",
+    )
+
+    assert result["suggested_tags"] == []
+    assert result["tag_confidence"] == "none"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("response", ["not-json", "[]"])
 async def test_glm_invalid_response_degrades_to_deterministic_fallback(
     response: str,
