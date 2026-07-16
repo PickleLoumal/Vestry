@@ -68,6 +68,15 @@ def test_professionalization_migration_supports_iso_minor_units() -> None:
     assert migration.MONEY_TYPE.scale == 4
 
 
+def test_professionalization_migration_accepts_existing_overdue_statements() -> None:
+    text = MIGRATION.read_text(encoding="utf-8")
+
+    constraint_start = text.index('"ck_credit_card_statements_status_valid"')
+    constraint_block = text[constraint_start : constraint_start + 300]
+
+    assert "'overdue'" in constraint_block
+
+
 def test_goal_savings_subtype_constraint_is_forward_migrated() -> None:
     text = GOAL_SAVINGS_SUBTYPE_MIGRATION.read_text(encoding="utf-8")
 

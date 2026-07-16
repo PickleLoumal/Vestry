@@ -399,7 +399,8 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_credit_card_statements_status_valid",
         "credit_card_statements",
-        "status IN ('open', 'closed', 'unpaid', 'partially_paid', 'paid')",
+        "status IN "
+        "('open', 'closed', 'unpaid', 'partially_paid', 'paid', 'overdue')",
     )
     _add_not_valid_check(
         "credit_card_statements",
