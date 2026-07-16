@@ -17,12 +17,15 @@ The user's latest explicit instruction always wins. When a rule below conflicts 
 9. [Focused transaction composer](#focused-transaction-composer)
 10. [Transaction picker system](#transaction-picker-system)
 11. [Transaction date selection](#transaction-date-selection)
-12. [Compact pills and suggestion candidates](#compact-pills-and-suggestion-candidates)
-13. [Vestry intelligence motion](#vestry-intelligence-motion)
-14. [Settings and profile decisions](#settings-and-profile-decisions)
-15. [Shared-component rules](#shared-component-rules)
-16. [Implementation workflow](#implementation-workflow)
-17. [Validation checklist](#validation-checklist)
+12. [Transaction journal rows and filtering](#transaction-journal-rows-and-filtering)
+13. [Compact pills and suggestion candidates](#compact-pills-and-suggestion-candidates)
+14. [Account detail and financial tables](#account-detail-and-financial-tables)
+15. [Beta feedback and diagnostics settings](#beta-feedback-and-diagnostics-settings)
+16. [Vestry intelligence motion](#vestry-intelligence-motion)
+17. [Settings and profile decisions](#settings-and-profile-decisions)
+18. [Shared-component rules](#shared-component-rules)
+19. [Implementation workflow](#implementation-workflow)
+20. [Validation checklist](#validation-checklist)
 
 ## Design Posture
 
@@ -293,7 +296,8 @@ Order the composer as:
 | Property | Current baseline |
 | --- | --- |
 | Desktop width | up to `760px` |
-| Overall height | `min(480px, calc(100vh - 2rem))` |
+| Ordinary expense/income height | `min(480px, calc(100vh - 2rem))` |
+| Transfer height | `min(672px, calc(100vh - 2rem))` |
 | Header height | `56px` |
 | Amount surface height | `72px` |
 | Footer minimum height | `64px` |
@@ -305,6 +309,72 @@ Order the composer as:
   keyboards, and short viewports do not clip the footer.
 - Keep the formal pills close to the footer. Do not reintroduce a large blank
   band after the metadata row.
+
+### Shared alignment across transaction types
+
+Expense, income, and transfer are modes of one composer, not three unrelated
+layouts. Switching type may replace the financial input surface, but it must
+not move the surrounding coordinate system.
+
+- Use the same horizontal inset for the breadcrumb header, financial surface,
+  description editor, suggestions, metadata pills, and footer action. The
+  accepted compact shell uses approximately `20px` (`px-5`) rather than a
+  second, deeper body inset.
+- Align the left edge of the top `Transactions` context pill with the left edge
+  of the financial surface and description. Do not center the body inside a
+  narrower invisible column.
+- Keep the footer action aligned to the same right inset used by the financial
+  surface. A type-specific wrapper must not push the lower content or submit
+  action farther right.
+- Preserve the description editor's flexible minimum height when switching
+  between expense, income, and transfer. Transfer may increase the dialog's
+  overall height; it must not pay for its additional fields by compressing the
+  authored-text region.
+- Keep `Quick suggestions` and the formal pill row on the same horizontal grid
+  in every mode. Do not add a transfer-only inner inset.
+- Treat screenshot alignment feedback as a shared-shell question first. Inspect
+  the header, body, footer, and mode wrapper before compensating one child with
+  an isolated margin.
+
+### Transfer composition
+
+The transfer surface is one financial object with two amounts, not two stacked
+cards.
+
+- Use one `rounded-[18px]` outer container with one border. Place `From` and
+  `To` as two internal sections; do not give each section its own border,
+  radius, shadow, or card background.
+- Keep `From` and `To` as quiet `12px` contextual labels. Place the compact
+  Account pill directly beside the label in the section header.
+- The Account pill shows only the account identity or the neutral placeholder
+  `Account`. Do not repeat `From account` or `To account` inside a pill when the
+  adjacent section label already supplies that relationship.
+- Reuse the same `26px` account-pill geometry as the composer metadata row.
+  Transfer account selection does not justify a larger capsule.
+- Place each amount on its own row below the section header with deliberate
+  vertical breathing room. The amount is primary; account metadata remains
+  compact and contextual.
+- Place the small currency flag and ISO code beside the amount at the far right.
+  Use the established small `CurrencyFlag`; do not introduce a second large
+  currency picker inside each transfer half.
+- Omit source available-balance copy and destination helper copy such as
+  `Actual amount credited to …` from the default surface. Those lines compete
+  with the two amounts and make the card feel like a form summary.
+- Separate the two halves with a hairline interrupted by one quiet center pill.
+  The pill uses a small horizontal transfer glyph, restrained zinc tone, and
+  the live quote in the form `1 CNY = 1.158 HKD`.
+- Keep the divider glyph horizontal, small, and low contrast. It communicates
+  conversion direction; it is not a primary action button.
+- When currencies differ and a market quote is available, prefill the receiving
+  amount from the sending amount. Once the user edits the receiving amount,
+  mark it touched and never overwrite it with a later quote or source edit
+  unless the user explicitly resets the field.
+- Show `Loading rate…` or `Rate unavailable` in the divider's quiet metadata
+  position. Never fabricate a quote or leave a stale numeric rate looking
+  authoritative.
+- Give the lower `To` section enough bottom padding that the receiving amount
+  does not sit on the outer border. Increase section breathing room before
+  increasing label or pill size.
 
 ### Footer and submission behavior
 
@@ -480,6 +550,105 @@ Keep visual highlight size separate from the calendar cell's click target.
 - Shared balance calendars may retain their specialized underline and balance
   rows; do not force the compact transaction-date circle onto that variant.
 
+### Journal date-range controls
+
+The transaction journal uses fast preset ranges plus a focused custom-range
+dialog. It does not reuse the single-date shortcut menu as toolbar chrome.
+
+- Use Vestry's compact segmented Tabs for `1D`, `5D`, `1M`, `6M`, `YTD`, `1Y`,
+  `5Y`, and `MAX` in that order.
+- Put the custom calendar glyph in the final tab position. The glyph is a real
+  range action with the accessible name `Custom date range`, not decoration
+  beside another control.
+- Keep the preset group visually continuous and horizontally scrollable as a
+  small-screen fallback. Do not wrap half of the presets onto another line.
+- Interpret the presets as trailing calendar ranges ending today; `YTD` starts
+  on January 1 and `MAX` removes date bounds.
+- A custom range opens the same focused, two-month Calendar language used by
+  the transaction editor. Reuse the shared Calendar primitive and dialog
+  typography rather than introducing a native date input or a second calendar
+  theme.
+- The custom-range dialog owns two explicit `From` and `To` values. Save only a
+  valid ordered pair; reject impossible dates and an end date before the start.
+- Applying a range commits both values atomically and then activates the custom
+  tab. Dismissing the dialog must not leave a half-selected range active.
+
+### Range selection geometry
+
+A selected range has three independently owned layers: the full calendar hit
+target, the endpoint circles, and one continuous connecting band.
+
+| Layer | Geometry / state |
+| --- | --- |
+| Cell / button | approximately `44px`; owns pointer and keyboard interaction |
+| Start/end highlight | `28px` solid `#504B04` circle with white text |
+| Connecting band | approximately `30px` high, low-alpha `#504B04`, vertically centered |
+| Unselected date text | plain text; no full-cell selected fill |
+
+- The band begins at the start circle's left edge and ends at the end circle's
+  right edge. It must never protrude beyond the two endpoint circles.
+- Adjacent band segments overlap the calendar's internal cell seam by roughly
+  `1px` on each side so the range reads as one continuous strip. Do not leave a
+  white vertical crack between selected dates.
+- At a visual week boundary, end the current row with a rounded cap and begin
+  the next row with a matching rounded cap. A range may be continuous in time
+  while still forming separate row segments in the calendar grid.
+- If a single date is both range start and end, render one endpoint-sized
+  circle/band; do not stretch the light fill across the whole cell.
+- Only endpoints receive solid circles. Middle dates remain plain text over the
+  light band.
+- Disable or replace the date library's built-in `range_start`, `range_middle`,
+  and `range_end` backgrounds at the shared Calendar layer. Never stack the
+  library's full-cell gradient under a custom band; duplicate layers create
+  dark frames, oversized caps, and unexplained protrusions.
+- Compute range geometry inside the shared Calendar primitive with knowledge of
+  `weekStartsOn`. Do not patch individual pages with special margins for Monday,
+  Sunday, the first visible row, or a cropped screenshot.
+- Keep the endpoint circle and connector as siblings inside the same relative
+  day button so z-order is explicit: band behind, number highlight above.
+- A request to make the band slightly taller changes only its vertical height.
+  It must not change the horizontal endpoint math.
+
+## Transaction Journal Rows and Filtering
+
+The journal is a dense activity stream. Filtering, transaction identity, and
+amount hierarchy must remain legible without turning every row into a card.
+
+### Business-tag filtering
+
+- Business tags are one dropdown selection, not a row of tabs competing with
+  the primary date-range control.
+- Put the date-range Tabs in the main toolbar position and keep the selected
+  business tag in a compact secondary trigger.
+- Use the Chat session list selection-menu language exactly: `14px` outer
+  radius, restrained zinc border, white surface, soft two-layer shadow, muted
+  section label, `28px` option rows, a fixed check column, and neutral hover.
+- If another surface must match the Chat session menu, extract the content,
+  label, separator, and selected-option row as shared components. Do not copy a
+  Tailwind class string into a new Select implementation and call it reuse.
+- Let the trigger adapt to toolbar context, but keep it quiet: selected label,
+  small Hugeicons chevron, neutral hover, and restrained focus ring. Do not add
+  a heavy bordered capsule merely because the menu is a dropdown.
+- Preserve the backend `__untagged__` sentinel as a value only. The visible
+  option remains `未分类`; internal sentinel text must never leak into UI.
+
+### Installment rows
+
+- Keep the installment title as ordinary transaction description text, for
+  example `Installment: Kyoto/2026`.
+- Move progress out of parentheses. Render a small neutral circular progress
+  ring followed by a compact tabular fraction such as `5/6`.
+- The accepted relationship is `title  [ring]  5/6`, never
+  `Installment: Kyoto/2026 (5/6)`.
+- Keep the progress group non-wrapping and shrink-resistant while allowing the
+  title to truncate first.
+- The ring is a quiet identity cue, not a status badge. Use a neutral track and
+  restrained zinc progress stroke; do not introduce a colored tile or a large
+  percentage label.
+- Parse legacy generated descriptions only for installment entry kinds. If the
+  expected fraction cannot be parsed safely, preserve the original description
+  instead of hiding content or guessing progress.
+
 ## Compact Pills and Suggestion Candidates
 
 Treat a pill's visible shell, internal content, hit region, and state meaning as
@@ -558,6 +727,69 @@ four independent layers. Do not shrink everything together.
   `source_type/source_id`; never render those operational markers as Ledger-tag
   options or suggestion candidates.
 
+## Account Detail and Financial Tables
+
+Account pages should share one financial table language across asset types.
+Credit-card polish is not a card-only theme.
+
+- Use the polished credit-card activity table as the baseline for ordinary
+  asset-account tables: the same header density, row height, divider weight,
+  hover tone, numeric alignment, empty state, and action placement.
+- Let account type change the fields and semantics, not the surrounding table
+  craftsmanship. Cash, bank, investment, and card pages must not look like
+  separate generations of the product.
+- Use `MoneyParts` for account balances, transaction amounts, statement totals,
+  limits, and summary values. Do not hand-build a second currency/decimal
+  treatment in Account detail.
+- Keep amount columns right-aligned and tabular. Currency flags and ISO codes
+  remain subordinate to the amount rather than becoming standalone columns
+  without a financial value.
+- Preserve consistent table-side padding and the first meaningful data-column
+  alignment between account overview and detail pages.
+- Avoid decorative emerald/rose strips for assets versus liabilities. Semantic
+  color belongs to trend or exception signals, not to permanent table chrome.
+- When a page contains account summary and activity, do not wrap the activity
+  table in another redundant card merely because the summary uses a bounded
+  surface.
+
+## Beta Feedback and Diagnostics Settings
+
+Beta settings explain a user choice; they are not an observability vendor
+configuration screen.
+
+### Copy and privacy explanation
+
+- Lead with one short benefit sentence such as `Help us improve Vestry by
+  sharing anonymous usage and crash diagnostics.`
+- Write option descriptions in user language: what is shared, why it helps,
+  and what is excluded. Do not expose implementation labels such as `PostHog`,
+  `Sentry`, `allowlisted events`, `scrubbed stacks`, or `session recording` in
+  the default UI.
+- State meaningful exclusions directly: financial data, conversations, screen
+  contents, and local files are not included.
+- Remove legal/process filler that does not help the immediate decision, such
+  as generic cross-border beta-service processing copy, when the user has
+  explicitly chosen not to show it on this surface. Required policy detail
+  belongs in the linked privacy notice, not as ambient settings prose.
+- Keep each option description to one or two plain-language sentences. Do not
+  make users decode telemetry architecture before enabling a toggle.
+
+### Layout and controls
+
+- Use the same bounded settings-group language as Profile: one calm rounded
+  container, consistent left label/description alignment, and right controls.
+- Do not add redundant outer cards around a settings group.
+- Analytics and crash-report options may read as two clean rows without extra
+  top and bottom separators when the container boundary already groups them.
+- Keep switches visually light. Remove thick black selected/focus frames while
+  preserving a restrained keyboard-visible ring.
+- A switch's solid track communicates the committed on state. Do not add a
+  second selection outline around the entire switch.
+- Keep option rows tall enough for readable descriptions, but do not inflate
+  the switches or give them a separate control column card.
+- Feedback submission, anonymous installation ID, and queued-feedback status
+  should use the same setting-row grammar and compact right-side buttons.
+
 ## Vestry Intelligence Motion
 
 Use Vestry brand motion to communicate active intelligence without adding a
@@ -616,6 +848,17 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 ## Shared-Component Rules
 
 - Extract a shared component when two product surfaces must stay visually identical, not merely similar.
+- When the user says to reuse a named surface, locate the real implementation
+  before editing. Extract its structural primitives and state language; do not
+  reproduce the screenshot with another library and approximately matching
+  radii.
+- A shared selection menu should own its content surface, section label,
+  separator, option-row geometry, selected check column, hover, focus, and
+  elevation. Consumers own only trigger context, option data, and selection
+  callbacks.
+- Preserve the original source surface while extracting. The first consumer and
+  the new consumer must render through the same shared component after the
+  change; leaving the original on copied local markup defeats the extraction.
 - Reuse `CategoryTreeBranch` primitives between onboarding and category management.
 - Reuse shared currency flag/picker primitives across Profile, onboarding, and financial settings.
 - Keep shared settings shell/header/footer behavior centralized when pages use the Archived chats language.
@@ -624,6 +867,9 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Shared calendars may serve materially different contexts. Gate transaction
   date-circle styling from balance-calendar styling through an explicit variant
   or context rather than broad descendant CSS.
+- Shared Calendar range geometry belongs in the Calendar day primitive, not in
+  a transaction-page descendant selector. The primitive must neutralize native
+  library range fills before drawing Vestry's endpoint circles and connector.
 - When content renders through a portal, apply the intended typography at the
   portaled root. Do not assume page-level font inheritance crosses the portal.
 - Place state behavior in the owning layer:
@@ -646,6 +892,47 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 8. Add or update a targeted test when changing state, URL behavior, shared geometry, accessibility, or a repeatedly regressed visual invariant.
 9. Run the smallest relevant Biome/Vitest checks plus `git diff --check`.
 10. Do not run browser or desktop automation without explicit authorization. If not authorized, state that visual verification was not performed.
+
+### Screenshot-driven refinement loop
+
+When the user supplies successive screenshots, treat them as evidence about an
+invariant rather than as requests for accumulating pixel overrides.
+
+1. Name the relationship that is wrong: shared left edge, vertical breathing
+   room, endpoint geometry, connector continuity, hit target, or state ownership.
+2. Identify every surface affected. If expense, income, and transfer all drift,
+   inspect the shared shell. If two calendars show the same artifact, inspect
+   the shared Calendar primitive.
+3. Separate layers before changing numbers:
+   - container boundary versus internal section;
+   - visible pill versus transparent hit target;
+   - endpoint circle versus connecting band;
+   - data state versus visual projection.
+4. Fix the owning layer once. Do not add page-specific negative margins to
+   compensate for a library background or a misaligned shared inset.
+5. Recheck the immediately adjacent states after every geometry change. Making
+   a connector taller must not change its horizontal endpoint; shrinking a pill
+   must not shrink its hit area; expanding transfer must not compress Description.
+6. Convert repeated visual feedback into a regression assertion when the DOM
+   exposes a stable invariant, such as one shared menu primitive, no native
+   range background class, endpoint-only solid highlights, or a connector that
+   overlaps cell seams.
+7. Stop tuning once the relationship is correct. Avoid drive-by polish on
+   neighboring nodes that the screenshot did not identify.
+
+### Reference-image interpretation
+
+- Copy structure, proportion, rhythm, and interaction from a reference; map
+  color and typography back to Vestry tokens unless the user explicitly asks
+  for the source theme.
+- Cropped images often hide the owning container. Read the component tree and
+  current shared primitives before deciding whether a visible boundary belongs
+  to the row, card, dialog, or page.
+- A reference with one apparent card does not authorize two nested cards. Count
+  actual hierarchy levels, not every light region in the image.
+- When the user corrects the proposed ownership—such as saying a calendar bug
+  is in the bottom component—move the fix to that layer and remove compensating
+  local assumptions. Do not defend a narrower patch with more exceptions.
 
 ## Validation Checklist
 
@@ -671,9 +958,14 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Active filters name the real category and can be cleared without losing unrelated URL state.
 - [ ] Manual transaction creation opens as a focused modal and does not restore a persistent page-level quick-add form.
 - [ ] Transaction create and edit render the same composer and dialog shell; edit only changes prefilled state, contextual copy, and mutation.
-- [ ] The shared transaction dialog uses the accepted `480px` desktop height with a short-viewport cap.
+- [ ] Expense and income use the accepted `480px` dialog height; transfer may expand to `672px` without compressing Description.
 - [ ] The shared transaction dialog has no zoom or directional slide animation.
+- [ ] Header, financial surface, Description, suggestions, pills, and footer share the same horizontal inset in every transaction type.
 - [ ] Description is a flexible textarea occupying the whole region between amount and suggestions; there is no inert editor-like whitespace.
+- [ ] Transfer uses one outer financial container with two internal sections; it does not render two stacked cards or nested card shells.
+- [ ] Transfer account pills sit beside small `From`/`To` labels, use the shared compact account identity, and do not repeat `From account`/`To account` inside.
+- [ ] Transfer omits available-balance and `Actual amount credited to …` helper rows from the default surface.
+- [ ] Cross-currency transfer shows a real live quote in the divider and prefills the untouched receiving amount without overwriting manual edits.
 - [ ] The amount currency pill remains isolated from breadcrumb and metadata-pill tuning.
 - [ ] Compact metadata pills use a `26px` visible shell while preserving internal content size and an approximately `40px` hit region.
 - [ ] Selected accounts use the network-logo, account-name, and masked-last-four pill language.
@@ -684,10 +976,18 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Custom date entry validates supported year-first/day-first separator and eight-digit formats, and opens previous/current months.
 - [ ] The portaled date dialog and calendar inherit the Vestry sans font and fill their available width without a dead strip on the right.
 - [ ] Calendar cells preserve an approximately `44px` hit target while hover/today/selected highlights remain `28px` circles.
+- [ ] Date ranges use endpoint-only solid circles plus one approximately `30px` light connector; native full-cell range backgrounds are disabled.
+- [ ] The range connector begins/ends at endpoint-circle edges, overlaps internal cell seams, and caps cleanly at week-row boundaries.
+- [ ] Journal date presets use the Vestry Tabs sequence `1D`, `5D`, `1M`, `6M`, `YTD`, `1Y`, `5Y`, `MAX`, then custom Calendar.
+- [ ] Business-tag filtering uses the shared Chat selection-menu primitives rather than copied Select styling.
+- [ ] Installment rows display `[progress ring] 5/6` outside the title parentheses and preserve malformed legacy descriptions safely.
 - [ ] Formal transaction pills reflect only committed draft state; unaccepted suggestions appear as separate dashed candidates beside `Quick suggestions`.
 - [ ] Clicking a suggestion accepts only the intended field, while touched fields are never overwritten by later matching results.
 - [ ] Matching uses the Vestry fragment animation and text shimmer only during the real request; no generic rotating logo was introduced.
 - [ ] The transaction footer has no redundant Cancel action, separator, or persistent required-fields helper copy.
+- [ ] Ordinary asset tables follow the polished credit-card table language and render financial values through `MoneyParts`.
+- [ ] Beta feedback/diagnostics copy is user-facing, vendor-free, concise, and explicit about excluded private content.
+- [ ] Beta setting switches have no heavy black outer frame and are not separated by redundant top/bottom rules.
 - [ ] Copy is short, sentence-cased, and user-facing.
 - [ ] New or touched icons use Hugeicons.
 - [ ] Targeted tests cover state and behavior; presentational-only changes receive proportionate validation.
