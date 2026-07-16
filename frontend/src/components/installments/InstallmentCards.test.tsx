@@ -54,4 +54,48 @@ describe('InstallmentCards', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show progress details' }))
     expect(onEdit).not.toHaveBeenCalled()
   })
+
+  it('uses the contractual total for the final-period rounding remainder', () => {
+    render(
+      <InstallmentCards
+        installments={[
+          {
+            ...INSTALLMENT,
+            total_amount: 3013.59,
+            installments_total: 6,
+            installments_paid: 6,
+            installment_amount: 502.27,
+            status: 'completed',
+          },
+        ]}
+        accountNameById={new Map([['account_1', 'Visa Gold']])}
+        onEdit={vi.fn()}
+      />
+    )
+
+    expect(screen.getByLabelText('3,013.59 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('0.00 HKD')).toBeInTheDocument()
+  })
+
+  it('displays ISO currency minor units without forcing two decimals', () => {
+    render(
+      <InstallmentCards
+        installments={[
+          {
+            ...INSTALLMENT,
+            currency: 'CLF',
+            total_amount: 1.0001,
+            installments_total: 3,
+            installments_paid: 1,
+            installment_amount: 0.3334,
+          },
+        ]}
+        accountNameById={new Map([['account_1', 'Card']])}
+        onEdit={vi.fn()}
+      />
+    )
+
+    expect(screen.getByLabelText('0.3334 CLF')).toBeInTheDocument()
+    expect(screen.getByLabelText('0.6667 CLF')).toBeInTheDocument()
+  })
 })

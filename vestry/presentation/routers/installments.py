@@ -25,8 +25,8 @@ from vestry.presentation.schemas.installments import (
     InstallmentResponse,
     InstallmentSettlePreviewRequest,
     InstallmentSettlePreviewResponse,
-    InstallmentSettleResponse,
     InstallmentSettleRequest,
+    InstallmentSettleResponse,
     InstallmentUpdateRequest,
 )
 
@@ -77,11 +77,16 @@ async def preview_installment_settle(
     response_model=InstallmentSettleResponse,
     dependencies=[Depends(get_current_user)],
 )
-async def settle_installment(request: InstallmentSettleRequest) -> InstallmentSettleResponse:
+async def settle_installment(
+    request: InstallmentSettleRequest,
+) -> InstallmentSettleResponse:
     service = _service()
-    payload = await service.settle(
-        InstallmentSettlementCommand.from_mapping(request.model_dump())
-    )
+    try:
+        payload = await service.settle(
+            InstallmentSettlementCommand.from_mapping(request.model_dump())
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return InstallmentSettleResponse.model_validate(payload)
 
 
@@ -90,27 +95,32 @@ async def settle_installment(request: InstallmentSettleRequest) -> InstallmentSe
 )
 async def create_installment(request: InstallmentCreateRequest) -> InstallmentResponse:
     repo = _repo()
-    row = await repo.create(
-        name=request.name,
-        total_amount=request.total_amount,
-        original_amount=request.original_amount,
-        currency=request.currency,
-        frequency=request.frequency,
-        installments_total=request.installments_total,
-        installment_amount=request.installment_amount,
-        fee_total=request.fee_total,
-        fee_per_period=request.fee_per_period,
-        start_date=request.start_date,
-        next_due_date=request.next_due_date,
-        account_id=request.account_id,
-        category_id=request.category_id,
-        tags=request.tags,
-        source_transaction_id=request.source_transaction_id,
-        auto_post=request.auto_post,
-        exclude_from_budget=request.exclude_from_budget,
-        exclude_from_ei=request.exclude_from_ei,
-        notes=request.notes,
-    )
+    try:
+        row = await repo.create(
+            name=request.name,
+            total_amount=request.total_amount,
+            original_amount=request.original_amount,
+            currency=request.currency,
+            frequency=request.frequency,
+            installments_total=request.installments_total,
+            installments_paid=request.installments_paid,
+            installment_amount=request.installment_amount,
+            fee_total=request.fee_total,
+            fee_per_period=request.fee_per_period,
+            start_date=request.start_date,
+            next_due_date=request.next_due_date,
+            account_id=request.account_id,
+            category_id=request.category_id,
+            tags=request.tags,
+            source_transaction_id=request.source_transaction_id,
+            auto_post=request.auto_post,
+            exclude_from_budget=request.exclude_from_budget,
+            exclude_from_ei=request.exclude_from_ei,
+            notes=request.notes,
+            onboarding_idempotency_key=request.onboarding_idempotency_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return InstallmentResponse.model_validate(row)
 
 
@@ -127,7 +137,10 @@ async def update_installment(
     changes = request.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(status_code=400, detail="No fields to update")
-    row = await repo.update(installment_id, **changes)
+    try:
+        row = await repo.update(installment_id, **changes)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise HTTPException(status_code=404, detail="Installment not found")
     return InstallmentResponse.model_validate(row)
@@ -143,11 +156,13 @@ async def pay_installment(
     installment_id: str = Path(..., description="Installment ID"),
 ) -> InstallmentPayResponse:
     repo = _repo()
-    row = await repo.pay(
-        installment_id=installment_id,
-        payment_date=request.payment_date,
-        next_due_date=request.next_due_date,
-    )
+    try:
+        row = await repo.pay(
+            installment_id=installment_id,
+            payment_date=request.payment_date,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise HTTPException(
             status_code=404, detail="Installment not found, fully paid, or cancelled"
@@ -164,8 +179,7 @@ async def pay_installment(
     response_model=InstallmentAutoPostResponse,
     dependencies=[Depends(get_current_user)],
 )
-async def run_installment_auto_post(
-) -> InstallmentAutoPostResponse:
+async def run_installment_auto_post() -> InstallmentAutoPostResponse:
     repo = _repo()
     result = await repo.run_auto_post()
     return InstallmentAutoPostResponse.model_validate(result)
@@ -180,7 +194,10 @@ async def delete_installment(
     installment_id: str = Path(..., description="Installment ID"),
 ) -> InstallmentDeleteResponse:
     repo = _repo()
-    deleted = await repo.delete(installment_id)
+    try:
+        deleted = await repo.delete(installment_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not deleted:
         raise HTTPException(status_code=404, detail="Installment not found")
     return InstallmentDeleteResponse(success=True, message="Installment deleted")

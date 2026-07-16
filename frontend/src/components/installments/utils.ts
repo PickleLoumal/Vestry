@@ -1,5 +1,7 @@
 import type { InstallmentResponse } from '@/shared/api/generated/model'
 
+import { currencyMinorUnits, roundCurrencyAmount } from './installmentPolicy'
+
 /* ─────────────────────── frequency / labels ─────────────────────── */
 
 export const FREQUENCY_LABEL: Record<string, string> = {
@@ -31,9 +33,9 @@ export function getCurrencySymbol(code: string): string {
   return CURRENCY_SYMBOL[code] ?? code
 }
 
-export function formatMoney(amount: number, currency: string, decimals = 0): string {
+export function formatMoney(amount: number, currency: string, decimals?: number): string {
   const symbol = getCurrencySymbol(currency)
-  const fixed = amount.toFixed(decimals)
+  const fixed = amount.toFixed(decimals ?? currencyMinorUnits(currency))
   const grouped = fixed.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return `${symbol} ${grouped}`
 }
@@ -64,7 +66,24 @@ export function remainingPeriods(installment: InstallmentResponse): number {
 
 /** Outstanding face-value cash to be paid (per-period × remaining). */
 export function outstandingAmount(installment: InstallmentResponse): number {
-  return remainingPeriods(installment) * installment.installment_amount
+  if (remainingPeriods(installment) === 0) return 0
+  return Math.max(
+    roundCurrencyAmount(
+      installment.total_amount - installment.installments_paid * installment.installment_amount,
+      installment.currency
+    ),
+    0
+  )
+}
+
+export function bookedAmount(installment: InstallmentResponse): number {
+  return Math.max(
+    roundCurrencyAmount(
+      installment.total_amount - outstandingAmount(installment),
+      installment.currency
+    ),
+    0
+  )
 }
 
 export function getProgressPercent(installment: InstallmentResponse): number {

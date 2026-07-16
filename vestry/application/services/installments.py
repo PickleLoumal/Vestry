@@ -10,9 +10,15 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import select
+
 from vestry.application.services.installment_policy import (
     derive_fee_inputs,
     normalize_frequency,
+    resolve_installment_payment,
+    scheduled_due_date,
+    scheduled_installment_amount,
+    validate_installment_contract,
     validate_installment_tenor,
 )
 from vestry.application.services.reconciliation import (
@@ -21,13 +27,17 @@ from vestry.application.services.reconciliation import (
 from vestry.application.services.recurring_journal import (
     build_installment_adjustment_payload,
     build_installment_charge_payload,
+    build_installment_fee_payload,
 )
 from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.ledger.currencies import currency_quantum, normalize_currency_code
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
+    CategoryModel,
     InstallmentConfirmationModel,
     InstallmentModel,
+    TransactionModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
@@ -64,7 +74,7 @@ class InstallmentConversionContext:
         payload: dict[str, Any] | None,
         *,
         repo: LedgerRepositoryBase,
-    ) -> "InstallmentConversionContext | None":
+    ) -> InstallmentConversionContext | None:
         if not payload:
             return None
         return cls(
@@ -90,12 +100,18 @@ class InstallmentConversionContext:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "statement_amount": float(self.statement_amount) if self.statement_amount is not None else None,
+            "statement_amount": float(self.statement_amount)
+            if self.statement_amount is not None
+            else None,
             "statement_period_start": (
-                self.statement_period_start.isoformat() if self.statement_period_start is not None else None
+                self.statement_period_start.isoformat()
+                if self.statement_period_start is not None
+                else None
             ),
             "statement_period_end": (
-                self.statement_period_end.isoformat() if self.statement_period_end is not None else None
+                self.statement_period_end.isoformat()
+                if self.statement_period_end is not None
+                else None
             ),
             "statement_note": self.statement_note,
         }
@@ -127,7 +143,17 @@ class InstallmentSettlementCommand:
     @classmethod
     def from_mapping(cls, payload: dict[str, Any]) -> InstallmentSettlementCommand:
         repo = LedgerRepositoryBase()
-        installments_total = validate_installment_tenor(int(payload["installments_total"]))
+        currency = normalize_currency_code(str(payload.get("currency") or "HKD"))
+        installments_total = validate_installment_tenor(
+            int(payload["installments_total"])
+        )
+        total_amount = repo._to_decimal(payload["total_amount"])
+        original_amount = (
+            repo._to_decimal(payload["original_amount"])
+            if payload.get("original_amount") is not None
+            else None
+        )
+        installment_amount = repo._to_decimal(payload["installment_amount"])
         fee_total, fee_per_period = derive_fee_inputs(
             installments_total=installments_total,
             fee_total=(
@@ -140,21 +166,53 @@ class InstallmentSettlementCommand:
                 if payload.get("fee_per_period") is not None
                 else None
             ),
+            currency=currency,
         )
-        return cls(
-            name=str(payload["name"]).strip(),
-            total_amount=repo._to_decimal(payload["total_amount"]),
-            original_amount=(
-                repo._to_decimal(payload["original_amount"])
-                if payload.get("original_amount") is not None
-                else None
-            ),
-            currency=str(payload.get("currency") or "HKD").strip().upper(),
-            frequency=normalize_frequency(payload.get("frequency")),
+        contract = validate_installment_contract(
             installments_total=installments_total,
-            installment_amount=repo._to_decimal(payload["installment_amount"]),
+            total_amount=total_amount,
+            original_amount=original_amount,
+            installment_amount=installment_amount,
             fee_total=fee_total,
             fee_per_period=fee_per_period,
+            currency=currency,
+        )
+        source_transaction_id = (
+            str(payload["source_transaction_id"]).strip()
+            if payload.get("source_transaction_id") is not None
+            else None
+        )
+        source_transaction_id = source_transaction_id or None
+        conversion_context = InstallmentConversionContext.from_mapping(
+            payload.get("conversion_context"),
+            repo=repo,
+        )
+        if conversion_context is not None:
+            if conversion_context.statement_amount is None:
+                raise ValueError(
+                    "statement_amount is required for statement conversion"
+                )
+            expected_principal = contract.original_amount or (
+                contract.total_amount - contract.fee_total
+            )
+            if abs(
+                conversion_context.statement_amount - expected_principal
+            ) > currency_quantum(currency):
+                raise ValueError(
+                    "statement_amount must equal the installment principal"
+                )
+        elif source_transaction_id is None:
+            raise ValueError("source_transaction_id or conversion_context is required")
+        return cls(
+            name=str(payload["name"]).strip(),
+            total_amount=contract.total_amount,
+            original_amount=contract.original_amount,
+            currency=currency,
+            frequency=normalize_frequency(payload.get("frequency")),
+            installments_total=installments_total,
+            installment_amount=contract.installment_amount,
+            fee_total=contract.fee_total,
+            fee_per_period=contract.fee_per_period,
             settle_date=repo._to_date(payload.get("settle_date")),
             first_due_date=repo._to_date(payload.get("first_due_date")),
             first_payment_date=(
@@ -164,11 +222,8 @@ class InstallmentSettlementCommand:
             ),
             account_id=str(payload["account_id"]),
             category_id=payload.get("category_id"),
-            source_transaction_id=payload.get("source_transaction_id"),
-            conversion_context=InstallmentConversionContext.from_mapping(
-                payload.get("conversion_context"),
-                repo=repo,
-            ),
+            source_transaction_id=source_transaction_id,
+            conversion_context=conversion_context,
             auto_post=bool(payload.get("auto_post", False)),
             exclude_from_budget=bool(payload.get("exclude_from_budget", False)),
             exclude_from_ei=bool(payload.get("exclude_from_ei", False)),
@@ -185,12 +240,11 @@ def add_months(current: date, months: int) -> date:
 
 
 def advance_due_date(current: date, frequency: str) -> date:
-    normalized = normalize_frequency(frequency)
-    if normalized == "weekly":
-        return date.fromordinal(current.toordinal() + 7)
-    if normalized == "yearly":
-        return add_months(current, 12)
-    return add_months(current, 1)
+    return scheduled_due_date(
+        anchor_date=current,
+        frequency=frequency,
+        payment_number=2,
+    )
 
 
 def build_preview(
@@ -221,37 +275,55 @@ def build_preview(
     normalized_frequency = normalize_frequency(frequency)
     record_first_payment = settle_date >= first_due_date
     if record_first_payment and first_payment_date is None:
-        raise ValueError("first_payment_date is required when first payment is recorded")
+        raise ValueError(
+            "first_payment_date is required when first payment is recorded"
+        )
 
     installments_paid_after_settle = 1 if record_first_payment else 0
     if installments_paid_after_settle >= installments_total:
         next_due_date = None
     elif record_first_payment:
-        next_due_date = advance_due_date(first_due_date, normalized_frequency)
+        next_due_date = scheduled_due_date(
+            anchor_date=first_due_date,
+            frequency=normalized_frequency,
+            payment_number=2,
+        )
     else:
         next_due_date = first_due_date
 
     timeline: list[InstallmentTimelineEntry] = []
-    due_date = first_due_date
+    contractual_total = (
+        total_amount
+        if total_amount is not None
+        else installment_amount * Decimal(installments_total)
+    )
     for sequence in range(1, installments_total + 1):
+        due_date = scheduled_due_date(
+            anchor_date=first_due_date,
+            frequency=normalized_frequency,
+            payment_number=sequence,
+        )
         timeline.append(
             InstallmentTimelineEntry(
                 sequence=sequence,
                 due_date=due_date,
-                amount=installment_amount,
+                amount=scheduled_installment_amount(
+                    total_amount=contractual_total,
+                    regular_amount=installment_amount,
+                    installments_total=installments_total,
+                    payment_number=sequence,
+                    currency=currency,
+                ),
                 currency=(currency or "HKD").strip().upper(),
                 recorded_at_settle=record_first_payment and sequence == 1,
             )
         )
-        if sequence < installments_total:
-            due_date = advance_due_date(due_date, normalized_frequency)
-
     summary = {
         "name": name,
         "account_id": account_id,
         "category_id": category_id,
         "currency": (currency or "HKD").strip().upper(),
-        "total_amount": float(total_amount if total_amount is not None else installment_amount * installments_total),
+        "total_amount": float(contractual_total),
         "installments_total": installments_total,
         "installment_amount": float(installment_amount),
         "fee_total": float(fee_total or Decimal("0")),
@@ -259,10 +331,14 @@ def build_preview(
         "frequency": normalized_frequency,
         "settle_date": settle_date.isoformat(),
         "first_due_date": first_due_date.isoformat(),
-        "first_payment_date": first_payment_date.isoformat() if first_payment_date else None,
+        "first_payment_date": first_payment_date.isoformat()
+        if first_payment_date
+        else None,
         "record_first_payment": record_first_payment,
         "next_due_date": next_due_date.isoformat() if next_due_date else None,
-        "conversion_context": conversion_context.to_dict() if conversion_context is not None else None,
+        "conversion_context": conversion_context.to_dict()
+        if conversion_context is not None
+        else None,
         "auto_post": auto_post,
         "exclude_from_budget": exclude_from_budget,
         "exclude_from_ei": exclude_from_ei,
@@ -327,6 +403,11 @@ class InstallmentSettlementService(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            account = await self._validate_contract_references(
+                session=session,
+                ledger_id=ledger_id,
+                request=request,
+            )
             fx_service = LedgerFxService(str(ledger_id))
             write_service = TransactionWriteService(str(ledger_id))
             installment = InstallmentModel(
@@ -348,7 +429,8 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                 source_transaction_id=self._coerce_uuid(request.source_transaction_id),
                 status=(
                     "completed"
-                    if preview.installments_paid_after_settle >= request.installments_total
+                    if preview.installments_paid_after_settle
+                    >= request.installments_total
                     else "active"
                 ),
                 auto_post=request.auto_post,
@@ -359,9 +441,8 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             session.add(installment)
             await session.flush()
 
-            account = await session.get(AccountModel, installment.account_id)
             adjustment_transaction = None
-            if request.conversion_context is not None and account is not None:
+            if account is not None:
                 contra_account = await ensure_installment_adjustment_contra_account(
                     session,
                     user_account=account,
@@ -369,7 +450,15 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                 adjustment_payload = build_installment_adjustment_payload(
                     installment_id=self._uuid_str(installment.id) or "",
                     name=installment.name,
-                    total_amount=installment.total_amount,
+                    total_amount=(
+                        installment.original_amount
+                        or (
+                            request.conversion_context.statement_amount
+                            if request.conversion_context is not None
+                            else None
+                        )
+                        or (installment.total_amount - installment.fee_total)
+                    ),
                     currency=installment.currency,
                     card_account_id=self._uuid_str(account.id) or request.account_id,
                     contra_account_id=self._uuid_str(contra_account.id) or "",
@@ -387,19 +476,37 @@ class InstallmentSettlementService(LedgerRepositoryBase):
 
             first_payment_transaction = None
             if preview.record_first_payment and request.first_payment_date is not None:
-                if account is not None:
-                    settled_amount = None
-                    executed_fx_rate = None
-                    if installment.currency.upper() != account.currency.upper():
-                        executed_fx_rate = await fx_service.get_rate(
-                            installment.currency,
-                            account.currency,
-                            as_of=request.first_payment_date,
-                            session=session,
-                            ledger_id=ledger_id,
-                        )
-                        settled_amount = await fx_service.convert_amount(
-                            installment.installment_amount,
+                allocation = resolve_installment_payment(
+                    total_amount=installment.total_amount,
+                    regular_amount=installment.installment_amount,
+                    installments_total=installment.installments_total,
+                    payment_number=1,
+                    fee_total=installment.fee_total,
+                    fee_per_period=installment.fee_per_period,
+                    currency=installment.currency,
+                )
+                settled_amount = None
+                settled_fee_amount = None
+                executed_fx_rate = None
+                if installment.currency.upper() != account.currency.upper():
+                    executed_fx_rate = await fx_service.get_rate(
+                        installment.currency,
+                        account.currency,
+                        as_of=request.first_payment_date,
+                        session=session,
+                        ledger_id=ledger_id,
+                    )
+                    settled_amount = await fx_service.convert_amount(
+                        allocation.principal,
+                        installment.currency,
+                        account.currency,
+                        as_of=request.first_payment_date,
+                        session=session,
+                        ledger_id=ledger_id,
+                    )
+                    if allocation.fee > 0:
+                        settled_fee_amount = await fx_service.convert_amount(
+                            allocation.fee,
                             installment.currency,
                             account.currency,
                             as_of=request.first_payment_date,
@@ -407,37 +514,63 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                             ledger_id=ledger_id,
                         )
 
-                    payload = build_installment_charge_payload(
+                payload = build_installment_charge_payload(
+                    installment_id=self._uuid_str(installment.id) or "",
+                    name=installment.name,
+                    payment_number=1,
+                    installments_total=installment.installments_total,
+                    installment_amount=allocation.principal,
+                    contract_currency=installment.currency,
+                    settlement_account_id=request.account_id,
+                    settlement_currency=account.currency,
+                    posted_date=request.first_payment_date,
+                    category_id=self._uuid_str(installment.category_id),
+                    settled_amount=settled_amount,
+                    executed_fx_rate=executed_fx_rate,
+                    fx_rate_source=(
+                        "fx_rates" if executed_fx_rate is not None else None
+                    ),
+                    tags=[],
+                    exclude_from_budget=installment.exclude_from_budget,
+                    exclude_from_ei=installment.exclude_from_ei,
+                )
+                result = await write_service.create_transaction(
+                    payload,
+                    session=session,
+                    ledger_id=ledger_id,
+                )
+                first_payment_transaction = {
+                    "id": result["transaction"]["id"],
+                    "journal_entry_id": result["transaction"].get("journal_entry_id"),
+                }
+                if allocation.fee > 0:
+                    fee_payload = build_installment_fee_payload(
                         installment_id=self._uuid_str(installment.id) or "",
                         name=installment.name,
                         payment_number=1,
                         installments_total=installment.installments_total,
-                        installment_amount=installment.installment_amount,
+                        fee_amount=allocation.fee,
                         contract_currency=installment.currency,
                         settlement_account_id=request.account_id,
                         settlement_currency=account.currency,
                         posted_date=request.first_payment_date,
-                        category_id=self._uuid_str(installment.category_id),
-                        settled_amount=settled_amount,
+                        settled_amount=settled_fee_amount,
                         executed_fx_rate=executed_fx_rate,
-                        fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
-                        tags=[],
-                        exclude_from_budget=installment.exclude_from_budget,
-                        exclude_from_ei=installment.exclude_from_ei,
+                        fx_rate_source=(
+                            "fx_rates" if executed_fx_rate is not None else None
+                        ),
                     )
-                    result = await write_service.create_transaction(
-                        payload,
+                    await write_service.create_transaction(
+                        fee_payload,
                         session=session,
                         ledger_id=ledger_id,
                     )
-                    first_payment_transaction = {
-                        "id": result["transaction"]["id"],
-                        "journal_entry_id": result["transaction"].get("journal_entry_id"),
-                    }
 
             confirmation_payload = {
                 "summary": preview.summary,
-                "timeline": [self._timeline_entry_to_dict(item) for item in preview.timeline],
+                "timeline": [
+                    self._timeline_entry_to_dict(item) for item in preview.timeline
+                ],
             }
             confirmation = InstallmentConfirmationModel(
                 ledger_id=ledger_id,
@@ -450,7 +583,9 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             installment_payload = self._installment_to_dict(installment)
             if first_payment_transaction is not None:
                 installment_payload["transaction_id"] = first_payment_transaction["id"]
-                installment_payload["payment_date"] = request.first_payment_date.isoformat()
+                installment_payload["payment_date"] = (
+                    request.first_payment_date.isoformat()
+                )
 
             return {
                 "installment": installment_payload,
@@ -471,16 +606,85 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                 },
             }
 
+    async def _validate_contract_references(
+        self,
+        *,
+        session,
+        ledger_id,
+        request: InstallmentSettlementCommand,
+    ) -> AccountModel:
+        account_id = self._coerce_uuid(request.account_id)
+        account = await session.get(AccountModel, account_id)
+        if account is None or account.ledger_id != ledger_id:
+            raise ValueError("Account not found in ledger")
+        if account.type != "liability":
+            raise ValueError("Installment account must be a liability account")
+        if account.currency.upper() != request.currency.upper():
+            raise ValueError(
+                "Installment currency must match the settlement account currency"
+            )
+
+        category_id = self._coerce_uuid(request.category_id)
+        if category_id is not None:
+            category = await session.get(CategoryModel, category_id)
+            if category is None or category.ledger_id != ledger_id:
+                raise ValueError("Category not found in ledger")
+            if category.type != "expense":
+                raise ValueError("Installment category must be an expense category")
+            child_id = await session.scalar(
+                select(CategoryModel.id)
+                .where(
+                    CategoryModel.ledger_id == ledger_id,
+                    CategoryModel.parent_id == category.id,
+                )
+                .limit(1)
+            )
+            if child_id is not None:
+                raise ValueError("Installments must use a leaf category")
+
+        source_id = self._coerce_uuid(request.source_transaction_id)
+        if source_id is not None:
+            source = await session.get(TransactionModel, source_id)
+            if source is None or source.ledger_id != ledger_id:
+                raise ValueError("Source transaction not found in ledger")
+            if source.account_id != account.id:
+                raise ValueError(
+                    "Source transaction must belong to the installment account"
+                )
+            if source.type != "expense":
+                raise ValueError("Source transaction must be an expense")
+            if source.currency.upper() != request.currency.upper():
+                raise ValueError(
+                    "Source transaction currency must match the installment currency"
+                )
+            expected_principal = request.original_amount or (
+                request.total_amount - (request.fee_total or Decimal("0"))
+            )
+            if abs(Decimal(str(source.amount)) - expected_principal) > currency_quantum(
+                request.currency
+            ):
+                raise ValueError(
+                    "Source transaction amount must equal the installment principal"
+                )
+
+        return account
+
     def _preview_to_dict(self, preview: InstallmentSettlementPreview) -> dict[str, Any]:
         return {
             "summary": preview.summary,
-            "timeline": [self._timeline_entry_to_dict(item) for item in preview.timeline],
+            "timeline": [
+                self._timeline_entry_to_dict(item) for item in preview.timeline
+            ],
             "record_first_payment": preview.record_first_payment,
             "installments_paid_after_settle": preview.installments_paid_after_settle,
-            "next_due_date": preview.next_due_date.isoformat() if preview.next_due_date else None,
+            "next_due_date": preview.next_due_date.isoformat()
+            if preview.next_due_date
+            else None,
         }
 
-    def _timeline_entry_to_dict(self, entry: InstallmentTimelineEntry) -> dict[str, Any]:
+    def _timeline_entry_to_dict(
+        self, entry: InstallmentTimelineEntry
+    ) -> dict[str, Any]:
         return {
             "sequence": entry.sequence,
             "due_date": entry.due_date.isoformat(),
@@ -494,7 +698,9 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             "id": self._uuid_str(row.id),
             "name": row.name,
             "total_amount": float(row.total_amount),
-            "original_amount": float(row.original_amount) if row.original_amount is not None else None,
+            "original_amount": float(row.original_amount)
+            if row.original_amount is not None
+            else None,
             "currency": row.currency,
             "frequency": row.frequency,
             "installments_total": row.installments_total,
@@ -503,7 +709,9 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             "fee_total": float(row.fee_total) if row.fee_total else 0.0,
             "fee_per_period": float(row.fee_per_period) if row.fee_per_period else 0.0,
             "start_date": row.start_date.isoformat(),
-            "next_due_date": row.next_due_date.isoformat() if row.next_due_date else None,
+            "next_due_date": row.next_due_date.isoformat()
+            if row.next_due_date
+            else None,
             "account_id": self._uuid_str(row.account_id),
             "category_id": self._uuid_str(row.category_id),
             "source_transaction_id": self._uuid_str(row.source_transaction_id),

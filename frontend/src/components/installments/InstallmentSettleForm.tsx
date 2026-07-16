@@ -35,8 +35,12 @@ import currencyCodes from '@/shared/currency-codes.json'
 import type { InstallmentSettleRequestInput } from './api'
 import {
   INSTALLMENT_TENOR_OPTIONS,
-  deriveFeeAllocationPreview,
   type InstallmentFeeMode,
+  advanceInstallmentDateISO,
+  currencyInputStep,
+  currencyQuantum,
+  deriveFeeAllocationPreview,
+  roundCurrencyAmount,
 } from './installmentPolicy'
 
 type InstallmentFrequency = NonNullable<InstallmentSettleRequestInput['frequency']>
@@ -92,21 +96,6 @@ function getTodayISO(): string {
   return toISODate(new Date())
 }
 
-function advanceDateISO(currentISO: string, frequency: InstallmentFrequency): string {
-  const parsed = new Date(`${currentISO}T00:00:00`)
-  if (Number.isNaN(parsed.getTime())) return currentISO
-
-  if (frequency === 'weekly') {
-    parsed.setDate(parsed.getDate() + 7)
-  } else if (frequency === 'yearly') {
-    parsed.setFullYear(parsed.getFullYear() + 1)
-  } else {
-    parsed.setMonth(parsed.getMonth() + 1)
-  }
-
-  return toISODate(parsed)
-}
-
 function toOptionalNumber(value: string): number | undefined {
   const normalized = value.trim()
   if (!normalized) return undefined
@@ -114,7 +103,9 @@ function toOptionalNumber(value: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
-function resolveFeeMode(initialValue?: Partial<InstallmentSettleRequestInput> | null): InstallmentFeeMode {
+function resolveFeeMode(
+  initialValue?: Partial<InstallmentSettleRequestInput> | null
+): InstallmentFeeMode {
   if (initialValue?.fee_total != null) return 'fee_total'
   if (initialValue?.fee_per_period != null) return 'fee_per_period'
   return 'none'
@@ -142,7 +133,8 @@ function buildInitialState(
     feeTotal: initialValue?.fee_total != null ? String(initialValue.fee_total) : '',
     feePerPeriod: initialValue?.fee_per_period != null ? String(initialValue.fee_per_period) : '',
     settleDate,
-    firstDueDate: initialValue?.first_due_date ?? advanceDateISO(settleDate, frequency),
+    firstDueDate:
+      initialValue?.first_due_date ?? advanceInstallmentDateISO(settleDate, frequency, 1),
     firstPaymentDate: initialValue?.first_payment_date ?? settleDate,
     statementAmount:
       conversionContext?.statement_amount != null ? String(conversionContext.statement_amount) : '',
@@ -178,34 +170,41 @@ export function InstallmentSettleForm({
   onClose,
   onPreview,
 }: InstallmentSettleFormProps) {
-  const [form, setForm] = useState<InstallmentSettleFormState>(() => buildInitialState(initialValue))
+  const [form, setForm] = useState<InstallmentSettleFormState>(() =>
+    buildInitialState(initialValue)
+  )
   const [firstDueDateTouched, setFirstDueDateTouched] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
 
-  const sortedAccounts = useMemo(
+  const eligibleAccounts = useMemo(
     () =>
-      [...accounts].sort((left, right) => {
-        const leftPriority = left.type === 'liability' ? 0 : left.type === 'asset' ? 1 : 2
-        const rightPriority = right.type === 'liability' ? 0 : right.type === 'asset' ? 1 : 2
-        if (leftPriority !== rightPriority) return leftPriority - rightPriority
-        return left.name.localeCompare(right.name)
-      }),
-    [accounts]
+      accounts
+        .filter(
+          (account) => account.type === 'liability' && account.currency_code === form.currency
+        )
+        .sort((left, right) => left.name.localeCompare(right.name)),
+    [accounts, form.currency]
   )
 
-  const expenseCategories = useMemo(
-    () => categories.filter((category) => category.type === 'expense'),
-    [categories]
-  )
+  const expenseCategories = useMemo(() => {
+    const parentCategoryIds = new Set(
+      categories
+        .map((category) => category.parent_id)
+        .filter((parentId): parentId is string => Boolean(parentId))
+    )
+    return categories.filter(
+      (category) => category.type === 'expense' && !parentCategoryIds.has(category.id)
+    )
+  }, [categories])
 
   const accountOptions = useMemo(
     () =>
-      sortedAccounts.map((account) => ({
+      eligibleAccounts.map((account) => ({
         value: account.id,
         label: `${account.name} (${account.currency_code})`,
         keywords: [account.type, account.currency_code, account.account_role ?? ''],
       })),
-    [sortedAccounts]
+    [eligibleAccounts]
   )
 
   const categoryOptions = useMemo(
@@ -221,7 +220,7 @@ export function InstallmentSettleForm({
   )
 
   const suggestedFirstDueDate = useMemo(
-    () => advanceDateISO(form.settleDate, form.frequency),
+    () => advanceInstallmentDateISO(form.settleDate, form.frequency, 1),
     [form.frequency, form.settleDate]
   )
 
@@ -232,11 +231,12 @@ export function InstallmentSettleForm({
         installmentsTotal: Number.parseInt(form.installmentsTotal, 10),
         feeTotal: form.feeTotal,
         feePerPeriod: form.feePerPeriod,
+        currency: form.currency,
       }),
-    [form.feeMode, form.feePerPeriod, form.feeTotal, form.installmentsTotal]
+    [form.currency, form.feeMode, form.feePerPeriod, form.feeTotal, form.installmentsTotal]
   )
 
-  const effectiveAccountId = form.accountId || sortedAccounts[0]?.id || ''
+  const effectiveAccountId = form.accountId || eligibleAccounts[0]?.id || ''
   const wouldRecordFirstPayment =
     Boolean(form.settleDate) && Boolean(form.firstDueDate) && form.settleDate >= form.firstDueDate
   const hasConversionHint =
@@ -253,13 +253,12 @@ export function InstallmentSettleForm({
   }, [open, initialValue])
 
   useEffect(() => {
-    if (!form.accountId && sortedAccounts[0]?.id) {
-      setForm((current) => ({
-        ...current,
-        accountId: sortedAccounts[0]?.id ?? '',
-      }))
-    }
-  }, [sortedAccounts, form.accountId])
+    if (eligibleAccounts.some((account) => account.id === form.accountId)) return
+    setForm((current) => ({
+      ...current,
+      accountId: eligibleAccounts[0]?.id ?? '',
+    }))
+  }, [eligibleAccounts, form.accountId])
 
   useEffect(() => {
     if (!firstDueDateTouched && form.firstDueDate !== suggestedFirstDueDate) {
@@ -300,22 +299,29 @@ export function InstallmentSettleForm({
     const feePerPeriod = toOptionalNumber(form.feePerPeriod)
     const statementAmount = toOptionalNumber(form.statementAmount)
     const installmentsTotal = Number.parseInt(form.installmentsTotal, 10)
+    const moneyTolerance = currencyQuantum(form.currency)
 
     if (
       !form.name.trim() ||
       !totalAmount ||
       !installmentAmount ||
-      !INSTALLMENT_TENOR_OPTIONS.includes(installmentsTotal as (typeof INSTALLMENT_TENOR_OPTIONS)[number]) ||
+      !INSTALLMENT_TENOR_OPTIONS.includes(
+        installmentsTotal as (typeof INSTALLMENT_TENOR_OPTIONS)[number]
+      ) ||
       !form.settleDate ||
       !form.firstDueDate ||
       !effectiveAccountId
     ) {
-      setLocalError('Complete the required settlement fields and choose one of the preset tenor options.')
+      setLocalError(
+        'Complete the required settlement fields and choose one of the preset tenor options.'
+      )
       return
     }
 
     if (!hasConversionHint && !form.sourceTransactionId.trim()) {
-      setLocalError('Add a statement amount, statement date range, note, or source transaction reference.')
+      setLocalError(
+        'Add a statement amount, statement date range, note, or source transaction reference.'
+      )
       return
     }
 
@@ -329,8 +335,32 @@ export function InstallmentSettleForm({
       return
     }
 
-    if (form.statementPeriodStart && form.statementPeriodEnd && form.statementPeriodEnd < form.statementPeriodStart) {
+    if (
+      form.statementPeriodStart &&
+      form.statementPeriodEnd &&
+      form.statementPeriodEnd < form.statementPeriodStart
+    ) {
       setLocalError('Statement period end must be on or after the start date.')
+      return
+    }
+
+    const contractualPrincipal = originalAmount ?? statementAmount
+    if (
+      contractualPrincipal != null &&
+      Math.abs(contractualPrincipal + feePreview.derivedFeeTotal - totalAmount) > moneyTolerance
+    ) {
+      setLocalError('Total repayment must equal the principal plus the total fee.')
+      return
+    }
+
+    const roundedRegularAmount = roundCurrencyAmount(totalAmount / installmentsTotal, form.currency)
+    if (Math.abs(installmentAmount - roundedRegularAmount) > moneyTolerance) {
+      setLocalError('Per-period amount must match the contractual total and tenor.')
+      return
+    }
+
+    if (hasConversionHint && statementAmount == null && !form.sourceTransactionId.trim()) {
+      setLocalError('Enter the statement amount so the original balance can be reconciled.')
       return
     }
 
@@ -377,10 +407,10 @@ export function InstallmentSettleForm({
     >
       <DialogContent className="max-h-[94vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Settle Installment</DialogTitle>
+          <DialogTitle>Settle installment</DialogTitle>
           <DialogDescription>
-            Convert a statement balance into a bank-style installment plan, preview the exact policy,
-            then confirm.
+            Convert a statement balance into a bank-style installment plan, preview the exact
+            policy, then confirm.
           </DialogDescription>
         </DialogHeader>
 
@@ -394,7 +424,7 @@ export function InstallmentSettleForm({
             )}
 
             <FieldSet>
-              <FieldLegend>Basic Information</FieldLegend>
+              <FieldLegend>Basic information</FieldLegend>
               <FieldGroup>
                 <Field>
                   <FieldLabel htmlFor="settle-name">Installment name</FieldLabel>
@@ -428,8 +458,10 @@ export function InstallmentSettleForm({
                     <FieldLabel htmlFor="settle-total-amount">Total repayment</FieldLabel>
                     <Input
                       id="settle-total-amount"
-                      type="text"
+                      type="number"
                       inputMode="decimal"
+                      step={currencyInputStep(form.currency)}
+                      min="0"
                       value={form.totalAmount}
                       onChange={(e) =>
                         updateField('totalAmount', e.target.value.replace(/[^0-9.]/g, ''))
@@ -442,8 +474,10 @@ export function InstallmentSettleForm({
                     <FieldLabel htmlFor="settle-original-amount">Original amount</FieldLabel>
                     <Input
                       id="settle-original-amount"
-                      type="text"
+                      type="number"
                       inputMode="decimal"
+                      step={currencyInputStep(form.currency)}
+                      min="0"
                       value={form.originalAmount}
                       onChange={(e) =>
                         updateField('originalAmount', e.target.value.replace(/[^0-9.]/g, ''))
@@ -459,7 +493,7 @@ export function InstallmentSettleForm({
             <FieldSeparator />
 
             <FieldSet>
-              <FieldLegend>Installment Plan</FieldLegend>
+              <FieldLegend>Installment plan</FieldLegend>
               <FieldDescription>
                 Tenor is limited to preset bank-style periods. Future charges will be excluded from
                 budget and EI to avoid double counting the original spend.
@@ -470,7 +504,9 @@ export function InstallmentSettleForm({
                     <FieldLabel htmlFor="settle-frequency">Frequency</FieldLabel>
                     <Select
                       value={form.frequency}
-                      onValueChange={(value: InstallmentFrequency) => updateField('frequency', value)}
+                      onValueChange={(value: InstallmentFrequency) =>
+                        updateField('frequency', value)
+                      }
                     >
                       <SelectTrigger id="settle-frequency">
                         <SelectValue placeholder="Select" />
@@ -488,8 +524,10 @@ export function InstallmentSettleForm({
                     <FieldLabel htmlFor="settle-per-period">Per-period amount</FieldLabel>
                     <Input
                       id="settle-per-period"
-                      type="text"
+                      type="number"
                       inputMode="decimal"
+                      step={currencyInputStep(form.currency)}
+                      min="0"
                       value={form.installmentAmount}
                       onChange={(e) =>
                         updateField('installmentAmount', e.target.value.replace(/[^0-9.]/g, ''))
@@ -500,7 +538,10 @@ export function InstallmentSettleForm({
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="settle-fee-mode">Fee input mode</FieldLabel>
-                    <Select value={form.feeMode} onValueChange={(value: InstallmentFeeMode) => handleFeeModeChange(value)}>
+                    <Select
+                      value={form.feeMode}
+                      onValueChange={(value: InstallmentFeeMode) => handleFeeModeChange(value)}
+                    >
                       <SelectTrigger id="settle-fee-mode">
                         <SelectValue placeholder="Choose fee mode" />
                       </SelectTrigger>
@@ -543,8 +584,10 @@ export function InstallmentSettleForm({
                         <FieldLabel htmlFor="settle-fee-total">Total fee</FieldLabel>
                         <Input
                           id="settle-fee-total"
-                          type="text"
+                          type="number"
                           inputMode="decimal"
+                          step={currencyInputStep(form.currency)}
+                          min="0"
                           value={form.feeTotal}
                           onChange={(e) =>
                             updateField('feeTotal', e.target.value.replace(/[^0-9.]/g, ''))
@@ -557,8 +600,10 @@ export function InstallmentSettleForm({
                         <FieldLabel htmlFor="settle-fee-per-period">Fee per period</FieldLabel>
                         <Input
                           id="settle-fee-per-period"
-                          type="text"
+                          type="number"
                           inputMode="decimal"
+                          step={currencyInputStep(form.currency)}
+                          min="0"
                           value={form.feePerPeriod}
                           onChange={(e) =>
                             updateField('feePerPeriod', e.target.value.replace(/[^0-9.]/g, ''))
@@ -571,17 +616,28 @@ export function InstallmentSettleForm({
                     <div className="rounded-xl border border-zinc-100 bg-zinc-50 p-4 text-sm text-zinc-600">
                       <p className="font-medium text-zinc-900">Fee allocation preview</p>
                       <p className="mt-2">
-                        Base fee per period: <span className="tabular-nums text-zinc-900">{feePreview.derivedFeePerPeriod.toFixed(2)}</span>
+                        Base fee per period:{' '}
+                        <span className="tabular-nums text-zinc-900">
+                          {feePreview.derivedFeePerPeriod.toFixed(2)}
+                        </span>
                       </p>
                       <p>
-                        Total fee: <span className="tabular-nums text-zinc-900">{feePreview.derivedFeeTotal.toFixed(2)}</span>
+                        Total fee:{' '}
+                        <span className="tabular-nums text-zinc-900">
+                          {feePreview.derivedFeeTotal.toFixed(2)}
+                        </span>
                       </p>
                       <p>
-                        Last period fee: <span className="tabular-nums text-zinc-900">{feePreview.lastPeriodFee.toFixed(2)}</span>
+                        Last period fee:{' '}
+                        <span className="tabular-nums text-zinc-900">
+                          {feePreview.lastPeriodFee.toFixed(2)}
+                        </span>
                       </p>
                       <p>
                         Remainder absorbed by last period:{' '}
-                        <span className="tabular-nums text-zinc-900">{feePreview.remainder.toFixed(2)}</span>
+                        <span className="tabular-nums text-zinc-900">
+                          {feePreview.remainder.toFixed(2)}
+                        </span>
                       </p>
                     </div>
                   </div>
@@ -592,10 +648,10 @@ export function InstallmentSettleForm({
             <FieldSeparator />
 
             <FieldSet>
-              <FieldLegend>Statement Conversion</FieldLegend>
+              <FieldLegend>Statement conversion</FieldLegend>
               <FieldDescription>
-                Add statement amount or date-range hints so the conversion is auditable even without a
-                single source transaction.
+                Add statement amount or date-range hints so the conversion is auditable even without
+                a single source transaction.
               </FieldDescription>
               <FieldGroup>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -603,8 +659,10 @@ export function InstallmentSettleForm({
                     <FieldLabel htmlFor="settle-statement-amount">Statement amount</FieldLabel>
                     <Input
                       id="settle-statement-amount"
-                      type="text"
+                      type="number"
                       inputMode="decimal"
+                      step={currencyInputStep(form.currency)}
+                      min="0"
                       value={form.statementAmount}
                       onChange={(e) =>
                         updateField('statementAmount', e.target.value.replace(/[^0-9.]/g, ''))
@@ -708,7 +766,9 @@ export function InstallmentSettleForm({
                       value={form.firstPaymentDate}
                       onChange={(e) => updateField('firstPaymentDate', e.target.value)}
                     />
-                    <FieldDescription>Used only when settle date is on or after first due date.</FieldDescription>
+                    <FieldDescription>
+                      Used only when settle date is on or after first due date.
+                    </FieldDescription>
                   </Field>
                 </div>
               </FieldGroup>
@@ -717,11 +777,11 @@ export function InstallmentSettleForm({
             <FieldSeparator />
 
             <FieldSet>
-              <FieldLegend>Account & Category</FieldLegend>
+              <FieldLegend>Account and category</FieldLegend>
               <FieldGroup>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <Field>
-                    <FieldLabel>Card / account</FieldLabel>
+                    <FieldLabel>Liability account</FieldLabel>
                     <Combobox
                       value={effectiveAccountId || undefined}
                       onValueChange={(value) => updateField('accountId', value)}
@@ -732,7 +792,9 @@ export function InstallmentSettleForm({
                       emptyText="No account found"
                     />
                     {accountOptions.length === 0 && (
-                      <FieldError>Create a liability or card account in ledger settings first.</FieldError>
+                      <FieldError>
+                        Create a liability or card account in ledger settings first.
+                      </FieldError>
                     )}
                   </Field>
                   <Field>
@@ -755,7 +817,7 @@ export function InstallmentSettleForm({
             <FieldSeparator />
 
             <FieldSet>
-              <FieldLegend>Posting Policy</FieldLegend>
+              <FieldLegend>Posting policy</FieldLegend>
               <FieldGroup>
                 <div className="rounded-xl border border-zinc-100 bg-zinc-50 p-4 text-sm text-zinc-600">
                   <p className="font-medium text-zinc-900">Exclusion policy</p>

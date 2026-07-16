@@ -4,10 +4,12 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from vestry.ledger.models import InstallmentModel
 from vestry.ledger.services.installment_exposure import (
-    compute_credit_card_current_balance,
     compute_contractual_remaining_amount,
+    compute_credit_card_current_balance,
 )
 
 
@@ -18,6 +20,38 @@ def test_compute_credit_card_current_balance_includes_installment_commitments() 
     )
 
     assert balance == Decimal("-6046.69")
+
+
+def test_adjusted_card_balance_plus_future_exposure_equals_contract_total() -> None:
+    """The original purchase principal must not be counted twice after conversion."""
+
+    balance = compute_credit_card_current_balance(
+        ledger_balance=Decimal("-1033.00"),
+        installment_outstanding_amount=Decimal("2066.00"),
+    )
+
+    assert balance == Decimal("-3099.00")
+
+
+@pytest.mark.parametrize(
+    ("currency", "ledger_balance", "outstanding", "expected"),
+    [
+        ("JPY", "-334", "667", "-1001"),
+        ("KWD", "-0.334", "0.667", "-1.001"),
+        ("CLF", "-0.3334", "0.6667", "-1.0001"),
+    ],
+)
+def test_credit_card_exposure_uses_iso_currency_minor_units(
+    currency: str,
+    ledger_balance: str,
+    outstanding: str,
+    expected: str,
+) -> None:
+    assert compute_credit_card_current_balance(
+        ledger_balance=Decimal(ledger_balance),
+        installment_outstanding_amount=Decimal(outstanding),
+        currency=currency,
+    ) == Decimal(expected)
 
 
 def test_compute_contractual_remaining_amount_for_active_plan() -> None:

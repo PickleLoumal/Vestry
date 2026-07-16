@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils'
 import type { InstallmentResponse } from '@/shared/api/generated/model'
 import { HelpCircleIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { currencyMinorUnits } from './installmentPolicy'
+import { bookedAmount, outstandingAmount } from './utils'
 
 interface InstallmentCardsProps {
   installments: InstallmentResponse[]
@@ -24,10 +26,10 @@ export function InstallmentCards({ installments, accountNameById, onEdit }: Inst
         const isActive = (plan.status ?? 'active') === 'active'
         const accountName = accountNameById.get(plan.account_id) ?? '—'
         const currency = plan.currency
+        const fractionDigits = currencyMinorUnits(currency)
 
-        const billedAmount = plan.installments_paid * plan.installment_amount
-        const remainingAmount =
-          (plan.installments_total - plan.installments_paid) * plan.installment_amount
+        const billedAmount = bookedAmount(plan)
+        const remainingAmount = outstandingAmount(plan)
         const progress =
           plan.installments_total > 0 ? (plan.installments_paid / plan.installments_total) * 100 : 0
 
@@ -110,7 +112,10 @@ export function InstallmentCards({ installments, accountNameById, onEdit }: Inst
                   <MoneyParts
                     amount={billedAmount}
                     currency={currency}
-                    options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                    options={{
+                      minimumFractionDigits: fractionDigits,
+                      maximumFractionDigits: fractionDigits,
+                    }}
                   />
                 </span>
               </div>
@@ -120,7 +125,10 @@ export function InstallmentCards({ installments, accountNameById, onEdit }: Inst
                   <MoneyParts
                     amount={remainingAmount}
                     currency={currency}
-                    options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                    options={{
+                      minimumFractionDigits: fractionDigits,
+                      maximumFractionDigits: fractionDigits,
+                    }}
                   />
                 </span>
               </div>

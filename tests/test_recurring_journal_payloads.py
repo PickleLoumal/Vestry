@@ -6,7 +6,7 @@ from decimal import Decimal
 from vestry.application.services.recurring_journal import (
     build_installment_adjustment_payload,
     build_installment_charge_payload,
-    build_installment_creation_adjustment_payload,
+    build_installment_fee_payload,
     build_subscription_charge_payload,
 )
 
@@ -102,35 +102,36 @@ def test_installment_adjustment_payload_restores_card_balance_and_is_excluded() 
     )
 
     assert payload["type"] == "transfer"
-    assert payload["entry_kind"] == "installment_adjustment"
+    # Journal semantics remain an ordinary transfer; installment provenance is
+    # carried by source_type/source_id/external_ref instead of a private kind.
+    assert payload["entry_kind"] == "transfer"
     assert payload["source_account_id"] == "contra-installment"
     assert payload["destination_account_id"] == "account-card"
     assert payload["amount"] == Decimal("3000")
     assert payload["currency"] == "HKD"
     assert payload["exclude_from_budget"] is True
     assert payload["exclude_from_ei"] is True
-    assert payload["description"] == "Installment adjustment: March statement conversion"
+    assert (
+        payload["description"] == "Installment adjustment: March statement conversion"
+    )
 
 
-def test_installment_creation_adjustment_payload_is_same_card_income() -> None:
-    payload = build_installment_creation_adjustment_payload(
+def test_installment_fee_payload_is_a_distinct_recognized_expense() -> None:
+    payload = build_installment_fee_payload(
         installment_id="inst-1",
-        name="购物分期",
-        total_amount=Decimal("2963.80"),
-        currency="HKD",
-        card_account_id="account-card",
-        posted_date=date(2026, 6, 18),
+        name="MacBook",
+        payment_number=3,
+        installments_total=12,
+        fee_amount=Decimal("8.30"),
+        contract_currency="HKD",
+        settlement_account_id="account-card",
+        settlement_currency="HKD",
+        posted_date=date(2026, 3, 17),
     )
 
-    assert payload["type"] == "income"
-    assert payload["entry_kind"] == "income"
-    assert payload["source_account_id"] == "account-card"
-    assert payload["amount"] == Decimal("2963.80")
-    assert payload["currency"] == "HKD"
-    assert payload["source_type"] == "installment"
-    assert payload["source_id"] == "inst-1"
-    assert payload["external_ref"] == (
-        "installment_creation_adjustment:inst-1:2026-06-18"
-    )
-    assert payload["exclude_from_budget"] is True
-    assert payload["exclude_from_ei"] is True
+    assert payload["entry_kind"] == "adjustment"
+    assert payload["source_type"] == "installment_fee"
+    assert payload["external_ref"] == "installment_fee:inst-1:3"
+    assert payload["amount"] == Decimal("8.30")
+    assert payload["exclude_from_budget"] is False
+    assert payload["exclude_from_ei"] is False
