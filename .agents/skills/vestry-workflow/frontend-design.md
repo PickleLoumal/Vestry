@@ -15,12 +15,14 @@ The user's latest explicit instruction always wins. When a rule below conflicts 
 7. [Category table geometry](#category-table-geometry)
 8. [Toolbars, filters, and compact controls](#toolbars-filters-and-compact-controls)
 9. [Focused transaction composer](#focused-transaction-composer)
-10. [Compact pills and suggestion candidates](#compact-pills-and-suggestion-candidates)
-11. [Vestry intelligence motion](#vestry-intelligence-motion)
-12. [Settings and profile decisions](#settings-and-profile-decisions)
-13. [Shared-component rules](#shared-component-rules)
-14. [Implementation workflow](#implementation-workflow)
-15. [Validation checklist](#validation-checklist)
+10. [Transaction picker system](#transaction-picker-system)
+11. [Transaction date selection](#transaction-date-selection)
+12. [Compact pills and suggestion candidates](#compact-pills-and-suggestion-candidates)
+13. [Vestry intelligence motion](#vestry-intelligence-motion)
+14. [Settings and profile decisions](#settings-and-profile-decisions)
+15. [Shared-component rules](#shared-component-rules)
+16. [Implementation workflow](#implementation-workflow)
+17. [Validation checklist](#validation-checklist)
 
 ## Design Posture
 
@@ -88,6 +90,10 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Keep editable values visually plain at rest. On direct hover or focus, reveal a white edit surface with a subtle neutral ring/shadow.
 - Avoid heavy black focus outlines. Preserve keyboard visibility with a restrained focus ring rather than removing focus feedback.
 - Keep visual icons small while maintaining an adequate click target. A 28-40px hit target may contain a much smaller icon without displaying a matching container.
+- Treat the visible mark, semantic state, and hit target as separate layers. A
+  large click target does not authorize a large icon or highlight.
+- Unless an item is already selected, hover feedback remains neutral gray. A
+  selected item may retain its semantic or brand-colored state while hovered.
 - Do not add an outer hover background around tree expand arrows, category markers, or ellipsis actions unless the user explicitly requests one.
 - Change the ellipsis icon color on hover/open; keep its surrounding background transparent.
 - Keep category markers free of row-selection state. Show marker editing feedback only on direct marker hover/focus.
@@ -121,7 +127,7 @@ Treat selection as a state system, not as isolated checkbox styling.
 | Checked checkbox background and border | `#504B04` |
 | Checked row background | `#504B04` at 6% opacity |
 | Checked row hover | `#504B04` at 9% opacity |
-| Unchecked row hover | `#504B04` at 5% opacity |
+| Unchecked row hover | neutral `zinc-100` near 80% opacity |
 | Indeterminate checkbox | neutral `zinc-400` with a white minus |
 | Checkbox visual size | `14px`, `4px` radius |
 | Check/minus icon size | approximately `11px`, restrained stroke |
@@ -137,6 +143,24 @@ Treat selection as a state system, not as isolated checkbox styling.
 - Clearing a fully selected parent clears the whole subtree without disturbing unrelated selections.
 - Use category IDs and paths for selection and mutation. Do not key hierarchical behavior by display name.
 - Replace a top bulk-action banner with a compact floating bottom action pill when selection actions would otherwise shift the table.
+
+### Neutral hover versus committed selection
+
+Hover communicates “this row is actionable”; color communicates “this value is
+selected or semantically classified.” Do not merge those meanings.
+
+| State | Surface | Marker / accent |
+| --- | --- | --- |
+| Unselected at rest | transparent / white | neutral |
+| Unselected hover | neutral `zinc-100/80` | remain neutral |
+| Selected at rest | `#504B04` at approximately 6% | selected semantic color may appear |
+| Selected hover | `#504B04` at approximately 9% | preserve selected semantic color |
+
+- Apply this split to category rows, picker rows, and similar selectable lists.
+- Never introduce brand or category color merely because an unselected row is
+  hovered.
+- Keyboard focus may use a restrained ring, but focus alone must not look like
+  a committed selection.
 
 ## Category Table Geometry
 
@@ -210,13 +234,16 @@ Linear's theme.
 - Open manual transaction creation from the Transactions page header. Do not
   restore a persistent `QuickAddForm`, sidebar form, or inline panel that
   permanently consumes ledger page space.
-- Keep create and edit dialogs mutually exclusive. Opening one mode must not
+- Use one shared transaction composer and one shared dialog shell for create
+  and edit. Mode may change initial values, contextual title, submit copy, and
+  mutation, but must not fork the field layout or reintroduce a legacy edit form.
+- Keep create and edit states mutually exclusive. Opening one mode must not
   leave the other mounted behind it.
-- Scope create-dialog visual changes to the create path. Do not restyle the
-  existing edit dialog merely because both use `DialogContent`.
-- Use a soft create overlay (`zinc-950` near 30% with approximately `1px`
+- Use a soft transaction overlay (`zinc-950` near 30% with approximately `1px`
   backdrop blur). The overlay should establish focus without turning the page
   into a dark theatrical backdrop.
+- Open and close the shared transaction composer without zoom or directional
+  slide motion. Its state change should feel immediate rather than theatrical.
 - Treat the top `Transactions -> New transaction` row as compact context, not
   as a second page header. Keep the close action at the top right.
 
@@ -226,7 +253,7 @@ Order the composer as:
 
 1. Compact breadcrumb/context header.
 2. Prominent currency and amount surface.
-3. Plain description input.
+3. Flexible description editor.
 4. Conditional transfer settlement fields when required.
 5. `Quick suggestions` intelligence row.
 6. Formal transaction attribute pills.
@@ -239,17 +266,34 @@ Order the composer as:
   pill, its logo, or its internal geometry.
 - Use the same sans typography language as ChatPage. Keep the form at normal
   weight; do not introduce a special display typeface or bold description.
-- Use a normal `15px` description input. It should read like ordinary authored
-  text, not an oversized issue title or a marketing headline.
+- Use a normal `15px` description textarea. It should read like ordinary
+  authored text, not an oversized issue title or a marketing headline.
 - Focus the amount input when the dialog opens. Type and picker flows must
   remain keyboard-operable.
 
-### Accepted create-dialog geometry
+### Description editor ownership
+
+- The entire open region between the amount surface and `Quick suggestions`
+  belongs to Description. Do not render a one-line input followed by inert
+  whitespace that looks editable but is not.
+- Use a transparent, borderless `<textarea>` with `flex: 1`, a practical minimum
+  height near `96px`, and `resize: none`. The whole visible region must accept a
+  click and place the text cursor.
+- Keep the placeholder at the top-left of the editor and preserve normal Vestry
+  sans typography, `15px` text, and approximately `1.5` line height.
+- Let the intelligence row and formal attribute pills remain `shrink-0` at the
+  bottom of the scrollable body. Reducing dialog height should reduce the
+  flexible editor first, not compress the amount surface, pills, or footer.
+- Conditional cross-currency settlement controls sit after the editor and before
+  suggestions. On short viewports, the owning body scrolls; the submit footer
+  must remain reachable.
+
+### Accepted transaction-dialog geometry
 
 | Property | Current baseline |
 | --- | --- |
 | Desktop width | up to `760px` |
-| Overall height | `min(540px, calc(100vh - 2rem))` |
+| Overall height | `min(480px, calc(100vh - 2rem))` |
 | Header height | `56px` |
 | Amount surface height | `72px` |
 | Footer minimum height | `64px` |
@@ -264,7 +308,8 @@ Order the composer as:
 
 ### Footer and submission behavior
 
-- Keep one primary `Add transaction` action in the footer.
+- Keep one primary action in the footer: `Add transaction` for create and
+  `Save changes` for edit.
 - Do not add a footer `Cancel` button; the top-right close control is enough.
 - Do not add a footer separator when spacing already separates content from the
   action.
@@ -283,6 +328,157 @@ Order the composer as:
 - Preserve an explicitly selected currency when an account is selected later.
   Account defaults may initialize untouched currency, but must not overwrite a
   user's deliberate currency choice.
+
+## Transaction Picker System
+
+Transaction attributes use one coherent picker language. Account, category,
+date, tag, and transaction type may have different data structures, but their
+popover surface, row density, icon treatment, scrolling, and state semantics
+must feel related.
+
+### Popover surface and scrolling
+
+- Use one compact white popover surface, normally up to `22rem` wide and never
+  wider than the viewport minus approximately `2rem`.
+- Use a restrained `16px` radius, a subtle zinc border, and one soft elevated
+  shadow. Do not add a card inside the popover.
+- Search lives in a fixed top row. The options list owns vertical scrolling and
+  receives an explicit maximum height appropriate to the data set.
+- Long lists must support mouse wheel, trackpad, touch, and keyboard navigation.
+  Use `overflow-y-auto`, `touch-pan-y`, and `overscroll-contain` on the list.
+- Stop wheel and touch-move propagation at the popover content boundary so a
+  transaction dialog or page behind it does not steal the gesture.
+- Do not “fix” a non-scrolling picker by clipping items or increasing the whole
+  dialog height. The list itself is the scroll owner.
+- Use `40-44px` option rows with compact `13px` primary text. A selected or
+  keyboard-active row may use a neutral zinc wash; semantic color is reserved
+  for committed state markers.
+
+### Direct icon placement
+
+- Icons and brand marks are direct children of the actionable row or pill.
+- Do not place routine type, date, account, or category icons inside an extra
+  pale rounded square, bordered tile, or decorative container.
+- A wrapper is justified only when it owns a real interaction or hit target;
+  layout convenience alone is not sufficient.
+- Keep icon size independent from row height. A `40-44px` row normally contains
+  a `14-16px` icon without displaying a matching icon container.
+- Use Hugeicons for ordinary UI symbols. Card-network marks are the explicit
+  brand-asset exception.
+
+### Hierarchical category picker
+
+- Treat category IDs and leaf rows as the write contract. Parent categories
+  organize navigation; only leaves are selectable transaction values.
+- The primary menu lists root leaves and parent groups. A parent with children
+  shows one compact right arrow and opens a right-hand submenu rather than
+  expanding a long indented tree inside the same popover.
+- Keep only one parent submenu active at a time. Open it on hover or focus and
+  support keyboard selection that moves focus into the submenu.
+- Position the submenu approximately `8px` to the right with collision padding
+  so it remains visible near viewport edges.
+- Submenu rows may show the child name because the visible parent already
+  establishes context. Search results must show the full leaf path because the
+  parent context is no longer spatially present.
+- Search across both leaf name and full path. Duplicate leaf names under
+  different parents must remain distinguishable.
+- Selecting `No category` writes the explicit empty state; selecting a parent
+  must never silently coerce to its first child.
+- Preserve backend sort order where supplied, then use stable locale-aware path
+  ordering as the fallback.
+
+### Account identity and money presentation
+
+An account row is an identity-and-balance record, not a name plus a currency
+code.
+
+| Element | Accepted presentation |
+| --- | --- |
+| Recognized card network | Real Visa, Mastercard, or UnionPay brand mark |
+| Brand mark in picker row | `16px` square box with `object-contain` |
+| Brand mark in selected pill | `14px` square box with `object-contain` |
+| Unknown / unbranded account | Raw generic account or wallet Hugeicon |
+| Left identity | account name followed by masked last four |
+| Right value | current balance rendered with `MoneyParts` |
+
+- Prefer canonical `card_network` metadata. Name-based inference may be a
+  compatibility fallback, but a generic wallet icon is shown only when no
+  supported Visa, Mastercard, or UnionPay identity can be resolved.
+- Do not stretch each logo to a shared width such as `32px`; that makes wide
+  Visa and UnionPay assets visually dominate. Give every mark the same square
+  visual box and preserve its intrinsic ratio with `object-contain`.
+- Do not wrap network marks in an icon tile. The `<img>` itself participates in
+  the row layout.
+- Force the identity column left-aligned. Keep the account name and masked last
+  four together on the left, for example `小心心账户  •••• 4444`.
+- Place balance at the far right. Do not show a standalone `HKD`, `CNY`, or
+  other currency code where the balance belongs.
+- Render balance with `MoneyParts` so currency, integer, and minor units follow
+  the same financial typography used elsewhere in Vestry.
+- The selected Account pill follows the same order—network mark, name, masked
+  last four—but omits the picker-row balance to stay compact.
+
+## Transaction Date Selection
+
+Date selection has two layers: a fast command menu for common choices and a
+focused custom-date dialog for explicit entry or calendar navigation.
+
+### Shortcut menu
+
+- Keep the menu intentionally short and ordered: `Custom…`, `Today`,
+  `Yesterday`, `Tomorrow`.
+- Do not add speculative shortcuts such as “in one week” or “end of cycle” to
+  this transaction surface.
+- Each shortcut row uses the raw calendar icon without an outer icon tile.
+- Show the resolved weekday/date quietly on the right of relative shortcuts.
+- Indicate the committed current value with a check; keyboard hover remains a
+  neutral zinc state.
+
+### Custom-date dialog
+
+- Open a separate focused dialog from `Custom…` rather than embedding a large
+  calendar into the compact shortcut popover.
+- The field above the calendar is a free text input, not a native date input.
+  It must accept and strictly validate:
+  - year-first `YYYY/MM/DD`, `YYYY.MM.DD`, and `YYYY-MM-DD`;
+  - day-first `DD/MM/YYYY`, `DD.MM.YYYY`, and `DD-MM-YYYY`;
+  - the equivalent eight-digit `YYYYMMDD` and `DDMMYYYY` forms.
+- Reject impossible dates rather than allowing JavaScript date rollover. Keep
+  Save disabled while the input is invalid and show a concise inline hint.
+- When valid input points outside the two visible months, navigate so the
+  entered month becomes visible. Do not move the calendar unnecessarily when
+  the parsed date already belongs to either visible month.
+- Show two months side by side. On open, the left month is the previous month
+  and the right month is the current month.
+- Make the months grid, each month, and each calendar table explicitly
+  full-width. Do not leave a large unused strip on the right because an inner
+  table retained intrinsic width.
+- Allow horizontal overflow only as a small-screen fallback. The desktop dialog
+  should naturally fit both months without clipping.
+- Inherit Vestry's main sans font at the portaled dialog root and calendar root;
+  portal boundaries must not silently fall back to another numeric typeface.
+
+### Calendar state geometry
+
+Keep visual highlight size separate from the calendar cell's click target.
+
+| Layer | Geometry / state |
+| --- | --- |
+| Calendar cell / button | approximately `44px`, full click and focus target |
+| Number highlight | `28px` circle (`size-7`) centered inside the cell |
+| Unselected hover | neutral `zinc-100` on the 28px circle |
+| Today, unselected | neutral zinc fill plus subtle `zinc-300` inset ring |
+| Selected date | solid `#504B04` circle with white text |
+
+- Never paint the selected background across the full `44px` button; the
+  resulting circle visually overwhelms the date number.
+- Preserve the full button as the pointer and keyboard target even though the
+  visible highlight is smaller.
+- Selected state wins over today state. A selected today uses the selected
+  brand circle, not two competing highlights.
+- Focus remains visible through a restrained ring around the small highlight.
+- Shared balance calendars may retain their specialized underline and balance
+  rows; do not force the compact transaction-date circle onto that variant.
 
 ## Compact Pills and Suggestion Candidates
 
@@ -356,6 +552,11 @@ four independent layers. Do not shrink everything together.
 - Constrain suggested accounts, leaf categories, and tags to canonical ledger
   values before rendering them. UI polish does not make invented model values
   safe to write.
+- Ledger-tag controls expose only the three user budget classifications. Backend
+  workflow identity such as subscription, installment, card repayment, auto-post,
+  settlement, or reconciliation belongs to `entry_kind` and
+  `source_type/source_id`; never render those operational markers as Ledger-tag
+  options or suggestion candidates.
 
 ## Vestry Intelligence Motion
 
@@ -418,6 +619,13 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Reuse `CategoryTreeBranch` primitives between onboarding and category management.
 - Reuse shared currency flag/picker primitives across Profile, onboarding, and financial settings.
 - Keep shared settings shell/header/footer behavior centralized when pages use the Archived chats language.
+- Centralize transaction popover event containment so every long picker keeps
+  wheel and touch scrolling inside the open surface.
+- Shared calendars may serve materially different contexts. Gate transaction
+  date-circle styling from balance-calendar styling through an explicit variant
+  or context rather than broad descendant CSS.
+- When content renders through a portal, apply the intended typography at the
+  portaled root. Do not assume page-level font inheritance crosses the portal.
 - Place state behavior in the owning layer:
   - page or tree controller owns category selection cascades;
   - row owns direct edit affordances;
@@ -430,7 +638,8 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 1. Read the actual page, row, shared primitive, and state owner before proposing classes.
 2. Inspect the screenshot for relationships: alignment, containment, hit region, and state. Do not infer exact CSS from pixels alone.
 3. Identify the owning layer: shell, toolbar, table grid, tree primitive, row, direct control, or state controller.
-4. State the invariant before editing, for example: “checkboxes sit outside the Name column, but remain inside the continuous row hover surface.”
+4. State the invariant before editing, for example: “the 44px calendar cell owns
+   interaction, while the 28px inner circle owns selection color.”
 5. Reuse the named source pattern or extract a shared component before tuning offsets.
 6. Implement the smallest coherent change. Avoid unrelated spacing changes in dirty files.
 7. Model non-binary interaction states explicitly. Use checked/indeterminate/unchecked rather than styling partial selection as checked.
@@ -446,10 +655,12 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Title, description, toolbar, header, and data columns share intended alignment.
 - [ ] No redundant outer card or card-inside-card hierarchy was introduced.
 - [ ] Neutral containers stay white/transparent; color communicates real state or category identity.
+- [ ] Unselected hover remains neutral gray; semantic color appears only for a committed selected state.
 - [ ] Hover surfaces correspond to the actual actionable region.
 - [ ] Moving across gutters does not create hover dead zones.
 - [ ] Focus remains keyboard-visible without a heavy black frame.
 - [ ] Small visible icons retain adequate hit areas.
+- [ ] Routine picker icons and card-network marks are not nested inside decorative icon tiles.
 - [ ] Expand arrows, category markers, and ellipsis actions do not gain unwanted outer hover containers.
 - [ ] Adjacent selected rows merge without seams or repeated radii.
 - [ ] Partial parent selection renders a neutral minus and `aria-checked="mixed"`.
@@ -459,9 +670,20 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Search/select widths and custom arrow offsets match the accepted toolbar geometry.
 - [ ] Active filters name the real category and can be cleared without losing unrelated URL state.
 - [ ] Manual transaction creation opens as a focused modal and does not restore a persistent page-level quick-add form.
+- [ ] Transaction create and edit render the same composer and dialog shell; edit only changes prefilled state, contextual copy, and mutation.
+- [ ] The shared transaction dialog uses the accepted `480px` desktop height with a short-viewport cap.
+- [ ] The shared transaction dialog has no zoom or directional slide animation.
+- [ ] Description is a flexible textarea occupying the whole region between amount and suggestions; there is no inert editor-like whitespace.
 - [ ] The amount currency pill remains isolated from breadcrumb and metadata-pill tuning.
 - [ ] Compact metadata pills use a `26px` visible shell while preserving internal content size and an approximately `40px` hit region.
 - [ ] Selected accounts use the network-logo, account-name, and masked-last-four pill language.
+- [ ] Account picker logos use equal `16px` square boxes (`14px` in pills), identity stays left-aligned, and `MoneyParts` balance sits on the right.
+- [ ] Long transaction pickers retain wheel, trackpad, touch, and keyboard scrolling without moving the dialog behind them.
+- [ ] Category parents open right-hand submenus; only leaf IDs are written, and search results show full paths.
+- [ ] Date shortcuts contain only Custom, Today, Yesterday, and Tomorrow.
+- [ ] Custom date entry validates supported year-first/day-first separator and eight-digit formats, and opens previous/current months.
+- [ ] The portaled date dialog and calendar inherit the Vestry sans font and fill their available width without a dead strip on the right.
+- [ ] Calendar cells preserve an approximately `44px` hit target while hover/today/selected highlights remain `28px` circles.
 - [ ] Formal transaction pills reflect only committed draft state; unaccepted suggestions appear as separate dashed candidates beside `Quick suggestions`.
 - [ ] Clicking a suggestion accepts only the intended field, while touched fields are never overwritten by later matching results.
 - [ ] Matching uses the Vestry fragment animation and text shimmer only during the real request; no generic rotating logo was introduced.

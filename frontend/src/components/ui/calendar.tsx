@@ -1,6 +1,6 @@
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import * as React from 'react'
-import { type DayButton, DayPicker, getDefaultClassNames } from 'react-day-picker'
+import { type DayButton, DayPicker, type RootProps, getDefaultClassNames } from 'react-day-picker'
 
 import { Button, buttonVariants } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
@@ -14,6 +14,36 @@ export type CalendarDayBalance = {
 const DayBalancesCtx = React.createContext<
   Readonly<Record<string, CalendarDayBalance>> | undefined
 >(undefined)
+
+const CalendarCaptionLayoutCtx =
+  React.createContext<React.ComponentProps<typeof DayPicker>['captionLayout']>('label')
+
+function CalendarRoot({ className, rootRef, ...props }: RootProps) {
+  const captionLayout = React.useContext(CalendarCaptionLayoutCtx)
+  const internalRef = React.useRef<HTMLDivElement>(null)
+
+  React.useEffect(() => {
+    const element = internalRef.current
+    if (!element || captionLayout === 'label') return
+    const labels = element.querySelectorAll<HTMLElement>('.rdp-caption_label')
+    if (labels.length >= 2) {
+      labels[labels.length - 1].style.color = '#a1a1aa'
+    }
+  })
+
+  return (
+    <div
+      data-slot="calendar"
+      ref={(element) => {
+        internalRef.current = element
+        if (typeof rootRef === 'function') rootRef(element)
+        else if (rootRef && typeof rootRef === 'object') rootRef.current = element
+      }}
+      className={cn(className)}
+      {...props}
+    />
+  )
+}
 
 function toDateKey(d: Date): string {
   const y = d.getFullYear()
@@ -46,141 +76,120 @@ function Calendar({
   const defaultClassNames = getDefaultClassNames()
 
   return (
-    <DayBalancesCtx.Provider value={dayBalances}>
-      <DayPicker
-        showOutsideDays={showOutsideDays}
-        className={cn(
-          'bg-background group/calendar p-3 [--cell-size:2rem] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent',
-          String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
-          String.raw`rtl:**:[.rdp-button\_previous>svg]:rotate-180`,
-          className
-        )}
-        captionLayout={captionLayout}
-        formatters={{
-          formatMonthDropdown: (date) => date.toLocaleString('default', { month: 'short' }),
-          ...formatters,
-        }}
-        classNames={{
-          root: cn('w-fit', defaultClassNames.root),
-          months: cn('relative flex flex-col gap-4 md:flex-row', defaultClassNames.months),
-          month: cn('flex w-full flex-col gap-4', defaultClassNames.month),
-          nav: cn(
-            'absolute inset-x-0 top-0 flex w-full items-center justify-end gap-1',
-            defaultClassNames.nav
-          ),
-          button_previous: cn(
-            buttonVariants({ variant: buttonVariant }),
-            'h-[--cell-size] w-[--cell-size] select-none p-0 aria-disabled:opacity-50',
-            defaultClassNames.button_previous
-          ),
-          button_next: cn(
-            buttonVariants({ variant: buttonVariant }),
-            'h-[--cell-size] w-[--cell-size] select-none p-0 aria-disabled:opacity-50',
-            defaultClassNames.button_next
-          ),
-          month_caption: cn(
-            'flex h-[--cell-size] w-full items-center justify-start pl-3',
-            defaultClassNames.month_caption
-          ),
-          dropdowns: cn(
-            'flex h-[--cell-size] items-center justify-start gap-1.5 font-medium',
-            defaultClassNames.dropdowns
-          ),
-          dropdown_root: cn(
-            'relative inline-flex h-auto min-h-0 items-center gap-0.5 border-0 bg-transparent p-0 shadow-none ring-0 outline-none',
-            'has-focus:ring-0 has-focus:ring-offset-0',
-            defaultClassNames.dropdown_root
-          ),
-          dropdown: cn('absolute inset-0 cursor-pointer opacity-0', defaultClassNames.dropdown),
-          caption_label: cn(
-            'select-none font-medium',
-            captionLayout === 'label'
-              ? 'text-sm'
-              : 'inline-flex items-center text-sm cursor-pointer [&>svg]:hidden',
-            defaultClassNames.caption_label
-          ),
-          table: 'w-full border-collapse',
-          weekdays: cn('flex', defaultClassNames.weekdays),
-          weekday: cn(
-            'text-muted-foreground flex-1 select-none rounded-md text-[0.8rem] font-normal',
-            defaultClassNames.weekday
-          ),
-          week: cn('mt-2 flex w-full', defaultClassNames.week),
-          week_number_header: cn(
-            'w-[--cell-size] select-none',
-            defaultClassNames.week_number_header
-          ),
-          week_number: cn(
-            'text-muted-foreground select-none text-[0.8rem]',
-            defaultClassNames.week_number
-          ),
-          day: cn(
-            'group/day relative aspect-square h-full w-full select-none p-0 text-center [&:first-child[data-selected=true]_button]:rounded-l-md [&:last-child[data-selected=true]_button]:rounded-r-md',
-            defaultClassNames.day
-          ),
-          range_start: cn('bg-accent rounded-l-md', defaultClassNames.range_start),
-          range_middle: cn('rounded-none', defaultClassNames.range_middle),
-          range_end: cn('bg-accent rounded-r-md', defaultClassNames.range_end),
-          today: cn('rounded-md', defaultClassNames.today),
-          outside: cn(
-            'text-muted-foreground aria-selected:text-muted-foreground',
-            defaultClassNames.outside
-          ),
-          disabled: cn('text-muted-foreground opacity-50', defaultClassNames.disabled),
-          hidden: cn('invisible', defaultClassNames.hidden),
-          ...classNames,
-        }}
-        components={{
-          Root: ({ className, rootRef, ...props }) => {
-            const internalRef = React.useRef<HTMLDivElement>(null)
-            React.useEffect(() => {
-              const el = internalRef.current
-              if (!el || captionLayout === 'label') return
-              const labels = el.querySelectorAll<HTMLElement>('.rdp-caption_label')
-              if (labels.length >= 2) {
-                labels[labels.length - 1].style.color = '#a1a1aa'
+    <CalendarCaptionLayoutCtx.Provider value={captionLayout}>
+      <DayBalancesCtx.Provider value={dayBalances}>
+        <DayPicker
+          showOutsideDays={showOutsideDays}
+          className={cn(
+            'bg-background group/calendar p-3 [--cell-size:2rem] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent',
+            String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
+            String.raw`rtl:**:[.rdp-button\_previous>svg]:rotate-180`,
+            className
+          )}
+          captionLayout={captionLayout}
+          formatters={{
+            formatMonthDropdown: (date) => date.toLocaleString('default', { month: 'short' }),
+            ...formatters,
+          }}
+          classNames={{
+            root: cn('w-fit', defaultClassNames.root),
+            months: cn('relative flex flex-col gap-4 md:flex-row', defaultClassNames.months),
+            month: cn('flex w-full flex-col gap-4', defaultClassNames.month),
+            nav: cn(
+              'absolute inset-x-0 top-0 flex w-full items-center justify-end gap-1',
+              defaultClassNames.nav
+            ),
+            button_previous: cn(
+              buttonVariants({ variant: buttonVariant }),
+              'h-[--cell-size] w-[--cell-size] select-none p-0 aria-disabled:opacity-50',
+              defaultClassNames.button_previous
+            ),
+            button_next: cn(
+              buttonVariants({ variant: buttonVariant }),
+              'h-[--cell-size] w-[--cell-size] select-none p-0 aria-disabled:opacity-50',
+              defaultClassNames.button_next
+            ),
+            month_caption: cn(
+              'flex h-[--cell-size] w-full items-center justify-start pl-3',
+              defaultClassNames.month_caption
+            ),
+            dropdowns: cn(
+              'flex h-[--cell-size] items-center justify-start gap-1.5 font-medium',
+              defaultClassNames.dropdowns
+            ),
+            dropdown_root: cn(
+              'relative inline-flex h-auto min-h-0 items-center gap-0.5 border-0 bg-transparent p-0 shadow-none ring-0 outline-none',
+              'has-focus:ring-0 has-focus:ring-offset-0',
+              defaultClassNames.dropdown_root
+            ),
+            dropdown: cn('absolute inset-0 cursor-pointer opacity-0', defaultClassNames.dropdown),
+            caption_label: cn(
+              'select-none font-medium',
+              captionLayout === 'label'
+                ? 'text-sm'
+                : 'inline-flex items-center text-sm cursor-pointer [&>svg]:hidden',
+              defaultClassNames.caption_label
+            ),
+            table: 'w-full border-collapse',
+            weekdays: cn('flex', defaultClassNames.weekdays),
+            weekday: cn(
+              'text-muted-foreground flex-1 select-none rounded-md text-[0.8rem] font-normal',
+              defaultClassNames.weekday
+            ),
+            week: cn('mt-2 flex w-full', defaultClassNames.week),
+            week_number_header: cn(
+              'w-[--cell-size] select-none',
+              defaultClassNames.week_number_header
+            ),
+            week_number: cn(
+              'text-muted-foreground select-none text-[0.8rem]',
+              defaultClassNames.week_number
+            ),
+            day: cn(
+              'group/day relative aspect-square h-full w-full select-none p-0 text-center [&:first-child[data-selected=true]_button]:rounded-l-md [&:last-child[data-selected=true]_button]:rounded-r-md',
+              defaultClassNames.day
+            ),
+            range_start: cn('bg-accent rounded-l-md', defaultClassNames.range_start),
+            range_middle: cn('rounded-none', defaultClassNames.range_middle),
+            range_end: cn('bg-accent rounded-r-md', defaultClassNames.range_end),
+            today: cn('rounded-md', defaultClassNames.today),
+            outside: cn(
+              'text-muted-foreground aria-selected:text-muted-foreground',
+              defaultClassNames.outside
+            ),
+            disabled: cn('text-muted-foreground opacity-50', defaultClassNames.disabled),
+            hidden: cn('invisible', defaultClassNames.hidden),
+            ...classNames,
+          }}
+          components={{
+            Root: CalendarRoot,
+            Chevron: ({ className, orientation, ...props }) => {
+              if (orientation === 'left') {
+                return <ChevronLeftIcon className={cn('size-4', className)} {...props} />
               }
-            })
-            return (
-              <div
-                data-slot="calendar"
-                ref={(el) => {
-                  ;(internalRef as React.MutableRefObject<HTMLDivElement | null>).current = el
-                  if (typeof rootRef === 'function') rootRef(el)
-                  else if (rootRef && typeof rootRef === 'object')
-                    (rootRef as React.MutableRefObject<HTMLDivElement | null>).current = el
-                }}
-                className={cn(className)}
-                {...props}
-              />
-            )
-          },
-          Chevron: ({ className, orientation, ...props }) => {
-            if (orientation === 'left') {
-              return <ChevronLeftIcon className={cn('size-4', className)} {...props} />
-            }
 
-            if (orientation === 'right') {
-              return <ChevronRightIcon className={cn('size-4', className)} {...props} />
-            }
+              if (orientation === 'right') {
+                return <ChevronRightIcon className={cn('size-4', className)} {...props} />
+              }
 
-            return <ChevronDownIcon className={cn('size-4', className)} {...props} />
-          },
-          DayButton: CalendarDayButton,
-          WeekNumber: ({ children, ...props }) => {
-            return (
-              <td {...props}>
-                <div className="flex size-[--cell-size] items-center justify-center text-center">
-                  {children}
-                </div>
-              </td>
-            )
-          },
-          ...components,
-        }}
-        {...props}
-      />
-    </DayBalancesCtx.Provider>
+              return <ChevronDownIcon className={cn('size-4', className)} {...props} />
+            },
+            DayButton: CalendarDayButton,
+            WeekNumber: ({ children, ...props }) => {
+              return (
+                <td {...props}>
+                  <div className="flex size-[--cell-size] items-center justify-center text-center">
+                    {children}
+                  </div>
+                </td>
+              )
+            },
+            ...components,
+          }}
+          {...props}
+        />
+      </DayBalancesCtx.Provider>
+    </CalendarCaptionLayoutCtx.Provider>
   )
 }
 
@@ -222,12 +231,13 @@ function CalendarDayButton({
       data-range-start={modifiers.range_start}
       data-range-end={modifiers.range_end}
       data-range-middle={modifiers.range_middle}
+      data-today={modifiers.today || undefined}
       className={cn(
         baseBtn,
-        'flex w-full min-w-[--cell-size] font-normal leading-none hover:bg-transparent',
+        'flex w-full min-w-[--cell-size] font-normal leading-none',
         hasDayBalancesCtx
-          ? 'h-full flex-col items-center justify-start gap-0 p-0'
-          : 'aspect-square h-auto flex-col gap-1 [&>span]:text-xs [&>span]:opacity-70',
+          ? 'h-full flex-col items-center justify-start gap-0 p-0 hover:bg-transparent'
+          : 'group/day aspect-square h-auto flex-col gap-1 rounded-full hover:bg-transparent focus-visible:ring-0',
         defaultClassNames.day,
         className
       )}
@@ -267,7 +277,19 @@ function CalendarDayButton({
           </div>
         </>
       ) : (
-        children
+        <span
+          data-day-highlight
+          className={cn(
+            'flex size-7 shrink-0 items-center justify-center rounded-full text-xs transition-[background-color,color,box-shadow] group-hover/day:bg-zinc-100 group-focus-visible/day:ring-2 group-focus-visible/day:ring-zinc-400/40',
+            modifiers.today &&
+              !isSelected &&
+              'bg-zinc-100 font-medium text-zinc-900 ring-1 ring-inset ring-zinc-300',
+            isSelected &&
+              'bg-[#504B04] font-medium text-white group-hover/day:bg-[#504B04] group-focus-visible/day:ring-[#504B04]/35'
+          )}
+        >
+          {children}
+        </span>
       )}
     </Button>
   )

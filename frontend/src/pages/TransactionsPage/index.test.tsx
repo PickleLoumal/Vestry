@@ -34,12 +34,14 @@ vi.mock('../../components/transactions', async () => {
   const { DialogDescription, DialogTitle } = await import('@/components/ui/dialog')
   return {
     AccountTransactionCreateForm: ({
+      transaction,
       initialCategoryId,
       initialTag,
       onCancel,
       onCreated,
       onSubmittingChange,
     }: {
+      transaction?: { id: string } | null
       initialCategoryId?: string | null
       initialTag?: string | null
       onCancel: () => void
@@ -47,24 +49,28 @@ vi.mock('../../components/transactions', async () => {
       onSubmittingChange?: (isSubmitting: boolean) => void
     }) => (
       <div
-        data-testid="transaction-create-form"
+        data-testid="transaction-form"
+        data-mode={transaction ? 'edit' : 'create'}
         data-category-id={initialCategoryId ?? ''}
         data-tag={initialTag ?? ''}
       >
-        <DialogTitle className="sr-only">New transaction</DialogTitle>
-        <DialogDescription className="sr-only">Add a transaction.</DialogDescription>
+        <DialogTitle className="sr-only">
+          {transaction ? 'Edit transaction' : 'New transaction'}
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          {transaction ? 'Update a transaction.' : 'Add a transaction.'}
+        </DialogDescription>
         <button type="button" onClick={onCancel}>
-          Cancel create
+          Close form
         </button>
         <button type="button" onClick={onCreated}>
-          Complete create
+          Complete form
         </button>
         <button type="button" onClick={() => onSubmittingChange?.(true)}>
           Start submitting
         </button>
       </div>
     ),
-    AccountTransactionEditForm: () => <div data-testid="transaction-editor" />,
     TransactionList: ({
       onEdit,
       categoryId,
@@ -101,7 +107,7 @@ describe('TransactionsPage', () => {
     expect(transactionColumn?.querySelector('.xl\\:overflow-y-auto')).not.toBeNull()
   })
 
-  it('opens the editor in the compact dialog shell', () => {
+  it('reuses the add-transaction form and dialog shell for editing', () => {
     render(
       <MemoryRouter>
         <TransactionsPage />
@@ -110,11 +116,19 @@ describe('TransactionsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open editor' }))
 
-    expect(screen.getByRole('dialog')).toHaveClass('sm:max-w-[680px]')
-    expect(screen.getByText('Edit transaction')).toHaveClass('text-[16px]')
-    expect(
-      screen.getByText('Update type, amount, description, date, accounts, or category.')
-    ).toHaveClass('sr-only')
+    expect(screen.getByRole('dialog')).toHaveClass(
+      'h-[min(480px,calc(100vh-2rem))]',
+      'sm:max-w-[760px]',
+      'gap-0',
+      'p-0'
+    )
+    expect(screen.getByRole('dialog')).not.toHaveClass(
+      'data-[state=open]:zoom-in-95',
+      'data-[state=open]:slide-in-from-left-1/2'
+    )
+    expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-mode', 'edit')
+    expect(screen.getByText('Edit transaction')).toHaveClass('sr-only')
+    expect(screen.queryByTestId('transaction-editor')).not.toBeInTheDocument()
   })
 
   it('opens manual entry from the workspace header without changing the journal layout', () => {
@@ -129,19 +143,21 @@ describe('TransactionsPage', () => {
 
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveClass(
-      'h-[min(540px,calc(100vh-2rem))]',
+      'h-[min(480px,calc(100vh-2rem))]',
       'sm:max-w-[760px]',
       'gap-0',
       'p-0'
     )
-    expect(screen.getByTestId('transaction-create-form')).toHaveAttribute(
-      'data-category-id',
-      'cat-ai'
+    expect(dialog).not.toHaveClass(
+      'data-[state=open]:zoom-in-95',
+      'data-[state=open]:slide-in-from-left-1/2'
     )
-    expect(screen.getByTestId('transaction-create-form')).toHaveAttribute('data-tag', 'all')
+    expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-mode', 'create')
+    expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-category-id', 'cat-ai')
+    expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-tag', 'all')
     expect(journalMain).toHaveClass('max-w-4xl')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel create' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close form' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -157,7 +173,7 @@ describe('TransactionsPage', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
 
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Complete create' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Complete form' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 

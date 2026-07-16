@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { formatCurrencyAmountForWire } from '@/shared/currencyMoney'
 import type { Ref } from 'react'
 
 import { CurrencyPicker } from './CurrencyPicker'
@@ -12,7 +13,9 @@ export interface CurrencyAmountInputProps {
   onCurrencyChange: (currency: string) => void
   onAmountChange: (amount: string) => void
   amountInputRef?: Ref<HTMLInputElement>
+  amountAriaLabel?: string
   amountAriaInvalid?: boolean
+  amountPlaceholder?: string
   amountInputClassName?: string
   currencyLabelClassName?: string
   disabled?: boolean
@@ -35,7 +38,9 @@ export function CurrencyAmountInput({
   onCurrencyChange,
   onAmountChange,
   amountInputRef,
+  amountAriaLabel = 'Amount',
   amountAriaInvalid,
+  amountPlaceholder,
   amountInputClassName,
   currencyLabelClassName,
   disabled = false,
@@ -71,11 +76,11 @@ export function CurrencyAmountInput({
           id={`${id}-amount`}
           type="text"
           inputMode="decimal"
-          aria-label="Amount"
+          aria-label={amountAriaLabel}
           aria-invalid={amountAriaInvalid}
           value={amount}
           onChange={(event) => onAmountChange(event.target.value)}
-          placeholder="0.00"
+          placeholder={amountPlaceholder ?? formatCurrencyAmountForWire(0, normalizedCurrency)}
           required={required}
           disabled={disabled}
           className={cn(

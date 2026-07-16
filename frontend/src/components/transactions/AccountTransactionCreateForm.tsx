@@ -1,10 +1,14 @@
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
+import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
+import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { VestryThinkingLogo } from '@/components/brand/VestryThinkingLogo'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { Button } from '@/components/ui/Button'
+import { Calendar } from '@/components/ui/calendar'
 import {
   Command,
   CommandEmpty,
@@ -13,12 +17,20 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
-import { DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Spinner } from '@/components/ui/spinner'
 import type { CategoryRecord } from '@/features/categories/types'
-import { getLocalDateKey } from '@/hooks/useLocalDateKey'
-import { cn, formatCurrency } from '@/lib/utils'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { cn } from '@/lib/utils'
+import { ledgerBusinessTagCoveredByOptions, longBusinessTagLabel } from '@/shared/businessTags'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
   ArrowDownLeft01Icon,
@@ -38,11 +50,18 @@ import type { ButtonHTMLAttributes, ComponentProps, FormEvent, ReactNode } from 
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
-import { useAccountsForType, useBookkeepingSuggestions, useCreateTransaction } from './api'
-import type { AccountOption, TransactionType } from './types'
+import {
+  useAccountsForType,
+  useBookkeepingSuggestions,
+  useCreateTransaction,
+  useUpdateTransaction,
+} from './api'
+import type { AccountOption, TransactionResponse, TransactionType } from './types'
 import {
   BUSINESS_TAG_FALLBACK,
+  mergeFormTagsForUpdate,
   resolveBusinessTagOptions,
+  resolveFormTagFromTags,
   useTransactionBusinessTags,
 } from './useTransactionBusinessTags'
 
@@ -74,6 +93,41 @@ function normalizeInitialTag(tag: string | null | undefined): string {
   const normalized = tag?.trim() ?? ''
   if (!normalized || normalized === 'all' || normalized === '__untagged__') return ''
   return normalized
+}
+
+function editableTransactionAmount(transaction: TransactionResponse): number {
+  return transaction.original_amount ?? transaction.amount
+}
+
+function editableTransactionCurrency(transaction: TransactionResponse): string {
+  return (transaction.original_currency || transaction.currency || 'HKD').toUpperCase()
+}
+
+const SOURCE_LINKED_ENTRY_KINDS = new Set([
+  'subscription_charge',
+  'installment_charge',
+  'installment_adjustment',
+])
+
+function sourceLinkedEntryKind(transaction: TransactionResponse): string | null {
+  const kind = (transaction.entry_kind ?? '').trim().toLowerCase()
+  return SOURCE_LINKED_ENTRY_KINDS.has(kind) ? kind : null
+}
+
+function matchAccountId(
+  options: AccountOption[],
+  id: string | null | undefined,
+  name: string | null | undefined
+): string {
+  if (id && options.some((account) => account.id === id)) return id
+  return options.find((account) => account.name === name)?.id ?? ''
+}
+
+function resolveExistingBusinessTag(tags: string[] | undefined, options: string[]): string {
+  const tag = (tags ?? []).find((candidate) =>
+    ledgerBusinessTagCoveredByOptions(candidate, options)
+  )
+  return tag ? resolveFormTagFromTags([tag], options) : ''
 }
 
 function isPositiveAmount(value: string): boolean {
@@ -110,6 +164,75 @@ function formatDateChipLabel(value: string): string {
     day: 'numeric',
     year: year === new Date().getFullYear() ? undefined : 'numeric',
   }).format(new Date(year, month - 1, day))
+}
+
+function parseLocalDateKey(value: string): Date | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
+  const date = dateFromLocalDateKey(value)
+  return getLocalDateKey(date) === value ? date : undefined
+}
+
+function validLocalDate(year: number, month: number, day: number): Date | undefined {
+  if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return undefined
+  }
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    return undefined
+  }
+  return date
+}
+
+export function parseTransactionDateInput(value: string): Date | undefined {
+  const normalized = value.trim()
+  const separated = normalized.match(/^(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})$/)
+  if (separated) {
+    const [, first, , middle, last] = separated
+    if (first.length === 4) {
+      return validLocalDate(Number(first), Number(middle), Number(last))
+    }
+    if (last.length === 4) {
+      return validLocalDate(Number(last), Number(middle), Number(first))
+    }
+    return undefined
+  }
+
+  if (/^\d{8}$/.test(normalized)) {
+    const yearFirst = validLocalDate(
+      Number(normalized.slice(0, 4)),
+      Number(normalized.slice(4, 6)),
+      Number(normalized.slice(6, 8))
+    )
+    if (yearFirst) return yearFirst
+    return validLocalDate(
+      Number(normalized.slice(4, 8)),
+      Number(normalized.slice(2, 4)),
+      Number(normalized.slice(0, 2))
+    )
+  }
+
+  return undefined
+}
+
+function getRelativeLocalDateKey(dayOffset: number): string {
+  const date = new Date()
+  date.setDate(date.getDate() + dayOffset)
+  return getLocalDateKey(date)
+}
+
+function formatDateMenuLabel(value: string): string {
+  const date = parseLocalDateKey(value)
+  if (!date) return value
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(date)
+}
+
+function getPreviousMonthStart(): Date {
+  const today = new Date()
+  return new Date(today.getFullYear(), today.getMonth() - 1, 1)
 }
 
 function categoryMatchesType(category: CategoryRecord, type: TransactionType): boolean {
@@ -159,6 +282,30 @@ AttributeChip.displayName = 'AttributeChip'
 const POPOVER_CLASS =
   'z-[60] w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-[16px] border border-zinc-100 bg-white p-0 shadow-[0_24px_65px_-34px_rgba(24,24,27,0.48)]'
 
+type TransactionPickerPopoverContentProps = ComponentProps<typeof PopoverContent>
+
+function TransactionPickerPopoverContent({
+  className,
+  onTouchMoveCapture,
+  onWheelCapture,
+  ...props
+}: TransactionPickerPopoverContentProps) {
+  return (
+    <PopoverContent
+      {...props}
+      className={cn(POPOVER_CLASS, className)}
+      onWheelCapture={(event) => {
+        event.stopPropagation()
+        onWheelCapture?.(event)
+      }}
+      onTouchMoveCapture={(event) => {
+        event.stopPropagation()
+        onTouchMoveCapture?.(event)
+      }}
+    />
+  )
+}
+
 function SuggestionCandidate({
   label,
   onSelect,
@@ -207,7 +354,7 @@ function TypePicker({
           disabled={disabled}
         />
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={8} className={POPOVER_CLASS}>
+      <TransactionPickerPopoverContent align="start" sideOffset={8}>
         <Command loop tabIndex={0} aria-label="Choose transaction type">
           <CommandList className="max-h-none p-1.5">
             <CommandGroup className="p-0">
@@ -223,9 +370,13 @@ function TypePicker({
                     }}
                     className="min-h-11 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
                   >
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-600">
-                      <HugeiconsIcon icon={option.icon} size={15} strokeWidth={1.7} aria-hidden />
-                    </span>
+                    <HugeiconsIcon
+                      icon={option.icon}
+                      size={15}
+                      strokeWidth={1.7}
+                      className="shrink-0 text-zinc-500"
+                      aria-hidden
+                    />
                     <span className="min-w-0">
                       <span className="block text-[13px] font-medium text-zinc-900">
                         {option.label}
@@ -249,8 +400,40 @@ function TypePicker({
             </CommandGroup>
           </CommandList>
         </Command>
-      </PopoverContent>
+      </TransactionPickerPopoverContent>
     </Popover>
+  )
+}
+
+function AccountPickerNetworkMark({
+  account,
+  compact = false,
+}: {
+  account: AccountOption
+  compact?: boolean
+}) {
+  const network = resolveCardNetwork(account.card_network, account.name)
+  const markClassName = compact ? 'size-3.5' : 'size-4'
+
+  if (network === 'generic') {
+    return (
+      <HugeiconsIcon
+        icon={Wallet01Icon}
+        size={compact ? 13 : 16}
+        strokeWidth={1.7}
+        className="shrink-0 text-zinc-400"
+        data-account-picker-fallback-icon
+        aria-hidden
+      />
+    )
+  }
+
+  return (
+    <CardNetworkLogo
+      network={network}
+      tone="brand"
+      className={cn('shrink-0 object-contain', markClassName)}
+    />
   )
 }
 
@@ -273,6 +456,7 @@ function AccountPicker({
 }) {
   const [open, setOpen] = useState(false)
   const selected = accounts.find((account) => account.id === value)
+  const selectedMaskedLast4 = formatMaskedCardLast4(selected?.card_last4)
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -285,31 +469,32 @@ function AccountPicker({
           disabled={disabled || loading}
         >
           {selected ? (
-            <AccountCardPill
-              accountName={selected.name}
-              cardLast4={selected.card_last4}
-              network={selected.card_network}
-              variant="account"
-              size="sm"
-              className="max-w-[18rem] border-0 bg-transparent p-0"
-              textClassName="max-w-[11rem]"
-            />
+            <span className="flex min-w-0 max-w-[18rem] items-center gap-1.5 text-left">
+              <AccountPickerNetworkMark account={selected} compact />
+              <span className="min-w-0 max-w-[11rem] truncate text-left font-medium text-zinc-800">
+                {selected.name}
+              </span>
+              {selectedMaskedLast4 ? (
+                <span className="shrink-0 text-zinc-400">{selectedMaskedLast4}</span>
+              ) : null}
+            </span>
           ) : null}
         </AttributeChip>
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={8} className={POPOVER_CLASS}>
+      <TransactionPickerPopoverContent align="start" sideOffset={8}>
         <Command>
           <CommandInput
             placeholder={`Search ${label.toLowerCase()}…`}
             className="h-11 text-[13px]"
           />
-          <CommandList className="max-h-72 p-1.5">
+          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1.5">
             <CommandEmpty className="py-8 text-[12px] text-zinc-400">
               No accounts found.
             </CommandEmpty>
             <CommandGroup className="p-0">
               {accounts.map((account) => {
                 const accountDisabled = account.id === disabledAccountId
+                const maskedLast4 = formatMaskedCardLast4(account.card_last4)
                 return (
                   <CommandItem
                     key={account.id}
@@ -319,74 +504,205 @@ function AccountPicker({
                       onValueChange(account.id)
                       setOpen(false)
                     }}
-                    className="min-h-11 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
+                    title={accountDisabled ? 'Already selected as source' : undefined}
+                    className="min-h-11 rounded-xl px-3 py-2 text-left data-[selected='true']:bg-zinc-50"
                   >
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-500">
-                      <HugeiconsIcon icon={Wallet01Icon} size={14} strokeWidth={1.7} aria-hidden />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium text-zinc-900">
+                    <AccountPickerNetworkMark account={account} />
+                    <span
+                      data-account-picker-identity
+                      className="flex min-w-0 flex-1 items-baseline justify-start gap-1.5 text-left"
+                    >
+                      <span className="truncate text-left text-[13px] font-medium text-zinc-900">
                         {account.name}
                       </span>
-                      <span className="block truncate text-[11px] text-zinc-400">
-                        {accountDisabled
-                          ? 'Already selected as source'
-                          : formatCurrency(account.current_balance, account.currency_code, {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                      </span>
+                      {maskedLast4 ? (
+                        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">
+                          {maskedLast4}
+                        </span>
+                      ) : null}
                     </span>
-                    <span className="shrink-0 text-[10px] font-medium text-zinc-400">
-                      {account.currency_code}
-                    </span>
-                    {account.id === value ? (
-                      <HugeiconsIcon
-                        icon={Tick02Icon}
-                        size={14}
-                        strokeWidth={2}
-                        className="shrink-0 text-zinc-700"
-                        aria-label="Selected"
-                      />
-                    ) : null}
+                    <MoneyParts
+                      amount={account.current_balance}
+                      currency={account.currency_code}
+                      options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                      className="ml-auto shrink-0 text-[12px] text-zinc-500"
+                      integerClassName="font-medium text-zinc-700"
+                      minorClassName="text-zinc-400"
+                      currencyClassName="text-zinc-400"
+                    />
                   </CommandItem>
                 )
               })}
             </CommandGroup>
           </CommandList>
         </Command>
-      </PopoverContent>
+      </TransactionPickerPopoverContent>
     </Popover>
   )
 }
 
-type CategoryGroup = { id: string; label: string; items: CategoryRecord[] }
+type CategoryCascadeGroup = { parent: CategoryRecord; items: CategoryRecord[] }
 
-function buildCategoryGroups(categories: CategoryRecord[]): CategoryGroup[] {
+type CategoryPickerModel = {
+  groups: CategoryCascadeGroup[]
+  rootLeaves: CategoryRecord[]
+  leaves: CategoryRecord[]
+}
+
+function compareCategories(a: CategoryRecord, b: CategoryRecord): number {
+  const sortOrder =
+    (a.sort_order ?? Number.MAX_SAFE_INTEGER) - (b.sort_order ?? Number.MAX_SAFE_INTEGER)
+  if (sortOrder !== 0) return sortOrder
+  return (a.full_path || a.name).localeCompare(b.full_path || b.name, 'zh-Hans')
+}
+
+function buildCategoryPickerModel(categories: CategoryRecord[]): CategoryPickerModel {
   const categoryById = new Map(categories.map((category) => [category.id, category]))
-  const groups = new Map<string, CategoryGroup>()
+  const groups = new Map<string, CategoryCascadeGroup>()
+  const rootLeaves: CategoryRecord[] = []
+  const leaves: CategoryRecord[] = []
 
   for (const category of categories) {
     if (!category.is_leaf) continue
+    leaves.push(category)
     const parent = category.parent_id ? categoryById.get(category.parent_id) : null
-    const groupId = parent?.id ?? '__root__'
-    const group = groups.get(groupId) ?? {
-      id: groupId,
-      label: parent?.full_path || parent?.name || 'Categories',
-      items: [],
+    if (!parent) {
+      rootLeaves.push(category)
+      continue
     }
+    const group = groups.get(parent.id) ?? { parent, items: [] }
     group.items.push(category)
-    groups.set(groupId, group)
+    groups.set(parent.id, group)
   }
 
-  return Array.from(groups.values())
-    .map((group) => ({
-      ...group,
-      items: group.items.sort((a, b) =>
-        (a.full_path || a.name).localeCompare(b.full_path || b.name, 'zh-Hans')
-      ),
-    }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans'))
+  return {
+    groups: Array.from(groups.values())
+      .map((group) => ({
+        ...group,
+        items: group.items.sort(compareCategories),
+      }))
+      .sort((a, b) => compareCategories(a.parent, b.parent)),
+    rootLeaves: rootLeaves.sort(compareCategories),
+    leaves: leaves.sort(compareCategories),
+  }
+}
+
+function CategoryLeafPickerItem({
+  category,
+  selectedId,
+  showFullPath,
+  onSelect,
+}: {
+  category: CategoryRecord
+  selectedId: string
+  showFullPath: boolean
+  onSelect: (categoryId: string) => void
+}) {
+  const path = category.full_path || category.name
+
+  return (
+    <CommandItem
+      value={`${path} ${category.name}`}
+      aria-label={path}
+      onSelect={() => onSelect(category.id)}
+      className="min-h-10 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
+    >
+      <CategoryTreeMarker color={category.color || '#A1A1AA'} group={false} />
+      <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-800">
+        {showFullPath ? path : category.name}
+      </span>
+      {category.id === selectedId ? (
+        <HugeiconsIcon
+          icon={Tick02Icon}
+          size={14}
+          strokeWidth={2}
+          className="shrink-0 text-zinc-700"
+          aria-label="Selected"
+        />
+      ) : null}
+    </CommandItem>
+  )
+}
+
+function CategoryCascadeItem({
+  group,
+  selectedId,
+  open,
+  onOpenChange,
+  onSelect,
+}: {
+  group: CategoryCascadeGroup
+  selectedId: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSelect: (categoryId: string) => void
+}) {
+  const submenuRef = useRef<HTMLDivElement>(null)
+  const parentLabel = group.parent.full_path || group.parent.name
+
+  const openAndFocusSubmenu = () => {
+    onOpenChange(true)
+    window.setTimeout(() => submenuRef.current?.focus(), 0)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverAnchor asChild>
+        <CommandItem
+          value={`${parentLabel} ${group.parent.name}`}
+          aria-label={group.parent.name}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          onFocus={() => onOpenChange(true)}
+          onMouseEnter={() => onOpenChange(true)}
+          onSelect={openAndFocusSubmenu}
+          className="min-h-10 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
+        >
+          <CategoryTreeMarker color={group.parent.color || '#A1A1AA'} group />
+          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-zinc-800">
+            {group.parent.name}
+          </span>
+          <HugeiconsIcon
+            icon={ArrowRight01Icon}
+            size={13}
+            strokeWidth={1.8}
+            className="shrink-0 text-zinc-400"
+            aria-hidden
+          />
+        </CommandItem>
+      </PopoverAnchor>
+      <TransactionPickerPopoverContent
+        align="start"
+        side="right"
+        sideOffset={8}
+        collisionPadding={16}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        className="w-[min(20rem,calc(100vw-2rem))]"
+      >
+        <Command
+          ref={submenuRef}
+          loop
+          tabIndex={0}
+          aria-label={`Choose ${group.parent.name} subcategory`}
+        >
+          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1.5">
+            <CommandGroup className="p-0">
+              {group.items.map((category) => (
+                <CategoryLeafPickerItem
+                  key={category.id}
+                  category={category}
+                  selectedId={selectedId}
+                  showFullPath={false}
+                  onSelect={onSelect}
+                />
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </TransactionPickerPopoverContent>
+    </Popover>
+  )
 }
 
 function CategoryPicker({
@@ -401,11 +717,40 @@ function CategoryPicker({
   disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null)
   const selected = categories.find((category) => category.is_leaf && category.id === value)
-  const groups = useMemo(() => buildCategoryGroups(categories), [categories])
+  const model = useMemo(() => buildCategoryPickerModel(categories), [categories])
+  const normalizedSearch = search.trim().toLocaleLowerCase()
+  const searchResults = normalizedSearch
+    ? model.leaves.filter((category) =>
+        `${category.full_path || category.name} ${category.name}`
+          .toLocaleLowerCase()
+          .includes(normalizedSearch)
+      )
+    : []
+
+  const closePicker = () => {
+    setOpen(false)
+    setSearch('')
+    setActiveGroupId(null)
+  }
+
+  const selectLeaf = (categoryId: string) => {
+    onValueChange(categoryId)
+    closePicker()
+  }
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen)
+    if (!nextOpen) {
+      setSearch('')
+      setActiveGroupId(null)
+    }
+  }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <AttributeChip
           icon={Layers02Icon}
@@ -415,71 +760,79 @@ function CategoryPicker({
           disabled={disabled}
         />
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={8} className={POPOVER_CLASS}>
-        <Command>
-          <CommandInput placeholder="Search categories…" className="h-11 text-[13px]" />
-          <CommandList className="max-h-80 p-1.5">
+      <TransactionPickerPopoverContent align="start" sideOffset={8}>
+        <Command shouldFilter={false}>
+          <CommandInput
+            value={search}
+            onValueChange={(nextSearch) => {
+              setSearch(nextSearch)
+              setActiveGroupId(null)
+            }}
+            placeholder="Search categories…"
+            className="h-11 text-[13px]"
+          />
+          <CommandList className="max-h-80 touch-pan-y overscroll-contain p-1.5">
             <CommandEmpty className="py-8 text-[12px] text-zinc-400">
               No leaf categories found.
             </CommandEmpty>
-            <CommandGroup className="p-0">
-              <CommandItem
-                value="No category"
-                onSelect={() => {
-                  onValueChange('')
-                  setOpen(false)
-                }}
-                className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-50"
-              >
-                <span className="size-2 shrink-0 rounded-full border border-zinc-300" />
-                <span className="text-[13px] text-zinc-600">No category</span>
-                {!value ? (
-                  <HugeiconsIcon
-                    icon={Tick02Icon}
-                    size={14}
-                    strokeWidth={2}
-                    className="ml-auto text-zinc-700"
-                    aria-label="Selected"
-                  />
-                ) : null}
-              </CommandItem>
-            </CommandGroup>
-            {groups.map((group) => (
-              <CommandGroup
-                key={group.id}
-                heading={group.label}
-                className="mt-1 p-0 [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-400"
-              >
-                {group.items.map((category) => (
-                  <CommandItem
+            {normalizedSearch ? (
+              <CommandGroup className="p-0">
+                {searchResults.map((category) => (
+                  <CategoryLeafPickerItem
                     key={category.id}
-                    value={`${category.full_path || category.name} ${category.name}`}
-                    onSelect={() => {
-                      onValueChange(category.id)
-                      setOpen(false)
-                    }}
-                    className="min-h-10 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
-                  >
-                    <CategoryTreeMarker color={category.color || '#A1A1AA'} group={false} />
-                    <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-800">
-                      {category.full_path || category.name}
-                    </span>
-                    {category.id === value ? (
-                      <HugeiconsIcon
-                        icon={Tick02Icon}
-                        size={14}
-                        strokeWidth={2}
-                        className="shrink-0 text-zinc-700"
-                        aria-label="Selected"
-                      />
-                    ) : null}
-                  </CommandItem>
+                    category={category}
+                    selectedId={value}
+                    showFullPath
+                    onSelect={selectLeaf}
+                  />
                 ))}
               </CommandGroup>
-            ))}
+            ) : (
+              <CommandGroup className="p-0">
+                <CommandItem
+                  value="No category"
+                  onSelect={() => {
+                    onValueChange('')
+                    closePicker()
+                  }}
+                  className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-50"
+                >
+                  <span className="size-2 shrink-0 rounded-full border border-zinc-300" />
+                  <span className="text-[13px] text-zinc-600">No category</span>
+                  {!value ? (
+                    <HugeiconsIcon
+                      icon={Tick02Icon}
+                      size={14}
+                      strokeWidth={2}
+                      className="ml-auto text-zinc-700"
+                      aria-label="Selected"
+                    />
+                  ) : null}
+                </CommandItem>
+                {model.rootLeaves.map((category) => (
+                  <CategoryLeafPickerItem
+                    key={category.id}
+                    category={category}
+                    selectedId={value}
+                    showFullPath
+                    onSelect={selectLeaf}
+                  />
+                ))}
+                {model.groups.map((group) => (
+                  <CategoryCascadeItem
+                    key={group.parent.id}
+                    group={group}
+                    selectedId={value}
+                    open={activeGroupId === group.parent.id}
+                    onOpenChange={(nextOpen) => setActiveGroupId(nextOpen ? group.parent.id : null)}
+                    onSelect={selectLeaf}
+                  />
+                ))}
+              </CommandGroup>
+            )}
           </CommandList>
         </Command>
-      </PopoverContent>
+      </TransactionPickerPopoverContent>
     </Popover>
   )
 }
@@ -508,10 +861,10 @@ function TagPicker({
           disabled={disabled}
         />
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={8} className={POPOVER_CLASS}>
+      <TransactionPickerPopoverContent align="start" sideOffset={8}>
         <Command>
           <CommandInput placeholder="Search ledger tags…" className="h-11 text-[13px]" />
-          <CommandList className="max-h-72 p-1.5">
+          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1.5">
             <CommandEmpty className="py-8 text-[12px] text-zinc-400">No tags found.</CommandEmpty>
             <CommandGroup className="p-0">
               {['', ...options].map((tag) => (
@@ -545,7 +898,7 @@ function TagPicker({
             </CommandGroup>
           </CommandList>
         </Command>
-      </PopoverContent>
+      </TransactionPickerPopoverContent>
     </Popover>
   )
 }
@@ -560,54 +913,227 @@ function DatePickerChip({
   disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [customOpen, setCustomOpen] = useState(false)
+  const [draftInput, setDraftInput] = useState(value)
+  const [calendarMonth, setCalendarMonth] = useState(getPreviousMonthStart)
+  const parsedDraftDate = parseTransactionDateInput(draftInput)
+  const draftIsInvalid = draftInput.trim().length > 0 && !parsedDraftDate
+  const todayKey = getRelativeLocalDateKey(0)
+  const dateShortcuts = [
+    { label: 'Today', value: todayKey },
+    { label: 'Yesterday', value: getRelativeLocalDateKey(-1) },
+    { label: 'Tomorrow', value: getRelativeLocalDateKey(1) },
+  ]
+
+  const openCustomPicker = () => {
+    setDraftInput(value)
+    setCalendarMonth(getPreviousMonthStart())
+    setOpen(false)
+    setCustomOpen(true)
+  }
+
+  const selectShortcut = (nextValue: string) => {
+    onValueChange(nextValue)
+    setOpen(false)
+  }
+
+  const saveCustomDate = () => {
+    if (!parsedDraftDate) return
+    onValueChange(getLocalDateKey(parsedDraftDate))
+    setCustomOpen(false)
+  }
+
+  const updateCustomDateInput = (nextInput: string) => {
+    setDraftInput(nextInput)
+    const parsedDate = parseTransactionDateInput(nextInput)
+    if (parsedDate) {
+      const visibleMonthIndex = calendarMonth.getFullYear() * 12 + calendarMonth.getMonth()
+      const parsedMonthIndex = parsedDate.getFullYear() * 12 + parsedDate.getMonth()
+      if (parsedMonthIndex < visibleMonthIndex || parsedMonthIndex > visibleMonthIndex + 1) {
+        setCalendarMonth(new Date(parsedDate.getFullYear(), parsedDate.getMonth() - 1, 1))
+      }
+    }
+  }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <AttributeChip
-          icon={Calendar03Icon}
-          label="Date"
-          value={formatDateChipLabel(value)}
-          open={open}
-          disabled={disabled}
-        />
-      </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={8} className={cn(POPOVER_CLASS, 'w-72 p-3')}>
-        <label
-          htmlFor="new-transaction-date"
-          className="block text-[11px] font-medium text-zinc-500"
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <AttributeChip
+            icon={Calendar03Icon}
+            label="Date"
+            value={formatDateChipLabel(value)}
+            open={open}
+            disabled={disabled}
+          />
+        </PopoverTrigger>
+        <TransactionPickerPopoverContent align="start" sideOffset={8} className="w-72">
+          <Command>
+            <CommandInput
+              placeholder="Try: today, yesterday, Jul 16"
+              className="h-11 text-[13px]"
+            />
+            <CommandList className="max-h-none p-1.5">
+              <CommandEmpty className="py-8 text-[12px] text-zinc-400">
+                No date option found.
+              </CommandEmpty>
+              <CommandGroup className="p-0">
+                <CommandItem
+                  value="Custom date calendar"
+                  onSelect={openCustomPicker}
+                  className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-100"
+                >
+                  <HugeiconsIcon
+                    icon={Calendar03Icon}
+                    size={16}
+                    strokeWidth={1.8}
+                    className="shrink-0 text-zinc-800"
+                    aria-hidden
+                  />
+                  <span className="text-[13px] font-medium text-zinc-900">Custom…</span>
+                </CommandItem>
+                {dateShortcuts.map((shortcut) => (
+                  <CommandItem
+                    key={shortcut.label}
+                    value={`${shortcut.label} ${formatDateMenuLabel(shortcut.value)}`}
+                    onSelect={() => selectShortcut(shortcut.value)}
+                    className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-100"
+                  >
+                    <HugeiconsIcon
+                      icon={Calendar03Icon}
+                      size={16}
+                      strokeWidth={1.7}
+                      className="shrink-0 text-zinc-500"
+                      aria-hidden
+                    />
+                    <span className="text-[13px] text-zinc-800">{shortcut.label}</span>
+                    <span className="ml-auto text-[12px] tabular-nums text-zinc-400">
+                      {formatDateMenuLabel(shortcut.value)}
+                    </span>
+                    {shortcut.value === value ? (
+                      <HugeiconsIcon
+                        icon={Tick02Icon}
+                        size={14}
+                        strokeWidth={2}
+                        className="shrink-0 text-zinc-700"
+                        aria-label="Selected"
+                      />
+                    ) : null}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </TransactionPickerPopoverContent>
+      </Popover>
+
+      <Dialog open={customOpen} onOpenChange={setCustomOpen}>
+        <DialogContent
+          className="max-h-[calc(100vh-2rem)] max-w-[56rem] gap-0 overflow-y-auto rounded-[22px] p-0 tracking-[-0.01em] [font-family:var(--font-family-sans)]"
+          overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
         >
-          Transaction date
-        </label>
-        <input
-          id="new-transaction-date"
-          type="date"
-          value={value}
-          onChange={(event) => {
-            onValueChange(event.target.value)
-            setOpen(false)
-          }}
-          className="mt-2 h-9 w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-[13px] tabular-nums text-zinc-800 outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35"
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="mt-2 w-full justify-start font-normal text-zinc-500"
-          onClick={() => {
-            onValueChange(getLocalDateKey())
-            setOpen(false)
-          }}
-        >
-          Today
-        </Button>
-      </PopoverContent>
-    </Popover>
+          <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-5">
+            <DialogTitle className="text-[18px] font-medium tracking-[-0.02em] text-zinc-900">
+              Set transaction date
+            </DialogTitle>
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close custom date picker"
+                className="rounded-full text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} size={18} strokeWidth={1.7} aria-hidden />
+              </Button>
+            </DialogClose>
+          </div>
+
+          <div className="px-6 pb-6 pt-5 sm:px-8 sm:pb-7">
+            <DialogDescription className="text-[14px] text-zinc-500">
+              <span className="font-medium text-zinc-800">Transaction date</span>
+              {' — '}Choose when this transaction occurred
+            </DialogDescription>
+            <label htmlFor="custom-transaction-date" className="sr-only">
+              Transaction date
+            </label>
+            <input
+              id="custom-transaction-date"
+              type="text"
+              value={draftInput}
+              onChange={(event) => updateCustomDateInput(event.target.value)}
+              placeholder="YYYY-MM-DD or DD-MM-YYYY"
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={draftIsInvalid}
+              aria-describedby="custom-transaction-date-hint"
+              className={cn(
+                'mt-4 h-11 w-full rounded-xl border bg-white px-3 text-[13px] tabular-nums text-zinc-800 outline-none focus-visible:ring-2',
+                draftIsInvalid
+                  ? 'border-red-300 focus-visible:ring-red-300/35'
+                  : 'border-zinc-200 focus-visible:ring-zinc-400/35'
+              )}
+            />
+            <p
+              id="custom-transaction-date-hint"
+              className={cn('mt-2 text-[11px]', draftIsInvalid ? 'text-red-500' : 'text-zinc-400')}
+            >
+              {draftIsInvalid
+                ? 'Enter a real date in YYYY-MM-DD or DD-MM-YYYY order.'
+                : 'Use /, . or - as separators; 8 digits also work.'}
+            </p>
+
+            <div className="mt-7 overflow-x-auto" data-testid="transaction-date-calendar">
+              <Calendar
+                mode="single"
+                month={calendarMonth}
+                onMonthChange={setCalendarMonth}
+                selected={parsedDraftDate}
+                onSelect={(nextDate) => {
+                  if (nextDate) setDraftInput(getLocalDateKey(nextDate))
+                }}
+                numberOfMonths={2}
+                weekStartsOn={1}
+                showOutsideDays={false}
+                className="w-full min-w-[680px] p-0 [--cell-size:2.75rem] [font-family:var(--font-family-sans)]"
+                classNames={{
+                  root: 'w-full',
+                  months: 'relative grid w-full grid-cols-2 gap-10',
+                  month: 'flex w-full flex-col gap-4',
+                  month_caption: 'flex h-[--cell-size] w-full items-center justify-start',
+                  caption_label: 'select-none text-[15px] font-medium text-zinc-800',
+                  table: 'w-full border-collapse',
+                  weekday: 'flex-1 select-none text-[12px] font-normal text-zinc-400',
+                  nav: 'absolute right-0 top-0 z-10 flex items-center gap-1',
+                }}
+              />
+            </div>
+
+            <DialogFooter className="mt-7 flex-row justify-end gap-2 space-x-0">
+              <DialogClose asChild>
+                <Button type="button" variant="outline" className="rounded-full px-4 font-normal">
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button
+                type="button"
+                onClick={saveCustomDate}
+                disabled={!parsedDraftDate}
+                className="rounded-full bg-[#504B04] px-4 text-white hover:bg-[#504B04]/90"
+              >
+                Save date
+              </Button>
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 
 export interface AccountTransactionCreateFormProps {
   categories: CategoryRecord[]
+  transaction?: TransactionResponse | null
   initialCategoryId?: string | null
   initialTag?: string | null
   onCancel: () => void
@@ -618,42 +1144,63 @@ export interface AccountTransactionCreateFormProps {
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the form owns the conditional expense, income, transfer, and FX draft states.
 export function AccountTransactionCreateForm({
   categories,
+  transaction,
   initialCategoryId,
   initialTag,
   onCancel,
   onCreated,
   onSubmittingChange,
 }: AccountTransactionCreateFormProps) {
+  const isEdit = transaction != null
+  const transactionType =
+    transaction?.type === 'expense' ||
+    transaction?.type === 'income' ||
+    transaction?.type === 'transfer'
+      ? transaction.type
+      : null
+  const startingCategoryId = transaction?.category_id ?? initialCategoryId
   const initialCategory = categories.find(
-    (category) => category.id === initialCategoryId && category.is_leaf
+    (category) => category.id === startingCategoryId && category.is_leaf
   )
   const initialType: TransactionType =
-    initialCategory?.type === 'income' || initialCategory?.type === 'expense'
+    transactionType ??
+    (initialCategory?.type === 'income' || initialCategory?.type === 'expense'
       ? initialCategory.type
-      : 'expense'
+      : 'expense')
   const initialCategoryIsValid =
     initialCategory != null && categoryMatchesType(initialCategory, initialType)
+  const initialFormTag = transaction
+    ? resolveExistingBusinessTag(transaction.tags, [...BUSINESS_TAG_FALLBACK])
+    : normalizeInitialTag(initialTag)
 
   const [type, setType] = useState<TransactionType>(initialType)
-  const [amount, setAmount] = useState('')
-  const [currency, setCurrency] = useState('HKD')
-  const [currencyTouched, setCurrencyTouched] = useState(false)
-  const [description, setDescription] = useState('')
-  const [date, setDate] = useState(getLocalDateKey())
-  const [sourceAccountId, setSourceAccountId] = useState('')
-  const [destinationAccountId, setDestinationAccountId] = useState('')
-  const [categoryId, setCategoryId] = useState(
-    initialCategoryIsValid ? (initialCategoryId ?? '') : ''
+  const [amount, setAmount] = useState(() =>
+    transaction ? String(editableTransactionAmount(transaction)) : ''
   )
-  const [formTag, setFormTag] = useState(normalizeInitialTag(initialTag))
-  const [receivedAmount, setReceivedAmount] = useState('')
+  const [currency, setCurrency] = useState(() =>
+    transaction ? editableTransactionCurrency(transaction) : 'HKD'
+  )
+  const [currencyTouched, setCurrencyTouched] = useState(isEdit)
+  const [description, setDescription] = useState(() => transaction?.description ?? '')
+  const [date, setDate] = useState(() => transaction?.date ?? getLocalDateKey())
+  const [sourceAccountId, setSourceAccountId] = useState(() => transaction?.source_account_id ?? '')
+  const [destinationAccountId, setDestinationAccountId] = useState(
+    () => transaction?.destination_account_id ?? ''
+  )
+  const [categoryId, setCategoryId] = useState(
+    initialCategoryIsValid ? (startingCategoryId ?? '') : ''
+  )
+  const [formTag, setFormTag] = useState(initialFormTag)
+  const [receivedAmount, setReceivedAmount] = useState(() =>
+    transaction?.settled_amount != null ? String(transaction.settled_amount) : ''
+  )
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitAttempted, setSubmitAttempted] = useState(false)
   const submittingRef = useRef(false)
   const amountRef = useRef<HTMLInputElement>(null)
-  const [sourceTouched, setSourceTouched] = useState(false)
+  const [sourceTouched, setSourceTouched] = useState(isEdit)
   const [categoryTouched, setCategoryTouched] = useState(initialCategoryIsValid)
-  const [tagTouched, setTagTouched] = useState(Boolean(normalizeInitialTag(initialTag)))
+  const [tagTouched, setTagTouched] = useState(Boolean(initialFormTag))
 
   const suggestionAmount = isPositiveAmount(amount) ? Number(amount) : null
   const trimmedDescription = description.trim()
@@ -677,6 +1224,8 @@ export function AccountTransactionCreateForm({
   const accountsLoading = accountsQuery.isLoading
   const accountsError = accountsQuery.isError
   const createTransaction = useCreateTransaction()
+  const updateTransaction = useUpdateTransaction()
+  const transactionPending = isEdit ? updateTransaction.isPending : createTransaction.isPending
   const { data: businessTagsData } = useTransactionBusinessTags()
   const tagOptions = useMemo(() => {
     const resolved = resolveBusinessTagOptions(businessTagsData)
@@ -695,6 +1244,44 @@ export function AccountTransactionCreateForm({
     () => categories.filter((category) => categoryMatchesType(category, type)),
     [categories, type]
   )
+
+  useEffect(() => {
+    if (!transaction || type !== transactionType) return
+    setSourceAccountId(
+      (current) =>
+        current ||
+        matchAccountId(sourceAccounts, transaction.source_account_id, transaction.source_account)
+    )
+    if (type === 'transfer') {
+      setDestinationAccountId(
+        (current) =>
+          current ||
+          matchAccountId(
+            destinationAccounts,
+            transaction.destination_account_id,
+            transaction.destination_account
+          )
+      )
+    }
+  }, [destinationAccounts, sourceAccounts, transaction, transactionType, type])
+
+  useEffect(() => {
+    if (!transaction || categoryTouched || type !== transactionType) return
+    const existingCategory = categoryRows.find(
+      (category) => category.id === transaction.category_id && category.is_leaf
+    )
+    if (!existingCategory) return
+    setCategoryId(existingCategory.id)
+    setCategoryTouched(true)
+  }, [categoryRows, categoryTouched, transaction, transactionType, type])
+
+  useEffect(() => {
+    if (!transaction || tagTouched) return
+    const existingTag = resolveExistingBusinessTag(transaction.tags, tagOptions)
+    if (!existingTag) return
+    setFormTag(existingTag)
+    setTagTouched(true)
+  }, [tagOptions, tagTouched, transaction])
   const currencyOptions = useMemo(
     () => (CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES]),
     [currency]
@@ -741,7 +1328,9 @@ export function AccountTransactionCreateForm({
       : undefined
   const suggestedTag =
     !formTag && !tagTouched && suggestion && isActionableConfidence(suggestion.tag_confidence)
-      ? (suggestion.suggested_tags[0]?.trim() ?? '')
+      ? (suggestion.suggested_tags
+          .map((tag) => longBusinessTagLabel(tag.trim()))
+          .find((tag) => tagOptions.includes(tag)) ?? '')
       : ''
 
   function selectType(nextType: TransactionType) {
@@ -808,7 +1397,7 @@ export function AccountTransactionCreateForm({
     try {
       const numericAmount = Number(amount)
       const numericReceivedAmount = Number(receivedAmount)
-      const result = await createTransaction.mutateAsync({
+      const request = {
         type,
         amount: numericAmount,
         currency: type === 'transfer' ? sourceCurrency : currency,
@@ -823,22 +1412,87 @@ export function AccountTransactionCreateForm({
         description: description.trim(),
         date,
         source_account_id: sourceAccountId,
-        ...(type === 'transfer' ? { destination_account_id: destinationAccountId } : {}),
+        ...(type === 'transfer'
+          ? { destination_account_id: destinationAccountId }
+          : transaction
+            ? { destination_account_id: null }
+            : {}),
         category_id: type === 'transfer' ? null : categoryId || null,
-        tags: type !== 'transfer' && formTag ? [formTag] : [],
-      })
+        tags: transaction
+          ? mergeFormTagsForUpdate(transaction.tags, type !== 'transfer' ? formTag : '', tagOptions)
+          : type !== 'transfer' && formTag
+            ? [formTag]
+            : [],
+      }
+
+      const initialAmount = transaction ? editableTransactionAmount(transaction) : numericAmount
+      const initialCurrency = transaction ? editableTransactionCurrency(transaction) : currency
+      const originalMoneyChanged =
+        transaction != null &&
+        (Math.abs(numericAmount - initialAmount) > 0.000001 || currency !== initialCurrency)
+      const settlementCurrency = (
+        type === 'transfer'
+          ? selectedDestinationAccount?.currency_code
+          : selectedSourceAccount?.currency_code
+      )?.toUpperCase()
+      const isForeignOriginalCurrency = Boolean(
+        settlementCurrency && currency !== settlementCurrency
+      )
+      const editMoneyPatch =
+        transaction && originalMoneyChanged
+          ? {
+              entry_kind:
+                sourceLinkedEntryKind(transaction) ?? (isForeignOriginalCurrency ? null : type),
+              original_amount: numericAmount,
+              original_currency: currency,
+              settled_amount: null,
+              settled_currency: null,
+              executed_fx_rate: null,
+              fx_fee_amount: null,
+              fx_fee_currency: null,
+              fx_rate_source: null,
+            }
+          : {}
+      const editOnlyPatch = transaction
+        ? {
+            ...editMoneyPatch,
+            ...(isCrossCurrencyTransfer
+              ? {
+                  original_amount: numericAmount,
+                  original_currency: sourceCurrency,
+                  settled_amount: numericReceivedAmount,
+                  settled_currency: destinationCurrency,
+                }
+              : {}),
+            exclude_from_ei: transaction.exclude_from_ei ?? false,
+          }
+        : {}
+      const result = transaction
+        ? await updateTransaction.mutateAsync({ id: transaction.id, ...request, ...editOnlyPatch })
+        : await createTransaction.mutateAsync(request)
 
       if (!result.success) {
-        setSubmitError(result.message || 'The transaction could not be added.')
+        setSubmitError(
+          result.message ||
+            (transaction
+              ? 'The transaction could not be updated.'
+              : 'The transaction could not be added.')
+        )
         return
       }
 
-      toast.success('Transaction added', {
+      toast.success(transaction ? 'Transaction updated' : 'Transaction added', {
         description: description.trim(),
       })
       onCreated()
     } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : 'The transaction could not be added.')
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : transaction
+            ? 'The transaction could not be updated.'
+            : 'The transaction could not be added.'
+      )
     } finally {
       submittingRef.current = false
       onSubmittingChange?.(false)
@@ -847,14 +1501,14 @@ export function AccountTransactionCreateForm({
 
   const chipRow: ReactNode = (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-3" aria-label="Transaction details">
-      <TypePicker value={type} onValueChange={selectType} disabled={createTransaction.isPending} />
+      <TypePicker value={type} onValueChange={selectType} disabled={transactionPending} />
       <AccountPicker
         label={type === 'transfer' ? 'From account' : 'Account'}
         value={sourceAccountId}
         accounts={sourceAccounts}
         onValueChange={selectSourceAccount}
         loading={accountsLoading}
-        disabled={createTransaction.isPending}
+        disabled={transactionPending}
       />
       {type === 'transfer' ? (
         <AccountPicker
@@ -864,7 +1518,7 @@ export function AccountTransactionCreateForm({
           onValueChange={selectDestinationAccount}
           disabledAccountId={sourceAccountId || undefined}
           loading={accountsLoading}
-          disabled={createTransaction.isPending || !sourceAccountId}
+          disabled={transactionPending || !sourceAccountId}
         />
       ) : null}
       {type !== 'transfer' ? (
@@ -876,7 +1530,7 @@ export function AccountTransactionCreateForm({
             setCategoryId(value)
             setSubmitError(null)
           }}
-          disabled={createTransaction.isPending}
+          disabled={transactionPending}
         />
       ) : null}
       <DatePickerChip
@@ -885,7 +1539,7 @@ export function AccountTransactionCreateForm({
           setDate(value)
           setSubmitError(null)
         }}
-        disabled={createTransaction.isPending}
+        disabled={transactionPending}
       />
       {type !== 'transfer' ? (
         <TagPicker
@@ -895,7 +1549,7 @@ export function AccountTransactionCreateForm({
             setTagTouched(true)
             setFormTag(value)
           }}
-          disabled={createTransaction.isPending}
+          disabled={transactionPending}
         />
       ) : null}
     </div>
@@ -906,7 +1560,8 @@ export function AccountTransactionCreateForm({
       onSubmit={(event) => void handleSubmit(event)}
       noValidate
       className="flex min-h-0 flex-1 flex-col text-[16px] font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
-      data-testid="transaction-create-form"
+      data-testid={isEdit ? 'transaction-edit-form' : 'transaction-create-form'}
+      data-mode={isEdit ? 'edit' : 'create'}
     >
       <header className="flex h-14 shrink-0 items-center justify-between px-5">
         <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
@@ -922,17 +1577,19 @@ export function AccountTransactionCreateForm({
             aria-hidden
           />
           <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
-            New transaction
+            {isEdit ? 'Edit transaction' : 'New transaction'}
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Add an expense, income entry, or transfer to the ledger.
+            {isEdit
+              ? 'Update this expense, income entry, or transfer.'
+              : 'Add an expense, income entry, or transfer to the ledger.'}
           </DialogDescription>
         </div>
         <button
           type="button"
           onClick={onCancel}
-          aria-label="Close new transaction"
-          disabled={createTransaction.isPending}
+          aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
+          disabled={transactionPending}
           className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
@@ -940,7 +1597,7 @@ export function AccountTransactionCreateForm({
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-3 sm:px-8 sm:pb-4">
-        <div className="pt-3">
+        <div className="flex min-h-0 flex-1 flex-col pt-3">
           <CurrencyAmountInput
             id="new-transaction"
             currency={currency}
@@ -961,14 +1618,14 @@ export function AccountTransactionCreateForm({
               setSubmitError(null)
             }}
             currencyDisabled={type === 'transfer'}
-            disabled={createTransaction.isPending}
+            disabled={transactionPending}
             required
             className={cn(
               'h-[4.5rem] rounded-[20px] border-zinc-100 shadow-[0_20px_55px_-38px_rgba(24,24,27,0.5)]',
               submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
             )}
           />
-          <input
+          <textarea
             aria-label="Description"
             aria-invalid={submitAttempted && descriptionInvalid}
             value={description}
@@ -978,8 +1635,8 @@ export function AccountTransactionCreateForm({
             }}
             placeholder="What is this transaction for?"
             maxLength={500}
-            disabled={createTransaction.isPending}
-            className="mt-6 w-full border-0 bg-transparent p-0 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-300 disabled:opacity-50"
+            disabled={transactionPending}
+            className="mt-6 min-h-24 w-full flex-1 resize-none border-0 bg-transparent p-0 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-300 disabled:opacity-50"
           />
 
           {isCrossCurrencyTransfer ? (
@@ -1011,7 +1668,7 @@ export function AccountTransactionCreateForm({
                       setSubmitError(null)
                     }}
                     placeholder="0.00"
-                    disabled={createTransaction.isPending}
+                    disabled={transactionPending}
                     className="w-28 border-0 bg-transparent p-0 text-right text-[20px] font-normal tabular-nums tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-300"
                   />
                   <span className="text-[12px] font-medium text-zinc-400">
@@ -1023,7 +1680,7 @@ export function AccountTransactionCreateForm({
           ) : null}
         </div>
 
-        <div className="mt-auto pt-12">
+        <div className="shrink-0 pt-4">
           <div className="mb-3 flex min-h-[26px] flex-wrap items-center gap-2 text-[12px]">
             <span
               data-testid="vestry-intelligence-logo"
@@ -1061,7 +1718,7 @@ export function AccountTransactionCreateForm({
               <SuggestionCandidate
                 label={`Use suggested account: ${suggestedAccount.name}`}
                 onSelect={() => selectSourceAccount(suggestedAccount.id)}
-                disabled={createTransaction.isPending}
+                disabled={transactionPending}
               >
                 <AccountCardPill
                   accountName={suggestedAccount.name}
@@ -1082,7 +1739,7 @@ export function AccountTransactionCreateForm({
                   setCategoryId(suggestedCategory.id)
                   setSubmitError(null)
                 }}
-                disabled={createTransaction.isPending}
+                disabled={transactionPending}
               >
                 <HugeiconsIcon icon={Layers02Icon} size={14} strokeWidth={1.7} aria-hidden />
                 <span className="truncate">
@@ -1097,7 +1754,7 @@ export function AccountTransactionCreateForm({
                   setTagTouched(true)
                   setFormTag(suggestedTag)
                 }}
-                disabled={createTransaction.isPending}
+                disabled={transactionPending}
               >
                 <HugeiconsIcon icon={Tag01Icon} size={14} strokeWidth={1.7} aria-hidden />
                 <span className="truncate">{suggestedTag}</span>
@@ -1134,16 +1791,16 @@ export function AccountTransactionCreateForm({
           type="submit"
           size="sm"
           className="h-8 shrink-0 px-3.5"
-          disabled={
-            createTransaction.isPending || accountsLoading || accountsError || hasNoAccounts
-          }
-          aria-busy={createTransaction.isPending}
+          disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
+          aria-busy={transactionPending}
         >
-          {createTransaction.isPending ? (
+          {transactionPending ? (
             <>
               <Spinner data-icon="inline-start" />
-              Adding…
+              {isEdit ? 'Saving…' : 'Adding…'}
             </>
+          ) : isEdit ? (
+            'Save changes'
           ) : (
             'Add transaction'
           )}
