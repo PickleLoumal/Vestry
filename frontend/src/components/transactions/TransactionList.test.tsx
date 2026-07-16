@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // ─── Hoisted mocks ────────────────────────────────────────────────────────────
@@ -66,7 +67,7 @@ function renderWithClient(ui: React.ReactElement) {
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
-describe('TransactionList — tag filter tabs', () => {
+describe('TransactionList — date range and business tag filters', () => {
   beforeEach(() => {
     accountsApiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
     transactionApiMocks.useTransactionsList.mockReturnValue({
@@ -83,7 +84,7 @@ describe('TransactionList — tag filter tabs', () => {
     })
   })
 
-  it('renders All and untagged sentinel tabs alongside API-driven business tags', async () => {
+  it('renders Vestry date tabs and API-driven business tags in a dropdown', async () => {
     businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
       data: BUSINESS_TAGS_PAYLOAD,
       isLoading: false,
@@ -91,18 +92,24 @@ describe('TransactionList — tag filter tabs', () => {
 
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
+    const user = userEvent.setup()
 
-    // Static tabs
-    expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '未分类' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '1D' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '1M' })).toHaveAttribute('data-state', 'active')
+    expect(screen.getByRole('tab', { name: 'MAX' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Custom date range' })).toBeInTheDocument()
 
-    // API-driven business tags (Chinese seed tags normalize to the long English labels)
-    expect(screen.getByRole('tab', { name: 'Fixed Expenses' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Daily Expenses' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Unexpected Expenses' })).toBeInTheDocument()
+    const tagFilter = screen.getByRole('button', { name: 'Filter by business tag: All' })
+    expect(tagFilter).toHaveTextContent('All')
+    await user.click(tagFilter)
+
+    expect(screen.getByRole('button', { name: '未分类' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fixed Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Daily Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Unexpected Expenses' })).toBeInTheDocument()
   })
 
-  it('does not render __untagged__ as a visible tab label', async () => {
+  it('does not render __untagged__ as a visible dropdown label', async () => {
     businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
       data: BUSINESS_TAGS_PAYLOAD,
       isLoading: false,
@@ -110,12 +117,13 @@ describe('TransactionList — tag filter tabs', () => {
 
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Filter by business tag: All' }))
 
-    // The sentinel value should not appear as visible text
     expect(screen.queryByText('__untagged__')).not.toBeInTheDocument()
   })
 
-  it('falls back to BUSINESS_TAG_FALLBACK tabs when API returns empty', async () => {
+  it('falls back to BUSINESS_TAG_FALLBACK options when API returns empty', async () => {
     businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
       data: { tags: [], total_transactions_with_business_tag: 0 },
       isLoading: false,
@@ -123,15 +131,16 @@ describe('TransactionList — tag filter tabs', () => {
 
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Filter by business tag: All' }))
 
-    expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
-    // Fallback tags should appear
-    expect(screen.getByRole('tab', { name: 'Fixed Expenses' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Daily Expenses' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Unexpected Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fixed Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Daily Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Unexpected Expenses' })).toBeInTheDocument()
   })
 
-  it('shows All and untagged tabs while API is loading (undefined data)', async () => {
+  it('shows All and untagged options while API is loading', async () => {
     businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
       data: undefined,
       isLoading: true,
@@ -139,9 +148,70 @@ describe('TransactionList — tag filter tabs', () => {
 
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
+    const user = userEvent.setup()
 
-    expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '未分类' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Filter by business tag: All' })).toHaveTextContent(
+      'All'
+    )
+    await user.click(screen.getByRole('button', { name: 'Filter by business tag: All' }))
+    expect(screen.getByRole('button', { name: '未分类' })).toBeInTheDocument()
+  })
+
+  it('opens the shared two-month date picker from the custom calendar tab', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('tab', { name: 'Custom date range' }))
+
+    expect(screen.getByRole('heading', { name: 'Set date range' })).toBeInTheDocument()
+    const calendar = screen.getByTestId('transaction-date-range-calendar')
+    expect(calendar).toBeInTheDocument()
+    expect((screen.getByLabelText('From') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect((screen.getByLabelText('To') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    const rangeStart = calendar.querySelector('button[data-range-start="true"]')
+    const rangeMiddle = calendar.querySelector('button[data-range-middle="true"]')
+    expect(rangeStart).not.toHaveClass('bg-primary')
+    expect(rangeStart?.querySelector('[data-day-highlight]')).toHaveClass('bg-[#504B04]')
+    expect(rangeMiddle?.querySelector('[data-day-highlight]')).not.toHaveClass('bg-[#504B04]')
+    expect(rangeStart?.querySelector('[data-day-range-highlight]')).toHaveClass(
+      'h-[1.875rem]',
+      'left-[calc(50%-0.875rem)]',
+      '-right-px',
+      'rounded-l-full'
+    )
+    expect(rangeMiddle?.querySelector('[data-day-range-highlight]')).toHaveClass(
+      'h-[1.875rem]',
+      '-inset-x-px'
+    )
+    const rangeMiddleButtons = Array.from(
+      calendar.querySelectorAll<HTMLButtonElement>('button[data-range-middle="true"]')
+    )
+    const weekEndButton = rangeMiddleButtons.find(
+      (button) => button.dataset.day && new Date(button.dataset.day).getDay() === 0
+    )
+    const weekStartButton = rangeMiddleButtons.find(
+      (button) => button.dataset.day && new Date(button.dataset.day).getDay() === 1
+    )
+    expect(weekEndButton?.querySelector('[data-day-range-highlight]')).toHaveClass(
+      'right-0',
+      'rounded-r-full'
+    )
+    expect(weekStartButton?.querySelector('[data-day-range-highlight]')).toHaveClass(
+      'left-0',
+      'rounded-l-full'
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Apply range' }))
+    expect(screen.getByRole('tab', { name: 'Custom date range' })).toHaveAttribute(
+      'data-state',
+      'active'
+    )
   })
 
   it('TAG_FILTER_UNTAGGED export matches backend sentinel', async () => {
@@ -217,6 +287,67 @@ describe('TransactionList — tag filter tabs', () => {
 })
 
 describe('TransactionCard — reporting currency display', () => {
+  it('renders installment progress as a ring and fraction without parentheses', async () => {
+    const { TransactionCard } = await import('./TransactionCard')
+
+    const { container } = renderWithClient(
+      <TransactionCard
+        transaction={{
+          id: 'tx-installment',
+          type: 'expense',
+          amount: 1200,
+          currency: 'HKD',
+          amount_base: 1200,
+          reporting_currency: 'HKD',
+          description: 'Installment: Kyoto/2026 (5/6)',
+          date: '2026-07-16',
+          source_account: 'Visa Gold',
+          source_account_id: 'acc-1',
+          destination_account: '',
+          destination_account_id: null,
+          entry_kind: 'installment_charge',
+          tags: [],
+        }}
+      />
+    )
+
+    expect(screen.getByText('Installment: Kyoto/2026')).toBeInTheDocument()
+    expect(screen.getByText('5/6')).toBeInTheDocument()
+    expect(screen.queryByText('(5/6)')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Installment progress: 5 of 6')).toBeInTheDocument()
+    expect(
+      container.querySelector('[data-installment-progress] svg circle:nth-of-type(2)')
+    ).toHaveAttribute('stroke-linecap', 'round')
+  })
+
+  it('keeps an installment description unchanged when progress cannot be parsed', async () => {
+    const { TransactionCard } = await import('./TransactionCard')
+
+    renderWithClient(
+      <TransactionCard
+        transaction={{
+          id: 'tx-installment-malformed',
+          type: 'expense',
+          amount: 1200,
+          currency: 'HKD',
+          amount_base: 1200,
+          reporting_currency: 'HKD',
+          description: 'Installment: Kyoto/2026',
+          date: '2026-07-16',
+          source_account: 'Visa Gold',
+          source_account_id: 'acc-1',
+          destination_account: '',
+          destination_account_id: null,
+          entry_kind: 'installment_charge',
+          tags: [],
+        }}
+      />
+    )
+
+    expect(screen.getByText('Installment: Kyoto/2026')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Installment progress:/)).not.toBeInTheDocument()
+  })
+
   it('renders reporting-currency amount as primary and original transaction currency as secondary', async () => {
     const { TransactionCard } = await import('./TransactionCard')
 

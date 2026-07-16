@@ -1,14 +1,21 @@
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import type { AccountResponse } from '@/shared/api/generated/model'
+import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { useEffect, useMemo, useState } from 'react'
 import { cn } from '../../lib/utils'
 import { MoneyParts } from '../common/MoneyParts'
 import { StatementTimeline } from '../timeline/StatementTimeline'
-import { DatePicker } from '../ui/DatePicker'
-import { Tabs, TabsList, TabsTrigger } from '../ui/tabs'
-import { type MonthCursor, type Period, PeriodSelector } from './PeriodSelector'
+import { Popover, PopoverTrigger } from '../ui/popover'
+import {
+  VestrySelectionMenuContent,
+  VestrySelectionMenuLabel,
+  VestrySelectionMenuOption,
+} from '../ui/vestry-selection-menu'
+import { type Period, PeriodSelector } from './PeriodSelector'
 import { TransactionCard } from './TransactionCard'
+import { TransactionDateRangeDialog } from './TransactionDateRangeDialog'
 import { useTransactionSummary, useTransactionsList } from './api'
 import type { TransactionResponse } from './types'
 import { resolveBusinessTagOptions, useTransactionBusinessTags } from './useTransactionBusinessTags'
@@ -46,25 +53,40 @@ function formatLocalDate(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
-function getPeriodDates(
-  period: Period,
-  monthCursor: MonthCursor
-): { start: string; end: string } | null {
+function subtractCalendarMonths(date: Date, months: number): Date {
+  const target = new Date(date.getFullYear(), date.getMonth() - months, 1)
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
+  target.setDate(Math.min(date.getDate(), lastDay))
+  return target
+}
+
+function subtractCalendarYears(date: Date, years: number): Date {
+  const target = new Date(date.getFullYear() - years, date.getMonth(), 1)
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
+  target.setDate(Math.min(date.getDate(), lastDay))
+  return target
+}
+
+function getPeriodDates(period: Period): { start: string; end: string } | null {
   const now = new Date()
+  const end = formatLocalDate(now)
 
   switch (period) {
-    case 'month': {
-      const { year, monthIndex } = monthCursor
-      const start = formatLocalDate(new Date(year, monthIndex, 1))
-      const end = formatLocalDate(new Date(year, monthIndex + 1, 0))
-      return { start, end }
-    }
-    case 'this_year': {
-      const start = formatLocalDate(new Date(now.getFullYear(), 0, 1))
-      const end = formatLocalDate(new Date(now.getFullYear(), 12, 0))
-      return { start, end }
-    }
-    case 'all':
+    case '1d':
+      return { start: end, end }
+    case '5d':
+      return { start: formatLocalDate(addCalendarDays(now, -4)), end }
+    case '1m':
+      return { start: formatLocalDate(subtractCalendarMonths(now, 1)), end }
+    case '6m':
+      return { start: formatLocalDate(subtractCalendarMonths(now, 6)), end }
+    case 'ytd':
+      return { start: formatLocalDate(new Date(now.getFullYear(), 0, 1)), end }
+    case '1y':
+      return { start: formatLocalDate(subtractCalendarYears(now, 1)), end }
+    case '5y':
+      return { start: formatLocalDate(subtractCalendarYears(now, 5)), end }
+    case 'max':
       return null
     case 'custom':
       return null // Handled by state
@@ -106,37 +128,19 @@ function addCalendarDays(d: Date, days: number): Date {
 function getComparisonSummaryParams(
   period: Period,
   startDate: string | undefined,
-  endDate: string | undefined,
-  monthCursor: MonthCursor
+  endDate: string | undefined
 ): { startDate: string; endDate: string } | null {
-  if (period === 'all') return null
-  const now = new Date()
-  if (period === 'month') {
-    const { year, monthIndex } = monthCursor
-    const ps = new Date(year, monthIndex - 1, 1)
-    const pe = new Date(year, monthIndex, 0)
-    return { startDate: formatLocalDate(ps), endDate: formatLocalDate(pe) }
+  if (period === 'max' || !startDate || !endDate) return null
+  const start = parseLocalYmd(startDate)
+  const end = parseLocalYmd(endDate)
+  const msPerDay = 24 * 60 * 60 * 1000
+  const daySpan = Math.round((end.getTime() - start.getTime()) / msPerDay) + 1
+  const previousEnd = addCalendarDays(start, -1)
+  const previousStart = addCalendarDays(previousEnd, -(daySpan - 1))
+  return {
+    startDate: formatLocalDate(previousStart),
+    endDate: formatLocalDate(previousEnd),
   }
-  if (period === 'this_year') {
-    const y = now.getFullYear() - 1
-    return {
-      startDate: formatLocalDate(new Date(y, 0, 1)),
-      endDate: formatLocalDate(new Date(y, 11, 31)),
-    }
-  }
-  if (period === 'custom' && startDate && endDate) {
-    const s = parseLocalYmd(startDate)
-    const e = parseLocalYmd(endDate)
-    const msPerDay = 24 * 60 * 60 * 1000
-    const daySpan = Math.round((e.getTime() - s.getTime()) / msPerDay) + 1
-    const prevEnd = addCalendarDays(s, -1)
-    const prevStart = addCalendarDays(prevEnd, -(daySpan - 1))
-    return {
-      startDate: formatLocalDate(prevStart),
-      endDate: formatLocalDate(prevEnd),
-    }
-  }
-  return null
 }
 
 function relChangeRatio(current: number, prior: number): number | null {
@@ -286,14 +290,12 @@ export function TransactionList({
   className,
 }: TransactionListProps) {
   const [internalTag, setInternalTag] = useState<string>('all')
-  const [period, setPeriod] = useState<Period>('month')
-  const [monthCursor, setMonthCursor] = useState<MonthCursor>(() => {
-    const n = new Date()
-    return { year: n.getFullYear(), monthIndex: n.getMonth() }
-  })
+  const [period, setPeriod] = useState<Period>('1m')
   const [page, setPage] = useState(1)
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
+  const [customPickerOpen, setCustomPickerOpen] = useState(false)
+  const [tagPickerOpen, setTagPickerOpen] = useState(false)
 
   const isControlled = activeTag !== undefined && onTagChange !== undefined
   const selectedTag = isControlled ? activeTag : internalTag
@@ -305,24 +307,23 @@ export function TransactionList({
     () => buildTagViewOptions(resolveBusinessTagOptions(businessTagsData)),
     [businessTagsData]
   )
+  const selectedTagLabel =
+    tagViewOptions.find((option) => option.value === selectedTag)?.label ?? 'All'
   const accountsById = useMemo(
     () => new Map(extractAccounts(accountsResponse).map((account) => [account.id, account])),
     [accountsResponse]
   )
 
   // Calculate dates based on period
-  const periodDates = useMemo(
-    () => getPeriodDates(period, monthCursor),
-    [period, monthCursor.year, monthCursor.monthIndex]
-  )
+  const periodDates = useMemo(() => getPeriodDates(period), [period])
 
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
 
   // Monthly periods don't need pagination - fetch all (up to 500)
   // Longer periods use smaller limit with pagination
-  const isMonthlyPeriod = period === 'month'
-  const limit = isMonthlyPeriod ? 500 : 100
+  const isShortPeriod = period === '1d' || period === '5d' || period === '1m'
+  const limit = isShortPeriod ? 500 : 100
 
   // Fetch transaction list for display
   const { data, isPending, isError, error, refetch } = useTransactionsList({
@@ -346,8 +347,8 @@ export function TransactionList({
   const summarySkeleton = summaryPending && summaryData === undefined
 
   const comparisonSummaryParams = useMemo(
-    () => getComparisonSummaryParams(period, startDate, endDate, monthCursor),
-    [period, startDate, endDate, monthCursor.year, monthCursor.monthIndex]
+    () => getComparisonSummaryParams(period, startDate, endDate),
+    [period, startDate, endDate]
   )
   const showComparison = comparisonSummaryParams !== null
 
@@ -362,10 +363,10 @@ export function TransactionList({
   const priorIncome = priorSummaryData?.income ?? 0
   const priorBalance = priorSummaryData?.balance ?? 0
 
-  // Reset page when period / month / tag / category changes
+  // Reset page when period / tag / category changes
   useEffect(() => {
     setPage(1)
-  }, [period, selectedTag, categoryId, monthCursor.year, monthCursor.monthIndex])
+  }, [period, selectedTag, categoryId])
 
   const summary = summaryData ?? { income: 0, expense: 0, balance: 0, entries: 0 }
   const summaryCurrency =
@@ -423,69 +424,59 @@ export function TransactionList({
     <div className={cn('relative flex h-full flex-col font-sans', className)}>
       {/* Header — tag views, period control, KPI strip */}
       <div className="mb-10 flex flex-col gap-8">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <Tabs
-            value={selectedTag}
-            onValueChange={setSelectedTag}
-            className="flex w-full min-w-0 flex-col gap-0"
-          >
-            <TabsList className="h-auto w-full min-w-0 flex-wrap justify-start gap-x-6 gap-y-2 rounded-none bg-transparent p-0 text-muted-foreground sm:w-auto">
-              {tagViewOptions.map((option) => (
-                <TabsTrigger
-                  key={option.value}
-                  value={option.value}
-                  className={cn(
-                    'relative rounded-none border-0 bg-transparent px-0 pb-2 text-[12px] font-medium text-zinc-400 shadow-none ring-offset-background',
-                    'hover:text-zinc-600 focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2',
-                    'data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:text-zinc-900 data-[state=active]:shadow-none'
-                  )}
-                >
-                  {option.label}
-                  <span
-                    className={cn(
-                      'pointer-events-none absolute bottom-0 left-0 h-px w-full origin-left bg-zinc-900 transition-transform duration-300',
-                      selectedTag === option.value ? 'scale-x-100' : 'scale-x-0'
-                    )}
-                  />
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <PeriodSelector
             value={period}
             onChange={setPeriod}
-            monthCursor={monthCursor}
-            onMonthCursorChange={setMonthCursor}
+            onCustomRequest={() => setCustomPickerOpen(true)}
           />
+          <Popover open={tagPickerOpen} onOpenChange={setTagPickerOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Filter by business tag: ${selectedTagLabel}`}
+                className="inline-flex h-8 w-full items-center justify-between gap-2 rounded-[8px] px-2 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-100/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 xl:w-auto xl:min-w-40"
+              >
+                <span className="truncate">{selectedTagLabel}</span>
+                <HugeiconsIcon
+                  icon={ArrowDown01Icon}
+                  size={13}
+                  strokeWidth={1.7}
+                  className="shrink-0 text-zinc-400"
+                  aria-hidden
+                />
+              </button>
+            </PopoverTrigger>
+            <VestrySelectionMenuContent align="end" className="w-[210px]">
+              <VestrySelectionMenuLabel>Business tag</VestrySelectionMenuLabel>
+              {tagViewOptions.map((option) => (
+                <VestrySelectionMenuOption
+                  key={option.value}
+                  label={option.label}
+                  selected={selectedTag === option.value}
+                  onSelect={() => {
+                    setSelectedTag(option.value)
+                    setTagPickerOpen(false)
+                  }}
+                />
+              ))}
+            </VestrySelectionMenuContent>
+          </Popover>
         </div>
 
-        {/* Custom Date Pickers (Only visible when 'custom' is selected) */}
-        {period === 'custom' && (
-          <div className="flex gap-10 border-b border-zinc-100 pb-6">
-            <div className="group w-32">
-              <DatePicker
-                label="From"
-                value={customStartDate}
-                onChange={(val) => {
-                  setCustomStartDate(val)
-                  setPage(1)
-                }}
-                className="cursor-pointer border-none bg-transparent p-0 text-[13px] tabular-nums text-zinc-400 transition-colors group-hover:text-zinc-900"
-              />
-            </div>
-            <div className="group w-32">
-              <DatePicker
-                label="To"
-                value={customEndDate}
-                onChange={(val) => {
-                  setCustomEndDate(val)
-                  setPage(1)
-                }}
-                className="cursor-pointer border-none bg-transparent p-0 text-[13px] tabular-nums text-zinc-400 transition-colors group-hover:text-zinc-900"
-              />
-            </div>
-          </div>
-        )}
+        <TransactionDateRangeDialog
+          open={customPickerOpen}
+          onOpenChange={setCustomPickerOpen}
+          startDate={customStartDate}
+          endDate={customEndDate}
+          onApply={(nextStartDate, nextEndDate) => {
+            setCustomStartDate(nextStartDate)
+            setCustomEndDate(nextEndDate)
+            setPeriod('custom')
+            setPage(1)
+            setCustomPickerOpen(false)
+          }}
+        />
 
         <div className="grid grid-cols-2 gap-x-8 gap-y-6 border-y border-zinc-100 py-5 lg:grid-cols-4">
           <SummaryRowWithDelta
@@ -621,34 +612,32 @@ export function TransactionList({
               }))}
             />
 
-            {/* Pagination - Only for longer periods (not monthly views) */}
-            {data &&
-              data.total > limit &&
-              (period === 'this_year' || period === 'all' || period === 'custom') && (
-                <div className="mt-10 flex items-center justify-between border-t border-zinc-100 pt-5">
-                  <span className="text-[12px] tabular-nums text-zinc-400">
-                    Page {page} of {totalPages}
-                  </span>
-                  <div className="flex gap-8 text-[12px] font-medium text-zinc-500">
-                    <button
-                      type="button"
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      disabled={page === 1}
-                      className="transition-colors hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-20"
-                    >
-                      Previous
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPage((p) => p + 1)}
-                      disabled={!hasMore}
-                      className="transition-colors hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-20"
-                    >
-                      Next
-                    </button>
-                  </div>
+            {/* Pagination - Only for longer periods */}
+            {data && data.total > limit && !isShortPeriod && (
+              <div className="mt-10 flex items-center justify-between border-t border-zinc-100 pt-5">
+                <span className="text-[12px] tabular-nums text-zinc-400">
+                  Page {page} of {totalPages}
+                </span>
+                <div className="flex gap-8 text-[12px] font-medium text-zinc-500">
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={page === 1}
+                    className="transition-colors hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-20"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => p + 1)}
+                    disabled={!hasMore}
+                    className="transition-colors hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-20"
+                  >
+                    Next
+                  </button>
                 </div>
-              )}
+              </div>
+            )}
           </>
         )}
       </div>

@@ -18,6 +18,65 @@ import {
 const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 const SUBSCRIPTION_DESCRIPTION_PREFIX = /^subscription:\s*/i
+const INSTALLMENT_DESCRIPTION_PATTERN = /^(Installment:\s*.+?)\s+\((\d+)\s*\/\s*(\d+)\)\s*$/i
+
+interface InstallmentProgress {
+  label: string
+  current: number
+  total: number
+}
+
+function resolveInstallmentProgress(
+  transaction: Pick<TransactionResponse, 'description' | 'entry_kind'>
+): InstallmentProgress | null {
+  if (
+    transaction.entry_kind !== 'installment_charge' &&
+    transaction.entry_kind !== 'installment_adjustment'
+  ) {
+    return null
+  }
+
+  const match = transaction.description.match(INSTALLMENT_DESCRIPTION_PATTERN)
+  if (!match) return null
+
+  const current = Number(match[2])
+  const total = Number(match[3])
+  if (!Number.isFinite(current) || !Number.isFinite(total) || current < 0 || total <= 0) {
+    return null
+  }
+
+  return { label: match[1], current, total }
+}
+
+function InstallmentProgressRing({ current, total }: { current: number; total: number }) {
+  const radius = 5
+  const circumference = 2 * Math.PI * radius
+  const progress = Math.min(1, Math.max(0, current / total))
+
+  return (
+    <svg
+      width={14}
+      height={14}
+      viewBox="0 0 14 14"
+      className="shrink-0 -rotate-90"
+      aria-hidden
+      role="presentation"
+    >
+      <circle cx={7} cy={7} r={radius} fill="none" strokeWidth={1.75} className="stroke-zinc-200" />
+      <circle
+        cx={7}
+        cy={7}
+        r={radius}
+        fill="none"
+        strokeWidth={1.75}
+        strokeLinecap="round"
+        className="stroke-zinc-500"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - progress)}
+      />
+    </svg>
+  )
+}
 
 interface TransactionCardProps {
   transaction: TransactionResponse
@@ -131,6 +190,7 @@ export function TransactionCard({
     ? [categoryMeta.parent, categoryMeta.child].filter(Boolean).join(' \u00b7 ')
     : null
   const visibleTags = (transaction.tags ?? []).filter(Boolean)
+  const installmentProgress = resolveInstallmentProgress(transaction)
 
   const type = transaction.type as 'expense' | 'income' | 'transfer'
   const sourceAccount = transaction.source_account_id
@@ -195,11 +255,31 @@ export function TransactionCard({
       <div className="min-w-0 flex-1">
         <div
           className={cn(
-            'truncate text-[13px] font-normal leading-snug',
+            'min-w-0 text-[13px] font-normal leading-snug',
+            installmentProgress ? 'flex items-center gap-1.5' : 'truncate',
             readOnly ? 'text-zinc-500' : 'text-zinc-900'
           )}
         >
-          {transaction.description || (readOnly ? 'Balance reconciliation' : '\u2014')}
+          {installmentProgress ? (
+            <>
+              <span className="min-w-0 truncate">{installmentProgress.label}</span>
+              <span
+                aria-label={`Installment progress: ${installmentProgress.current} of ${installmentProgress.total}`}
+                className="inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-zinc-500"
+                data-installment-progress
+              >
+                <InstallmentProgressRing
+                  current={installmentProgress.current}
+                  total={installmentProgress.total}
+                />
+                <span>
+                  {installmentProgress.current}/{installmentProgress.total}
+                </span>
+              </span>
+            </>
+          ) : (
+            transaction.description || (readOnly ? 'Balance reconciliation' : '\u2014')
+          )}
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-snug text-zinc-400">
           {categoryLabel ? <span className="truncate">{categoryLabel}</span> : null}
