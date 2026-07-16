@@ -1,5 +1,6 @@
 import { MetricCard } from '@/components/ui/MetricCard'
 import { cn, formatCurrency } from '@/lib/utils'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 
 /** Sentinel from the backend meaning "income-stable, non-depleting" runway. */
 const RUNWAY_STABLE_THRESHOLD = 9000
@@ -112,10 +113,7 @@ export function AccountsSummaryKpiRow({
   momChange,
 }: AccountsSummaryKpiRowProps) {
   const formatMoney = (value: number) =>
-    formatCurrency(value, reportingCurrency, {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    })
+    formatCurrency(value, reportingCurrency, currencyMoneyOptions(reportingCurrency))
 
   const netValue = netWorth == null ? '—' : formatMoney(netWorth)
   const cashValue = liquidAssets == null ? '—' : formatMoney(liquidAssets)

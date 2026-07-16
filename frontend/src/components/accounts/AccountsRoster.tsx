@@ -1,6 +1,7 @@
 import { MetricCard } from '@/components/ui/MetricCard'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { ChevronRight } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
@@ -15,10 +16,7 @@ const ACCOUNT_TYPE_CONFIG = [
 type AccountTypeKey = (typeof ACCOUNT_TYPE_CONFIG)[number]['value']
 
 function formatMoney(amount: number, currencyCode: string): string {
-  return formatCurrency(amount, currencyCode, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
+  return formatCurrency(amount, currencyCode, currencyMoneyOptions(currencyCode))
 }
 
 function accountReportingBalance(account: AccountResponse): number {
