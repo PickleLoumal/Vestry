@@ -1,7 +1,13 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
-import type { LogChunk, NormalizedToolDisplay, UsageSummary } from '@/shared/api/streaming'
+import type {
+  FactRow,
+  LogChunk,
+  NormalizedToolDisplay,
+  UsageSummary,
+  VerifiedClaim,
+} from '@/shared/api/streaming'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -213,6 +219,20 @@ const formatDuration = (durationMs: number): string => {
     return `${formatNumber(durationMs / 1000, { maximumFractionDigits: 1 })}s`
   }
   return `${formatNumber(durationMs, { maximumFractionDigits: 0 })}ms`
+}
+
+const formatElapsedDuration = (durationMs: number): string => {
+  const roundedSeconds = durationMs > 0 ? Math.max(1, Math.round(durationMs / 1000)) : 0
+  const hours = Math.floor(roundedSeconds / 3600)
+  const minutes = Math.floor((roundedSeconds % 3600) / 60)
+  const seconds = roundedSeconds % 60
+  return [
+    hours > 0 ? `${hours}h` : null,
+    hours > 0 || minutes > 0 ? `${minutes}m` : null,
+    `${seconds}s`,
+  ]
+    .filter(Boolean)
+    .join(' ')
 }
 
 const formatCurrencyValue = (value: number, currency?: string | null): string => {
@@ -1013,13 +1033,13 @@ const TOOL_METADATA_PANEL_MAX_HEIGHT_PX = 560
 
 const COLLAPSE_TRANSITION_SEC = 0.18
 
-/** Stable key per log line so Calling → Completed runs exit + enter (淡出浮现). */
+/** Keep one tool row mounted across running → completed label changes for the same invocation. */
 const toolTimelineKey = (step: LogChunk, index: number): string => {
   const meta = (step.metadata ?? {}) as Record<string, unknown>
   const callId = typeof meta.call_id === 'string' ? meta.call_id : null
   const tool = typeof meta.tool === 'string' ? meta.tool : ''
   const base = callId ?? `i${index}`
-  return `${base}::${step.action}::${tool}`
+  return `${base}::${tool}`
 }
 
 const renderMetaRow = (label: string, content: ReactNode) => (
@@ -1040,6 +1060,54 @@ const TOOL_FINISHED_VERB = 'Executed'
 
 /** Success verb for tools whose capability contract is `skill`. */
 const RUNTIME_SKILL_SUCCESS_VERB = 'Learned'
+
+const toInProgressAction = (action: string): string => {
+  if (/^(Failed|Question cancelled|Denied|Rejected|Expired)\b/.test(action)) {
+    return action
+  }
+
+  const exact: Record<string, string> = {
+    'Analysis complete': 'Analyzing',
+    'Tool collection complete': 'Collecting tools',
+    'Tool execution complete': 'Executing tools',
+    'Response ready': 'Preparing response',
+    'Streaming synthesis complete': 'Synthesizing response',
+  }
+  if (exact[action]) {
+    return exact[action]
+  }
+
+  const replacements: [RegExp, string][] = [
+    [/^Asked\s+/, 'Asking '],
+    [/^Matched\s+/, 'Matching '],
+    [/^Loaded\s+/, 'Loading '],
+    [/^Learned\s+/, 'Learning '],
+    [/^Read\s+/, 'Reading '],
+    [/^Searched\s+/, 'Searching '],
+    [/^Ran\s+/, 'Running '],
+    [/^Completed\s+/, 'Executing '],
+    [/^Executed\s+/, 'Executing '],
+    [/^Found\s+/, 'Finding '],
+    [/^Planned\s+/, 'Planning '],
+    [/^Prepared\s+/, 'Preparing '],
+    [/^Approved\s+/, 'Approving '],
+  ]
+  const [pattern, replacement] = replacements.find(([pattern]) => pattern.test(action)) ?? []
+  const inProgress = pattern && replacement ? action.replace(pattern, replacement) : action
+  return inProgress.replace(/,\s+read\s+/i, ', reading ')
+}
+
+const renderStatusText = (text: string, isActive: boolean, className: string) => {
+  if (!isActive) {
+    return <span className={className}>{text}</span>
+  }
+
+  return (
+    <Shimmer as="span" className={className} textSwapOnChange={false}>
+      {text}
+    </Shimmer>
+  )
+}
 
 /** Strip leading `{verb} ` from API labels so the verb column is not duplicated in the detail tail. */
 function stripStructuredVerbPrefix(label: string, verb: string): string {
@@ -1561,7 +1629,11 @@ const renderStepAction = (action: string) => {
 }
 
 /** Two-column layout aligned with `renderMetaRow`: verb in label column, tool slug in content column. */
-const renderAlignedToolHeaderAction = (action: string, chevron: ReactNode | null) => {
+const renderAlignedToolHeaderAction = (
+  action: string,
+  chevron: ReactNode | null,
+  isActive = false
+) => {
   const completed = action.match(/^Completed\s+(.+)$/)
   if (completed) {
     return (
@@ -1580,9 +1652,11 @@ const renderAlignedToolHeaderAction = (action: string, chevron: ReactNode | null
   if (calling) {
     return (
       <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-        <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`}>
-          Calling
-        </span>
+        {renderStatusText(
+          'Calling',
+          isActive,
+          `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
+        )}{' '}
         <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{calling[1]}</span>
           {chevron}
@@ -1590,15 +1664,38 @@ const renderAlignedToolHeaderAction = (action: string, chevron: ReactNode | null
       </div>
     )
   }
-  const askingQuestion = action.match(/^Asking question$/)
-  if (askingQuestion) {
+  const executing = action.match(/^Executing\s+(.+)$/)
+  if (executing) {
     return (
       <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-        <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`}>
-          Asking
-        </span>
+        {renderStatusText(
+          'Executing',
+          isActive,
+          `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
+        )}{' '}
         <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
-          <span>question</span>
+          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{executing[1]}</span>
+          {chevron}
+        </span>
+      </div>
+    )
+  }
+  const askingQuestion = action.match(/^Asking(?:\s+(\d+))?\s+questions?$/)
+  if (askingQuestion) {
+    const count = askingQuestion[1] ?? null
+    return (
+      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
+        {renderStatusText(
+          'Asking',
+          isActive,
+          `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
+        )}{' '}
+        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+          {count ? <span>{count}</span> : null}
+          {count ? ' ' : null}
+          <span className={count ? 'text-zinc-500' : undefined}>
+            {count === '1' || count == null ? 'question' : 'questions'}
+          </span>
           {chevron}
         </span>
       </div>
@@ -1610,12 +1707,29 @@ const renderAlignedToolHeaderAction = (action: string, chevron: ReactNode | null
       <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
         <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-700 py-0.5`}>
           Asked
-        </span>
+        </span>{' '}
         <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
-          <span>{askedQuestion[1]}</span>
+          <span>{askedQuestion[1]}</span>{' '}
           <span className="text-zinc-500">
             {askedQuestion[1] === '1' ? 'question' : 'questions'}
           </span>
+          {chevron}
+        </span>
+      </div>
+    )
+  }
+  const matchedSkills = action.match(/^(Matching|Matched)\s+(\d+)\s+skills?$/)
+  if (matchedSkills) {
+    return (
+      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
+        {renderStatusText(
+          matchedSkills[1],
+          isActive,
+          `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
+        )}{' '}
+        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+          <span>{matchedSkills[2]}</span>{' '}
+          <span className="text-zinc-500">{matchedSkills[2] === '1' ? 'skill' : 'skills'}</span>
           {chevron}
         </span>
       </div>
@@ -1636,6 +1750,23 @@ const renderAlignedToolHeaderAction = (action: string, chevron: ReactNode | null
       </div>
     )
   }
+  if (isActive) {
+    const [verb, ...detailParts] = action.split(/\s+/)
+    const detail = detailParts.join(' ')
+    return (
+      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
+        {renderStatusText(
+          verb,
+          true,
+          `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
+        )}{' '}
+        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+          {detail}
+          {chevron}
+        </span>
+      </div>
+    )
+  }
   return (
     <span className="flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
       {renderStepAction(action)}
@@ -1644,8 +1775,8 @@ const renderAlignedToolHeaderAction = (action: string, chevron: ReactNode | null
   )
 }
 
-const structuredToolVerb = (display: ToolDisplayMetadata): string | null => {
-  if (display.state === 'running') {
+const structuredToolVerb = (display: ToolDisplayMetadata, isActive = false): string => {
+  if (isActive || display.state === 'running') {
     switch (display.capability_kind) {
       case 'skill':
         return 'Learning'
@@ -1685,16 +1816,18 @@ const structuredToolVerb = (display: ToolDisplayMetadata): string | null => {
   if (display.state === 'allow') return 'Approved'
   if (display.state === 'deny') return 'Denied'
   if (display.state === 'passthrough') return 'Bypassed'
-  return null
+  const unreachableState: never = display.state
+  return unreachableState
 }
 
 const renderStructuredToolHeaderAction = (
   display: ToolDisplayMetadata,
   chevron: ReactNode | null,
-  action: string
+  action: string,
+  isActive = false
 ) => {
   if (display.interaction_kind === 'question') {
-    return renderAlignedToolHeaderAction(action, chevron)
+    return renderAlignedToolHeaderAction(action, chevron, isActive)
   }
 
   const label = display.label?.trim() || null
@@ -1703,17 +1836,13 @@ const renderStructuredToolHeaderAction = (
   if (display.transparent_wrapper && label) {
     return (
       <span className="flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
-        <span>{label}</span>
+        {renderStatusText(label, isActive, '')}
         {chevron}
       </span>
     )
   }
 
-  const verb = structuredToolVerb(display)
-
-  if (!verb) {
-    return null
-  }
+  const verb = structuredToolVerb(display, isActive)
 
   let detail: string | null = null
   if (display.capability_kind === 'skill' && display.state === 'success') {
@@ -1731,9 +1860,11 @@ const renderStructuredToolHeaderAction = (
 
   return (
     <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-      <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`}>
-        {verb}
-      </span>
+      {renderStatusText(
+        verb,
+        isActive,
+        `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
+      )}{' '}
       <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
         <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{name}</span>
         {detail ? (
@@ -1746,7 +1877,10 @@ const renderStructuredToolHeaderAction = (
 }
 
 /** Shared tool row used by both the legacy Thinking block and the ordered run timeline. */
-export const ToolActivityRow = ({ step }: { step: LogChunk }) => {
+export const ToolActivityRow = ({
+  step,
+  isActive = false,
+}: { step: LogChunk; isActive?: boolean }) => {
   const [isExpanded, setIsExpanded] = useState(false)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
@@ -1754,6 +1888,11 @@ export const ToolActivityRow = ({ step }: { step: LogChunk }) => {
   const metadata = (step.metadata ?? {}) as MetadataValue
   const metadataKeys = Object.keys(metadata).sort()
   const display = toToolDisplayMetadata(metadata.display)
+  const shouldShimmer =
+    isActive &&
+    display?.state !== 'error' &&
+    !/^(Failed|Question cancelled|Denied|Rejected|Expired)\b/.test(step.action)
+  const displayAction = shouldShimmer ? toInProgressAction(step.action) : step.action
   const toolDisplay = extractToolDisplayData(toStringValue(metadata.tool), metadata)
   const provider = toStringValue(metadata.provider)
   const sources = uniqueStrings(toStringArray(metadata.sources))
@@ -1875,12 +2014,12 @@ export const ToolActivityRow = ({ step }: { step: LogChunk }) => {
       <ChevronRightIcon className="h-3 w-3" strokeWidth={1.5} />
     </motion.span>
   )
-  const structuredHeader = display
-    ? renderStructuredToolHeaderAction(display, chevronControl, step.action)
-    : null
-  const structuredStaticHeader = display
-    ? renderStructuredToolHeaderAction(display, null, step.action)
-    : null
+  const header = display
+    ? renderStructuredToolHeaderAction(display, chevronControl, displayAction, shouldShimmer)
+    : renderAlignedToolHeaderAction(displayAction, chevronControl, shouldShimmer)
+  const staticHeader = display
+    ? renderStructuredToolHeaderAction(display, null, displayAction, shouldShimmer)
+    : renderAlignedToolHeaderAction(displayAction, null, shouldShimmer)
 
   const metadataPanel = (
     <div className="mt-3 space-y-3">
@@ -2116,12 +2255,10 @@ export const ToolActivityRow = ({ step }: { step: LogChunk }) => {
           onClick={() => setIsExpanded((v) => !v)}
           aria-expanded={isExpanded}
           aria-controls={panelId}
-          aria-label={askedQuestionItems.length > 0 ? step.action : undefined}
+          aria-label={askedQuestionItems.length > 0 ? displayAction : undefined}
           className="group flex w-full items-baseline justify-between gap-4 text-left focus-visible:outline-none cursor-pointer"
         >
-          <div className="min-w-0 flex-1">
-            {structuredHeader ?? renderAlignedToolHeaderAction(step.action, chevronControl)}
-          </div>
+          <div className="min-w-0 flex-1">{header}</div>
           {headerMeta && (
             <span className="shrink-0 text-[11px] text-zinc-400 select-none whitespace-nowrap">
               {headerMeta}
@@ -2130,9 +2267,7 @@ export const ToolActivityRow = ({ step }: { step: LogChunk }) => {
         </button>
       ) : (
         <div className="flex items-baseline justify-between gap-4 text-[13px] text-zinc-700 leading-relaxed">
-          <div className="min-w-0 flex-1">
-            {structuredStaticHeader ?? renderAlignedToolHeaderAction(step.action, null)}
-          </div>
+          <div className="min-w-0 flex-1">{staticHeader}</div>
           {headerMeta && (
             <span className="text-[11px] text-zinc-400 select-none whitespace-nowrap">
               {headerMeta}
@@ -2231,8 +2366,16 @@ interface ThinkingBlockProps {
   usage?: UsageSummary | null
   /** Model id used to price the run (from run_completed.provider_model). */
   pricingModelId?: string | null
+  /** Facts referenced by ordered commentary entries. */
+  facts?: FactRow[]
+  verifiedClaims?: VerifiedClaim[]
+  selectedFactId?: string | null
+  onFactSelect?: (factId: string) => void
   /** Rich renderer used by the ordered runtime timeline (permissions, proposals, etc.). */
-  renderRunItem?: (item: Exclude<RunTimelineItem, { kind: 'commentary' }>) => ReactNode
+  renderRunItem?: (
+    item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
+    context: { isActive: boolean }
+  ) => ReactNode
   /** Keep completed blocks open when they still contain an action the user must take. */
   collapseOnComplete?: boolean
 }
@@ -2246,6 +2389,10 @@ const ThinkingBlockComponent = ({
   completedDurationMs,
   usage,
   pricingModelId,
+  facts,
+  verifiedClaims,
+  selectedFactId,
+  onFactSelect,
   renderRunItem,
   collapseOnComplete = true,
 }: ThinkingBlockProps) => {
@@ -2392,11 +2539,18 @@ const ThinkingBlockComponent = ({
   }, [steps])
 
   const hasContent = interleaved.length > 0 || runTimeline.length > 0
+  const hasActiveRunTimelineItem = runTimeline.some(
+    (item) =>
+      item.kind === 'activity' ||
+      item.kind === 'tool' ||
+      item.kind === 'ask_question' ||
+      item.kind === 'proposal' ||
+      item.kind === 'verification'
+  )
+  const activeInterleavedIndex =
+    !isComplete && !hasActiveRunTimelineItem ? interleaved.length - 1 : -1
 
-  const elapsedSeconds = formatNumber(elapsed / 1000, {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  })
+  const elapsedDuration = formatElapsedDuration(elapsed)
 
   const runCostLabel = useMemo(
     () => formatRunCostSummary(usage, pricingModelId),
@@ -2447,7 +2601,7 @@ const ThinkingBlockComponent = ({
                   exit={{ opacity: 0 }}
                   transition={{ opacity: timelineFadeTransition }}
                 >
-                  <ToolActivityRow step={step} />
+                  <ToolActivityRow step={step} isActive={i === activeInterleavedIndex} />
                 </motion.div>
               )
             })}
@@ -2456,10 +2610,18 @@ const ThinkingBlockComponent = ({
       ) : null}
       <RunActivityTimeline
         items={runTimeline}
+        active={!isComplete}
         messageScopeId={messageScopeId}
+        facts={facts}
+        verifiedClaims={verifiedClaims}
+        selectedFactId={selectedFactId}
+        onFactSelect={onFactSelect}
         renderItem={
           renderRunItem ??
-          ((item) => ('step' in item ? <ToolActivityRow step={item.step} /> : null))
+          ((item, context) =>
+            'step' in item ? (
+              <ToolActivityRow step={item.step} isActive={context.isActive} />
+            ) : null)
         }
       />
     </div>
@@ -2503,7 +2665,7 @@ const ThinkingBlockComponent = ({
               className="py-0 text-sm text-zinc-500 group-hover:text-zinc-800 transition-colors"
               title={runCostTitle}
             >
-              Worked for {elapsedSeconds}s
+              Worked for {elapsedDuration}
             </span>
             <motion.span
               aria-hidden="true"
@@ -2529,9 +2691,7 @@ const ThinkingBlockComponent = ({
             className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
           >
             <span className="text-sm text-zinc-800 inline-flex items-baseline gap-1">
-              <span className="inline-flex items-baseline">
-                <Shimmer as="span">Working</Shimmer>
-              </span>
+              <span className="inline-flex items-baseline">Working</span>
             </span>
             <motion.span
               aria-hidden="true"
@@ -2559,6 +2719,10 @@ const areThinkingBlockPropsEqual = (prev: ThinkingBlockProps, next: ThinkingBloc
   prev.completedDurationMs === next.completedDurationMs &&
   prev.usage === next.usage &&
   prev.pricingModelId === next.pricingModelId &&
+  prev.facts === next.facts &&
+  prev.verifiedClaims === next.verifiedClaims &&
+  prev.selectedFactId === next.selectedFactId &&
+  prev.onFactSelect === next.onFactSelect &&
   prev.renderRunItem === next.renderRunItem &&
   prev.collapseOnComplete === next.collapseOnComplete
 

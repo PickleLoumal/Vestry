@@ -199,10 +199,15 @@ const ThinkingSection = ({
   msg,
   thinkingSteps,
   renderRunItem,
+  onFactSelect,
 }: {
   msg: ChatMessage
   thinkingSteps: NonNullable<ChatMessage['thinkingSteps']>
-  renderRunItem: (item: Exclude<RunTimelineItem, { kind: 'commentary' }>) => ReactElement | null
+  renderRunItem: (
+    item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
+    context: { isActive: boolean }
+  ) => ReactElement | null
+  onFactSelect: (factId: string) => void
 }) => {
   const allRunTimeline = msg.runTimeline ?? []
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
@@ -229,6 +234,10 @@ const ThinkingSection = ({
         completedDurationMs={msg.durationMs ?? null}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
+        facts={msg.facts}
+        verifiedClaims={msg.verifiedClaims}
+        selectedFactId={msg.selectedFactId ?? null}
+        onFactSelect={onFactSelect}
         renderRunItem={renderRunItem}
         collapseOnComplete={!hasPendingInteraction}
       />
@@ -244,6 +253,10 @@ const ThinkingSection = ({
         reasoningText={msg.reasoningText}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
+        facts={msg.facts}
+        verifiedClaims={msg.verifiedClaims}
+        selectedFactId={msg.selectedFactId ?? null}
+        onFactSelect={onFactSelect}
       />
     )
   }
@@ -261,6 +274,10 @@ const ThinkingSection = ({
       completedDurationMs={msg.durationMs ?? null}
       usage={msg.usage}
       pricingModelId={msg.providerModel}
+      facts={msg.facts}
+      verifiedClaims={msg.verifiedClaims}
+      selectedFactId={msg.selectedFactId ?? null}
+      onFactSelect={onFactSelect}
     />
   )
 }
@@ -908,18 +925,20 @@ export const StructuredStrategistRow = ({
     )
   }
 
-  const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' }>) => {
+  const renderTimelineItem = (
+    item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
+    context?: { isActive: boolean }
+  ) => {
+    const isActive = context?.isActive ?? false
     switch (item.kind) {
       case 'work_update':
-        // Runtime-only progress drives the live Working header. It is not a
-        // durable work row, so completed history never contains a stale
-        // "Working" entry.
+        // Runtime-only progress is not a durable work row.
         return null
 
       case 'activity':
       case 'tool':
       case 'verification':
-        return <ToolActivityRow step={item.step} />
+        return <ToolActivityRow step={item.step} isActive={isActive} />
 
       case 'ask_question': {
         const permission = latestQuestionPermission(item)
@@ -928,6 +947,7 @@ export const StructuredStrategistRow = ({
         if (permission.status === 'pending') {
           return (
             <ToolActivityRow
+              isActive={isActive}
               step={{
                 type: 'log',
                 agent: 'orchestrator',
@@ -948,6 +968,7 @@ export const StructuredStrategistRow = ({
             : `Asked ${questionCount} ${questionCount === 1 ? 'question' : 'questions'}`
         return (
           <ToolActivityRow
+            isActive={isActive && permission.status === 'pending'}
             step={{
               type: 'log',
               agent: 'orchestrator',
@@ -983,6 +1004,7 @@ export const StructuredStrategistRow = ({
           item.proposalGroup
         return (
           <ToolActivityRow
+            isActive={isActive}
             step={{
               type: 'log',
               agent: 'orchestrator',
@@ -1028,11 +1050,20 @@ export const StructuredStrategistRow = ({
     <div className="relative py-1">
       {showLogo ? <StrategistRowLogo active={msg.isLoading || msg.sseComplete === false} /> : null}
 
-      <ThinkingSection msg={msg} thinkingSteps={thinkingSteps} renderRunItem={renderTimelineItem} />
+      <ThinkingSection
+        msg={msg}
+        thinkingSteps={thinkingSteps}
+        renderRunItem={renderTimelineItem}
+        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+      />
 
       <RunActivityTimeline
         items={terminalTimeline}
         messageScopeId={messageScopeId}
+        facts={facts}
+        verifiedClaims={msg.verifiedClaims}
+        selectedFactId={msg.selectedFactId ?? null}
+        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
         renderItem={renderTimelineItem}
       />
 

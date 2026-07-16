@@ -5,7 +5,11 @@ import { RunActivityTimeline } from '../RunActivityTimeline'
 import type { RunTimelineItem } from '../types'
 
 vi.mock('@/components/widgets', () => ({
-  Markdown: ({ content }: { content: string }) => <div>{content}</div>,
+  StructuredDocumentRenderer: ({
+    parts,
+  }: {
+    parts: Array<{ type: string; text?: string }>
+  }) => <div>{parts.map((part) => (part.type === 'text' ? part.text : null))}</div>,
 }))
 
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
@@ -76,6 +80,41 @@ const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' 
   ) : null
 
 describe('RunActivityTimeline parallel tool groups', () => {
+  it('marks only the latest visible tool as active while the run is live', () => {
+    const activityByCallId = new Map<string, boolean>()
+    const first = tool({
+      callId: 'first',
+      label: 'First tool',
+      collapseKind: 'default',
+    })
+    const latest = tool({
+      callId: 'latest',
+      label: 'Latest tool',
+      collapseKind: 'default',
+    })
+
+    render(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-active-tool"
+        items={[first, latest]}
+        renderItem={(item, context) => {
+          if (item.kind === 'tool') {
+            activityByCallId.set(item.callId, context.isActive)
+          }
+          return null
+        }}
+      />
+    )
+
+    expect(activityByCallId).toEqual(
+      new Map([
+        ['first', false],
+        ['latest', true],
+      ])
+    )
+  })
+
   it('renders a homogeneous typed skill batch as learned skills even when legacy presentation hints disagree', async () => {
     const user = userEvent.setup()
     render(

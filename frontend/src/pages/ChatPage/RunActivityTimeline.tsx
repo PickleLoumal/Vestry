@@ -1,7 +1,7 @@
 import { ChevronRightIcon } from '@/components/ui/Icons'
-import { Markdown } from '@/components/widgets'
+import { StructuredDocumentRenderer } from '@/components/widgets'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
-import type { NormalizedToolDisplay } from '@/shared/api/streaming'
+import type { FactRow, NormalizedToolDisplay, VerifiedClaim } from '@/shared/api/streaming'
 import {
   BookOpen01Icon,
   ComputerTerminal01Icon,
@@ -15,6 +15,7 @@ import type { RunTimelineItem } from './types'
 
 type ToolTimelineItem = Extract<RunTimelineItem, { kind: 'tool' }>
 type NonCommentaryTimelineItem = Exclude<RunTimelineItem, { kind: 'commentary' }>
+type TimelineRenderContext = { isActive: boolean }
 type ToolCapability = NormalizedToolDisplay['capability_kind']
 type ToolSemanticIcon = ToolCapability | 'mixed'
 
@@ -174,11 +175,13 @@ const ParallelToolGroup = ({
   size,
   tools,
   renderItem,
+  isActive,
 }: {
   groupId: string
   size: number
   tools: ToolTimelineItem[]
-  renderItem: (item: NonCommentaryTimelineItem) => ReactNode
+  renderItem: (item: NonCommentaryTimelineItem, context: TimelineRenderContext) => ReactNode
+  isActive: boolean
 }) => {
   const panelId = useId()
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
@@ -243,7 +246,9 @@ const ParallelToolGroup = ({
                 aria-hidden
               />
             </span>
-            <div className="min-w-0 flex-1">{renderItem(item)}</div>
+            <div className="min-w-0 flex-1">
+              {renderItem(item, { isActive: isActive && index === tools.length - 1 })}
+            </div>
           </div>
         ))}
       </div>
@@ -255,18 +260,47 @@ export const RunActivityTimeline = ({
   items,
   messageScopeId,
   renderItem,
+  active = false,
+  facts = [],
+  verifiedClaims = [],
+  selectedFactId,
+  onFactSelect,
 }: {
   items: RunTimelineItem[]
   messageScopeId: string
-  renderItem: (item: NonCommentaryTimelineItem) => ReactNode
+  renderItem: (item: NonCommentaryTimelineItem, context: TimelineRenderContext) => ReactNode
+  active?: boolean
+  facts?: FactRow[]
+  verifiedClaims?: VerifiedClaim[]
+  selectedFactId?: string | null
+  onFactSelect?: (factId: string) => void
 }) => {
   if (items.length === 0) {
     return null
   }
 
+  const segments = buildTimelineSegments(items)
+  let activeSegmentIndex = -1
+  if (active) {
+    for (let index = segments.length - 1; index >= 0; index -= 1) {
+      const segment = segments[index]
+      if (
+        segment.kind === 'parallel_tool_group' ||
+        segment.item.kind === 'activity' ||
+        segment.item.kind === 'tool' ||
+        segment.item.kind === 'ask_question' ||
+        segment.item.kind === 'proposal' ||
+        segment.item.kind === 'verification'
+      ) {
+        activeSegmentIndex = index
+        break
+      }
+    }
+  }
+
   return (
-    <div className="max-w-5xl" data-run-activity-timeline>
-      {buildTimelineSegments(items).map((segment) => {
+    <div className="max-w-5xl" data-run-activity-timeline data-message-scope-id={messageScopeId}>
+      {segments.map((segment, segmentIndex) => {
         if (segment.kind === 'parallel_tool_group') {
           return (
             <ParallelToolGroup
@@ -275,6 +309,7 @@ export const RunActivityTimeline = ({
               size={segment.size}
               tools={segment.tools}
               renderItem={renderItem}
+              isActive={segmentIndex === activeSegmentIndex}
             />
           )
         }
@@ -283,16 +318,18 @@ export const RunActivityTimeline = ({
         if (item.kind === 'commentary') {
           return (
             <div key={timelineItemKey(item)} className="my-4" data-run-timeline-item="commentary">
-              <Markdown
-                content={item.text}
-                scopeId={`${messageScopeId}-commentary-${item.itemId}`}
-                showFormulaAccordion={false}
+              <StructuredDocumentRenderer
+                parts={[{ type: 'text', text: item.text }]}
+                facts={facts}
+                verifiedClaims={verifiedClaims}
+                selectedFactId={selectedFactId}
+                onFactSelect={onFactSelect}
               />
             </div>
           )
         }
 
-        const renderedItem = renderItem(item)
+        const renderedItem = renderItem(item, { isActive: segmentIndex === activeSegmentIndex })
         if (renderedItem == null) {
           return null
         }

@@ -644,6 +644,7 @@ describe('ChatPage (event-sourced)', () => {
     expect(timelineItem).toHaveTextContent('Asking 1 question')
     expect(timelineItem).not.toHaveTextContent('How should I classify this account?')
     const dock = screen.getByTestId('pending-question-dock')
+    expect(dock).toHaveClass('mx-auto', 'max-w-[700px]')
     const composerInput = screen.getByLabelText('chat-input')
     expect(
       Boolean(dock.compareDocumentPosition(composerInput) & Node.DOCUMENT_POSITION_FOLLOWING)

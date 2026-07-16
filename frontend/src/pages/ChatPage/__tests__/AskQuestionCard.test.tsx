@@ -217,6 +217,30 @@ describe('AskQuestionCard', () => {
     expect(screen.queryByText(/\[ref:q_012\]/)).not.toBeInTheDocument()
   })
 
+  it('shows option descriptions inline and reveals overflowing text on hover', () => {
+    render(<AskQuestionCard permission={basePermission()} onSubmit={vi.fn()} onCancel={vi.fn()} />)
+
+    expect(screen.getByText('Questions')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'questions' })).toHaveClass(
+      'rounded-t-[20px]',
+      'px-4',
+      'py-3'
+    )
+    const description = screen.getByText('Main')
+    Object.defineProperties(description, {
+      clientWidth: { configurable: true, value: 80 },
+      scrollWidth: { configurable: true, value: 160 },
+    })
+
+    fireEvent.mouseEnter(description)
+
+    expect(description).toHaveClass(
+      '[mask-image:linear-gradient(to_right,#000_calc(100%_-_20px),transparent)]'
+    )
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Main')
+    expect(description.closest('label')?.querySelector('svg')).toBeNull()
+  })
+
   it('renders answered questions as a read-only summary after resolution', () => {
     const answeredPermission: ToolPermissionState = {
       ...basePermission(),

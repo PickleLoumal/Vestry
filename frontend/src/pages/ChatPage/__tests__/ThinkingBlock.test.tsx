@@ -32,11 +32,15 @@ vi.mock('framer-motion', () => {
 vi.mock('@/components/ai-elements/shimmer', async () => {
   const React = await import('react')
   return {
-    Shimmer: ({ children }: { children: string }) => {
+    Shimmer: ({ children, className }: { children: string; className?: string }) => {
       React.useEffect(() => {
         shimmerMountCount += 1
       }, [])
-      return <span>{children}</span>
+      return (
+        <span className={className} data-testid="thinking-shimmer">
+          {children}
+        </span>
+      )
     },
   }
 })
@@ -158,14 +162,28 @@ describe('ThinkingBlock', () => {
 
     expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /Worked for 1\.0s/ }))
+    await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
 
     expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
     expect(screen.queryByText(/\[ref:q_001\]/)).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /Worked for 1\.0s/ }))
+    await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
 
     expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
+  })
+
+  it('formats completed work duration as integer hours, minutes, and seconds', () => {
+    render(
+      <ThinkingBlock
+        steps={[]}
+        startTime={0}
+        isComplete
+        completedDurationMs={3_748_500}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: /Worked for 1h 2m 29s/ })).toBeInTheDocument()
+    expect(screen.queryByText(/\d+\.\d+s/)).not.toBeInTheDocument()
   })
 
   it('collapses commentary and ordered tool activity with the existing thinking preview', async () => {
@@ -217,7 +235,7 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText('I’ll inspect the ledger first.')).not.toBeInTheDocument()
     expect(screen.queryByText('quant_scan')).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /Worked for 2\.5s/ }))
+    await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
 
     const timelineRegion = screen.getByRole('region', { name: 'Work timeline' })
     const timeline = within(timelineRegion)
@@ -231,7 +249,7 @@ describe('ThinkingBlock', () => {
     expect(timeline.getByText('The ledger is consistent.')).toBeInTheDocument()
     expect(timeline.getByText('Verification passed')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /Worked for 2\.5s/ }))
+    await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
 
     expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
     expect(screen.queryByText('I’ll inspect the ledger first.')).not.toBeInTheDocument()
@@ -257,7 +275,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Worked for 2\.5s/ }))
+    await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
   })
 
   it('hides inline ref markers from stored reasoning text', () => {
@@ -298,7 +316,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getByRole('button', { name: /Worked for 0\.0s/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /Worked for 0s/ })).toHaveAttribute(
       'aria-expanded',
       'true'
     )
@@ -388,7 +406,62 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText('Calling tool_search')).not.toBeInTheDocument()
   })
 
-  it('keeps the live header as Working when tool stages change', () => {
+  it('moves the shimmer to the latest tool and uses in-progress copy while the run is live', () => {
+    render(
+      <ThinkingBlock
+        steps={[
+          {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Matched 1 skill',
+            timestamp: 1,
+            elapsed_ms: 4,
+            metadata: { skills: ['goal-builder'] },
+          },
+          {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Loaded 2 tools, read 1 book',
+            timestamp: 2,
+            elapsed_ms: 8,
+            metadata: { status: 'running' },
+          },
+        ]}
+        startTime={0}
+        isComplete={false}
+      />
+    )
+
+    expect(screen.getByText('Working')).not.toHaveAttribute('data-testid', 'thinking-shimmer')
+    expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Loading')
+    expect(screen.getByTestId('thinking-shimmer')).toHaveClass('w-14')
+    expect(screen.getByText('2 tools, reading 1 book')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Work timeline' })).toHaveTextContent(
+      'Matched 1 skill'
+    )
+  })
+
+  it('aligns a running question count with the completed question columns', () => {
+    render(
+      <ToolActivityRow
+        isActive
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Asking 2 questions',
+          metadata: { tool: 'ask_user_question', status: 'pending' },
+        }}
+      />
+    )
+
+    const asking = screen.getByText('Asking')
+    const count = screen.getByText('2')
+    expect(asking).toHaveClass('w-14')
+    expect(asking.parentElement).toHaveClass('gap-3')
+    expect(count.parentElement).toBe(asking.parentElement?.children[1])
+  })
+
+  it('keeps one shimmer mounted on the active tool when its stage changes', () => {
     shimmerMountCount = 0
     const { rerender } = render(
       <ThinkingBlock
@@ -531,7 +604,9 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getAllByText('Matched 2 skills').length).toBeGreaterThan(0)
+    expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Matching')
+    expect(screen.getByTestId('thinking-shimmer')).toHaveClass('w-14')
+    expect(screen.getByText('2').parentElement).toHaveTextContent('2 skills')
     await user.click(screen.getAllByRole('button')[1])
 
     expect(screen.getByText('Skills')).toBeInTheDocument()
@@ -612,7 +687,7 @@ describe('ThinkingBlock', () => {
     )
 
     const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
-    await user.click(timeline.getByRole('button', { name: /Executedquant_get_expenses/ }))
+    await user.click(timeline.getByRole('button', { name: /Executing quant_get_expenses/ }))
 
     const tableElement = timeline.getByRole('table', { name: 'Expense breakdown' })
     expect(tableElement.parentElement).toHaveClass('w-full')
@@ -739,7 +814,7 @@ describe('ThinkingBlock', () => {
     const readRow = timeline.getByText('Ledger book').parentElement?.parentElement
     const skillRow = timeline.getByText('finance-manager').parentElement?.parentElement
     expect(readRow?.firstElementChild).toHaveTextContent('Read')
-    expect(skillRow?.firstElementChild).toHaveTextContent('Learned')
+    expect(skillRow?.firstElementChild).toHaveTextContent('Learning')
   })
 
   it('keeps run cost in the collapsed work title without showing it inline', () => {
@@ -764,7 +839,7 @@ describe('ThinkingBlock', () => {
     )
 
     const header = screen.getByTitle(/Estimated synthesis cost \(gemini-3.5-flash\)/)
-    expect(header).toHaveTextContent('Worked for 0.1s')
+    expect(header).toHaveTextContent('Worked for 1s')
     expect(header).not.toHaveTextContent(/~\$0\.03/)
     expect(header).toHaveAttribute('title', expect.stringMatching(/17,530 input/))
   })

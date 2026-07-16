@@ -1,5 +1,5 @@
 import { WebSearchGlobeIcon } from '@/components/icons/web-search-globe'
-import { Button } from '@/components/ui/button'
+import { Button } from '@/components/ui/Button'
 import {
   DropdownMenu,
   DropdownMenuContent,

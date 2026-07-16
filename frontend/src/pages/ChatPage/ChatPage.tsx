@@ -630,7 +630,7 @@ export default function ChatPage({
           {pendingQuestion ? (
             <div
               data-testid="pending-question-dock"
-              className="max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto"
+              className="mx-auto max-h-[min(34rem,calc(100vh-12rem))] w-full max-w-[700px] overflow-y-auto"
             >
               <AskQuestionCard
                 permission={pendingQuestion.permission}

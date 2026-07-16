@@ -3,10 +3,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { FactSpan } from '@/components/widgets/FactSpan'
 import { cn } from '@/lib/utils'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
-import { InformationCircleIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { ChevronDown, ChevronUp, MessageCircleQuestion } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useState } from 'react'
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { ToolPermissionState } from './types'
 
 export const ASK_USER_QUESTION_TOOL_NAME = 'ask_user_question'
@@ -71,13 +78,6 @@ const renderInlineFactRefs = (
     nodes.push(text.slice(cursor))
   }
   return nodes.length > 0 ? nodes : text
-}
-
-function capitalizeFirstVisibleLetter(text: string): string {
-  return text.replace(
-    /^(\s*)([a-z])/,
-    (_, leading: string, first: string) => `${leading}${first.toUpperCase()}`
-  )
 }
 
 function parseQuestions(args: Record<string, unknown>): AskQuestionItem[] | null {
@@ -150,7 +150,7 @@ function optionLetter(index: number): string {
   return String.fromCharCode(65 + index)
 }
 
-function OptionDescriptionTooltip({
+function OptionDescription({
   description,
   inlineFactCtx,
   optionLabel,
@@ -159,32 +159,55 @@ function OptionDescriptionTooltip({
   inlineFactCtx: InlineFactRenderCtx
   optionLabel: string
 }) {
-  const displayDescription = capitalizeFirstVisibleLetter(description)
+  const descriptionRef = useRef<HTMLSpanElement | null>(null)
+  const [isOverflowing, setIsOverflowing] = useState(false)
+  const measureOverflow = useCallback(() => {
+    const node = descriptionRef.current
+    if (!node) return
+    setIsOverflowing(node.scrollWidth > node.clientWidth)
+  }, [])
+
+  useEffect(() => {
+    measureOverflow()
+    const node = descriptionRef.current
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measureOverflow)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [measureOverflow])
 
   return (
-    <Tooltip>
+    <Tooltip className="min-w-0 flex-1">
       <TooltipTrigger asChild>
         <span
-          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-zinc-300 transition-colors hover:text-zinc-400 focus-visible:text-zinc-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300"
-          aria-hidden
-          onMouseDown={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-          }}
+          ref={descriptionRef}
+          className={cn(
+            'block min-w-0 max-w-full overflow-hidden whitespace-nowrap text-zinc-400',
+            isOverflowing &&
+              '[mask-image:linear-gradient(to_right,#000_calc(100%_-_20px),transparent)]'
+          )}
+          onMouseEnter={measureOverflow}
         >
-          <HugeiconsIcon icon={InformationCircleIcon} size={12} strokeWidth={1.7} aria-hidden />
+          {renderInlineFactRefs(
+            description,
+            inlineFactCtx,
+            `option-description-preview-${optionLabel}`
+          )}
         </span>
       </TooltipTrigger>
-      <TooltipContent
-        side="top"
-        className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[11px] leading-snug text-zinc-600"
-      >
-        {renderInlineFactRefs(
-          displayDescription,
-          inlineFactCtx,
-          `option-description-${optionLabel}`
-        )}
-      </TooltipContent>
+      {isOverflowing ? (
+        <TooltipContent
+          side="top"
+          align="end"
+          className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[11px] leading-snug text-zinc-600"
+        >
+          {renderInlineFactRefs(
+            description,
+            inlineFactCtx,
+            `option-description-${optionLabel}`
+          )}
+        </TooltipContent>
+      ) : null}
     </Tooltip>
   )
 }
@@ -197,12 +220,12 @@ function OptionCaption({
   inlineFactCtx: InlineFactRenderCtx
 }) {
   return (
-    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle">
-      <span className="min-w-0 truncate text-zinc-800">
+    <span className="flex min-w-0 max-w-full items-center gap-2 align-middle">
+      <span className="shrink-0 text-zinc-800">
         {renderInlineFactRefs(opt.label, inlineFactCtx, `option-label-${opt.label}`)}
       </span>
       {opt.description ? (
-        <OptionDescriptionTooltip
+        <OptionDescription
           description={opt.description}
           inlineFactCtx={inlineFactCtx}
           optionLabel={opt.label}
@@ -335,7 +358,7 @@ export function AskQuestionCard({
     return (
       <div
         className={cn(
-          'rounded-[10px] border border-zinc-200/50 bg-white px-3 py-2.5 text-center text-[13px] text-zinc-500',
+          'rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3 text-center text-[13px] text-zinc-500',
           className
         )}
       >
@@ -376,7 +399,7 @@ export function AskQuestionCard({
       <div
         role="region"
         aria-label="Answers"
-        className={cn('rounded-[10px] border border-zinc-200/50 bg-white px-3 py-3', className)}
+        className={cn('rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3', className)}
       >
         <div className="flex min-w-0 items-center gap-1.5 text-zinc-500">
           <MessageCircleQuestion className="size-3.5 shrink-0" aria-hidden />
@@ -548,7 +571,7 @@ export function AskQuestionCard({
       aria-label="questions"
       tabIndex={-1}
       className={cn(
-        'rounded-t-[10px] rounded-b-none border border-b-0 border-zinc-200/50 bg-white px-3 py-2.5 outline-none transition-opacity duration-200',
+        'rounded-t-[20px] rounded-b-none border border-b-0 border-zinc-200/50 bg-white px-4 py-3 outline-none transition-opacity duration-200',
         (disabled || busy) && 'pointer-events-none opacity-60',
         className
       )}
@@ -557,7 +580,7 @@ export function AskQuestionCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5 text-zinc-500">
           <MessageCircleQuestion className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate text-[12px] font-medium text-zinc-600">questions</span>
+          <span className="truncate text-[12px] font-medium text-zinc-600">Questions</span>
         </div>
         <div className="flex items-center gap-0">
           <Button
