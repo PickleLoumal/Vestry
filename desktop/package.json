@@ -9,16 +9,22 @@
   "scripts": {
     "dev": "bash scripts/dev.sh",
     "build": "tsup",
+    "sentry:sourcemaps": "test -n \"$SENTRY_RELEASE\" && sentry-cli sourcemaps inject dist && sentry-cli sourcemaps upload --release \"$SENTRY_RELEASE\" --validate --wait --strict dist",
+    "test": "npm run build && node --test test/*.test.cjs",
     "typecheck": "tsc --noEmit",
     "start": "electron .",
     "prepare:resources": "bash scripts/prepare-resources.sh",
     "pack": "npm run build && electron-builder --config electron-builder.yml --dir",
-    "dist": "npm run build && electron-builder --config electron-builder.yml"
+    "pack:sentry": "npm run build && npm run sentry:sourcemaps && electron-builder --config electron-builder.yml --dir",
+    "dist": "npm run build && electron-builder --config electron-builder.yml",
+    "dist:sentry": "npm run build && npm run sentry:sourcemaps && electron-builder --config electron-builder.yml"
   },
   "dependencies": {
+    "@sentry/electron": "7.15.0",
     "electron-updater": "^6.3.0"
   },
   "devDependencies": {
+    "@sentry/cli": "3.4.2",
     "@types/node": "^22.13.0",
     "electron": "^35.0.0",
     "electron-builder": "^26.0.0",

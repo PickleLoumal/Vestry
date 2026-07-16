@@ -26,8 +26,29 @@ export type SessionContextMenuAction =
   | 'delete'
 
 const api = {
-  getAppInfo: (): Promise<{ version: string; platform: string; packaged: boolean }> =>
+  getAppInfo: (): Promise<{
+    version: string
+    platform: string
+    architecture: string
+    packaged: boolean
+    feedback: { enabled: boolean; maxQueuedItems: number; queueTtlDays: number }
+  }> =>
     ipcRenderer.invoke('app:info'),
+
+  getTelemetryPreferences: (): Promise<{ crashReports: boolean; consentGranted: boolean }> =>
+    ipcRenderer.invoke('telemetry:preferences:get'),
+
+  setTelemetryPreferences: (preferences: {
+    crashReports: boolean
+    consentGranted: boolean
+  }): Promise<void> =>
+    ipcRenderer.invoke('telemetry:preferences:set', preferences),
+
+  onReportProblem: (callback: () => void): (() => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('feedback:open', handler)
+    return () => ipcRenderer.removeListener('feedback:open', handler)
+  },
 
   getBackendStatus: (): Promise<BackendStatus | null> =>
     ipcRenderer.invoke('backend:status'),

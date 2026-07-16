@@ -30,6 +30,8 @@ import os
 import secrets
 import sys
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from vestry.desktop.embedded_pg import (
     EmbeddedPostgres,
@@ -41,6 +43,221 @@ DEFAULT_API_PORT = 8642
 DEFAULT_PG_PORT = 5842
 LEDGER_DB_NAME = "vestry_ledger"
 RAG_DB_NAME = "vestry_rag"
+
+_SAFE_URL_PATH_SEGMENTS = {
+    "accounts",
+    "admin",
+    "agents",
+    "approve",
+    "approve-all",
+    "auth",
+    "automation-runs",
+    "automations",
+    "budgets",
+    "categories",
+    "context",
+    "feedback",
+    "goals",
+    "health",
+    "history",
+    "installments",
+    "interactions",
+    "items",
+    "landing",
+    "ledgers",
+    "market",
+    "me",
+    "memory",
+    "onboarding",
+    "proposal-groups",
+    "quant",
+    "read-state",
+    "reject",
+    "sessions",
+    "subscriptions",
+    "transactions",
+    "uploads",
+    "user",
+    "users",
+}
+_SAFE_CONTEXT_FIELDS = {
+    "app": {"app_build", "app_identifier", "app_name", "app_version"},
+    "device": {"arch", "brand", "family", "model"},
+    "os": {"build", "kernel_version", "name", "version"},
+    "runtime": {"name", "version"},
+}
+_SAFE_TAGS = {
+    "app_version",
+    "architecture",
+    "build_sha",
+    "error_code",
+    "exit_code",
+    "platform",
+    "reason",
+    "stage",
+}
+
+
+def _scrub_url(value: object) -> str | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return None
+        segments: list[str] = []
+        for segment in filter(None, parsed.path.split("/")):
+            safe_segment = (
+                segment if segment.lower() in _SAFE_URL_PATH_SEGMENTS else ":id"
+            )
+            if safe_segment != ":id" or not segments or segments[-1] != ":id":
+                segments.append(safe_segment)
+        path = f"/{'/'.join(segments)}" if segments else "/"
+        return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+    except ValueError:
+        return None
+
+
+def _scrub_file_reference(value: object) -> str | None:
+    if not isinstance(value, str) or not value:
+        return None
+    if value.startswith(("http://", "https://")):
+        return _scrub_url(value)
+    filename = value.replace("\\", "/").rsplit("/", 1)[-1]
+    return f"app:///{filename}" if filename else None
+
+
+def _safe_scalar_record(
+    value: object,
+    allowed_fields: set[str],
+) -> dict[str, str | int | float | bool]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        key: field
+        for key, field in value.items()
+        if key in allowed_fields and isinstance(field, (str, int, float, bool))
+    }
+
+
+def _scrub_sentry_event(event: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any]:
+    """Reduce a Sentry event to a small, explicitly permitted crash schema."""
+    user = event.get("user")
+    event["user"] = (
+        {"id": user["id"]}
+        if isinstance(user, dict) and isinstance(user.get("id"), str)
+        else None
+    )
+
+    request = event.get("request")
+    request_url = _scrub_url(request.get("url")) if isinstance(request, dict) else None
+    event["request"] = {"url": request_url} if request_url else None
+
+    safe_breadcrumbs: list[dict[str, Any]] = []
+    breadcrumbs = event.get("breadcrumbs")
+    if isinstance(breadcrumbs, list):
+        for breadcrumb in breadcrumbs:
+            if not isinstance(breadcrumb, dict):
+                continue
+            safe = {
+                key: breadcrumb[key]
+                for key in ("category", "level", "timestamp")
+                if isinstance(breadcrumb.get(key), (str, int, float))
+            }
+            safe_breadcrumbs.append(safe)
+    event["breadcrumbs"] = safe_breadcrumbs or None
+
+    contexts = event.get("contexts")
+    event["contexts"] = (
+        {
+            name: safe
+            for name, fields in _SAFE_CONTEXT_FIELDS.items()
+            if (safe := _safe_scalar_record(contexts.get(name), fields))
+        }
+        if isinstance(contexts, dict)
+        else None
+    )
+    event["tags"] = _safe_scalar_record(event.get("tags"), _SAFE_TAGS) or None
+
+    safe_values: list[dict[str, Any]] = []
+    exception = event.get("exception")
+    values = exception.get("values") if isinstance(exception, dict) else None
+    if isinstance(values, list):
+        for value in values:
+            if not isinstance(value, dict):
+                continue
+            exception_type = value.get("type")
+            safe_value: dict[str, Any] = {
+                "type": exception_type if isinstance(exception_type, str) else "Error",
+                "value": "Application error",
+            }
+            stacktrace = value.get("stacktrace")
+            frames = stacktrace.get("frames") if isinstance(stacktrace, dict) else None
+            if isinstance(frames, list):
+                safe_frames: list[dict[str, Any]] = []
+                for frame in frames:
+                    if not isinstance(frame, dict):
+                        continue
+                    safe_frame: dict[str, Any] = {}
+                    filename = _scrub_file_reference(
+                        frame.get("filename") or frame.get("abs_path")
+                    )
+                    if filename:
+                        safe_frame["filename"] = filename
+                    for key in ("function", "module", "lineno", "colno", "in_app"):
+                        field = frame.get(key)
+                        if isinstance(field, (str, int, bool)):
+                            safe_frame[key] = field
+                    safe_frames.append(safe_frame)
+                safe_value["stacktrace"] = {"frames": safe_frames}
+            safe_values.append(safe_value)
+    event["exception"] = {"values": safe_values} if safe_values else None
+
+    if event.get("message"):
+        event["message"] = "Application error"
+    for key in (
+        "extra",
+        "fingerprint",
+        "logentry",
+        "logger",
+        "modules",
+        "server_name",
+        "threads",
+        "transaction",
+    ):
+        event.pop(key, None)
+    return event
+
+
+def _init_sentry() -> None:
+    dsn = os.environ.get("SENTRY_DSN", "").strip()
+    if not dsn:
+        return
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=dsn,
+        environment=os.environ.get("SENTRY_ENVIRONMENT", "beta"),
+        release=os.environ.get("SENTRY_RELEASE") or None,
+        auto_session_tracking=False,
+        enable_logs=False,
+        profiles_sample_rate=0,
+        send_client_reports=False,
+        send_default_pii=False,
+        traces_sample_rate=0,
+        include_local_variables=False,
+        before_send=_scrub_sentry_event,
+    )
+
+
+def _capture_exception(exc: BaseException, *, stage: str) -> None:
+    if not os.environ.get("SENTRY_DSN", "").strip():
+        return
+    import sentry_sdk
+
+    with sentry_sdk.push_scope() as scope:
+        scope.set_tag("stage", stage)
+        sentry_sdk.capture_exception(exc)
 
 
 def default_home() -> Path:
@@ -138,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     home.mkdir(parents=True, exist_ok=True)
     root = backend_root()
     os.chdir(root)
+    _init_sentry()
 
     ledger_dsn: str | None = None
     rag_dsn: str | None = None
@@ -148,6 +366,7 @@ def main(argv: list[str] | None = None) -> int:
             postgres = EmbeddedPostgres(home, preferred_port=args.pg_port)
             runtime = postgres.ensure_running()
         except EmbeddedPostgresError as exc:
+            _capture_exception(exc, stage="postgres")
             print(f"VESTRY_DESKTOP_FATAL stage=postgres error={exc}", flush=True)
             return 1
         atexit.register(postgres.stop)
@@ -170,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         _run_migrations(root)
     except Exception as exc:  # pragma: no cover - surfaced to Electron
+        _capture_exception(exc, stage="migrations")
         print(f"VESTRY_DESKTOP_FATAL stage=migrations error={exc}", flush=True)
         return 1
 

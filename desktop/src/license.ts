@@ -34,6 +34,10 @@ interface EntitlementCache {
 
 const DEFAULT_GRACE_DAYS = 14
 
+function supabasePublicKey(config: AppConfig): string | undefined {
+  return config.supabasePublishableKey ?? config.supabaseAnonKey
+}
+
 function entitlementFile(): string {
   return path.join(app.getPath('userData'), 'entitlement.json')
 }
@@ -61,7 +65,7 @@ export function evaluateStatus(
   const enforced = config.license?.enforce === true
   const graceDays = config.license?.graceDays ?? DEFAULT_GRACE_DAYS
 
-  if (!config.supabaseUrl || !config.supabaseAnonKey) {
+  if (!config.supabaseUrl || !supabasePublicKey(config)) {
     return {
       state: 'unconfigured',
       enforced: false,
@@ -129,11 +133,12 @@ export async function validateOnline(
   config: AppConfig,
   accessToken: string | null
 ): Promise<LicenseStatus> {
-  if (config.supabaseUrl && config.supabaseAnonKey && accessToken) {
+  const publicKey = supabasePublicKey(config)
+  if (config.supabaseUrl && publicKey && accessToken) {
     try {
       const response = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
         headers: {
-          apikey: config.supabaseAnonKey,
+          apikey: publicKey,
           Authorization: `Bearer ${accessToken}`,
         },
       })

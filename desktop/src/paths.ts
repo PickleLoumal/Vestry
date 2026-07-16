@@ -54,6 +54,15 @@ export function resolveRuntimePaths(): RuntimePaths {
 export interface AppConfig {
   supabaseUrl?: string
   supabaseAnonKey?: string
+  supabasePublishableKey?: string
+  posthog?: { enabled?: boolean; apiKey?: string; host?: string }
+  sentry?: {
+    enabled?: boolean
+    desktopDsn?: string
+    sidecarDsn?: string
+    environment?: 'development' | 'beta' | 'production'
+  }
+  feedback?: { enabled?: boolean; maxQueuedItems?: number; queueTtlDays?: number }
   license?: { enforce?: boolean; graceDays?: number }
   updates?: { enabled?: boolean }
 }
