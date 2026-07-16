@@ -109,7 +109,7 @@ class AccountModel(Base):
     subtype: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
     opening_balance: Mapped[Decimal] = mapped_column(
-        Numeric(18, 2), nullable=False, default=Decimal("0")
+        Numeric(24, 4), nullable=False, default=Decimal("0")
     )
     opening_balance_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
     include_in_net_worth: Mapped[bool] = mapped_column(
@@ -133,7 +133,7 @@ class AccountModel(Base):
     system_purpose: Mapped[str | None] = mapped_column(String(64), nullable=True)
     linked_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="CASCADE"),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -143,10 +143,26 @@ class AccountModel(Base):
         server_default=func.now(),
     )
     __table_args__ = (
+        CheckConstraint(
+            "type IN ('asset', 'liability')",
+            name="ck_accounts_type_valid",
+        ),
+        CheckConstraint(
+            "subtype IS NULL OR "
+            "(type = 'asset' AND subtype IN "
+            "('checking', 'savings', 'cash', 'e_wallet', 'goal_savings')) OR "
+            "(type = 'liability' AND subtype IN "
+            "('credit_card', 'loan', 'line_of_credit'))",
+            name="ck_accounts_subtype_matches_type",
+        ),
+        CheckConstraint(
+            "opening_balance = 0 OR opening_balance_as_of IS NOT NULL",
+            name="ck_accounts_opening_balance_has_date",
+        ),
         Index(
             "ux_accounts_ledger_normalized_name",
             "ledger_id",
-            func.lower(func.btrim(name)),
+            text("lower(btrim(name))"),
             unique=True,
             postgresql_where=text("is_system = false"),
         ),
@@ -190,23 +206,23 @@ class CreditCardProfileModel(Base):
         index=True,
     )
     issuer: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    credit_limit: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    credit_limit: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
     statement_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
     payment_due_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
     grace_period_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     autopay_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
     minimum_payment_rule: Mapped[str | None] = mapped_column(String(64), nullable=True)
     minimum_payment_fixed_amount: Mapped[Decimal | None] = mapped_column(
-        Numeric(18, 2), nullable=True
+        Numeric(24, 4), nullable=True
     )
     repayment_behavior: Mapped[str | None] = mapped_column(String(16), nullable=True)
     apr: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), nullable=True)
     planned_monthly_payment: Mapped[Decimal | None] = mapped_column(
-        Numeric(18, 2), nullable=True
+        Numeric(24, 4), nullable=True
     )
     default_funding_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="SET NULL"),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -239,12 +255,33 @@ class CreditCardStatementModel(Base):
             "closing_date",
             name="ux_credit_card_statements_account_closing_date",
         ),
+        CheckConstraint(
+            "statement_balance >= 0 AND minimum_payment_due >= 0 "
+            "AND minimum_payment_due <= statement_balance",
+            name="ck_credit_card_statements_amounts_valid",
+        ),
+        CheckConstraint(
+            "paid_amount >= 0 AND cash_paid_amount >= 0 "
+            "AND statement_credit_amount >= 0",
+            name="ck_credit_card_statements_payment_amounts_non_negative",
+        ),
+        CheckConstraint(
+            "due_date > closing_date",
+            name="ck_credit_card_statements_due_after_close",
+        ),
+        CheckConstraint(
+            "status IN "
+            "('open', 'closed', 'unpaid', 'partially_paid', 'paid', 'overdue')",
+            name="ck_credit_card_statements_status_valid",
+        ),
     )
 
     def __init__(self, **kwargs):
         kwargs.setdefault("new_charges", Decimal("0"))
         kwargs.setdefault("payments_credits", Decimal("0"))
         kwargs.setdefault("paid_amount", Decimal("0"))
+        kwargs.setdefault("cash_paid_amount", kwargs.get("paid_amount", Decimal("0")))
+        kwargs.setdefault("statement_credit_amount", Decimal("0"))
         kwargs.setdefault("status", "closed")
         kwargs.setdefault("source", "derived")
         kwargs.setdefault("is_confirmed", False)
@@ -256,7 +293,7 @@ class CreditCardStatementModel(Base):
     )
     account_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="CASCADE"),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -269,23 +306,35 @@ class CreditCardStatementModel(Base):
     cycle_start_date: Mapped[date] = mapped_column(Date, nullable=False)
     closing_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     due_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    previous_balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    previous_balance: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     new_charges: Mapped[Decimal] = mapped_column(
-        Numeric(18, 2),
+        Numeric(24, 4),
         nullable=False,
         default=Decimal("0"),
         server_default="0",
     )
     payments_credits: Mapped[Decimal] = mapped_column(
-        Numeric(18, 2),
+        Numeric(24, 4),
         nullable=False,
         default=Decimal("0"),
         server_default="0",
     )
-    statement_balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
-    minimum_payment_due: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    statement_balance: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    minimum_payment_due: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     paid_amount: Mapped[Decimal] = mapped_column(
-        Numeric(18, 2),
+        Numeric(24, 4),
+        nullable=False,
+        default=Decimal("0"),
+        server_default="0",
+    )
+    cash_paid_amount: Mapped[Decimal] = mapped_column(
+        Numeric(24, 4),
+        nullable=False,
+        default=Decimal("0"),
+        server_default="0",
+    )
+    statement_credit_amount: Mapped[Decimal] = mapped_column(
+        Numeric(24, 4),
         nullable=False,
         default=Decimal("0"),
         server_default="0",
@@ -351,6 +400,16 @@ class CreditCardStatementModel(Base):
 
 class CreditCardStatementPaymentModel(Base):
     __tablename__ = "credit_card_statement_payments"
+    __table_args__ = (
+        CheckConstraint(
+            "amount > 0",
+            name="ck_credit_card_statement_payments_amount_positive",
+        ),
+        UniqueConstraint(
+            "transaction_id",
+            name="uq_credit_card_statement_payments_transaction_id",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -363,11 +422,11 @@ class CreditCardStatementPaymentModel(Base):
     )
     transaction_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("transactions.id", ondelete="CASCADE"),
+        ForeignKey("transactions.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
-    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -383,11 +442,12 @@ class CreditCardStatementPaymentModel(Base):
 class CategoryModel(Base):
     __tablename__ = "categories"
     __table_args__ = (
+        CheckConstraint("btrim(name) <> ''", name="ck_categories_name_not_blank"),
         Index(
             "ux_categories_root_name_per_type",
             "ledger_id",
             "type",
-            "name",
+            text("lower(btrim(name))"),
             unique=True,
             postgresql_where=text("parent_id IS NULL"),
         ),
@@ -396,7 +456,7 @@ class CategoryModel(Base):
             "ledger_id",
             "type",
             "parent_id",
-            "name",
+            text("lower(btrim(name))"),
             unique=True,
             postgresql_where=text("parent_id IS NOT NULL"),
         ),
@@ -413,7 +473,7 @@ class CategoryModel(Base):
     )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="SET NULL"),
+        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -450,6 +510,18 @@ class CategoryModel(Base):
 
 class JournalEntryModel(Base):
     __tablename__ = "journal_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('posted', 'superseded', 'voided')",
+            name="ck_journal_entries_status_valid",
+        ),
+        Index(
+            "ux_journal_entries_single_successor",
+            "supersedes_journal_entry_id",
+            unique=True,
+            postgresql_where=text("supersedes_journal_entry_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -465,7 +537,7 @@ class JournalEntryModel(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     primary_category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="SET NULL"),
+        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -475,6 +547,18 @@ class JournalEntryModel(Base):
         String(255), nullable=True, index=True
     )
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="posted")
+    supersedes_journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("journal_entries.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    status_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    status_change_reason: Mapped[str | None] = mapped_column(
+        String(64), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -498,10 +582,26 @@ class JournalEntryModel(Base):
         back_populates="journal_entry",
         uselist=False,
     )
+    supersedes: Mapped["JournalEntryModel | None"] = relationship(
+        remote_side=[id],
+        foreign_keys=[supersedes_journal_entry_id],
+        back_populates="successor",
+    )
+    successor: Mapped["JournalEntryModel | None"] = relationship(
+        foreign_keys=[supersedes_journal_entry_id],
+        back_populates="supersedes",
+        uselist=False,
+    )
 
 
 class PostingModel(Base):
     __tablename__ = "postings"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_signed <> 0",
+            name="ck_postings_amount_non_zero",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -514,16 +614,16 @@ class PostingModel(Base):
     )
     account_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="CASCADE"),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     posting_role: Mapped[str] = mapped_column(String(32), nullable=False)
-    amount_signed: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    amount_signed: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="SET NULL"),
+        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -611,6 +711,18 @@ class FxRateModel(Base):
 
 class TransactionModel(Base):
     __tablename__ = "transactions"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_transactions_amount_positive"),
+        CheckConstraint(
+            "idempotency_key IS NULL OR btrim(idempotency_key) <> ''",
+            name="ck_transactions_idempotency_key_not_blank",
+        ),
+        UniqueConstraint(
+            "ledger_id",
+            "idempotency_key",
+            name="uq_transactions_ledger_idempotency_key",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -623,35 +735,43 @@ class TransactionModel(Base):
     )
     account_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="CASCADE"),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     counter_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="SET NULL"),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="SET NULL"),
+        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
     journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("journal_entries.id", ondelete="SET NULL"),
+        ForeignKey("journal_entries.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
-    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
     type: Mapped[str] = mapped_column(String(32), nullable=False, default="expense")
     date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     external_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(255), nullable=True
+    )
+    request_fingerprint: Mapped[str | None] = mapped_column(
+        String(64), nullable=True
+    )
     exclude_from_budget: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -706,18 +826,18 @@ class AccountReconciliationModel(Base):
     )
     account_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="CASCADE"),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
-    balance_before: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
-    target_balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
-    difference_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
-    balance_after: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    balance_before: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    target_balance: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    difference_amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    balance_after: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     correction_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("transactions.id", ondelete="SET NULL"),
+        ForeignKey("transactions.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -748,6 +868,11 @@ class BudgetModel(Base):
         CheckConstraint(
             "scope_type IN ('total', 'category', 'tag')",
             name="ck_budgets_scope_type_valid",
+        ),
+        CheckConstraint(
+            "amount > 0 AND budget_amount_original > 0 "
+            "AND comparison_amount_base > 0",
+            name="ck_budgets_amounts_positive",
         ),
         CheckConstraint(
             """
@@ -797,7 +922,7 @@ class BudgetModel(Base):
     period_value: Mapped[str] = mapped_column(String(16), nullable=False)
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="SET NULL"),
+        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
     )
     scope_type: Mapped[str] = mapped_column(
@@ -819,10 +944,10 @@ class BudgetModel(Base):
         nullable=True,
         default=lambda context: context.get_current_parameters().get("category_id"),
     )
-    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
     budget_amount_original: Mapped[Decimal] = mapped_column(
-        Numeric(18, 2),
+        Numeric(24, 4),
         nullable=False,
         default=Decimal("0"),
     )
@@ -830,7 +955,7 @@ class BudgetModel(Base):
         String(3), nullable=False, default="HKD"
     )
     comparison_amount_base: Mapped[Decimal] = mapped_column(
-        Numeric(18, 2),
+        Numeric(24, 4),
         nullable=False,
         default=Decimal("0"),
     )
@@ -872,7 +997,7 @@ class SubscriptionModel(Base):
     icon_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
     icon_key: Mapped[str | None] = mapped_column(String(96), nullable=True)
     icon_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
-    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
     frequency: Mapped[str] = mapped_column(
         String(16), nullable=False, default="monthly"
@@ -880,12 +1005,12 @@ class SubscriptionModel(Base):
     billing_anchor_date: Mapped[date] = mapped_column(Date, nullable=False)
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="SET NULL"),
+        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
     )
     account_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="CASCADE"),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=False,
     )
     tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
@@ -900,6 +1025,46 @@ class SubscriptionModel(Base):
 
 class InstallmentModel(Base):
     __tablename__ = "installments"
+    __table_args__ = (
+        CheckConstraint(
+            "total_amount > 0 AND original_amount > 0 "
+            "AND installment_amount > 0 AND COALESCE(fee_total, 0) >= 0 "
+            "AND COALESCE(fee_per_period, 0) >= 0",
+            name="ck_installments_amounts_valid",
+        ),
+        CheckConstraint(
+            "total_amount = original_amount + COALESCE(fee_total, 0)",
+            name="ck_installments_contract_total",
+        ),
+        CheckConstraint(
+            "installments_total > 0 AND installments_paid >= 0 "
+            "AND installments_paid <= installments_total",
+            name="ck_installments_progress_valid",
+        ),
+        CheckConstraint(
+            "frequency IN ('weekly', 'monthly', 'yearly')",
+            name="ck_installments_frequency_valid",
+        ),
+        CheckConstraint(
+            "status IN ('active', 'completed', 'cancelled')",
+            name="ck_installments_status_valid",
+        ),
+        CheckConstraint(
+            "(status = 'active' AND installments_paid < installments_total "
+            "AND next_due_date IS NOT NULL) OR "
+            "(status = 'completed' AND installments_paid = installments_total "
+            "AND next_due_date IS NULL) OR "
+            "(status = 'cancelled' AND next_due_date IS NULL)",
+            name="ck_installments_status_progress_consistent",
+        ),
+        Index(
+            "ux_installments_ledger_onboarding_idempotency",
+            "ledger_id",
+            "onboarding_idempotency_key",
+            unique=True,
+            postgresql_where=text("onboarding_idempotency_key IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -911,38 +1076,36 @@ class InstallmentModel(Base):
         index=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
-    original_amount: Mapped[Decimal | None] = mapped_column(
-        Numeric(18, 2), nullable=True
-    )
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    original_amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
     frequency: Mapped[str] = mapped_column(
         String(16), nullable=False, default="monthly"
     )
     installments_total: Mapped[int] = mapped_column(Integer, nullable=False)
     installments_paid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    installment_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    installment_amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     fee_total: Mapped[Decimal | None] = mapped_column(
-        Numeric(18, 2), nullable=True, default=Decimal("0")
+        Numeric(24, 4), nullable=True, default=Decimal("0")
     )
     fee_per_period: Mapped[Decimal | None] = mapped_column(
-        Numeric(18, 2), nullable=True, default=Decimal("0")
+        Numeric(24, 4), nullable=True, default=Decimal("0")
     )
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     next_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     account_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="CASCADE"),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=False,
     )
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="SET NULL"),
+        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
     )
     source_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("transactions.id", ondelete="SET NULL"),
+        ForeignKey("transactions.id", ondelete="RESTRICT"),
         nullable=True,
     )
     tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
@@ -960,7 +1123,7 @@ class InstallmentModel(Base):
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     onboarding_idempotency_key: Mapped[str | None] = mapped_column(
-        String(255), nullable=True, unique=True
+        String(255), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -996,102 +1159,6 @@ class InstallmentConfirmationModel(Base):
     )
 
 
-class PiggyBankModel(Base):
-    __tablename__ = "piggy_banks"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    ledger_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("ledgers.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    target_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
-    current_amount: Mapped[Decimal] = mapped_column(
-        Numeric(18, 2), nullable=False, default=Decimal("0")
-    )
-    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
-    target_currency: Mapped[str] = mapped_column(
-        String(3), nullable=False, default="HKD"
-    )
-    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-        onupdate=func.now(),
-    )
-
-
-class PiggyBankLinkedAccountModel(Base):
-    """Goal–account links: one goal may use several asset accounts (one currency).
-
-    Each account_id is unique across goals (one savings goal per funding account).
-    """
-
-    __tablename__ = "piggy_bank_linked_accounts"
-    __table_args__ = (
-        UniqueConstraint(
-            "account_id",
-            name="uq_piggy_bank_linked_accounts_account_id",
-        ),
-    )
-
-    piggy_bank_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("piggy_banks.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    account_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
-    include_ledger_balance: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default="false",
-    )
-
-
-class PiggyBankEventModel(Base):
-    __tablename__ = "piggy_bank_events"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    piggy_bank_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("piggy_banks.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
-    event_date: Mapped[date] = mapped_column(Date, nullable=False)
-    transaction_journal_id: Mapped[str | None] = mapped_column(
-        String(255), nullable=True
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-
-
 class GoalModel(Base):
     __tablename__ = "goals"
     __table_args__ = (
@@ -1104,7 +1171,11 @@ class GoalModel(Base):
             name="ck_goals_priority_valid",
         ),
         CheckConstraint(
-            "scope_type IN ('ledger', 'account', 'category', 'tag', 'piggy_bank')",
+            "kind IN ('quantified', 'savings')",
+            name="ck_goals_kind_valid",
+        ),
+        CheckConstraint(
+            "scope_type IN ('ledger', 'account', 'category', 'tag')",
             name="ck_goals_scope_type_valid",
         ),
         Index("ix_goals_ledger_status_priority", "ledger_id", "status", "priority"),
@@ -1121,6 +1192,13 @@ class GoalModel(Base):
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     template_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="quantified",
+        server_default="quantified",
+        index=True,
+    )
     status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="draft", server_default="draft", index=True
     )
@@ -1141,12 +1219,6 @@ class GoalModel(Base):
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )
     target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    linked_piggy_bank_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("piggy_banks.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
     metadata_json: Mapped[dict] = mapped_column(
         "metadata",
         JSONB,
@@ -1158,6 +1230,122 @@ class GoalModel(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class GoalSavingsProfileModel(Base):
+    """Funding account and target configuration for a savings Goal."""
+
+    __tablename__ = "goal_savings_profiles"
+    __table_args__ = (
+        CheckConstraint(
+            "funding_mode IN ('existing', 'virtual')",
+            name="ck_goal_savings_profiles_funding_mode_valid",
+        ),
+        CheckConstraint(
+            "target_amount IS NULL OR target_amount > 0",
+            name="ck_goal_savings_profiles_target_positive",
+        ),
+        Index(
+            "ux_goal_savings_profiles_active_account",
+            "funding_account_id",
+            unique=True,
+            postgresql_where=text("active_binding = true"),
+        ),
+    )
+
+    goal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("goals.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    funding_account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    funding_mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    active_binding: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="true",
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class GoalFundingSourceModel(Base):
+    """Outstanding virtual-Goal balance attributed to one real source account."""
+
+    __tablename__ = "goal_funding_sources"
+    __table_args__ = (
+        UniqueConstraint(
+            "goal_id",
+            "source_account_id",
+            name="uq_goal_funding_sources_goal_account",
+        ),
+        CheckConstraint(
+            "contributed_amount >= 0 AND outstanding_amount >= 0",
+            name="ck_goal_funding_sources_amounts_non_negative",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("goals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    source_account_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    contributed_amount: Mapped[Decimal] = mapped_column(
+        Numeric(24, 4), nullable=False, default=Decimal("0"), server_default="0"
+    )
+    outstanding_amount: Mapped[Decimal] = mapped_column(
+        Numeric(24, 4), nullable=False, default=Decimal("0"), server_default="0"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
