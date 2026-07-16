@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import path from 'node:path'
+import { sentryVitePlugin } from '@sentry/vite-plugin'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
@@ -27,8 +28,22 @@ const wsProxy = {
 
 // https://vite.dev/config/
 // Test options live in vitest.config.ts so `vite` / `vite build` do not resolve `vitest`.
+const sentryPlugin =
+  process.env.SENTRY_AUTH_TOKEN &&
+  process.env.SENTRY_ORG &&
+  (process.env.SENTRY_RENDERER_PROJECT || process.env.SENTRY_PROJECT)
+    ? sentryVitePlugin({
+        authToken: process.env.SENTRY_AUTH_TOKEN,
+        org: process.env.SENTRY_ORG,
+        project: process.env.SENTRY_RENDERER_PROJECT || process.env.SENTRY_PROJECT,
+        release: { name: process.env.VITE_SENTRY_RELEASE },
+        sourcemaps: { filesToDeleteAfterUpload: ['dist/**/*.map'] },
+        telemetry: false,
+      })
+    : null
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), ...(sentryPlugin ? [sentryPlugin] : [])],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -41,6 +56,9 @@ export default defineConfig({
   optimizeDeps: {
     // Force Vite to pre-bundle these dependencies together
     include: ['react', 'react-dom', '@assistant-ui/react'],
+  },
+  build: {
+    sourcemap: 'hidden',
   },
   // Same-origin proxy for cookie-session auth in dev without CORS gymnastics.
   // FastAPI runs on :8000 by default; override with VESTRY_ADMIN_PROXY_TARGET

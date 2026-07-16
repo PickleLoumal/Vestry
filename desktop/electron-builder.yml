@@ -4,10 +4,8 @@
 # resources/{backend,python,frontend,pg} which are shipped OUTSIDE the
 # asar so the Python sidecar and PostgreSQL binaries stay executable.
 #
-# MVP ships unsigned (identity: null). Before public release:
-#   1. Join the Apple Developer Program.
-#   2. Remove `identity: null`, add notarize credentials (APPLE_ID /
-#      APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID env vars).
+# Release CI supplies CSC_LINK / CSC_KEY_PASSWORD plus App Store Connect API
+# credentials. Local builds without a signing identity remain unsigned.
 
 appId: com.vestry.desktop
 productName: Vestry
@@ -19,6 +17,7 @@ directories:
 
 files:
   - dist/**
+  - "!dist/**/*.map"
   - package.json
 
 extraResources:
@@ -39,8 +38,8 @@ npmRebuild: false
 mac:
   category: public.app-category.finance
   minimumSystemVersion: "12.0"
-  identity: null
-  hardenedRuntime: false
+  hardenedRuntime: true
+  notarize: true
   target:
     - target: dmg
       arch: [arm64]
