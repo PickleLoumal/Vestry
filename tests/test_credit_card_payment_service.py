@@ -4,12 +4,15 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from vestry.application.services.credit_card_payment import CreditCardPaymentService
 from vestry.ledger.models import CreditCardStatementModel
 from vestry.ledger.services.credit_card_statements import (
     classify_payment,
     remaining_statement_due,
     resolve_payment_amount,
+    validate_funding_currency,
 )
 
 
@@ -35,6 +38,33 @@ def test_payment_service_aggregates_statement_status() -> None:
         )
         == "paid"
     )
+    assert (
+        CreditCardPaymentService._status_for_paid_amount(
+            paid_amount=Decimal("500.00"),
+            statement_balance=Decimal("2000.00"),
+            is_open=True,
+        )
+        == "open"
+    )
+
+
+def test_payment_service_money_respects_iso_minor_units() -> None:
+    assert CreditCardPaymentService._money(
+        Decimal("1.234"),
+        currency="KWD",
+        validate=True,
+    ) == Decimal("1.234")
+    assert CreditCardPaymentService._money(
+        Decimal("1.2345"),
+        currency="CLF",
+        validate=True,
+    ) == Decimal("1.2345")
+    with pytest.raises(ValueError, match="JPY supports 0 minor units"):
+        CreditCardPaymentService._money(
+            Decimal("1.5"),
+            currency="JPY",
+            validate=True,
+        )
 
 
 def test_payment_service_response_wraps_statement_and_transaction() -> None:
@@ -49,6 +79,8 @@ def test_payment_service_response_wraps_statement_and_transaction() -> None:
         statement_balance=Decimal("2000.00"),
         minimum_payment_due=Decimal("500.00"),
         paid_amount=Decimal("500.00"),
+        cash_paid_amount=Decimal("500.00"),
+        statement_credit_amount=Decimal("25.00"),
         status="partially_paid",
         manual_close_date=date(2026, 7, 18),
     )
@@ -61,6 +93,9 @@ def test_payment_service_response_wraps_statement_and_transaction() -> None:
 
     assert response["statement"]["id"] == str(statement.id)
     assert response["statement"]["paid_amount"] == 500.0
+    assert response["statement"]["cash_paid_amount"] == 500.0
+    assert response["statement"]["statement_credit_amount"] == 25.0
+    assert response["statement"]["remaining_due"] == 1500.0
     assert response["statement"]["payment_progress_label"] == "25% paid"
     assert response["statement"]["payment_progress_kind"] == "paid"
     assert response["statement"]["payment_progress_paid_percent"] == 25
@@ -92,7 +127,7 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
         minimum_due=Decimal("800.00"),
         statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("1500.00"),
-    ) == Decimal("500.00")
+    ) == Decimal("0.00")
     assert resolve_payment_amount(
         mode="custom",
         custom_amount=Decimal("250.00"),
@@ -114,6 +149,16 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
     )
 
 
+def test_minimum_payment_only_collects_unpaid_minimum_portion() -> None:
+    assert resolve_payment_amount(
+        mode="minimum",
+        custom_amount=None,
+        minimum_due=Decimal("500.00"),
+        statement_balance=Decimal("2000.00"),
+        paid_amount=Decimal("200.00"),
+    ) == Decimal("300.00")
+
+
 def test_payment_helpers_identify_already_paid_statement() -> None:
     remaining = remaining_statement_due(
         statement_balance=Decimal("2000.00"),
@@ -128,6 +173,11 @@ def test_payment_helpers_identify_already_paid_statement() -> None:
         statement_balance=Decimal("2000.00"),
         paid_amount=Decimal("2000.00"),
     ) == Decimal("0.00")
+
+
+def test_payment_rejects_funding_account_in_another_currency() -> None:
+    with pytest.raises(ValueError, match="same currency"):
+        validate_funding_currency(card_currency="HKD", funding_currency="USD")
 
 
 def test_reconcile_target_preserves_unrelated_open_cycle_balance() -> None:

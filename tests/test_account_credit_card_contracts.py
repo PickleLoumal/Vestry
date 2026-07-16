@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from vestry.ledger.models import AccountModel, CreditCardProfileModel
 from vestry.ledger.repositories.account import (
     LedgerAccountRepository,
+    _normalize_credit_card_payload,
     compute_credit_card_statement_summary,
     current_credit_card_statement_window,
 )
@@ -20,6 +21,117 @@ from vestry.presentation.schemas.accounts import (
     CreditCardStatementPaymentRequest,
     CreditCardStatementResponse,
 )
+
+
+@pytest.mark.asyncio
+async def test_account_create_router_forwards_opening_balance_date() -> None:
+    from vestry.presentation.routers.accounts import create_account
+
+    captured: dict[str, object] = {}
+
+    class _Repo:
+        async def create_account(self, **kwargs):
+            captured.update(kwargs)
+            return {
+                "id": str(uuid.uuid4()),
+                "name": kwargs["name"],
+                "type": kwargs["account_type"],
+                "subtype": kwargs["subtype"],
+                "currency_code": kwargs["currency_code"],
+                "current_balance": kwargs["opening_balance"],
+                "opening_balance_as_of": kwargs["opening_balance_as_of"],
+                "account_role": kwargs["account_type"],
+                "include_net_worth": kwargs["include_net_worth"],
+                "notes": kwargs["notes"],
+                "card_network": kwargs["card_network"],
+                "card_last4": kwargs["card_last4"],
+                "credit_card": None,
+            }
+
+    request = AccountCreateRequest(
+        name="Current account",
+        account_type="asset",
+        subtype="checking",
+        opening_balance=123,
+        opening_balance_as_of=date(2026, 7, 15),
+    )
+
+    response = await create_account(
+        request=request,
+        repo=_Repo(),
+    )
+
+    assert response.success is True
+    assert captured["opening_balance_as_of"] == date(2026, 7, 15)
+    assert response.account is not None
+    assert response.account.opening_balance_as_of == date(2026, 7, 15)
+
+
+def test_liability_opening_balance_is_stored_as_amount_owed() -> None:
+    repo = LedgerAccountRepository()
+
+    assert repo._normalize_opening_balance(
+        account_type="liability",
+        opening_balance=Decimal("5000"),
+    ) == Decimal("-5000")
+    assert repo._normalize_opening_balance(
+        account_type="liability",
+        opening_balance=Decimal("-5000"),
+    ) == Decimal("-5000")
+    assert repo._normalize_opening_balance(
+        account_type="asset",
+        opening_balance=Decimal("5000"),
+    ) == Decimal("5000")
+
+
+def test_credit_card_profile_money_uses_account_currency_minor_units() -> None:
+    normalized = _normalize_credit_card_payload(
+        {
+            "credit_limit": "10.123",
+            "minimum_payment_rule": "fixed_amount",
+            "minimum_payment_fixed_amount": "0.123",
+        },
+        currency="KWD",
+    )
+
+    assert normalized is not None
+    assert normalized["credit_limit"] == Decimal("10.123")
+    assert normalized["minimum_payment_fixed_amount"] == Decimal("0.123")
+
+
+def test_credit_card_profile_rejects_fractional_jpy_amount() -> None:
+    with pytest.raises(ValueError, match="JPY supports 0 minor units"):
+        _normalize_credit_card_payload(
+            {"credit_limit": "10.5"},
+            currency="JPY",
+        )
+
+
+@pytest.mark.asyncio
+async def test_account_structural_changes_reject_existing_balance_or_history() -> None:
+    repo = LedgerAccountRepository()
+    account = AccountModel(
+        id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        name="Established account",
+        type="asset",
+        subtype="checking",
+        currency="HKD",
+        opening_balance=Decimal("1"),
+        is_system=False,
+    )
+
+    with pytest.raises(ValueError, match="financial history"):
+        await repo._assert_structural_change_allowed(object(), account=account)
+
+    account.opening_balance = Decimal("0")
+
+    class _Session:
+        async def scalar(self, _stmt):
+            return 1
+
+    with pytest.raises(ValueError, match="financial history"):
+        await repo._assert_structural_change_allowed(_Session(), account=account)
 
 
 def test_account_create_request_accepts_credit_card_profile() -> None:
@@ -71,6 +183,52 @@ def test_account_create_rejects_card_profile_for_non_card_subtype():
         )
 
 
+@pytest.mark.parametrize(
+    ("account_type", "subtype"),
+    [
+        ("asset", "loan"),
+        ("asset", "line_of_credit"),
+        ("liability", "checking"),
+        ("liability", "savings"),
+    ],
+)
+def test_account_create_rejects_incompatible_type_and_subtype(
+    account_type: str,
+    subtype: str,
+) -> None:
+    with pytest.raises(ValidationError):
+        AccountCreateRequest(
+            name="Misclassified account",
+            account_type=account_type,
+            subtype=subtype,
+        )
+
+
+def test_account_create_rejects_future_opening_balance_date() -> None:
+    with pytest.raises(ValidationError):
+        AccountCreateRequest(
+            name="Future snapshot",
+            opening_balance=100,
+            opening_balance_as_of=date(2099, 1, 1),
+        )
+
+
+def test_seed_statement_rejects_impossible_due_and_minimum_amounts() -> None:
+    with pytest.raises(ValidationError):
+        AccountCreateRequest(
+            name="Invalid card",
+            account_type="liability",
+            subtype="credit_card",
+            opening_balance=1000,
+            seed_statement={
+                "statement_balance": 1000,
+                "closing_date": "2026-05-16",
+                "due_date": "2026-05-15",
+                "minimum_due": 1200,
+            },
+        )
+
+
 @pytest.mark.parametrize("card_last4", ["123", "12345", "12a4", "4242424242424242"])
 def test_account_create_request_rejects_invalid_card_last4(card_last4: str) -> None:
     with pytest.raises(ValidationError):
@@ -92,6 +250,22 @@ def test_account_create_request_rejects_removed_percentage_minimum_rule() -> Non
                 "statement_day": 12,
                 "payment_due_day": 28,
                 "minimum_payment_rule": "percentage_of_balance",
+            },
+        )
+
+
+@pytest.mark.parametrize("fixed_amount", [None, 0])
+def test_fixed_minimum_payment_rule_requires_positive_amount(
+    fixed_amount: float | None,
+) -> None:
+    with pytest.raises(ValidationError):
+        AccountCreateRequest(
+            name="HSBC Red",
+            account_type="liability",
+            subtype="credit_card",
+            credit_card={
+                "minimum_payment_rule": "fixed_amount",
+                "minimum_payment_fixed_amount": fixed_amount,
             },
         )
 
@@ -183,6 +357,7 @@ def test_credit_card_statement_api_schemas() -> None:
         custom_amount=1500,
         funding_account_id="account-2",
         over_under_decision="carry",
+        idempotency_key="statement-payment-0001",
     )
 
     assert statement.statement_balance == 2000
@@ -192,6 +367,7 @@ def test_credit_card_statement_api_schemas() -> None:
     assert carry_request.disabled is True
     assert payment.mode == "custom"
     assert payment.over_under_decision == "carry"
+    assert payment.idempotency_key == "statement-payment-0001"
 
 
 def test_account_repo_serializes_credit_card_metrics() -> None:
@@ -440,6 +616,34 @@ async def test_account_repo_rejects_invalid_default_funding_account() -> None:
             _Session(),
             ledger_id=ledger_id,
             funding_account_id=funding.id,
+        )
+
+
+@pytest.mark.asyncio
+async def test_account_repo_rejects_cross_currency_card_funding_account() -> None:
+    ledger_id = uuid.uuid4()
+    funding = AccountModel(
+        id=uuid.uuid4(),
+        ledger_id=ledger_id,
+        name="USD Checking",
+        type="asset",
+        subtype="checking",
+        currency="USD",
+        is_system=False,
+    )
+
+    class _Session:
+        async def get(self, model, key):
+            assert model is AccountModel
+            assert key == funding.id
+            return funding
+
+    with pytest.raises(ValueError, match="same currency"):
+        await LedgerAccountRepository()._validate_default_funding_account_id(
+            _Session(),
+            ledger_id=ledger_id,
+            funding_account_id=funding.id,
+            account_currency="HKD",
         )
 
 
