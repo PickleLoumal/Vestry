@@ -84,6 +84,23 @@ def _map_request_type(tx_type: str) -> str:
     return mapping.get(tx_type, "withdrawal")
 
 
+_TRANSACTION_MUTATION_CONFLICT_MARKERS = (
+    "immutable source evidence for an installment contract",
+    "managed by a domain workflow",
+)
+
+
+def _transaction_mutation_http_exception(exc: ValueError) -> HTTPException:
+    """Map write validation separately from immutable accounting conflicts."""
+    detail = str(exc)
+    normalized_detail = detail.casefold()
+    is_conflict = any(
+        marker in normalized_detail
+        for marker in _TRANSACTION_MUTATION_CONFLICT_MARKERS
+    )
+    return HTTPException(status_code=409 if is_conflict else 400, detail=detail)
+
+
 # =============================================================================
 # Transaction CRUD
 # =============================================================================
@@ -469,7 +486,7 @@ async def update_transaction(
             result["message"] = "Transaction updated successfully"
         return TransactionCreateResponse.model_validate(result, strict=False)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise _transaction_mutation_http_exception(exc) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -497,6 +514,8 @@ async def delete_transaction(
             if success
             else "Failed to delete transaction",
         )
+    except ValueError as exc:
+        raise _transaction_mutation_http_exception(exc) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

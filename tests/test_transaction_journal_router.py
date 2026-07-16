@@ -207,6 +207,100 @@ def test_update_transaction_preserves_explicit_nulls_for_fx_reset(monkeypatch) -
     assert service.payload["entry_kind"] == "expense"
 
 
+def test_delete_transaction_reports_immutable_installment_source_as_conflict(
+    monkeypatch,
+) -> None:
+    detail = (
+        "This transaction is immutable source evidence for an installment contract "
+        "and cannot be edited or deleted directly"
+    )
+
+    class _WriteService:
+        async def delete_transaction(self, _transaction_id: str) -> bool:
+            raise ValueError(detail)
+
+    monkeypatch.setattr(
+        transactions,
+        "_get_write_service",
+        lambda: _WriteService(),
+        raising=False,
+    )
+    client = TestClient(_transactions_app())
+
+    response = client.delete(
+        "/transactions/tx-installment-source",
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": detail}
+
+
+def test_update_transaction_reports_domain_managed_journal_as_conflict(
+    monkeypatch,
+) -> None:
+    detail = (
+        "This transaction is managed by a domain workflow and cannot be edited "
+        "or deleted directly"
+    )
+
+    class _WriteService:
+        async def update_transaction(
+            self,
+            _transaction_id: str,
+            _payload: dict[str, object],
+        ) -> dict[str, object]:
+            raise ValueError(detail)
+
+    monkeypatch.setattr(
+        transactions,
+        "_get_write_service",
+        lambda: _WriteService(),
+        raising=False,
+    )
+    client = TestClient(_transactions_app())
+
+    response = client.put(
+        "/transactions/tx-domain-managed",
+        json={"description": "Attempted edit"},
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": detail}
+
+
+def test_update_transaction_keeps_regular_write_validation_as_bad_request(
+    monkeypatch,
+) -> None:
+    detail = "Transfer source and destination accounts must be different"
+
+    class _WriteService:
+        async def update_transaction(
+            self,
+            _transaction_id: str,
+            _payload: dict[str, object],
+        ) -> dict[str, object]:
+            raise ValueError(detail)
+
+    monkeypatch.setattr(
+        transactions,
+        "_get_write_service",
+        lambda: _WriteService(),
+        raising=False,
+    )
+    client = TestClient(_transactions_app())
+
+    response = client.put(
+        "/transactions/tx-invalid-transfer",
+        json={"description": "Invalid transfer"},
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": detail}
+
+
 def test_create_transaction_rejects_legacy_category_name_contract(monkeypatch) -> None:
     class _WriteService:
         async def create_transaction(

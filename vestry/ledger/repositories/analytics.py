@@ -22,6 +22,7 @@ from vestry.ledger.models import (
     CategoryModel,
     CreditCardStatementModel,
     GoalModel,
+    GoalSavingsProfileModel,
     InstallmentModel,
     JournalEntryModel,
     LedgerModel,
@@ -380,6 +381,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 JournalEntryModel.occurred_at,
                 JournalEntryModel.description,
                 JournalEntryModel.entry_kind,
+                PostingModel.posting_role,
                 PostingModel.amount_signed,
                 PostingModel.currency,
                 PostingModel.category_id,
@@ -406,6 +408,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             )
             .where(
                 JournalEntryModel.ledger_id == ledger_id,
+                JournalEntryModel.status == "posted",
                 self._date_filter_clause(
                     JournalEntryModel.occurred_at,
                     start_bound=start_bound,
@@ -417,6 +420,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         for row in journal_rows:
             flow_type = self._journal_flow_type(
                 entry_kind=row.entry_kind,
+                posting_role=row.posting_role,
                 amount_signed=Decimal(str(row.amount_signed or 0)),
             )
             if flow_type is None:
@@ -477,9 +481,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         self,
         *,
         entry_kind: str,
+        posting_role: str,
         amount_signed: Decimal,
     ) -> str | None:
         normalized = (entry_kind or "").strip().lower()
+        normalized_role = (posting_role or "").strip().lower()
+        if normalized_role == "transfer_fee":
+            return "expense" if amount_signed < 0 else None
         if normalized == "income":
             return "income" if amount_signed > 0 else None
         if normalized in {
@@ -497,11 +505,22 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             ledger_id = await self._analytics_ledger_id(session)
             base_currency = await self._reporting_currency(session, ledger_id)
 
-            # Accounts are global in this schema, but analytics are computed against
-            # the canonical ledger transaction stream.
+            active_goal_account_ids = select(
+                GoalSavingsProfileModel.funding_account_id
+            ).where(
+                GoalSavingsProfileModel.ledger_id == ledger_id,
+                GoalSavingsProfileModel.active_binding.is_(True),
+            )
             stmt = select(AccountModel).where(
                 AccountModel.ledger_id == ledger_id,
-                AccountModel.is_system.is_(False),
+                or_(
+                    AccountModel.is_system.is_(False),
+                    and_(
+                        AccountModel.is_system.is_(True),
+                        AccountModel.system_purpose == "goal_savings",
+                        AccountModel.id.in_(active_goal_account_ids),
+                    ),
+                ),
             )
             accounts = (await session.execute(stmt)).scalars().all()
             balances = await compute_account_balances(
@@ -1226,6 +1245,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 .where(
                     PostingModel.account_id == account_uuid,
                     JournalEntryModel.ledger_id == ledger_id,
+                    JournalEntryModel.status == "posted",
                     self._date_filter_clause(
                         JournalEntryModel.occurred_at,
                         start_bound=start_d,

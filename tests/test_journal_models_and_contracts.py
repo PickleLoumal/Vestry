@@ -11,11 +11,9 @@ from vestry.application.services.journal import (
     Money,
     build_budget_comparison_snapshot,
     build_journal_spec,
-    validate_piggy_bank_target_currency,
 )
 from vestry.ledger import models as ledger_models
 from vestry.presentation.schemas import budgets as budget_schemas
-from vestry.presentation.schemas import piggy_banks as piggy_bank_schemas
 from vestry.presentation.schemas import transactions as transaction_schemas
 
 
@@ -70,6 +68,10 @@ def test_transaction_schemas_lock_multi_currency_write_contract() -> None:
     assert "category_id" in response_fields
     assert "category_name" in response_fields
     assert "category_path" in response_fields
+    assert "idempotency_key" in create_fields
+    assert "idempotency_key" not in update_fields
+    assert "idempotency_key" in ledger_models.TransactionModel.__dict__
+    assert "request_fingerprint" in ledger_models.TransactionModel.__dict__
 
 
 def test_transaction_parse_response_exposes_category_identity_fields() -> None:
@@ -84,11 +86,19 @@ def test_transaction_response_includes_amount_base_for_aggregates() -> None:
     assert "amount_base" in transaction_schemas.TransactionResponse.model_fields
 
 
-def test_budget_and_piggy_bank_schemas_lock_currency_rules() -> None:
+def test_money_enforces_iso_currency_minor_units() -> None:
+    assert Money(amount=Decimal("100"), currency="JPY").amount == Decimal("100")
+    assert Money(amount=Decimal("1.234"), currency="KWD").amount == Decimal("1.234")
+
+    with pytest.raises(ValueError, match="minor units"):
+        Money(amount=Decimal("100.5"), currency="JPY")
+    with pytest.raises(ValueError, match="minor units"):
+        Money(amount=Decimal("1.2345"), currency="KWD")
+
+
+def test_budget_schemas_lock_currency_rules() -> None:
     budget_request_fields = budget_schemas.BudgetUpsertRequest.model_fields
     budget_response_fields = budget_schemas.BudgetResponse.model_fields
-    piggy_bank_request_fields = piggy_bank_schemas.PiggyBankCreateRequest.model_fields
-    piggy_bank_response_fields = piggy_bank_schemas.PiggyBankResponse.model_fields
 
     for field_name in (
         "comparison_policy",
@@ -101,10 +111,6 @@ def test_budget_and_piggy_bank_schemas_lock_currency_rules() -> None:
     for field_name in ("budget_amount_original", "budget_currency_original"):
         assert field_name in budget_response_fields
 
-    assert "target_currency" in piggy_bank_request_fields
-    assert "target_currency" in piggy_bank_response_fields
-
-
 def test_budget_snapshot_defaults_to_fixed_at_create() -> None:
     snapshot = build_budget_comparison_snapshot(
         original_money=Money(amount=Decimal("100"), currency="usd"),
@@ -114,19 +120,6 @@ def test_budget_snapshot_defaults_to_fixed_at_create() -> None:
     assert snapshot.comparison_policy == DEFAULT_BUDGET_COMPARISON_POLICY
     assert snapshot.original_money.currency == "USD"
     assert snapshot.comparison_money.currency == "HKD"
-
-
-def test_piggy_bank_target_currency_must_match_funding_account_currency() -> None:
-    validate_piggy_bank_target_currency(
-        funding_account_currency="HKD",
-        target_currency="HKD",
-    )
-
-    with pytest.raises(ValueError, match="target_currency"):
-        validate_piggy_bank_target_currency(
-            funding_account_currency="HKD",
-            target_currency="USD",
-        )
 
 
 def test_foreign_purchase_builds_settlement_postings_and_fx_context() -> None:
@@ -214,6 +207,42 @@ def test_cross_currency_transfer_keeps_cash_postings_and_records_fx_loss_context
     assert spec.fx_execution.reference_rate_source == "fx_rates"
     assert spec.fx_execution.gain_loss_amount == Decimal("-17.08")
     assert spec.fx_execution.gain_loss_currency == "CNY"
+
+
+def test_transfer_fee_is_posted_to_the_source_account() -> None:
+    spec = build_journal_spec(
+        JournalCommand(
+            entry_kind="transfer",
+            occurred_at=date(2026, 7, 16),
+            description="Bank transfer",
+            primary_category_id=None,
+            source_account_id="source-hkd",
+            destination_account_id="destination-hkd",
+            original_money=Money(amount=Decimal("100"), currency="HKD"),
+            settled_money=Money(amount=Decimal("100"), currency="HKD"),
+            executed_fx_rate=None,
+            fx_rate_source=None,
+            fx_fee_money=Money(amount=Decimal("5"), currency="HKD"),
+            fx_fee_category_id="bank-fee",
+            source_type="transaction",
+            source_id="transfer-with-fee",
+            external_ref=None,
+        ),
+        account_currency_map={
+            "source-hkd": "HKD",
+            "destination-hkd": "HKD",
+        },
+    )
+
+    assert [
+        (posting.account_id, posting.posting_role, posting.amount_signed)
+        for posting in spec.postings
+    ] == [
+        ("source-hkd", "source", Decimal("-100")),
+        ("destination-hkd", "destination", Decimal("100")),
+        ("source-hkd", "transfer_fee", Decimal("-5")),
+    ]
+    assert spec.postings[-1].category_id == "bank-fee"
 
 
 def test_reconciliation_entry_builds_transfer_postings() -> None:

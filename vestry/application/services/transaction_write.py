@@ -4,12 +4,15 @@ Journal-backed transaction write service with TransactionModel compatibility pro
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from vestry.application.services.journal import (
     JournalCommand,
@@ -17,12 +20,14 @@ from vestry.application.services.journal import (
     build_journal_spec,
 )
 from vestry.ledger.category_visibility import is_internal_category_name
+from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
     AutomationEventOutboxModel,
     CategoryModel,
     FxExecutionContextModel,
+    InstallmentModel,
     JournalEntryModel,
     LedgerModel,
     PostingModel,
@@ -40,6 +45,27 @@ logger = get_logger(__name__)
 WRITABLE_SYSTEM_ACCOUNT_PURPOSES = {
     "reconciliation_contra",
     "installment_adjustment_contra",
+    "goal_savings",
+}
+
+ENTRY_KINDS_BY_TRANSACTION_TYPE = {
+    "expense": {
+        "expense",
+        "foreign_purchase",
+        "subscription_charge",
+        "installment_charge",
+        "adjustment",
+    },
+    "income": {"income"},
+    "transfer": {"transfer", "fx_exchange", "reconciliation"},
+}
+
+DOMAIN_MANAGED_SOURCE_TYPES = {
+    "credit_card_payment",
+    "goal",
+    "installment",
+    "installment_fee",
+    "subscription",
 }
 
 
@@ -82,7 +108,7 @@ class TransactionWriteService(LedgerRepositoryBase):
     ) -> dict[str, Any]:
         if session is not None:
             resolved_ledger_id = ledger_id or await self._resolve_ledger_id(session)
-            return await self._create_transaction_in_session(
+            return await self._create_transaction_idempotently(
                 session=session,
                 ledger_id=resolved_ledger_id,
                 payload=payload,
@@ -92,10 +118,123 @@ class TransactionWriteService(LedgerRepositoryBase):
             resolved_ledger_id = ledger_id or await self._resolve_ledger_id(
                 owned_session
             )
-            return await self._create_transaction_in_session(
+            return await self._create_transaction_idempotently(
                 session=owned_session,
                 ledger_id=resolved_ledger_id,
                 payload=payload,
+            )
+
+    async def _create_transaction_idempotently(
+        self,
+        *,
+        session,
+        ledger_id,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        idempotency_key = self._idempotency_key(payload)
+        if idempotency_key is None:
+            return await self._create_transaction_in_session(
+                session=session,
+                ledger_id=ledger_id,
+                payload=payload,
+            )
+
+        fingerprint = self._request_fingerprint(payload)
+        existing = await self._load_idempotent_transaction(
+            session=session,
+            ledger_id=ledger_id,
+            idempotency_key=idempotency_key,
+        )
+        if existing is not None:
+            self._assert_idempotent_payload(existing, fingerprint=fingerprint)
+            response = await self._build_response(session, existing)
+            response["idempotent_replay"] = True
+            return response
+
+        write_payload = dict(payload)
+        write_payload["idempotency_key"] = idempotency_key
+        write_payload["request_fingerprint"] = fingerprint
+
+        # The unique ledger/key constraint is the concurrency boundary. A nested
+        # transaction lets the losing concurrent request roll back its staged
+        # journal rows and then replay the committed winner cleanly.
+        begin_nested = getattr(session, "begin_nested", None)
+        if begin_nested is None:
+            return await self._create_transaction_in_session(
+                session=session,
+                ledger_id=ledger_id,
+                payload=write_payload,
+            )
+
+        try:
+            async with begin_nested():
+                return await self._create_transaction_in_session(
+                    session=session,
+                    ledger_id=ledger_id,
+                    payload=write_payload,
+                )
+        except IntegrityError:
+            existing = await self._load_idempotent_transaction(
+                session=session,
+                ledger_id=ledger_id,
+                idempotency_key=idempotency_key,
+            )
+            if existing is None:
+                raise
+            self._assert_idempotent_payload(existing, fingerprint=fingerprint)
+            response = await self._build_response(session, existing)
+            response["idempotent_replay"] = True
+            return response
+
+    async def _load_idempotent_transaction(
+        self,
+        *,
+        session,
+        ledger_id,
+        idempotency_key: str,
+    ):
+        return await session.scalar(
+            select(TransactionModel).where(
+                TransactionModel.ledger_id == ledger_id,
+                TransactionModel.idempotency_key == idempotency_key,
+            )
+        )
+
+    def _idempotency_key(self, payload: dict[str, Any]) -> str | None:
+        raw_key = payload.get("idempotency_key") or payload.get("external_ref")
+        if raw_key is None:
+            return None
+        key = str(raw_key).strip()
+        if not 8 <= len(key) <= 255:
+            raise ValueError("idempotency_key must contain 8 to 255 characters")
+        return key
+
+    def _request_fingerprint(self, payload: dict[str, Any]) -> str:
+        canonical_payload = {
+            key: value
+            for key, value in payload.items()
+            if key not in {"idempotency_key", "request_fingerprint"}
+        }
+        encoded = json.dumps(
+            canonical_payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=self._fingerprint_json_default,
+        ).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def _fingerprint_json_default(self, value: Any) -> str:
+        if isinstance(value, Decimal):
+            return format(value.normalize(), "f")
+        if hasattr(value, "isoformat"):
+            return str(value.isoformat())
+        return str(value)
+
+    def _assert_idempotent_payload(self, row, *, fingerprint: str) -> None:
+        recorded = getattr(row, "request_fingerprint", None)
+        if recorded is not None and recorded != fingerprint:
+            raise ValueError(
+                "idempotency_key was already used with a different payload"
             )
 
     async def update_transaction(
@@ -106,7 +245,9 @@ class TransactionWriteService(LedgerRepositoryBase):
         async with session_scope() as session:
             current_ledger_id = await self._resolve_ledger_id(session)
             tx_row = await session.get(
-                TransactionModel, self._coerce_uuid(transaction_id)
+                TransactionModel,
+                self._coerce_uuid(transaction_id),
+                with_for_update=True,
             )
             if tx_row is None or tx_row.ledger_id != current_ledger_id:
                 return {
@@ -116,6 +257,19 @@ class TransactionWriteService(LedgerRepositoryBase):
                 }
 
             ledger_id = tx_row.ledger_id
+            await self._assert_not_installment_contract_source(
+                session=session,
+                ledger_id=ledger_id,
+                transaction_id=tx_row.id,
+            )
+            previous_journal_row = None
+            if tx_row.journal_entry_id is not None:
+                previous_journal_row = await session.get(
+                    JournalEntryModel,
+                    tx_row.journal_entry_id,
+                )
+                if previous_journal_row is not None:
+                    self._assert_transaction_user_mutable(previous_journal_row)
             base_payload = await self._payload_from_existing_row(session, tx_row)
             updates = dict(payload)
             merged_payload = {**base_payload, **updates}
@@ -125,13 +279,10 @@ class TransactionWriteService(LedgerRepositoryBase):
                 payload=merged_payload,
             )
 
-            if tx_row.journal_entry_id is not None:
-                journal_row = await session.get(
-                    JournalEntryModel, tx_row.journal_entry_id
-                )
-                if journal_row is not None:
-                    await session.delete(journal_row)
-                    await session.flush()
+            if previous_journal_row is not None:
+                previous_journal_row.status = "superseded"
+                previous_journal_row.status_changed_at = datetime.now(timezone.utc)
+                previous_journal_row.status_change_reason = "transaction_updated"
 
             journal_row = JournalEntryModel(
                 ledger_id=ledger_id,
@@ -146,6 +297,11 @@ class TransactionWriteService(LedgerRepositoryBase):
                 or self._uuid_str(tx_row.id),
                 external_ref=normalized["journal_spec"].external_ref,
                 status=normalized["journal_spec"].status,
+                supersedes_journal_entry_id=(
+                    previous_journal_row.id
+                    if previous_journal_row is not None
+                    else None
+                ),
             )
             session.add(journal_row)
             await session.flush()
@@ -196,6 +352,8 @@ class TransactionWriteService(LedgerRepositoryBase):
             tx_row.description = normalized["description"]
             tx_row.tags = normalized["tags"]
             tx_row.external_ref = normalized["external_ref"]
+            tx_row.source_type = normalized["journal_spec"].source_type
+            tx_row.source_id = journal_row.source_id
             tx_row.exclude_from_budget = normalized["exclude_from_budget"]
             tx_row.exclude_from_ei = normalized["exclude_from_ei"]
             await session.flush()
@@ -212,22 +370,35 @@ class TransactionWriteService(LedgerRepositoryBase):
         async with session_scope() as session:
             current_ledger_id = await self._resolve_ledger_id(session)
             tx_row = await session.get(
-                TransactionModel, self._coerce_uuid(transaction_id)
+                TransactionModel,
+                self._coerce_uuid(transaction_id),
+                with_for_update=True,
             )
             if tx_row is None or tx_row.ledger_id != current_ledger_id:
                 return False
+            await self._assert_not_installment_contract_source(
+                session=session,
+                ledger_id=tx_row.ledger_id,
+                transaction_id=tx_row.id,
+            )
             response = await self._build_response(session, tx_row)
             journal_entry_id = tx_row.journal_entry_id
+            journal_row = None
+            if journal_entry_id is not None:
+                journal_row = await session.get(JournalEntryModel, journal_entry_id)
+                if journal_row is not None:
+                    self._assert_transaction_user_mutable(journal_row)
             await self._record_automation_event(
                 session,
                 event_type="ledger.transaction.deleted",
                 transaction=response["transaction"],
             )
             await session.delete(tx_row)
-            if journal_entry_id is not None:
-                journal_row = await session.get(JournalEntryModel, journal_entry_id)
-                if journal_row is not None:
-                    await session.delete(journal_row)
+            if journal_row is not None:
+                journal_row.status = "voided"
+                journal_row.status_changed_at = datetime.now(timezone.utc)
+                journal_row.status_change_reason = "transaction_deleted"
+            await session.flush()
             return True
 
     async def _create_transaction_in_session(
@@ -305,15 +476,21 @@ class TransactionWriteService(LedgerRepositoryBase):
             description=normalized["description"],
             tags=normalized["tags"],
             external_ref=normalized["external_ref"],
+            source_type=normalized["journal_spec"].source_type,
+            source_id=normalized["journal_spec"].source_id,
+            idempotency_key=payload.get("idempotency_key"),
+            request_fingerprint=payload.get("request_fingerprint"),
             exclude_from_budget=normalized["exclude_from_budget"],
             exclude_from_ei=normalized["exclude_from_ei"],
         )
         session.add(transaction_row)
         await session.flush()
 
-        journal_row.source_id = normalized["journal_spec"].source_id or self._uuid_str(
+        resolved_source_id = normalized["journal_spec"].source_id or self._uuid_str(
             transaction_row.id
         )
+        journal_row.source_id = resolved_source_id
+        transaction_row.source_id = resolved_source_id
         await session.flush()
 
         response = await self._build_response(session, transaction_row)
@@ -367,6 +544,10 @@ class TransactionWriteService(LedgerRepositoryBase):
         transaction_type = self._normalize_transaction_type(
             payload.get("transaction_type") or payload.get("type")
         )
+        payload = self._payload_with_consistent_entry_kind(
+            payload,
+            transaction_type=transaction_type,
+        )
         account_id, counter_account_id = self._resolve_accounts_for_write(
             transaction_type=transaction_type,
             source_id=payload.get("source_account_id"),
@@ -374,10 +555,15 @@ class TransactionWriteService(LedgerRepositoryBase):
         )
         if account_id is None:
             raise ValueError("source_account_id is required")
+        if transaction_type == "transfer" and account_id == counter_account_id:
+            raise ValueError(
+                "Transfer source and destination must be different accounts"
+            )
 
         account_rows = await self._load_account_rows(
             session=session,
             ledger_id=ledger_id,
+            transaction_type=transaction_type,
             account_ids=[
                 value for value in (account_id, counter_account_id) if value is not None
             ],
@@ -388,6 +574,16 @@ class TransactionWriteService(LedgerRepositoryBase):
             if counter_account_id is not None
             else None
         )
+        goal_accounts = [
+            row
+            for row in (source_row, destination_row)
+            if row is not None
+            and getattr(row, "system_purpose", None) == "goal_savings"
+        ]
+        if goal_accounts and str(payload.get("source_type") or "") != "goal":
+            raise ValueError(
+                "Goal savings accounts must be moved through the Goal funds API"
+            )
 
         category_id = await self._resolve_category_id(
             session=session,
@@ -510,9 +706,9 @@ class TransactionWriteService(LedgerRepositoryBase):
                 if payload.get("executed_fx_rate") is not None
                 else rate
             )
-            settled_amount = (amount * executed_rate).quantize(
-                Decimal("0.01"),
-                rounding=ROUND_HALF_UP,
+            settled_amount = quantize_currency_amount(
+                amount * executed_rate,
+                settlement_currency,
             )
             executed_rate_source = payload.get("fx_rate_source") or "fx_rates"
         else:
@@ -525,13 +721,13 @@ class TransactionWriteService(LedgerRepositoryBase):
                 payload.get("fx_rate_source") or "actual_received_amount"
             )
 
-        expected_settlement = (amount * rate).quantize(
-            Decimal("0.01"),
-            rounding=ROUND_HALF_UP,
+        expected_settlement = quantize_currency_amount(
+            amount * rate,
+            settlement_currency,
         )
-        gain_loss_amount = (settled_amount - expected_settlement).quantize(
-            Decimal("0.01"),
-            rounding=ROUND_HALF_UP,
+        gain_loss_amount = quantize_currency_amount(
+            settled_amount - expected_settlement,
+            settlement_currency,
         )
         next_payload = dict(payload)
         next_payload.setdefault("original_amount", amount)
@@ -589,7 +785,7 @@ class TransactionWriteService(LedgerRepositoryBase):
         if payload.get("fx_fee_amount") is not None:
             fx_fee_money = Money(
                 amount=self._to_decimal(payload.get("fx_fee_amount")),
-                currency=payload.get("fx_fee_currency") or settled_money.currency,
+                currency=payload.get("fx_fee_currency") or source_currency,
             )
         fx_gain_loss_money = None
         if payload.get("fx_gain_loss_amount") is not None:
@@ -661,7 +857,6 @@ class TransactionWriteService(LedgerRepositoryBase):
         original_money: Money,
         entry_kind: str,
     ) -> Money | None:
-        _ = original_money
         if (
             payload.get("settled_amount") is not None
             or payload.get("settled_currency") is not None
@@ -669,10 +864,21 @@ class TransactionWriteService(LedgerRepositoryBase):
             fallback_currency = source_row.currency
             if transaction_type == "transfer" and destination_row is not None:
                 fallback_currency = destination_row.currency
-            return Money(
+            settled = Money(
                 amount=self._to_decimal(payload.get("settled_amount") or amount),
                 currency=payload.get("settled_currency") or fallback_currency,
             )
+            if (
+                transaction_type == "transfer"
+                and destination_row is not None
+                and source_row.currency.upper() == destination_row.currency.upper()
+                and settled.amount != original_money.amount
+            ):
+                raise ValueError(
+                    "Received amount must equal the sent amount for a "
+                    "same-currency transfer; record fees separately"
+                )
+            return settled
 
         if entry_kind in {"foreign_purchase", "fx_exchange"}:
             raise ValueError(
@@ -707,6 +913,63 @@ class TransactionWriteService(LedgerRepositoryBase):
             return "transfer"
         return "expense"
 
+    def _payload_with_consistent_entry_kind(
+        self,
+        payload: dict[str, Any],
+        *,
+        transaction_type: str,
+    ) -> dict[str, Any]:
+        """Keep the projection type and journal semantics on the same contract.
+
+        Update payloads are merged with the previous journal snapshot. A caller that
+        changes only ``type`` must not accidentally retain an expense entry kind for
+        an income or transfer projection. Domain-specific kinds remain intact when
+        they are compatible with the requested transaction type.
+        """
+        requested = str(payload.get("entry_kind") or "").strip().lower()
+        compatible = ENTRY_KINDS_BY_TRANSACTION_TYPE[transaction_type]
+        if not requested or requested in compatible:
+            return payload
+
+        next_payload = dict(payload)
+        next_payload["entry_kind"] = self._default_entry_kind(transaction_type)
+        return next_payload
+
+    def _assert_transaction_user_mutable(self, journal_row) -> None:
+        source_type = str(getattr(journal_row, "source_type", "") or "").lower()
+        entry_kind = str(getattr(journal_row, "entry_kind", "") or "").lower()
+        if (
+            source_type in DOMAIN_MANAGED_SOURCE_TYPES
+            or entry_kind == "reconciliation"
+        ):
+            raise ValueError(
+                "This transaction is managed by a domain workflow and cannot be "
+                "edited or deleted directly"
+            )
+
+    async def _assert_not_installment_contract_source(
+        self,
+        *,
+        session,
+        ledger_id,
+        transaction_id,
+    ) -> None:
+        # Contract evidence remains immutable after completion or cancellation,
+        # so intentionally do not filter by installment status here.
+        installment_id = await session.scalar(
+            select(InstallmentModel.id)
+            .where(
+                InstallmentModel.ledger_id == ledger_id,
+                InstallmentModel.source_transaction_id == transaction_id,
+            )
+            .limit(1)
+        )
+        if installment_id is not None:
+            raise ValueError(
+                "This transaction is immutable source evidence for an installment "
+                "contract and cannot be edited or deleted directly"
+            )
+
     def _resolve_accounts_for_write(
         self,
         *,
@@ -727,6 +990,7 @@ class TransactionWriteService(LedgerRepositoryBase):
         *,
         session,
         ledger_id,
+        transaction_type: str,
         account_ids: list[uuid.UUID],
     ) -> dict[uuid.UUID, AccountModel]:
         rows = (
@@ -743,6 +1007,14 @@ class TransactionWriteService(LedgerRepositoryBase):
         )
         mapped = {row.id: row for row in rows}
         for row in rows:
+            if (
+                row.is_system
+                and getattr(row, "system_purpose", None) == "goal_savings"
+                and transaction_type != "transfer"
+            ):
+                raise ValueError(
+                    "Goal savings accounts only support transfers and FX exchanges"
+                )
             if (
                 row.is_system
                 and getattr(row, "system_purpose", None)
@@ -799,6 +1071,17 @@ class TransactionWriteService(LedgerRepositoryBase):
         if row.type != category_type:
             raise ValueError("Category type does not match transaction type")
 
+        child_id = await session.scalar(
+            select(CategoryModel.id)
+            .where(
+                CategoryModel.ledger_id == ledger_id,
+                CategoryModel.parent_id == row.id,
+            )
+            .limit(1)
+        )
+        if child_id is not None:
+            raise ValueError("Transactions must use a leaf category")
+
         return self._uuid_str(row.id)
 
     async def _ensure_named_category(
@@ -848,6 +1131,8 @@ class TransactionWriteService(LedgerRepositoryBase):
             "destination_account_id": self._uuid_str(tx_row.counter_account_id),
             "tags": list(tx_row.tags or []),
             "external_ref": tx_row.external_ref,
+            "source_type": tx_row.source_type,
+            "source_id": tx_row.source_id,
             "exclude_from_budget": bool(tx_row.exclude_from_budget),
             "exclude_from_ei": bool(tx_row.exclude_from_ei),
         }
@@ -952,6 +1237,14 @@ class TransactionWriteService(LedgerRepositoryBase):
             "entry_kind": journal_row.entry_kind
             if journal_row is not None
             else tx_row.type,
+            "source_type": (
+                journal_row.source_type
+                if journal_row is not None
+                else tx_row.source_type
+            ),
+            "source_id": (
+                journal_row.source_id if journal_row is not None else tx_row.source_id
+            ),
             "original_amount": float(fx_row.original_amount)
             if fx_row is not None
             else None,

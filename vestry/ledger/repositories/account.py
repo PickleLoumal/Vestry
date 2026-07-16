@@ -1,8 +1,7 @@
 """
 Account repository for self-hosted ledger.
 
-Accounts are GLOBAL — they exist independently of ledgers.
-Ledgers only classify transactions, not accounts.
+Accounts are owned by a ledger and every read/write is tenant-scoped.
 """
 
 from __future__ import annotations
@@ -14,19 +13,34 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, or_, select, union_all
+from sqlalchemy import and_, exists, func, or_, select, union_all
 from sqlalchemy.orm import selectinload
 
+from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.currencies import (
+    normalize_currency_code,
+    quantize_currency_amount,
+    validate_currency_amount_precision,
+)
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
+    AccountReconciliationModel,
     CreditCardProfileModel,
     CreditCardStatementModel,
+    GoalFundingSourceModel,
+    GoalSavingsProfileModel,
+    InstallmentModel,
     JournalEntryModel,
     LedgerModel,
+    PostingModel,
+    SubscriptionModel,
     TransactionModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.repositories.credit_card_statement import (
+    CreditCardStatementRepository,
+)
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.services.account_balance import compute_account_balances
 from vestry.ledger.services.credit_card_statements import (
@@ -45,11 +59,17 @@ _ACCOUNT_SUBTYPES = frozenset(
         "savings",
         "cash",
         "e_wallet",
+        "goal_savings",
         "credit_card",
         "loan",
         "line_of_credit",
     }
 )
+_ACCOUNT_TYPES = frozenset({"asset", "liability"})
+_ASSET_SUBTYPES = frozenset(
+    {"checking", "savings", "cash", "e_wallet", "goal_savings"}
+)
+_LIABILITY_SUBTYPES = frozenset({"credit_card", "loan", "line_of_credit"})
 _AUTOPAY_MODES = frozenset({"off", "minimum_due", "statement_balance", "full_balance"})
 _MINIMUM_PAYMENT_RULES = frozenset({"issuer_default", "fixed_amount"})
 _UNSET = object()
@@ -107,6 +127,7 @@ def compute_credit_card_statement_summary(
     minimum_payment_fixed_amount: Decimal | None = None,
     carry_forward_disabled_closing_dates: set[date] | None = None,
     manual_close_dates_by_closing_date: dict[date, date] | None = None,
+    currency: str = "HKD",
 ) -> dict[str, Any] | None:
     # Single source of truth: derive the open-cycle headline from the same
     # draft pipeline the statement list uses, so the top-of-page number and the
@@ -126,6 +147,7 @@ def compute_credit_card_statement_summary(
         minimum_payment_rule=minimum_payment_rule,
         carry_forward_disabled_closing_dates=carry_forward_disabled_closing_dates,
         manual_close_dates_by_closing_date=manual_close_dates_by_closing_date,
+        currency=currency,
     )
     open_draft = next((draft for draft in drafts if draft.is_open), None)
     if open_draft is None:
@@ -134,8 +156,9 @@ def compute_credit_card_statement_summary(
     # Current balance incl. carryover is the open draft statement_balance.
     # "This cycle new" is gross cycle spend; positive inflows are paid_amount,
     # never a reduction to this owed/spend figure.
-    this_cycle_new = max(open_draft.new_charges, Decimal("0")).quantize(
-        Decimal("0.01")
+    this_cycle_new = quantize_currency_amount(
+        max(open_draft.new_charges, Decimal("0")),
+        currency,
     )
     return {
         "next_statement_amount": float(open_draft.statement_balance),
@@ -169,7 +192,27 @@ def _normalize_account_subtype(value: str | None) -> str | None:
     candidate = str(value).strip().lower()
     if candidate in {"", "none", "null"}:
         return None
-    return candidate if candidate in _ACCOUNT_SUBTYPES else None
+    if candidate not in _ACCOUNT_SUBTYPES:
+        raise ValueError(f"Unsupported account subtype: {candidate}")
+    return candidate
+
+
+def _normalize_account_type(value: str) -> str:
+    candidate = str(value).strip().lower()
+    if candidate not in _ACCOUNT_TYPES:
+        raise ValueError("account_type must be 'asset' or 'liability'")
+    return candidate
+
+
+def _validate_account_type_and_subtype(
+    *,
+    account_type: str,
+    subtype: str | None,
+) -> None:
+    if subtype in _ASSET_SUBTYPES and account_type != "asset":
+        raise ValueError(f"subtype='{subtype}' requires account_type='asset'")
+    if subtype in _LIABILITY_SUBTYPES and account_type != "liability":
+        raise ValueError(f"subtype='{subtype}' requires account_type='liability'")
 
 
 def _normalize_autopay_mode(value: str | None) -> str | None:
@@ -178,7 +221,9 @@ def _normalize_autopay_mode(value: str | None) -> str | None:
     candidate = str(value).strip().lower()
     if candidate in {"", "none", "null"}:
         return None
-    return candidate if candidate in _AUTOPAY_MODES else None
+    if candidate not in _AUTOPAY_MODES:
+        raise ValueError(f"Unsupported autopay_mode: {candidate}")
+    return candidate
 
 
 def _normalize_minimum_payment_rule(value: str | None) -> str | None:
@@ -187,7 +232,9 @@ def _normalize_minimum_payment_rule(value: str | None) -> str | None:
     candidate = str(value).strip().lower()
     if candidate in {"", "none", "null"}:
         return None
-    return candidate if candidate in _MINIMUM_PAYMENT_RULES else None
+    if candidate not in _MINIMUM_PAYMENT_RULES:
+        raise ValueError(f"Unsupported minimum_payment_rule: {candidate}")
+    return candidate
 
 
 def _normalize_day_of_month(value: Any) -> int | None:
@@ -219,6 +266,8 @@ def _normalize_optional_uuid(value: Any) -> uuid.UUID | None:
 
 def _normalize_credit_card_payload(
     payload: dict[str, Any] | None,
+    *,
+    currency: str = "HKD",
 ) -> dict[str, Any] | None:
     if payload is None:
         return None
@@ -248,7 +297,10 @@ def _normalize_credit_card_payload(
         limit = Decimal(str(normalized["credit_limit"]))
         if limit < 0:
             raise ValueError("credit_limit must be non-negative")
-        normalized["credit_limit"] = limit.quantize(Decimal("0.01"))
+        normalized["credit_limit"] = validate_currency_amount_precision(
+            limit,
+            currency,
+        )
     else:
         normalized["credit_limit"] = None
     if normalized["minimum_payment_rule"] == "fixed_amount":
@@ -259,9 +311,11 @@ def _normalize_credit_card_payload(
                 "minimum_payment_rule='fixed_amount'"
             )
         amount = Decimal(str(fixed_amount))
-        if amount < 0:
-            raise ValueError("minimum_payment_fixed_amount must be non-negative")
-        normalized["minimum_payment_fixed_amount"] = amount.quantize(Decimal("0.01"))
+        if amount <= 0:
+            raise ValueError("minimum_payment_fixed_amount must be greater than zero")
+        normalized["minimum_payment_fixed_amount"] = (
+            validate_currency_amount_precision(amount, currency)
+        )
     else:
         normalized["minimum_payment_fixed_amount"] = None
     if normalized["repayment_behavior"] not in {None, "full", "minimum", "custom"}:
@@ -276,7 +330,7 @@ def _normalize_credit_card_payload(
 
 
 class LedgerAccountRepository(LedgerRepositoryBase):
-    """CRUD and listing operations for accounts (global, not per-ledger)."""
+    """Tenant-scoped CRUD and listing operations for ledger accounts."""
 
     def _scope_to_owner(self, stmt):
         if not self._owner_user_id:
@@ -285,6 +339,26 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             LedgerModel,
             AccountModel.ledger_id == LedgerModel.id,
         ).where(LedgerModel.owner_user_id == self._owner_user_id)
+
+    @staticmethod
+    def _account_visibility_predicate(*, include_goal_virtual: bool):
+        """Hide implementation accounts except active virtual savings Goals."""
+        if not include_goal_virtual:
+            return AccountModel.is_system.is_(False)
+
+        has_active_goal_binding = exists().where(
+            GoalSavingsProfileModel.funding_account_id == AccountModel.id,
+            GoalSavingsProfileModel.ledger_id == AccountModel.ledger_id,
+            GoalSavingsProfileModel.active_binding.is_(True),
+        )
+        return or_(
+            AccountModel.is_system.is_(False),
+            and_(
+                AccountModel.is_system.is_(True),
+                AccountModel.system_purpose == "goal_savings",
+                has_active_goal_binding,
+            ),
+        )
 
     async def _ensure_account_name_available(
         self,
@@ -314,6 +388,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         *,
         ledger_id,
         funding_account_id,
+        account_currency: str | None = None,
     ) -> None:
         if funding_account_id is None:
             return
@@ -328,6 +403,65 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             raise ValueError("default_funding_account_id cannot be a system account")
         if funding.type != "asset":
             raise ValueError("default_funding_account_id must be an asset account")
+        if (
+            account_currency is not None
+            and funding.currency.upper() != account_currency.upper()
+        ):
+            raise ValueError(
+                "default_funding_account_id must use the same currency as the card"
+            )
+
+    async def _assert_structural_change_allowed(
+        self,
+        session,
+        *,
+        account: AccountModel,
+    ) -> None:
+        """Prevent currency/type reinterpretation once financial facts exist."""
+        if Decimal(str(account.opening_balance or 0)) != Decimal("0"):
+            raise ValueError(
+                "Account currency, type, and subtype cannot change after "
+                "financial history exists"
+            )
+
+        dependency_ids = union_all(
+            select(TransactionModel.id).where(
+                or_(
+                    TransactionModel.account_id == account.id,
+                    TransactionModel.counter_account_id == account.id,
+                )
+            ),
+            select(PostingModel.id).where(PostingModel.account_id == account.id),
+            select(CreditCardStatementModel.id).where(
+                CreditCardStatementModel.account_id == account.id
+            ),
+            select(AccountReconciliationModel.id).where(
+                AccountReconciliationModel.account_id == account.id
+            ),
+            select(SubscriptionModel.id).where(
+                SubscriptionModel.account_id == account.id
+            ),
+            select(InstallmentModel.id).where(
+                InstallmentModel.account_id == account.id
+            ),
+            select(GoalSavingsProfileModel.goal_id).where(
+                GoalSavingsProfileModel.funding_account_id == account.id
+            ),
+            select(GoalFundingSourceModel.id).where(
+                GoalFundingSourceModel.source_account_id == account.id
+            ),
+            select(CreditCardProfileModel.id).where(
+                CreditCardProfileModel.default_funding_account_id == account.id
+            ),
+        ).subquery()
+        dependency_count = await session.scalar(
+            select(func.count()).select_from(dependency_ids)
+        )
+        if int(dependency_count or 0) > 0:
+            raise ValueError(
+                "Account currency, type, and subtype cannot change after "
+                "financial history exists"
+            )
 
     async def create_account(
         self,
@@ -343,6 +477,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         card_network: str = "generic",
         card_last4: str | None = None,
         credit_card: dict[str, Any] | None = None,
+        seed_statement: dict[str, Any] | None = None,
+        business_date: date | None = None,
     ) -> dict[str, Any]:
         async with session_scope() as session:
             # Use resolved ledger_id only for the FK constraint
@@ -353,15 +489,28 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 name=account_name,
             )
+            account_type = _normalize_account_type(account_type)
+            currency_code = normalize_currency_code(currency_code)
             normalized_subtype = _normalize_account_subtype(subtype)
-            normalized_credit_card = _normalize_credit_card_payload(credit_card)
-            if normalized_subtype == "credit_card":
-                account_type = "liability"
+            if normalized_subtype == "goal_savings":
+                raise ValueError(
+                    "Goal savings accounts must be created through the Goal workflow"
+                )
+            _validate_account_type_and_subtype(
+                account_type=account_type,
+                subtype=normalized_subtype,
+            )
+            normalized_credit_card = _normalize_credit_card_payload(
+                credit_card,
+                currency=currency_code,
+            )
             if (
                 normalized_credit_card is not None
                 and normalized_subtype != "credit_card"
             ):
                 raise ValueError("credit_card metadata requires subtype='credit_card'")
+            if seed_statement is not None and normalized_subtype != "credit_card":
+                raise ValueError("seed_statement requires subtype='credit_card'")
             if normalized_credit_card is not None:
                 await self._validate_default_funding_account_id(
                     session,
@@ -369,15 +518,32 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     funding_account_id=normalized_credit_card.get(
                         "default_funding_account_id"
                     ),
+                    account_currency=currency_code,
                 )
+            normalized_opening_balance = self._normalize_opening_balance(
+                account_type=account_type,
+                opening_balance=self._to_decimal(opening_balance),
+            )
+            effective_business_date = business_date or ledger_business_date()
+            if (
+                opening_balance_as_of is not None
+                and opening_balance_as_of > effective_business_date
+            ):
+                raise ValueError("opening_balance_as_of cannot be in the future")
+            effective_opening_date = opening_balance_as_of
+            if (
+                normalized_opening_balance != Decimal("0")
+                and effective_opening_date is None
+            ):
+                effective_opening_date = effective_business_date
             account = AccountModel(
                 ledger_id=ledger_id,
                 name=account_name,
                 type=account_type,
                 subtype=normalized_subtype,
                 currency=currency_code.upper(),
-                opening_balance=self._to_decimal(opening_balance),
-                opening_balance_as_of=opening_balance_as_of,
+                opening_balance=normalized_opening_balance,
+                opening_balance_as_of=effective_opening_date,
                 include_in_net_worth=include_net_worth,
                 notes=notes,
                 display_order=display_order,
@@ -392,6 +558,36 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     **(normalized_credit_card or {}),
                 )
                 await session.flush()
+            if seed_statement is not None:
+                try:
+                    closing_date = self._required_date(
+                        seed_statement["closing_date"],
+                        field_name="seed_statement.closing_date",
+                    )
+                    due_date = self._required_date(
+                        seed_statement["due_date"],
+                        field_name="seed_statement.due_date",
+                    )
+                    statement_balance = self._to_decimal(
+                        seed_statement["statement_balance"]
+                    )
+                    minimum_due = self._to_decimal(seed_statement["minimum_due"])
+                except KeyError as exc:
+                    raise ValueError(
+                        f"seed_statement.{exc.args[0]} is required"
+                    ) from exc
+                await CreditCardStatementRepository(
+                    ledger_id=str(ledger_id),
+                    owner_user_id=self._owner_user_id,
+                ).create_confirmed_statement(
+                    account_id=str(account.id),
+                    statement_balance=statement_balance,
+                    closing_date=closing_date,
+                    due_date=due_date,
+                    minimum_payment_due=minimum_due,
+                    session=session,
+                    as_of=effective_business_date,
+                )
             # `_to_account_dict` is synchronous. Ensure the async relationship is
             # loaded before leaving SQLAlchemy's greenlet context, including for
             # ordinary asset accounts with no credit-card profile.
@@ -408,18 +604,47 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 statement_summary=statement_summaries.get(account.id),
             )
 
+    @staticmethod
+    def _required_date(value: date | str, *, field_name: str) -> date:
+        if isinstance(value, date):
+            return value
+        if isinstance(value, str):
+            try:
+                return date.fromisoformat(value)
+            except ValueError as exc:
+                raise ValueError(f"{field_name} must be an ISO date") from exc
+        raise ValueError(f"{field_name} must be a date")
+
+    @staticmethod
+    def _normalize_opening_balance(
+        *,
+        account_type: str,
+        opening_balance: Decimal,
+    ) -> Decimal:
+        """Store liabilities as negative net-worth balances.
+
+        Account creation forms ask users for an amount owed, which is naturally
+        entered as a positive magnitude. The ledger sign convention is enforced
+        here so every client (web, CLI, onboarding, imports) produces the same
+        liability balance.
+        """
+        if account_type.strip().lower() == "liability":
+            return -abs(opening_balance)
+        return opening_balance
+
     async def get_account_by_id(self, account_id: str) -> dict[str, Any] | None:
         async with session_scope() as session:
             stmt = (
                 select(AccountModel)
                 .options(selectinload(AccountModel.credit_card_profile))
-                .where(AccountModel.id == self._coerce_uuid(account_id))
+                .where(
+                    AccountModel.id == self._coerce_uuid(account_id),
+                    self._account_visibility_predicate(include_goal_virtual=True),
+                )
             )
             stmt = self._scope_to_owner(stmt)
             account = (await session.execute(stmt)).scalars().first()
             if account is None:
-                return None
-            if account.is_system:
                 return None
             balance = (await self._balance_for_accounts_batch(session, [account]))[
                 account.id
@@ -449,11 +674,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             stmt = (
                 select(AccountModel)
                 .options(selectinload(AccountModel.credit_card_profile))
-                .where(AccountModel.id == account_uuid)
+                .where(
+                    AccountModel.id == account_uuid,
+                    self._account_visibility_predicate(include_goal_virtual=True),
+                )
             )
             stmt = self._scope_to_owner(stmt)
             account = (await session.execute(stmt)).scalars().first()
-            if account is None or account.is_system:
+            if account is None:
                 return None
 
             balance = (await self._balance_for_accounts_batch(session, [account]))[
@@ -531,6 +759,43 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             if account.is_system:
                 return None
 
+            next_account_type = (
+                _normalize_account_type(account_role)
+                if account_role is not None
+                else account.type
+            )
+            next_subtype = (
+                _normalize_account_subtype(subtype)
+                if subtype is not _UNSET
+                else account.subtype
+            )
+            if next_subtype == "goal_savings":
+                raise ValueError(
+                    "Goal savings accounts must be managed through the Goal workflow"
+                )
+            _validate_account_type_and_subtype(
+                account_type=next_account_type,
+                subtype=next_subtype,
+            )
+            next_currency = (
+                normalize_currency_code(currency_code)
+                if currency_code is not None
+                else account.currency
+            )
+            if (
+                next_account_type != account.type
+                or next_subtype != account.subtype
+                or next_currency != account.currency
+                or (
+                    opening_balance is not None
+                    and self._to_decimal(opening_balance) != account.opening_balance
+                )
+            ):
+                await self._assert_structural_change_allowed(
+                    session,
+                    account=account,
+                )
+
             if name is not None:
                 account_name = name.strip()
                 await self._ensure_account_name_available(
@@ -541,26 +806,32 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 )
                 account.name = account_name
             if currency_code is not None:
-                account.currency = currency_code.upper()
+                account.currency = next_currency
             if account_role is not None:
-                account.type = account_role
+                account.type = next_account_type
             if include_net_worth is not None:
                 account.include_in_net_worth = include_net_worth
             if notes is not None:
                 account.notes = notes
             if opening_balance is not None:
-                account.opening_balance = self._to_decimal(opening_balance)
+                account.opening_balance = self._normalize_opening_balance(
+                    account_type=next_account_type,
+                    opening_balance=self._to_decimal(opening_balance),
+                )
+                if account.opening_balance != Decimal("0"):
+                    account.opening_balance_as_of = date.today()
             if card_network is not None:
                 account.card_network = _normalize_card_network(card_network)
             if card_last4 is not _UNSET:
                 account.card_last4 = _normalize_card_last4(card_last4)
             if subtype is not _UNSET:
-                account.subtype = _normalize_account_subtype(subtype)
-            if account.subtype == "credit_card":
-                account.type = "liability"
+                account.subtype = next_subtype
 
             normalized_credit_card = (
-                _normalize_credit_card_payload(credit_card)
+                _normalize_credit_card_payload(
+                    credit_card,
+                    currency=next_currency,
+                )
                 if credit_card is not _UNSET
                 else _UNSET
             )
@@ -577,6 +848,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     funding_account_id=normalized_credit_card.get(
                         "default_funding_account_id"
                     ),
+                    account_currency=(currency_code or account.currency),
                 )
             if account.subtype == "credit_card":
                 profile = account.credit_card_profile
@@ -644,14 +916,21 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         return out
 
     async def list_accounts(
-        self, account_type: str | None = None
+        self,
+        account_type: str | None = None,
+        *,
+        include_goal_virtual: bool = True,
     ) -> list[dict[str, Any]]:
         """List accounts visible to the current ledger owner."""
         async with session_scope() as session:
             stmt = (
                 select(AccountModel)
                 .options(selectinload(AccountModel.credit_card_profile))
-                .where(AccountModel.is_system.is_(False))
+                .where(
+                    self._account_visibility_predicate(
+                        include_goal_virtual=include_goal_virtual
+                    )
+                )
             )
             stmt = self._scope_to_owner(stmt)
             if account_type:
@@ -711,7 +990,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         rate_cache[cache_key] = rate
                     reporting_balance *= rate
                 account_payload["current_balance_reporting"] = float(
-                    reporting_balance.quantize(Decimal("0.01"))
+                    quantize_currency_amount(
+                        reporting_balance,
+                        reporting_currency,
+                    )
                 )
                 account_payload["reporting_currency"] = reporting_currency
                 out.append(account_payload)
@@ -728,33 +1010,35 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 return False
             if account.is_system:
                 raise ValueError("System accounts cannot be deleted")
-            # Check for linked transactions across ALL ledgers
-            linked_tx_count = await session.scalar(
-                select(func.count(TransactionModel.id)).where(
-                    or_(
-                        TransactionModel.account_id == account.id,
-                        TransactionModel.counter_account_id == account.id,
-                    )
+            try:
+                await self._assert_structural_change_allowed(
+                    session,
+                    account=account,
                 )
-            )
-            if int(linked_tx_count or 0) > 0:
+            except ValueError as exc:
                 raise ValueError(
-                    "Account has linked transactions and cannot be deleted"
-                )
+                    "Account has financial history or active dependencies and "
+                    "cannot be deleted"
+                ) from exc
             await session.delete(account)
             return True
 
     async def get_accounts_for_type(
         self, _transaction_type: str
     ) -> dict[str, list[dict[str, Any]]]:
-        accounts = await self.list_accounts()
+        accounts = await self.list_accounts(include_goal_virtual=False)
         return {
             "source_accounts": accounts,
             "destination_accounts": accounts,
         }
 
     async def get_all_accounts(self) -> list[dict[str, Any]]:
-        return await self.list_accounts(account_type=None)
+        # This compatibility API feeds generic transaction, onboarding, and agent
+        # account pickers. Goal-owned virtual accounts are intentionally excluded.
+        return await self.list_accounts(
+            account_type=None,
+            include_goal_virtual=False,
+        )
 
     async def _balance_for_accounts_batch(
         self,
@@ -822,7 +1106,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                             ledger_id=ledger_id,
                         )
                         rate_cache[cache_key] = rate
-                    amount = (amount * rate).quantize(Decimal("0.01"))
+                    amount = quantize_currency_amount(amount * rate, to_currency)
                 exposures_by_account[account.id] += amount
 
         return exposures_by_account
@@ -880,6 +1164,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     TransactionModel.counter_account_id,
                     TransactionModel.ledger_id,
                     JournalEntryModel.entry_kind,
+                    func.coalesce(
+                        JournalEntryModel.source_type,
+                        TransactionModel.source_type,
+                    ).label("source_type"),
                 )
                 .outerjoin(
                     JournalEntryModel,
@@ -914,6 +1202,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 "source_account_id": row.account_id,
                 "destination_account_id": row.counter_account_id,
                 "entry_kind": row.entry_kind,
+                "source_type": row.source_type,
             }
             if (
                 row.account_id in flows_by_account
@@ -979,6 +1268,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 manual_close_dates_by_closing_date=manual_close_by_account.get(
                     account.id
                 ),
+                currency=account.currency,
             )
         return summaries
 
@@ -999,6 +1289,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     installment_outstanding_amount=Decimal(
                         str(installment_outstanding_amount)
                     ),
+                    currency=account.currency,
                 )
             )
         credit_card = self._serialize_credit_card_profile(
@@ -1018,6 +1309,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "opening_balance_as_of": account.opening_balance_as_of,
             "account_role": account.type,
             "include_net_worth": account.include_in_net_worth,
+            "is_system": bool(account.is_system),
+            "system_purpose": account.system_purpose,
             "notes": account.notes,
             "card_network": account.card_network or "generic",
             "card_last4": account.card_last4,

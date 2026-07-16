@@ -63,6 +63,17 @@ class Settings(BaseSettings):
             "serves Railway-hosted public pages without product data APIs."
         ),
     )
+    admin_destructive_reset_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "admin_destructive_reset_enabled",
+            "VESTRY_ADMIN_DESTRUCTIVE_RESET_ENABLED",
+        ),
+        description=(
+            "Explicit emergency switch for the tenant-scoped destructive ledger "
+            "reset endpoint. It is disabled in every runtime mode by default."
+        ),
+    )
 
     # =====================================================
     # LLM Provider Configuration

@@ -71,3 +71,17 @@ def test_local_app_runtime_forces_local_ledger_and_rag_profiles() -> None:
     assert settings.ledger_db_dsn == "postgresql://local:pass@localhost:5434/vestry_ledger"
     assert settings.rag_dsn == "postgresql://local:pass@localhost:5433/vestry_rag"
     assert settings.memory_schema_bootstrap_enabled is True
+
+
+def test_destructive_admin_reset_is_disabled_by_default() -> None:
+    settings = _settings_from_clean_env({})
+
+    assert settings.admin_destructive_reset_enabled is False
+
+
+def test_destructive_admin_reset_requires_explicit_environment_flag() -> None:
+    settings = _settings_from_clean_env(
+        {"VESTRY_ADMIN_DESTRUCTIVE_RESET_ENABLED": "true"}
+    )
+
+    assert settings.admin_destructive_reset_enabled is True

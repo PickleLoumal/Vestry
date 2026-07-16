@@ -97,6 +97,15 @@ class TransactionCreateRequest(BaseModel):
     notes: str | None = Field(
         default=None, max_length=1000, description="Optional notes"
     )
+    idempotency_key: str | None = Field(
+        default=None,
+        min_length=8,
+        max_length=255,
+        description=(
+            "Retry-safe write key. Reusing the key with the same payload returns "
+            "the original transaction; a different payload is rejected."
+        ),
+    )
 
     @field_validator("tags", mode="before")
     @classmethod

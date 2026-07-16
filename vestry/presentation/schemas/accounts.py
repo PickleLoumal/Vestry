@@ -12,10 +12,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import normalize_currency_code
 
 CardNetwork = Literal["generic", "visa", "mastercard", "unionpay"]
-AccountSubtype = Literal[
+EditableAccountSubtype = Literal[
     "checking",
     "savings",
     "cash",
@@ -24,6 +25,17 @@ AccountSubtype = Literal[
     "loan",
     "line_of_credit",
 ]
+AccountSubtype = Literal[
+    "checking",
+    "savings",
+    "cash",
+    "e_wallet",
+    "goal_savings",
+    "credit_card",
+    "loan",
+    "line_of_credit",
+]
+AccountType = Literal["asset", "liability"]
 AutopayMode = Literal["off", "minimum_due", "statement_balance", "full_balance"]
 MinimumPaymentRule = Literal[
     "issuer_default",
@@ -61,6 +73,18 @@ class CreditCardProfileInput(BaseModel):
     repayment_behavior: Literal["full", "minimum", "custom"] | None = None
     apr: float | None = Field(None, ge=0, le=100)
     planned_monthly_payment: float | None = Field(None, gt=0)
+
+    @model_validator(mode="after")
+    def validate_minimum_payment_rule(self) -> CreditCardProfileInput:
+        if self.minimum_payment_rule == "fixed_amount" and (
+            self.minimum_payment_fixed_amount is None
+            or self.minimum_payment_fixed_amount <= 0
+        ):
+            raise ValueError(
+                "minimum_payment_fixed_amount must be greater than zero "
+                "when minimum_payment_rule='fixed_amount'"
+            )
+        return self
 
 
 class CreditCardProfileResponse(CreditCardProfileInput):
@@ -115,6 +139,14 @@ class CreditCardSeedStatementInput(BaseModel):
     due_date: date
     minimum_due: float = Field(..., ge=0)
 
+    @model_validator(mode="after")
+    def validate_statement_dates_and_amounts(self) -> CreditCardSeedStatementInput:
+        if self.due_date <= self.closing_date:
+            raise ValueError("due_date must be after closing_date")
+        if self.minimum_due > self.statement_balance:
+            raise ValueError("minimum_due cannot exceed statement_balance")
+        return self
+
 
 class CreditCardStatementResponse(BaseModel):
     model_config = ConfigDict(strict=False)
@@ -131,6 +163,9 @@ class CreditCardStatementResponse(BaseModel):
     statement_balance: float
     minimum_payment_due: float
     paid_amount: float
+    cash_paid_amount: float = 0
+    statement_credit_amount: float = 0
+    remaining_due: float = 0
     payment_progress_label: str
     payment_progress_kind: PaymentProgressKind
     payment_progress_paid_percent: int = Field(..., ge=0, le=100)
@@ -174,6 +209,7 @@ class CreditCardStatementPaymentRequest(BaseModel):
     custom_amount: float | None = Field(None, ge=0)
     funding_account_id: str
     over_under_decision: OverUnderDecision | None = Field(None)
+    idempotency_key: str = Field(..., min_length=8, max_length=255)
 
     @model_validator(mode="after")
     def validate_custom_amount(self) -> CreditCardStatementPaymentRequest:
@@ -198,7 +234,7 @@ class AccountUpdateRequest(BaseModel):
     currency_code: str | None = Field(
         None, description="Currency code (e.g., HKD, USD)"
     )
-    account_role: str | None = Field(
+    account_role: AccountType | None = Field(
         None,
         description="Account role (for example: asset, savings, wallet, card)",
     )
@@ -214,7 +250,7 @@ class AccountUpdateRequest(BaseModel):
         None,
         description="Safe display-only last four digits of the payment card",
     )
-    subtype: AccountSubtype | None = Field(
+    subtype: EditableAccountSubtype | None = Field(
         None,
         description="Optional semantic subtype for the account",
     )
@@ -248,8 +284,8 @@ class AccountCreateRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     name: str = Field(..., min_length=1, max_length=255)
-    account_type: str = Field(default="asset", description="Account type")
-    subtype: AccountSubtype | None = Field(
+    account_type: AccountType = Field(default="asset", description="Account type")
+    subtype: EditableAccountSubtype | None = Field(
         default=None,
         description="Optional semantic subtype for the account",
     )
@@ -288,6 +324,19 @@ class AccountCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_credit_card_payload(self) -> AccountCreateRequest:
+        asset_subtypes = {"checking", "savings", "cash", "e_wallet"}
+        liability_subtypes = {"credit_card", "loan", "line_of_credit"}
+        if self.subtype in asset_subtypes and self.account_type != "asset":
+            raise ValueError(f"subtype='{self.subtype}' requires account_type='asset'")
+        if self.subtype in liability_subtypes and self.account_type != "liability":
+            raise ValueError(
+                f"subtype='{self.subtype}' requires account_type='liability'"
+            )
+        if (
+            self.opening_balance_as_of is not None
+            and self.opening_balance_as_of > ledger_business_date()
+        ):
+            raise ValueError("opening_balance_as_of cannot be in the future")
         if self.credit_card is not None and self.subtype != "credit_card":
             raise ValueError("credit_card metadata requires subtype='credit_card'")
         if self.seed_statement is not None and self.subtype != "credit_card":
@@ -328,6 +377,14 @@ class AccountResponse(BaseModel):
     opening_balance_as_of: date | None = None
     account_role: str | None = Field(None, description="Account role")
     include_net_worth: bool = Field(..., description="Include in net worth")
+    is_system: bool = Field(
+        default=False,
+        description="Whether this account is managed by a Vestry system workflow",
+    )
+    system_purpose: str | None = Field(
+        default=None,
+        description="System workflow that owns this account, when applicable",
+    )
     notes: str | None = Field(None, description="Account notes")
     card_network: CardNetwork = Field(
         ...,

@@ -11,9 +11,34 @@ import uuid
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, or_, select
 
 from vestry.ledger.models import AccountModel, JournalEntryModel, PostingModel, TransactionModel
+
+
+def _activity_after_opening_balance_clause(
+    *,
+    accounts: list[AccountModel],
+    account_column,
+    activity_date_column,
+):
+    """Scope each account's activity to after its end-of-day opening snapshot."""
+    unrestricted_ids = []
+    dated_conditions = []
+    for account in accounts:
+        opening_date = getattr(account, "opening_balance_as_of", None)
+        if opening_date is None:
+            unrestricted_ids.append(account.id)
+            continue
+        dated_conditions.append(
+            and_(
+                account_column == account.id,
+                activity_date_column > opening_date,
+            )
+        )
+    if unrestricted_ids:
+        dated_conditions.append(account_column.in_(unrestricted_ids))
+    return or_(*dated_conditions) if dated_conditions else False
 
 
 async def compute_account_balances(
@@ -45,7 +70,13 @@ async def compute_account_balances(
             .where(
                 TransactionModel.ledger_id == ledger_id,
                 TransactionModel.journal_entry_id.is_(None),
-                TransactionModel.account_id.in_(account_ids) if account_ids else True,
+                _activity_after_opening_balance_clause(
+                    accounts=accounts,
+                    account_column=TransactionModel.account_id,
+                    activity_date_column=TransactionModel.date,
+                )
+                if account_ids
+                else True,
             )
             .group_by(TransactionModel.account_id)
         )
@@ -64,7 +95,13 @@ async def compute_account_balances(
                 TransactionModel.journal_entry_id.is_(None),
                 TransactionModel.type == "transfer",
                 TransactionModel.counter_account_id.is_not(None),
-                TransactionModel.counter_account_id.in_(account_ids) if account_ids else True,
+                _activity_after_opening_balance_clause(
+                    accounts=accounts,
+                    account_column=TransactionModel.counter_account_id,
+                    activity_date_column=TransactionModel.date,
+                )
+                if account_ids
+                else True,
             )
             .group_by(TransactionModel.counter_account_id)
         )
@@ -84,7 +121,14 @@ async def compute_account_balances(
             .join(JournalEntryModel, PostingModel.journal_entry_id == JournalEntryModel.id)
             .where(
                 JournalEntryModel.ledger_id == ledger_id,
-                PostingModel.account_id.in_(account_ids) if account_ids else True,
+                JournalEntryModel.status == "posted",
+                _activity_after_opening_balance_clause(
+                    accounts=accounts,
+                    account_column=PostingModel.account_id,
+                    activity_date_column=JournalEntryModel.occurred_at,
+                )
+                if account_ids
+                else True,
             )
             .group_by(PostingModel.account_id)
         )
@@ -108,4 +152,3 @@ async def compute_single_account_balance(
         accounts=[account],
     )
     return balances.get(account.id, Decimal("0"))
-

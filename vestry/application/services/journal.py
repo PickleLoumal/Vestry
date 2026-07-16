@@ -8,6 +8,11 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from vestry.ledger.currencies import (
+    normalize_currency_code,
+    validate_currency_amount_precision,
+)
+
 DEFAULT_BUDGET_COMPARISON_POLICY = "fixed_at_create"
 
 JOURNAL_ENTRY_KINDS = {
@@ -38,10 +43,7 @@ def _to_decimal(value: Decimal | float | int | str) -> Decimal:
 
 
 def _normalize_currency(currency: str) -> str:
-    normalized = (currency or "").strip().upper()
-    if len(normalized) != 3:
-        raise ValueError("currency must be a 3-letter code")
-    return normalized
+    return normalize_currency_code(currency)
 
 
 @dataclass(frozen=True)
@@ -50,8 +52,13 @@ class Money:
     currency: str
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "amount", _to_decimal(self.amount))
-        object.__setattr__(self, "currency", _normalize_currency(self.currency))
+        currency = _normalize_currency(self.currency)
+        amount = validate_currency_amount_precision(
+            _to_decimal(self.amount),
+            currency,
+        )
+        object.__setattr__(self, "amount", amount)
+        object.__setattr__(self, "currency", currency)
 
 
 @dataclass(frozen=True)
@@ -155,17 +162,6 @@ def build_budget_comparison_snapshot(
         comparison_policy=normalized_policy,
         comparison_fx_rate_id=comparison_fx_rate_id,
     )
-
-
-def validate_piggy_bank_target_currency(
-    *,
-    funding_account_currency: str,
-    target_currency: str,
-) -> None:
-    funding_currency = _normalize_currency(funding_account_currency)
-    normalized_target = _normalize_currency(target_currency)
-    if funding_currency != normalized_target:
-        raise ValueError("target_currency must match the funding account default currency")
 
 
 def build_journal_spec(
@@ -285,6 +281,21 @@ def _build_transfer_like_spec(
             category_id=None,
         ),
     ]
+
+    if command.fx_fee_money is not None:
+        _assert_currency_matches_account(
+            account_currency=source_currency,
+            posting_currency=command.fx_fee_money.currency,
+        )
+        postings.append(
+            PostingSpec(
+                account_id=command.source_account_id,
+                posting_role="transfer_fee",
+                amount_signed=-command.fx_fee_money.amount,
+                currency=command.fx_fee_money.currency,
+                category_id=command.fx_fee_category_id,
+            )
+        )
 
     fx_execution = _build_fx_execution(command)
     return JournalSpec(
