@@ -25,6 +25,8 @@ class GoalEvaluationService:
         goals = await self._repository.list(active_only=False)
         snapshots: list[dict[str, Any]] = []
         for goal in goals:
+            if goal.get("kind", "quantified") != "quantified":
+                continue
             goal_id = str(goal.get("id") or "").strip()
             if not goal_id:
                 continue
