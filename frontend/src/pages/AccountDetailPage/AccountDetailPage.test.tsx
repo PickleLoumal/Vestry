@@ -38,8 +38,14 @@ describe('TransactionTableRow', () => {
       </table>
     )
 
-    expect(screen.getByText('Sent HK$2,350.00')).toBeInTheDocument()
-    expect(screen.getByText('Received CN¥2,168.42')).toBeInTheDocument()
-    expect(screen.getByText('FX loss CN¥17.08')).toBeInTheDocument()
+    expect(screen.getByText('Sent')).toBeInTheDocument()
+    expect(screen.getByLabelText('2,350.00 HKD')).toBeInTheDocument()
+    expect(screen.getByText('Received')).toBeInTheDocument()
+    expect(screen.getByLabelText('2,168.42 CNY')).toBeInTheDocument()
+    expect(screen.getByText(/FX loss/)).toBeInTheDocument()
+    expect(screen.getByLabelText('17.08 CNY')).toBeInTheDocument()
+    expect(screen.getByText('Jul 13')).toBeInTheDocument()
+    expect(screen.getByText('HSBC Mastercard → 工商银行')).toBeInTheDocument()
+    expect(screen.getByRole('row')).toHaveClass('border-zinc-100')
   })
 })

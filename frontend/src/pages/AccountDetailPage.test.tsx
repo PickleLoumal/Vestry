@@ -107,6 +107,12 @@ describe('AccountDetailPage', () => {
     })
   })
 
+  it('renders the account balance with shared MoneyParts typography', () => {
+    renderAccountDetailPage()
+
+    expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
+  })
+
   it('opens the reconcile balance dialog without entering an update loop', async () => {
     renderAccountDetailPage()
 
