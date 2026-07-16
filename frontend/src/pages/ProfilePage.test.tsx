@@ -146,7 +146,7 @@ describe('ProfilePage', () => {
     expect(invalidatedKeys).toContainEqual(['quant'])
     expect(invalidatedKeys).toContainEqual(['/budgets/plan'])
     expect(invalidatedKeys).toContainEqual(['/budgets/comparison'])
-    expect(invalidatedKeys).toContainEqual(['piggy-banks'])
+    expect(invalidatedKeys).toContainEqual(['goals'])
 
     invalidateSpy.mockRestore()
   })

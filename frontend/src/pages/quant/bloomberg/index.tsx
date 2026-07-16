@@ -1,5 +1,10 @@
 import '@/lib/chartjsLineRegister'
-import { usePiggyBanks } from '@/components/savings'
+import { useGoals } from '@/components/goals/api'
+import {
+  type SavingsGoalKpi,
+  aggregateSavingsGoalKpi,
+  savingsGoalKpiUnavailableText,
+} from '@/components/goals/savingsTotals'
 import { useSubscriptions } from '@/components/subscriptions/api'
 import { useQuantDeepscan, useTransactionsList } from '@/components/transactions/api'
 import type { TransactionResponse } from '@/components/transactions/types'
@@ -52,11 +57,12 @@ type ExtendedQuantMetrics = QuantMetrics &
 type KpiTile = {
   code: string
   title: string
-  amount: number
+  amount: number | null
   currency: string
   delta: number | null
   favorableWhenPositive?: boolean
   sparkline: number[]
+  unavailableText?: string | null
 }
 
 function numberOrZero(value: number | null | undefined): number {
@@ -209,16 +215,32 @@ function KpiTerminalTile({ tile }: { tile: KpiTile }) {
         </span>
       </div>
       <div>
-        <TerminalMoney
-          amount={tile.amount}
-          currency={tile.currency}
-          className="bb-mono text-[clamp(1.55rem,2.2vw,2.55rem)] font-semibold leading-none tracking-[-0.04em] text-[#ede8dc]"
-        />
-        <Sparkline
-          values={tile.sparkline}
-          stroke={tone === 'negative' ? '#c75346' : '#c28a2c'}
-          className="mt-4 opacity-90 transition-transform duration-700 ease-out group-hover:scale-[1.03]"
-        />
+        {tile.amount === null ? (
+          <div className="flex h-[74px] flex-col justify-end gap-3">
+            <span
+              aria-label={tile.unavailableText ?? 'Total unavailable'}
+              className="bb-mono text-[clamp(1.55rem,2.2vw,2.55rem)] font-semibold leading-none text-[#ede8dc]"
+            >
+              —
+            </span>
+            <p className="text-[10px] uppercase tracking-[0.08em] text-[#777264]">
+              {tile.unavailableText ?? 'Total unavailable'}
+            </p>
+          </div>
+        ) : (
+          <>
+            <TerminalMoney
+              amount={tile.amount}
+              currency={tile.currency}
+              className="bb-mono text-[clamp(1.55rem,2.2vw,2.55rem)] font-semibold leading-none tracking-[-0.04em] text-[#ede8dc]"
+            />
+            <Sparkline
+              values={tile.sparkline}
+              stroke={tone === 'negative' ? '#c75346' : '#c28a2c'}
+              className="mt-4 opacity-90 transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+            />
+          </>
+        )}
       </div>
     </div>
   )
@@ -226,11 +248,11 @@ function KpiTerminalTile({ tile }: { tile: KpiTile }) {
 
 function NetWorthCommandDeck({
   report,
-  piggyTotal,
+  savingsKpi,
   isLoading,
 }: {
   report: QuantReport | null | undefined
-  piggyTotal: number
+  savingsKpi: SavingsGoalKpi
   isLoading: boolean
 }) {
   const metrics = report?.metrics as ExtendedQuantMetrics | undefined
@@ -260,6 +282,7 @@ function NetWorthCommandDeck({
       ? ((expenseMtd - priorExpenseMtd) / Math.abs(priorExpenseMtd)) * 100
       : null
   const netSeries = snapshots.map((s) => s.net_worth)
+  const savingsTotal = savingsKpi.savingsTotal
 
   const tiles: KpiTile[] = [
     {
@@ -290,10 +313,14 @@ function NetWorthCommandDeck({
     {
       code: 'SVG',
       title: 'Savings vault',
-      amount: piggyTotal,
+      amount: savingsTotal,
       currency: reportingCurrency,
       delta: null,
-      sparkline: [piggyTotal * 0.72, piggyTotal * 0.81, piggyTotal * 0.88, piggyTotal],
+      sparkline:
+        savingsTotal === null
+          ? []
+          : [savingsTotal * 0.72, savingsTotal * 0.81, savingsTotal * 0.88, savingsTotal],
+      unavailableText: savingsGoalKpiUnavailableText(savingsKpi.unavailableReason),
     },
   ]
 
@@ -353,9 +380,7 @@ function MarketPulsePanel({ marketData }: { marketData?: MarketDataResponse | nu
                 <span className="truncate uppercase tracking-[0.08em] text-[#d8d4c7]">
                   {row.label}
                 </span>
-                <span className="bb-mono px-4 tabular-nums text-[#8f8a7a]">
-                  {row.priceLabel}
-                </span>
+                <span className="bb-mono px-4 tabular-nums text-[#8f8a7a]">{row.priceLabel}</span>
                 <span
                   className={cn(
                     'tabular-nums',
@@ -718,7 +743,7 @@ function BloombergOverviewScreen({
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const { data: quantReport, isLoading: quantLoading } = useQuantDeepscan(BLOOMBERG_CASHFLOW_MONTHS)
-  const { data: piggyData, isLoading: piggyLoading } = usePiggyBanks()
+  const { data: goalsData, isLoading: goalsLoading } = useGoals(false)
   const { data: txData } = useTransactionsList({ page: 1, limit: 25 })
   const { data: subData } = useSubscriptions(true)
 
@@ -767,11 +792,10 @@ function BloombergOverviewScreen({
   )
 
   const metrics = quantReport?.metrics as ExtendedQuantMetrics | undefined
-  const piggyTotal = useMemo(
-    () =>
-      piggyData?.total_current_reporting ??
-      (piggyData?.piggy_banks ?? []).reduce((sum, piggy) => sum + piggy.current_amount, 0),
-    [piggyData]
+  const reportingCurrency = metrics?.net_worth?.reporting_currency ?? 'HKD'
+  const savingsKpi = useMemo(
+    () => aggregateSavingsGoalKpi(goalsData?.goals, reportingCurrency),
+    [goalsData?.goals, reportingCurrency]
   )
 
   return (
@@ -801,8 +825,8 @@ function BloombergOverviewScreen({
         <div className="grid w-full grid-flow-dense gap-3 xl:grid-cols-12">
           <NetWorthCommandDeck
             report={quantReport}
-            piggyTotal={piggyTotal}
-            isLoading={quantLoading || piggyLoading}
+            savingsKpi={savingsKpi}
+            isLoading={quantLoading || goalsLoading}
           />
           <MarketPulsePanel marketData={marketData} />
           <CashFlowPanel metrics={metrics} />

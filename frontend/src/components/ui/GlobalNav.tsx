@@ -41,7 +41,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       { text: 'Overview', href: '/quant' },
       { text: 'Transactions', href: '/transactions' },
       { text: 'Accounts', href: '/accounts' },
-      { text: 'Savings', href: '/savings' },
+      { text: 'Goals', href: '/goals' },
       { text: 'Subscriptions', href: '/subscriptions' },
       { text: 'Installments', href: '/installments' },
     ],
@@ -50,7 +50,6 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
     title: 'Settings',
     items: [
       { text: 'Profile', href: '/settings/profile' },
-      { text: 'Goals', href: '/settings/goals' },
       { text: 'Categories', href: '/settings/categories' },
       { text: 'Budgeting', href: '/settings/budgeting' },
       { text: 'CSV imports', href: '/settings/imports/csv' },

@@ -286,7 +286,7 @@ export function ProfilePage() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['/ledgers'] }),
         invalidateLedgerDerivedQueries(queryClient),
-        queryClient.invalidateQueries({ queryKey: ['piggy-banks'] }),
+        queryClient.invalidateQueries({ queryKey: ['goals'] }),
       ])
       setFinancialMessage('Financial preferences updated.')
     } catch (err) {

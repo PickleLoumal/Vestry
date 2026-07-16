@@ -127,14 +127,13 @@ export const CHAT_SESSION_TAG_FILTERS = [
   { value: 'automation', label: 'Automation', kinds: [] as string[] },
   { value: 'transaction', label: 'Transaction', kinds: ['transaction_batch'] },
   { value: 'budget', label: 'Budget', kinds: ['budget_plan'] },
-  { value: 'goal', label: 'Goal', kinds: ['goal'] },
+  { value: 'goal', label: 'Goal', kinds: ['goal', 'goal_funds'] },
   {
     value: 'subscription',
     label: 'Subscription',
     kinds: ['subscription_change', 'create_subscription'],
   },
   { value: 'installment', label: 'Installment', kinds: ['create_installment'] },
-  { value: 'savings', label: 'Savings', kinds: ['savings_transfer'] },
 ] as const
 
 const PROPOSAL_KIND_LABELS = new Map<string, string>(

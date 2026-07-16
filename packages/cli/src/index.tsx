@@ -13,7 +13,6 @@ import { registerDiagCommands } from "./commands/diag";
 import { registerImportCommands } from "./commands/import";
 import { registerInstallmentCommands } from "./commands/installment";
 import { registerLedgerCommands } from "./commands/ledger";
-import { registerPiggyCommands } from "./commands/piggy";
 import { registerResetCommands } from "./commands/reset";
 import { registerSubscriptionCommands } from "./commands/subscription";
 import { registerTransactionCommands } from "./commands/tx";
@@ -74,7 +73,6 @@ async function main(): Promise<void> {
   registerBudgetCommands(cli);
   registerSubscriptionCommands(cli);
   registerInstallmentCommands(cli);
-  registerPiggyCommands(cli);
   registerImportCommands(cli);
   registerResetCommands(cli);
   registerDiagCommands(cli);

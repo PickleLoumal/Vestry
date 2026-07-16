@@ -4,22 +4,37 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GoalsPage } from './index'
 
+async function chooseAccount(
+  user: ReturnType<typeof userEvent.setup>,
+  label: string,
+  accountName: string
+) {
+  await user.click(screen.getByRole('combobox', { name: label }))
+  await user.click(screen.getByRole('option', { name: new RegExp(accountName, 'i') }))
+}
+
 const apiMocks = vi.hoisted(() => ({
+  mutateCreate: vi.fn(),
   mutateEvaluate: vi.fn(),
   mutateStatus: vi.fn(),
+  useAccountsForType: vi.fn(),
+  useCreateSavingsGoal: vi.fn(),
   useEvaluateGoals: vi.fn(),
   useGoals: vi.fn(),
   useQuantDeepscan: vi.fn(),
   useUpdateGoalStatus: vi.fn(),
+  resetCreate: vi.fn(),
 }))
 
 vi.mock('@/components/goals/api', () => ({
+  useCreateSavingsGoal: apiMocks.useCreateSavingsGoal,
   useEvaluateGoals: apiMocks.useEvaluateGoals,
   useGoals: apiMocks.useGoals,
   useUpdateGoalStatus: apiMocks.useUpdateGoalStatus,
 }))
 
 vi.mock('@/components/transactions/api', () => ({
+  useAccountsForType: apiMocks.useAccountsForType,
   useQuantDeepscan: apiMocks.useQuantDeepscan,
 }))
 
@@ -64,9 +79,13 @@ describe('GoalsPage', () => {
   beforeEach(() => {
     apiMocks.useEvaluateGoals.mockReset()
     apiMocks.useGoals.mockReset()
+    apiMocks.useAccountsForType.mockReset()
+    apiMocks.useCreateSavingsGoal.mockReset()
     apiMocks.useQuantDeepscan.mockReset()
     apiMocks.useUpdateGoalStatus.mockReset()
     apiMocks.mutateEvaluate.mockReset()
+    apiMocks.mutateCreate.mockReset()
+    apiMocks.resetCreate.mockReset()
     apiMocks.mutateStatus.mockReset()
     apiMocks.useEvaluateGoals.mockReturnValue({
       mutate: apiMocks.mutateEvaluate,
@@ -76,10 +95,47 @@ describe('GoalsPage', () => {
       mutate: apiMocks.mutateStatus,
       isPending: false,
     })
+    apiMocks.useCreateSavingsGoal.mockReturnValue({
+      mutate: apiMocks.mutateCreate,
+      reset: apiMocks.resetCreate,
+      isPending: false,
+      error: null,
+    })
+    apiMocks.useAccountsForType.mockReturnValue({
+      data: {
+        source_accounts: [
+          {
+            id: 'account-source',
+            name: 'HSBC savings',
+            type: 'asset',
+            currency_code: 'HKD',
+            current_balance: 25_000,
+          },
+        ],
+        destination_accounts: [],
+      },
+      isLoading: false,
+      isError: false,
+    })
     apiMocks.useQuantDeepscan.mockReturnValue({
       data: quantReport,
       isLoading: false,
     })
+  })
+
+  it('offers a retry when the Goal portfolio cannot be loaded', async () => {
+    const refetch = vi.fn()
+    apiMocks.useGoals.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch,
+    })
+    render(<GoalsPage />)
+
+    expect(screen.getByText('Goals could not be loaded.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(refetch).toHaveBeenCalledOnce()
   })
 
   it('renders quantified goals with live financial indicators', async () => {
@@ -173,13 +229,46 @@ describe('GoalsPage', () => {
 
     expect(screen.getAllByText('流动资产 100K 积累里程碑')[0]).toBeInTheDocument()
     expect(screen.getAllByText('Liquid assets')[0]).toBeInTheDocument()
-    expect(screen.getAllByText('HK$76,587')[0]).toBeInTheDocument()
+    expect(screen.getAllByLabelText('76,587 HKD')[0]).toBeInTheDocument()
     expect(screen.getAllByText('Draft')[0]).toBeInTheDocument()
     expect(screen.getAllByText('Not evaluated')[0]).toBeInTheDocument()
     const overview = screen.getByRole('region', { name: 'Goals overview' })
     expect(within(overview).getByText('Total goals')).toBeInTheDocument()
     expect(within(overview).getByText('1')).toBeInTheDocument()
     expect(screen.queryByText('No quantified goals yet.')).not.toBeInTheDocument()
+  })
+
+  it('renders an explicit quantified currency unit with MoneyParts instead of reporting currency', () => {
+    mockGoals([
+      {
+        id: 'goal-usd',
+        title: 'USD reserve',
+        status: 'active',
+        priority: 'standard',
+        scope_type: 'ledger',
+        template_id: 'liquidity_reserve',
+        primary_metric: {
+          metric_id: 'usd_reserve',
+          operator: 'gte',
+          target_value: 5000.125,
+          unit: 'USD',
+        },
+        guardrails: [],
+        latest_snapshot: {
+          status: 'on_track',
+          primary_metric_value: { metric_id: 'usd_reserve', current_value: 1234.567 },
+          guardrail_values: [],
+        },
+        created_at: '2026-07-16T00:00:00Z',
+        updated_at: '2026-07-16T00:00:00Z',
+      },
+    ])
+
+    render(<GoalsPage />)
+
+    expect(screen.getAllByLabelText('1,234.57 USD')).not.toHaveLength(0)
+    expect(screen.getAllByLabelText('5,000.13 USD')).not.toHaveLength(0)
+    expect(screen.queryByLabelText('1,234.57 HKD')).not.toBeInTheDocument()
   })
 
   it('resolves short goal metric ids from Quant deepscan fields', () => {
@@ -219,7 +308,7 @@ describe('GoalsPage', () => {
     expect(screen.getAllByText('重建3个月紧急备用金')[0]).toBeInTheDocument()
     expect(screen.getAllByText('2.9 mo')[0]).toBeInTheDocument()
     expect(screen.getByText('月度总支出')).toBeInTheDocument()
-    expect(screen.getAllByText('HK$30,270')[0]).toBeInTheDocument()
+    expect(screen.getAllByLabelText('30,270 HKD')[0]).toBeInTheDocument()
   })
 
   it('updates goal lifecycle status from the page', async () => {
@@ -253,4 +342,169 @@ describe('GoalsPage', () => {
       status: 'active',
     })
   })
+
+  it('renders a savings goal from its funding account balance', () => {
+    mockGoals([
+      {
+        id: 'goal-travel',
+        kind: 'savings',
+        title: 'Japan trip',
+        status: 'active',
+        priority: 'aspirational',
+        target_date: '2027-03-01',
+        savings: {
+          funding_mode: 'virtual',
+          funding_account: {
+            id: 'goal-account',
+            name: 'Japan trip account',
+            currency_code: 'HKD',
+            is_virtual: true,
+            current_balance: 12_500,
+          },
+          target_amount: 50_000,
+          current_amount: 12_500,
+          percentage: 25,
+          funded: false,
+          source_breakdown: [
+            {
+              source_id: 'source-row-hkd',
+              account_id: 'account-source',
+              account_name: 'HSBC savings',
+              contributed_amount: 15_000,
+              outstanding_amount: 12_500,
+            },
+          ],
+        },
+        created_at: '2026-07-16T00:00:00Z',
+        updated_at: '2026-07-16T00:00:00Z',
+      },
+    ])
+
+    render(<GoalsPage />)
+
+    expect(screen.getAllByText('Japan trip')[0]).toBeInTheDocument()
+    expect(screen.getAllByLabelText('12,500 HKD')[0]).toBeInTheDocument()
+    expect(screen.getByText('Goal account')).toBeInTheDocument()
+    expect(screen.getByText('Funding sources')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add funds' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Release funds' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
+    expect(
+      within(screen.getByLabelText('Status')).queryByRole('option', { name: 'Archived' })
+    ).toBeNull()
+    expect(
+      screen.getByRole('progressbar', { name: 'Japan trip savings progress' })
+    ).toHaveAttribute('aria-valuenow', '25')
+  })
+
+  it('creates a virtual savings goal with a real initial transfer', async () => {
+    mockGoals([])
+    const user = userEvent.setup()
+
+    render(<GoalsPage />)
+
+    await user.click(screen.getAllByRole('button', { name: 'New savings goal' })[0])
+    await user.type(screen.getByLabelText('Goal name'), 'Emergency fund')
+    await user.type(screen.getByLabelText(/Initial contribution/), '5000')
+    await chooseAccount(user, 'Transfer from', 'HSBC savings')
+    await user.type(screen.getByLabelText('Target amount'), '60000')
+    await user.click(screen.getByRole('button', { name: 'Create goal' }))
+
+    expect(apiMocks.mutateCreate).toHaveBeenCalledWith(
+      {
+        kind: 'savings',
+        title: 'Emergency fund',
+        status: 'active',
+        priority: 'standard',
+        savings: {
+          funding_mode: 'virtual',
+          currency: 'HKD',
+          target_amount: 60_000,
+          initial_contribution: {
+            source_account_id: 'account-source',
+            amount: 5_000,
+          },
+        },
+      },
+      expect.objectContaining({ onSuccess: expect.any(Function) })
+    )
+  })
+
+  it('links a dedicated existing account without creating a transfer', async () => {
+    mockGoals([])
+    const user = userEvent.setup()
+
+    render(<GoalsPage />)
+
+    await user.click(screen.getAllByRole('button', { name: 'New savings goal' })[0])
+    await user.type(screen.getByLabelText('Goal name'), 'Cash reserve')
+    await user.click(screen.getByRole('button', { name: /Existing account/ }))
+    await chooseAccount(user, 'Dedicated account', 'HSBC savings')
+    await user.click(screen.getByRole('button', { name: 'Create goal' }))
+
+    expect(apiMocks.mutateCreate).toHaveBeenCalledWith(
+      {
+        kind: 'savings',
+        title: 'Cash reserve',
+        status: 'active',
+        priority: 'standard',
+        savings: {
+          funding_mode: 'existing',
+          existing_account_id: 'account-source',
+        },
+      },
+      expect.objectContaining({ onSuccess: expect.any(Function) })
+    )
+  })
+
+  it.each([
+    ['JPY', '500000', 500000],
+    ['KWD', '12.345', 12.345],
+    ['CLF', '1.2345', 1.2345],
+  ] as const)(
+    'uses the linked account %s precision and exposes its target currency',
+    async (currencyCode, input, expected) => {
+      mockGoals([])
+      apiMocks.useAccountsForType.mockReturnValue({
+        data: {
+          source_accounts: [
+            {
+              id: `account-${currencyCode}`,
+              name: `${currencyCode} reserve`,
+              type: 'asset',
+              currency_code: currencyCode,
+              current_balance: 25_000,
+            },
+          ],
+          destination_accounts: [],
+        },
+        isLoading: false,
+        isError: false,
+        refetch: vi.fn(),
+      })
+      const user = userEvent.setup()
+      render(<GoalsPage />)
+
+      await user.click(screen.getAllByRole('button', { name: 'New savings goal' })[0])
+      await user.type(screen.getByLabelText('Goal name'), `${currencyCode} reserve goal`)
+      await user.click(screen.getByRole('button', { name: /Existing account/ }))
+      await chooseAccount(user, 'Dedicated account', `${currencyCode} reserve`)
+      expect(
+        screen.getByText(`Target currency follows ${currencyCode} reserve: ${currencyCode}.`)
+      ).toBeInTheDocument()
+      await user.type(screen.getByLabelText('Target amount'), input)
+      await user.click(screen.getByRole('button', { name: 'Create goal' }))
+
+      expect(apiMocks.mutateCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          savings: {
+            funding_mode: 'existing',
+            existing_account_id: `account-${currencyCode}`,
+            target_amount: expected,
+          },
+        }),
+        expect.objectContaining({ onSuccess: expect.any(Function) })
+      )
+    }
+  )
 })

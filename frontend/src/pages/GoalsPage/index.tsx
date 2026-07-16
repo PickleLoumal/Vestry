@@ -1,14 +1,19 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { MoneyParts } from '@/components/common/MoneyParts'
+import { SavingsGoalActions } from '@/components/goals/SavingsGoalActions'
+import { SavingsGoalCreateDialog } from '@/components/goals/SavingsGoalCreateDialog'
 import {
   type Goal,
   type GoalGuardrail,
   type GoalMetricOperator,
   type GoalMetricTarget,
+  type GoalSavings,
   type GoalStatus,
   useEvaluateGoals,
   useGoals,
   useUpdateGoalStatus,
 } from '@/components/goals/api'
+import { goalMoneyOptions } from '@/components/goals/goalFundsMoney'
 import { useQuantDeepscan } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
@@ -16,7 +21,7 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import type { QuantReport } from '@/shared/api/types'
-import { ArrowReloadHorizontalIcon, Target02Icon } from '@hugeicons/core-free-icons'
+import { ArrowReloadHorizontalIcon, PlusSignIcon, Target02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 
@@ -226,18 +231,26 @@ function formatNumber(value: number, maximumFractionDigits = 1): string {
   }).format(value)
 }
 
-function formatMetricValue(value: number | null, format: MetricFormat, currency = 'HKD'): string {
+function formatMetricValue(
+  value: number | null,
+  format: Exclude<MetricFormat, 'currency'>
+): string {
   if (value === null) return '-'
-  if (format === 'currency') {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-      maximumFractionDigits: 0,
-    }).format(value)
-  }
   if (format === 'percent') return `${formatNumber(value)}%`
   if (format === 'months') return `${formatNumber(value)} mo`
   return formatNumber(value)
+}
+
+function isSavingsGoal(goal: Goal): goal is Goal & { kind: 'savings'; savings: GoalSavings } {
+  return goal.kind === 'savings' && goal.savings != null
+}
+
+function savingsProgress(savings: GoalSavings): number | null {
+  if (typeof savings.percentage === 'number' && Number.isFinite(savings.percentage)) {
+    return Math.max(0, Math.min(100, savings.percentage))
+  }
+  if (savings.target_amount == null || savings.target_amount <= 0) return null
+  return Math.max(0, Math.min(100, (savings.current_amount / savings.target_amount) * 100))
 }
 
 function metricLabel(metric?: GoalMetricTarget | GoalGuardrail | null): string {
@@ -254,18 +267,56 @@ function readableMetricName(metricId: string): string {
   return tail.replaceAll('_', ' ')
 }
 
-function metricTargetText(
-  metric?: GoalMetricTarget | GoalGuardrail | null,
-  currency = 'HKD'
-): string {
-  if (!metric) return 'No target set'
-  const op = OPERATOR_SYMBOL[metric.operator] ?? '>='
-  const unit = metric.unit || (metric.metric_id.includes('hkd') ? currency : '')
-  const value =
-    unit === currency || unit === 'HKD'
-      ? formatMetricValue(metric.target_value, 'currency', currency)
-      : `${formatNumber(metric.target_value)}${unit ? ` ${unit}` : ''}`
-  return `${op} ${value}`
+function metricCurrency(metric?: GoalMetricTarget | GoalGuardrail | null): string | null {
+  const unit = metric?.unit?.trim().toUpperCase() ?? ''
+  return /^[A-Z]{3}$/.test(unit) ? unit : null
+}
+
+function QuantifiedMetricValue({
+  value,
+  metric,
+  className,
+}: {
+  value: number | null
+  metric?: GoalMetricTarget | GoalGuardrail | null
+  className?: string
+}) {
+  if (value === null) return <>-</>
+  const currency = metricCurrency(metric)
+  if (currency) {
+    return (
+      <MoneyParts
+        amount={value}
+        currency={currency}
+        options={goalMoneyOptions(currency)}
+        className={className}
+        currencyClassName="text-[0.72em] font-normal text-zinc-400"
+      />
+    )
+  }
+  const unit = metric?.unit?.trim()
+  return (
+    <span className={className}>
+      {formatNumber(value)}
+      {unit ? ` ${unit}` : ''}
+    </span>
+  )
+}
+
+function QuantifiedMetricTarget({
+  metric,
+  className,
+}: {
+  metric?: GoalMetricTarget | GoalGuardrail | null
+  className?: string
+}) {
+  if (!metric) return <>No target set</>
+  return (
+    <span className={cn('inline-flex items-baseline gap-1', className)}>
+      <span>{OPERATOR_SYMBOL[metric.operator] ?? '>='}</span>
+      <QuantifiedMetricValue value={metric.target_value} metric={metric} />
+    </span>
+  )
 }
 
 function goalCurrentValue(
@@ -319,6 +370,13 @@ function useSelectedGoal(goals: Goal[]) {
 
 function StatusControl({ goal }: { goal: Goal }) {
   const updateStatus = useUpdateGoalStatus()
+  const options = isSavingsGoal(goal)
+    ? STATUS_OPTIONS.filter((option) => option.value !== 'archived')
+    : STATUS_OPTIONS
+
+  if (isSavingsGoal(goal) && goal.status === 'archived') {
+    return <span className="text-[13px] text-zinc-500">Archived</span>
+  }
 
   return (
     <label className="flex items-center gap-2 text-[13px] text-zinc-500">
@@ -331,7 +389,7 @@ function StatusControl({ goal }: { goal: Goal }) {
         }
         className="h-8 rounded-lg border border-zinc-200 bg-white px-2.5 text-[13px] font-medium text-zinc-900 outline-none transition-colors hover:border-zinc-300 focus:border-zinc-500 disabled:opacity-50"
       >
-        {STATUS_OPTIONS.map((option) => (
+        {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
@@ -354,19 +412,25 @@ function GoalListItem({
   quantReport: QuantReport | null | undefined
   currency: string
 }) {
-  const current = goalCurrentValue(goal, goal.primary_metric, quantReport)
-  const target = goal.primary_metric?.target_value ?? null
+  const savings = isSavingsGoal(goal) ? goal.savings : null
+  const current = savings
+    ? savings.current_amount
+    : goalCurrentValue(goal, goal.primary_metric, quantReport)
+  const target = savings ? savings.target_amount : (goal.primary_metric?.target_value ?? null)
+  const valueCurrency = savings?.funding_account.currency_code ?? currency
   const progress =
-    current !== null && typeof target === 'number' && target !== 0
-      ? Math.max(0, Math.min(100, (current / target) * 100))
-      : null
+    savings != null
+      ? savingsProgress(savings)
+      : current !== null && typeof target === 'number' && target !== 0
+        ? Math.max(0, Math.min(100, (current / target) * 100))
+        : null
 
   return (
     <button
       type="button"
       onClick={onSelect}
       className={cn(
-        'group w-full rounded-xl px-3.5 py-3.5 text-left transition-all duration-200',
+        'group w-full rounded-xl px-3.5 py-3.5 text-left transition-[background-color,box-shadow] duration-200',
         active
           ? 'bg-zinc-100/90 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.035)]'
           : 'bg-transparent hover:bg-zinc-50'
@@ -376,7 +440,11 @@ function GoalListItem({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="truncate text-[13px] font-medium text-zinc-950">{goal.title}</div>
-          <div className="mt-1 text-xs text-zinc-500">{metricLabel(goal.primary_metric)}</div>
+          <div className="mt-1 truncate text-xs text-zinc-500">
+            {savings
+              ? `Savings · ${savings.funding_account.name}`
+              : metricLabel(goal.primary_metric)}
+          </div>
         </div>
         <span className={cn('rounded-full border px-2 py-0.5 text-xs', lifecycleTone(goal.status))}>
           {titleCaseStatus(goal.status)}
@@ -387,17 +455,35 @@ function GoalListItem({
         <div>
           <div className="text-xs text-zinc-500">Current</div>
           <div className="mt-0.5 truncate font-medium tabular-nums text-zinc-950">
-            {formatMetricValue(
-              current,
-              goal.primary_metric?.unit === 'HKD' ? 'currency' : 'number',
-              currency
+            {savings && current !== null ? (
+              <MoneyParts
+                amount={current}
+                currency={valueCurrency}
+                options={goalMoneyOptions(valueCurrency)}
+                currencyClassName="text-zinc-500"
+              />
+            ) : (
+              <QuantifiedMetricValue value={current} metric={goal.primary_metric} />
             )}
           </div>
         </div>
         <div>
           <div className="text-xs text-zinc-500">Target</div>
           <div className="mt-0.5 truncate font-medium tabular-nums text-zinc-950">
-            {metricTargetText(goal.primary_metric, currency)}
+            {savings ? (
+              target == null ? (
+                'No limit'
+              ) : (
+                <MoneyParts
+                  amount={target}
+                  currency={valueCurrency}
+                  options={goalMoneyOptions(valueCurrency)}
+                  currencyClassName="text-zinc-500"
+                />
+              )
+            ) : (
+              <QuantifiedMetricTarget metric={goal.primary_metric} />
+            )}
           </div>
         </div>
       </div>
@@ -414,16 +500,167 @@ function GoalListItem({
   )
 }
 
+function SavingsGoalDetail({ goal }: { goal: Goal & { kind: 'savings'; savings: GoalSavings } }) {
+  const { savings } = goal
+  const currency = savings.funding_account.currency_code
+  const progress = savingsProgress(savings)
+
+  return (
+    <MetricCard as="section" contentClassName="p-0">
+      <div className="flex flex-col gap-4 px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={cn('rounded-full border px-2.5 py-1 text-xs', lifecycleTone(goal.status))}
+            >
+              {titleCaseStatus(goal.status)}
+            </span>
+            <Badge variant="outline" size="sm">
+              Savings
+            </Badge>
+            {savings.funded ? (
+              <Badge variant="default" size="sm">
+                Funded
+              </Badge>
+            ) : null}
+            <Badge variant="outline" size="sm">
+              {titleCaseStatus(goal.priority)}
+            </Badge>
+          </div>
+          <h2 className="mt-3 text-xl font-medium tracking-tight text-zinc-950">{goal.title}</h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <StatusControl goal={goal} />
+          <SavingsGoalActions goal={goal} />
+        </div>
+      </div>
+
+      <div className="border-y border-zinc-100 px-5 py-6 sm:px-6">
+        <div className="grid gap-5 md:grid-cols-[minmax(0,1.5fr)_minmax(140px,0.75fr)_minmax(120px,0.6fr)] md:items-end">
+          <div className="min-w-0">
+            <div className="text-xs text-zinc-500">Saved</div>
+            <div className="mt-2 min-w-0">
+              <MoneyParts
+                amount={savings.current_amount}
+                currency={currency}
+                options={goalMoneyOptions(currency)}
+                className="text-4xl font-light tracking-[-0.045em] text-zinc-950"
+                minorClassName="text-[0.62em] text-zinc-500"
+                currencyClassName="text-[0.42em] font-medium tracking-normal text-zinc-400"
+              />
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-zinc-500">Target</div>
+            <div className="mt-2 text-lg font-light tracking-tight tabular-nums text-zinc-950">
+              {savings.target_amount == null ? (
+                'Open-ended'
+              ) : (
+                <MoneyParts
+                  amount={savings.target_amount}
+                  currency={currency}
+                  options={goalMoneyOptions(currency)}
+                  currencyClassName="text-[0.62em] text-zinc-400"
+                />
+              )}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-zinc-500">Progress</div>
+            <div className="mt-2 text-lg font-light tracking-tight tabular-nums text-zinc-950">
+              {progress == null ? 'No limit' : `${formatNumber(progress)}%`}
+            </div>
+          </div>
+        </div>
+
+        {progress != null ? (
+          <div
+            className="mt-5 h-1.5 overflow-hidden rounded-full bg-zinc-100"
+            role="progressbar"
+            tabIndex={0}
+            aria-label={`${goal.title} savings progress`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progress}
+          >
+            <div
+              className="h-full rounded-full bg-zinc-900 transition-[width] duration-500"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <div className="space-y-6 px-5 py-5 sm:px-6">
+        <div>
+          <div className="flex items-baseline justify-between gap-3 border-b border-zinc-100 pb-3">
+            <h3 className="text-[13px] font-medium text-zinc-950">Funding account</h3>
+            <span className="text-xs text-zinc-500">
+              {savings.funding_mode === 'virtual' ? 'Goal account' : 'Existing account'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-4 text-[13px]">
+            <div className="min-w-0">
+              <div className="truncate font-medium text-zinc-900">
+                {savings.funding_account.name}
+              </div>
+              <div className="mt-1 text-xs text-zinc-500">
+                {savings.funding_account.is_virtual
+                  ? 'Funds can only move through transfers.'
+                  : 'The full account balance tracks this goal.'}
+              </div>
+            </div>
+            <div className="shrink-0 text-right font-medium tabular-nums text-zinc-950">
+              <MoneyParts
+                amount={savings.funding_account.current_balance}
+                currency={currency}
+                options={goalMoneyOptions(currency)}
+                currencyClassName="text-zinc-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        {savings.source_breakdown.length > 0 ? (
+          <div>
+            <div className="flex items-baseline justify-between gap-3 border-b border-zinc-100 pb-3">
+              <h3 className="text-[13px] font-medium text-zinc-950">Funding sources</h3>
+              <span className="text-xs tabular-nums text-zinc-500">
+                {savings.source_breakdown.length} source
+                {savings.source_breakdown.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            {savings.source_breakdown.map((source, index) => (
+              <div
+                key={source.account_id ?? `${source.account_name}-${index}`}
+                className="flex items-center justify-between gap-4 border-b border-zinc-100 py-3 text-[13px] last:border-b-0"
+              >
+                <div className="min-w-0 truncate text-zinc-700">{source.account_name}</div>
+                <div className="shrink-0 font-medium tabular-nums text-zinc-950">
+                  <MoneyParts
+                    amount={source.outstanding_amount}
+                    currency={currency}
+                    options={goalMoneyOptions(currency)}
+                    currencyClassName="text-zinc-500"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </MetricCard>
+  )
+}
+
 function MetricRow({
   metric,
   goal,
   quantReport,
-  currency,
 }: {
   metric: GoalMetricTarget | GoalGuardrail
   goal: Goal
   quantReport: QuantReport | null | undefined
-  currency: string
 }) {
   const current = goalCurrentValue(goal, metric, quantReport)
 
@@ -434,9 +671,11 @@ function MetricRow({
         <div className="mt-0.5 truncate text-xs text-zinc-400">{metric.metric_id}</div>
       </div>
       <div className="text-right font-medium tabular-nums text-zinc-950">
-        {formatMetricValue(current, metric.unit === 'HKD' ? 'currency' : 'number', currency)}
+        <QuantifiedMetricValue value={current} metric={metric} />
       </div>
-      <div className="text-right text-zinc-500">{metricTargetText(metric, currency)}</div>
+      <div className="text-right text-zinc-500">
+        <QuantifiedMetricTarget metric={metric} />
+      </div>
     </div>
   )
 }
@@ -465,7 +704,19 @@ function DashboardMetricGrid({
           <div key={metric.id} className="min-w-0 border-t border-zinc-100 pt-3">
             <div className="truncate text-xs text-zinc-500">{metric.label}</div>
             <div className="mt-1 truncate text-sm font-medium tabular-nums text-zinc-900">
-              {formatMetricValue(metric.value, metric.format, currency)}
+              {metric.format === 'currency' ? (
+                metric.value !== null ? (
+                  <MoneyParts
+                    amount={metric.value}
+                    currency={currency}
+                    options={goalMoneyOptions(currency)}
+                  />
+                ) : (
+                  '-'
+                )
+              ) : (
+                formatMetricValue(metric.value, metric.format)
+              )}
             </div>
           </div>
         ))}
@@ -477,12 +728,12 @@ function DashboardMetricGrid({
 function GoalDetail({
   goal,
   quantReport,
-  currency,
 }: {
   goal: Goal
   quantReport: QuantReport | null | undefined
-  currency: string
 }) {
+  if (isSavingsGoal(goal)) return <SavingsGoalDetail goal={goal} />
+
   const trackingMetrics = [goal.primary_metric, ...(goal.guardrails ?? [])].filter(
     Boolean
   ) as Array<GoalMetricTarget | GoalGuardrail>
@@ -519,17 +770,13 @@ function GoalDetail({
           <div className="py-4 md:pr-5">
             <div className="text-xs text-zinc-500">Current</div>
             <div className="mt-2 text-2xl font-light tracking-tight tabular-nums text-zinc-950">
-              {formatMetricValue(
-                current,
-                goal.primary_metric?.unit === 'HKD' ? 'currency' : 'number',
-                currency
-              )}
+              <QuantifiedMetricValue value={current} metric={goal.primary_metric} />
             </div>
           </div>
           <div className="border-t border-zinc-200/70 py-4 md:border-t-0 md:px-5">
             <div className="text-xs text-zinc-500">Target</div>
             <div className="mt-2 text-2xl font-light tracking-tight tabular-nums text-zinc-950">
-              {metricTargetText(goal.primary_metric, currency)}
+              <QuantifiedMetricTarget metric={goal.primary_metric} />
             </div>
           </div>
           <div className="border-t border-zinc-200/70 py-4 md:border-t-0 md:pl-5">
@@ -551,7 +798,6 @@ function GoalDetail({
               metric={metric}
               goal={goal}
               quantReport={quantReport}
-              currency={currency}
             />
           ))}
         </div>
@@ -586,12 +832,14 @@ function GoalsOverviewRail({
 }
 
 export function GoalsPage() {
+  const [createOpen, setCreateOpen] = useState(false)
   const goalsQuery = useGoals(false)
   const evaluateGoals = useEvaluateGoals()
   const { data: quantReport } = useQuantDeepscan({ cashFlowMonths: 12 })
   const goals = goalsQuery.data?.goals ?? []
   const { selectedGoal, selectedId, setSelectedId } = useSelectedGoal(goals)
   const activeGoals = goals.filter((goal) => goal.status === 'active')
+  const savingsGoals = goals.filter(isSavingsGoal)
   const evaluatedGoals = goals.filter((goal) => goal.latest_snapshot).length
   const currency = quantReport?.metrics?.net_worth?.reporting_currency ?? 'HKD'
 
@@ -599,15 +847,10 @@ export function GoalsPage() {
     () => [
       { label: 'Total goals', value: goals.length },
       { label: 'Active', value: activeGoals.length },
+      { label: 'Savings goals', value: savingsGoals.length },
       { label: 'Evaluated', value: evaluatedGoals },
-      {
-        label: 'Indicators',
-        value: METRIC_CATALOG.filter(
-          (metric) => toNumber(resolvePath(quantReport, metric.path)) !== null
-        ).length,
-      },
     ],
-    [activeGoals.length, evaluatedGoals, goals.length, quantReport]
+    [activeGoals.length, evaluatedGoals, goals.length, savingsGoals.length]
   )
 
   return (
@@ -615,23 +858,34 @@ export function GoalsPage() {
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Goals' }]}
         actions={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={evaluateGoals.isPending}
-            onClick={() => evaluateGoals.mutate({ cash_flow_months: 12 })}
-            className="h-8 px-2.5 text-[13px] font-medium text-muted-foreground shadow-none hover:text-foreground"
-          >
-            <HugeiconsIcon
-              icon={ArrowReloadHorizontalIcon}
-              size={14}
-              strokeWidth={1.7}
-              className={cn(evaluateGoals.isPending && 'animate-spin')}
-              aria-hidden
-            />
-            {evaluateGoals.isPending ? 'Evaluating…' : 'Evaluate goals'}
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={evaluateGoals.isPending}
+              onClick={() => evaluateGoals.mutate({ cash_flow_months: 12 })}
+              className="h-8 px-2.5 text-[13px] font-medium text-muted-foreground shadow-none hover:text-foreground"
+            >
+              <HugeiconsIcon
+                icon={ArrowReloadHorizontalIcon}
+                size={14}
+                strokeWidth={1.7}
+                className={cn(evaluateGoals.isPending && 'animate-spin')}
+                aria-hidden
+              />
+              {evaluateGoals.isPending ? 'Evaluating…' : 'Evaluate goals'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setCreateOpen(true)}
+              className="h-8 px-2.5 text-[13px] font-medium shadow-none"
+            >
+              <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+              New savings goal
+            </Button>
+          </>
         }
       />
 
@@ -650,6 +904,18 @@ export function GoalsPage() {
 
           {goalsQuery.isLoading ? (
             <div className="py-16 text-center text-sm text-zinc-500">Loading goals…</div>
+          ) : goalsQuery.isError ? (
+            <div className="flex flex-col items-center gap-3 py-16 text-center">
+              <p className="text-sm text-zinc-600">Goals could not be loaded.</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => goalsQuery.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
           ) : goals.length && selectedGoal ? (
             <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
               <section className="min-w-0" aria-label="Goal portfolio">
@@ -670,7 +936,7 @@ export function GoalsPage() {
                   ))}
                 </div>
               </section>
-              <GoalDetail goal={selectedGoal} quantReport={quantReport} currency={currency} />
+              <GoalDetail goal={selectedGoal} quantReport={quantReport} />
             </div>
           ) : (
             <div className="flex flex-col items-center gap-4 py-20 text-center">
@@ -684,15 +950,25 @@ export function GoalsPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <p className="text-sm font-medium text-zinc-900">No quantified goals yet</p>
+                <p className="text-sm font-medium text-zinc-900">No goals yet</p>
                 <p className="max-w-sm text-[13px] text-zinc-500">
-                  Goals with measurable targets will appear here with live financial progress.
+                  Create a savings goal here, or use Vestry to define a quantified target.
                 </p>
               </div>
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(true)}>
+                <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+                Create savings goal
+              </Button>
             </div>
           )}
         </main>
       </div>
+
+      <SavingsGoalCreateDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        defaultCurrency={currency}
+      />
     </div>
   )
 }

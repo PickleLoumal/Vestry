@@ -1,5 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { usePiggyBanks } from '@/components/savings'
+import { useGoals } from '@/components/goals/api'
 import { useQuantDeepscan } from '@/components/transactions/api'
 import { useMemo, useState } from 'react'
 import { OverviewBudgetPaceCard } from './OverviewBudgetPaceCard'
@@ -26,7 +26,7 @@ export function QuantPage() {
     overviewAnchorDate,
   })
 
-  const { data: piggyData, isLoading: piggyLoading } = usePiggyBanks()
+  const { data: goalsData, isLoading: goalsLoading } = useGoals(false)
 
   const cashFlow = quantReport?.metrics?.cash_flow
   const expenseOverview1m = quantReport?.metrics?.expense_overview_1m
@@ -49,9 +49,8 @@ export function QuantPage() {
               <div className="-mt-2 flex flex-col gap-4 pb-40 pt-2">
                 <OverviewKpiRow
                   report={quantReport}
-                  isLoading={quantLoading || piggyLoading}
-                  piggyBanks={piggyData?.piggy_banks}
-                  piggySummary={piggyData}
+                  isLoading={quantLoading || goalsLoading}
+                  savingsGoals={goalsData?.goals}
                   kpiWindow={kpiWindow}
                   onKpiWindowChange={setKpiWindow}
                   periodAnchorDate={periodAnchorDate}

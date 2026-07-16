@@ -67,7 +67,6 @@ export default defineConfig({
       '/landing': apiProxy,
       '/ledgers': apiProxy,
       '/market': apiProxy,
-      '/piggy-banks': apiProxy,
       '/quant': apiProxy,
       '/subscriptions': apiProxy,
       '/transactions': apiProxy,

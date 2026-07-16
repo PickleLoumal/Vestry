@@ -38,7 +38,6 @@ import {
   ProfilePage,
   QuantPage,
   ResearchPage,
-  SavingsPage,
   SkillsPage,
   SubscriptionDetailPage,
   SubscriptionsPage,
@@ -96,7 +95,6 @@ function AppContent() {
             <Route index element={<Navigate to="profile" replace />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="ai-providers" element={<AiProviderKeysPage />} />
-            <Route path="savings" element={<SavingsPage />} />
             <Route path="categories" element={<CategoriesPage />} />
             <Route path="budgeting" element={<BudgetingPage />} />
             <Route path="imports/csv" element={<CsvImportPage />} />

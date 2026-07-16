@@ -1466,16 +1466,15 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
   ],
 }
 
-// --- Savings transfer (savings_transfer) -------------------------------------
+// --- Goal funds (contribute_goal_funds / release_goal_funds) -----------------
 
-/** Move money into a goal — tracked as savings, not lost in the noise. */
-export const DEMO_SAVINGS_TRANSFER_GROUP: ProposalGroupView = {
-  group_id: 'demo-group-savings-transfer',
-  kind: 'savings_transfer',
+/** Transfer real money into a savings Goal account with both ledger legs preserved. */
+export const DEMO_GOAL_FUNDS_GROUP: ProposalGroupView = {
+  group_id: 'demo-group-goal-funds',
+  kind: 'goal_funds',
   status: 'pending',
-  title: 'Savings transfer',
-  summary:
-    'Move HK$5,000 into the Tokyo fund. It leaves your current account and lands in a tracked savings goal — both sides recorded.',
+  title: 'Goal contribution',
+  summary: 'Move 5,000 HKD from HSBC One into the Tokyo trip Goal account, settling 95,000 JPY.',
   version: 1,
   created_at: '2026-06-09T18:50:00Z',
   approved_at: null,
@@ -1483,31 +1482,37 @@ export const DEMO_SAVINGS_TRANSFER_GROUP: ProposalGroupView = {
   expires_at: null,
   items: [
     {
-      item_id: 'demo-item-savings-transfer',
+      item_id: 'demo-item-goal-funds',
       display_order: 1,
-      action_type: 'savings_transfer',
+      action_type: 'contribute_goal_funds',
       status: 'pending',
       execution_result: null,
       legacy_proposal_id: null,
       current_revision: {
-        revision_id: 'demo-rev-savings-transfer',
+        revision_id: 'demo-rev-goal-funds',
         supersedes_revision_id: null,
-        summary: 'Top up the Tokyo fund',
+        summary: 'Contribute to Tokyo trip',
         details: {
-          piggy_bank_display: 'Tokyo fund',
-          direction: 'deposit',
-          from_account_display: 'HSBC Premier Mastercard',
-          to_account_display: 'Standard Chartered · Savings',
+          goal_id: 'demo-goal-tokyo',
+          goal_display: 'Tokyo trip',
+          action: 'contribute',
+          source_account_id: 'demo-acct-one',
+          source_account_display: 'HSBC One',
+          source_currency: 'HKD',
+          destination_account_display: 'Tokyo trip · Goal account',
+          destination_currency: 'JPY',
+          amount: 5_000,
+          settled_amount: 95_000,
+          executed_fx_rate: 19,
         },
         impact_snapshot: {},
         payload: {
-          description: 'Top up the Tokyo fund',
-          piggy_bank_id: 'demo-piggy-tokyo',
-          direction: 'deposit',
+          goal_id: 'demo-goal-tokyo',
+          source_account_id: 'demo-acct-one',
           amount: 5_000,
-          currency: 'HKD',
-          from_account_id: 'demo-acct-one',
-          to_account_id: 'demo-acct-savings',
+          settled_amount: 95_000,
+          executed_fx_rate: 19,
+          idempotency_key: 'demo-goal-tokyo-contribution',
         },
         status: 'pending',
         created_at: '2026-06-09T18:50:00Z',
@@ -1564,6 +1569,7 @@ export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
         impact_snapshot: {},
         payload: {
           title: 'Build a six-month safety net',
+          kind: 'quantified',
           status: 'active',
           priority: 'critical',
           scope_type: 'ledger',

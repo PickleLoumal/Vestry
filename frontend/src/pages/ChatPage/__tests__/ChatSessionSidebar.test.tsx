@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import type { SessionSummary, SessionTitleStatus } from '@/shared/api/generated/model'
-import { ChatSessionSidebar } from '../ChatSessionSidebar'
+import { CHAT_SESSION_TAG_FILTERS, ChatSessionSidebar } from '../ChatSessionSidebar'
 
 function sessionSummary({
   id,
@@ -777,6 +777,11 @@ describe('ChatSessionSidebar', () => {
             title: 'Goal setup',
             proposalKinds: ['goal'],
           }),
+          sessionSummary({
+            id: 'goal-funds-session',
+            title: 'Goal contribution',
+            proposalKinds: ['goal_funds'],
+          }),
         ])
       }
       return Promise.resolve([])
@@ -795,7 +800,9 @@ describe('ChatSessionSidebar', () => {
       expect(screen.getByText('Goal setup')).toBeInTheDocument()
     })
 
+    expect(screen.getByText('Goal contribution')).toBeInTheDocument()
     expect(screen.queryByText('Lunch log')).not.toBeInTheDocument()
+    expect(CHAT_SESSION_TAG_FILTERS.some((option) => option.value === 'savings')).toBe(false)
   })
 
   it('filters sessions by the Automation tag', async () => {
@@ -835,6 +842,11 @@ describe('ChatSessionSidebar', () => {
         proposalKinds: ['goal'],
       }),
       sessionSummary({
+        id: 'goal-funds-session',
+        title: 'Goal release',
+        proposalKinds: ['goal_funds'],
+      }),
+      sessionSummary({
         id: 'automation-session',
         title: 'Scheduled brief',
         automationId: 'automation-1',
@@ -857,6 +869,7 @@ describe('ChatSessionSidebar', () => {
     expect(screen.getByText('Transaction')).toBeInTheDocument()
     expect(screen.getByText('Budget')).toBeInTheDocument()
     expect(screen.getByText('Goal')).toBeInTheDocument()
+    expect(screen.getByText('Goal release')).toBeInTheDocument()
     expect(screen.getByText('Automation')).toBeInTheDocument()
     expect(screen.getByText('Scheduled brief')).toBeInTheDocument()
     expect(screen.getByText('Untagged')).toBeInTheDocument()
@@ -867,6 +880,7 @@ describe('ChatSessionSidebar', () => {
     expect(goalGroup.querySelector('[data-folder-state="open"]')).not.toBeNull()
     fireEvent.click(goalGroup)
     expect(screen.queryByText('Goal setup')).not.toBeInTheDocument()
+    expect(screen.queryByText('Goal release')).not.toBeInTheDocument()
     const collapsedGoalGroup = screen.getByRole('button', { name: 'Expand Goal group' })
     expect(collapsedGoalGroup).toHaveAttribute('aria-expanded', 'false')
     expect(collapsedGoalGroup.querySelector('[data-folder-state="closed"]')).not.toBeNull()
