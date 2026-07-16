@@ -64,6 +64,14 @@ const runCompleted = (runId: string, text: string, sequence = 3): Record<string,
   },
 })
 
+const runFailed = (runId: string, sequence = 3): Record<string, unknown> => ({
+  event: 'run_failed',
+  run_id: runId,
+  sequence,
+  node: 'synthesis',
+  error: { code: 'provider_unavailable', message: 'Provider unavailable', retryable: true },
+})
+
 const strategistRow = (messages: ChatMessage[]): ChatMessage | undefined =>
   messages.find((message) => message.role === 'strategist')
 
@@ -198,10 +206,23 @@ describe('ChatTranscriptStore — live ingest', () => {
     snapshot = store.getSnapshot('sess-1')
     expect(snapshot.isProcessing).toBe(false)
     expect(snapshot.activeRunId).toBeNull()
+    expect(snapshot.lastRunOutcome).toBe('completed')
     const strategist = strategistRow(snapshot.messages)
     expect(strategist?.isLoading).toBe(false)
     expect(strategist?.content).toBe('Hello world')
     expect(store.peekActiveRun('sess-1')).toBeNull()
+  })
+
+  it('records a failed terminal outcome separately from completion', () => {
+    store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-failed', { input: 'Prompt' })))
+
+    store.ingestEnvelope('sess-1', envelope(2, runFailed('run-failed')))
+
+    expect(store.getSnapshot('sess-1')).toMatchObject({
+      isProcessing: false,
+      lastRunOutcome: 'failed',
+    })
   })
 
   it('applies a duplicate globalSeq envelope only once (replay→live dedup)', () => {
@@ -497,6 +518,7 @@ describe('ChatTranscriptStore — cancelActiveRun', () => {
     expect(snapshot.messages).toHaveLength(0)
     expect(snapshot.isProcessing).toBe(false)
     expect(snapshot.activeRunId).toBeNull()
+    expect(snapshot.lastRunOutcome).toBe('cancelled')
     expect(store.peekActiveRun('sess-1')).toBeNull()
   })
 

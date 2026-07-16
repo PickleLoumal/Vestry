@@ -30,7 +30,19 @@ export type DesktopSessionContextMenuAction =
   | 'delete'
 
 export interface VestryDesktopApi {
-  getAppInfo(): Promise<{ version: string; platform: string; packaged: boolean }>
+  getAppInfo(): Promise<{
+    version: string
+    platform: string
+    architecture: string
+    packaged: boolean
+    feedback: { enabled: boolean; maxQueuedItems: number; queueTtlDays: number }
+  }>
+  getTelemetryPreferences(): Promise<{ crashReports: boolean; consentGranted: boolean }>
+  setTelemetryPreferences(preferences: {
+    crashReports: boolean
+    consentGranted: boolean
+  }): Promise<void>
+  onReportProblem(callback: () => void): () => void
   getBackendStatus(): Promise<DesktopBackendStatus | null>
   restartBackend(): Promise<DesktopBackendStatus | null>
   onBackendEvent(callback: (status: DesktopBackendStatus) => void): () => void

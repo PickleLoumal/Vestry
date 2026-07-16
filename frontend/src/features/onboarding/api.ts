@@ -1,3 +1,4 @@
+import { captureTelemetryError, captureTelemetryEvent } from '@/lib/telemetry'
 import { userClient } from '@/lib/userClient'
 import type {
   OnboardingCompleteResult,
@@ -101,17 +102,23 @@ export const onboardingApi = {
     }
   },
   async complete(stageVersions: Record<OnboardingStep, number>): Promise<OnboardingCompleteResult> {
-    const wire = await userClient.post<{
-      state: OnboardingStateWire
-      entity_ids_by_type: Record<string, string[]>
-      health_snapshot: OnboardingHealthSnapshot
-      idempotent_retry: boolean
-    }>('/onboarding/complete', { stage_versions: stageVersions })
-    return {
-      state: normalizeOnboardingState(wire.state),
-      entityIdsByType: wire.entity_ids_by_type,
-      healthSnapshot: wire.health_snapshot,
-      idempotentRetry: wire.idempotent_retry,
+    try {
+      const wire = await userClient.post<{
+        state: OnboardingStateWire
+        entity_ids_by_type: Record<string, string[]>
+        health_snapshot: OnboardingHealthSnapshot
+        idempotent_retry: boolean
+      }>('/onboarding/complete', { stage_versions: stageVersions })
+      captureTelemetryEvent('onboarding_completed', { result: 'completed' })
+      return {
+        state: normalizeOnboardingState(wire.state),
+        entityIdsByType: wire.entity_ids_by_type,
+        healthSnapshot: wire.health_snapshot,
+        idempotentRetry: wire.idempotent_retry,
+      }
+    } catch (error) {
+      captureTelemetryError(error, 'onboarding_complete_failed')
+      throw error
     }
   },
 }

@@ -2,6 +2,8 @@ import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
+import { requestBetaFeedback } from '@/lib/betaFeedback'
+import { captureTelemetryEvent } from '@/lib/telemetry'
 import { ApiError, customFetch } from '@/shared/api'
 import type { SessionReadStateUpdate } from '@/shared/api/generated/model'
 import { useQueryClient } from '@tanstack/react-query'
@@ -145,6 +147,7 @@ export function useChatPageController({
   const isProcessing = snapshot.isProcessing
   const historyReady = snapshot.historyReady
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
+  const lastRunOutcome = snapshot.lastRunOutcome
   const isSessionHistoryLoading = !historyReady
   const submittedReadCursorsRef = useRef(new Map<string, number>())
 
@@ -437,19 +440,33 @@ export function useChatPageController({
 
   // Derive turn-started / settled side effects from the store's isProcessing
   // transitions (the run itself is driven by the resident ingest, not here).
-  const prevProcessingRef = useRef(false)
+  const prevProcessingRef = useRef({ sessionId, isProcessing: false })
   useEffect(() => {
-    const prev = prevProcessingRef.current
-    prevProcessingRef.current = isProcessing
-    if (!prev && isProcessing) {
+    const previous = prevProcessingRef.current
+    prevProcessingRef.current = { sessionId, isProcessing }
+    if (previous.sessionId !== sessionId) return
+    if (!previous.isProcessing && isProcessing) {
       invalidateHistoryLoads()
       requestScrollToActiveMessage()
       setSessionRefreshTrigger((p) => p + 1)
-    } else if (prev && !isProcessing) {
+      captureTelemetryEvent('chat_run_started')
+    } else if (previous.isProcessing && !isProcessing) {
       setSessionRefreshTrigger((p) => p + 1)
+      if (lastRunOutcome === 'completed') {
+        captureTelemetryEvent('chat_run_completed', { result: 'completed' })
+      } else if (lastRunOutcome === 'failed') {
+        captureTelemetryEvent('chat_run_failed', { result: 'failed' })
+      }
       onSessionSettled?.()
     }
-  }, [isProcessing, invalidateHistoryLoads, onSessionSettled, requestScrollToActiveMessage])
+  }, [
+    isProcessing,
+    invalidateHistoryLoads,
+    lastRunOutcome,
+    onSessionSettled,
+    requestScrollToActiveMessage,
+    sessionId,
+  ])
 
   const handleEditMessage = useCallback(
     (messageId: number) => {
@@ -494,6 +511,7 @@ export function useChatPageController({
   )
 
   const handleStopGeneration = useCallback(() => {
+    captureTelemetryEvent('chat_run_cancelled', { result: 'user_cancelled' })
     interruptActiveRun({ restorePromptIfNoThinking: true })
     setComposerFocusKey((prev) => prev + 1)
   }, [interruptActiveRun])
@@ -537,6 +555,11 @@ export function useChatPageController({
           toast.success('Thanks', { description: 'We saved your helpful vote.' })
         } else if (vote === -1) {
           toast.success('Thanks', { description: 'We saved your feedback.' })
+          requestBetaFeedback('thumbs_down', 'ai_response', {
+            sessionId,
+            interactionId: message.interactionId,
+            messageId: String(messageId),
+          })
         } else {
           toast.success('Feedback cleared', { description: 'Your vote was removed.' })
         }

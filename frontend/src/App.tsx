@@ -1,6 +1,7 @@
 import { RequireUser } from '@/components/auth/RequireUser'
 import { UserDataCacheBoundary } from '@/components/auth/UserDataCacheBoundary'
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
+import { BetaFeedbackProvider } from '@/components/feedback/BetaFeedbackProvider'
 import { Toaster } from '@/components/ui/sonner'
 import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
@@ -35,6 +36,7 @@ import {
   LandingPage,
   LoginPage,
   MemoryManagerPage,
+  PrivacyDiagnosticsPage,
   ProfilePage,
   QuantPage,
   ResearchPage,
@@ -94,6 +96,7 @@ function AppContent() {
           <Route path="/settings" element={<SettingsLayout />}>
             <Route index element={<Navigate to="profile" replace />} />
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="privacy" element={<PrivacyDiagnosticsPage />} />
             <Route path="ai-providers" element={<AiProviderKeysPage />} />
             <Route path="categories" element={<CategoriesPage />} />
             <Route path="budgeting" element={<BudgetingPage />} />
@@ -116,12 +119,14 @@ function App() {
       <BrowserRouter>
         <AdminAuthProvider>
           <UserAuthProvider>
-            <UserDataCacheBoundary>
-              <ChatStreamProvider>
-                <AppContent />
-              </ChatStreamProvider>
-            </UserDataCacheBoundary>
-            <Toaster />
+            <BetaFeedbackProvider>
+              <UserDataCacheBoundary>
+                <ChatStreamProvider>
+                  <AppContent />
+                </ChatStreamProvider>
+              </UserDataCacheBoundary>
+              <Toaster />
+            </BetaFeedbackProvider>
           </UserAuthProvider>
         </AdminAuthProvider>
       </BrowserRouter>

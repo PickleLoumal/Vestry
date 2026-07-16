@@ -33,6 +33,10 @@ describe('SettingsLayout', () => {
       'href',
       '/settings/archived-chats'
     )
+    expect(screen.getByRole('link', { name: 'Privacy and diagnostics' })).toHaveAttribute(
+      'href',
+      '/settings/privacy'
+    )
     expect(screen.getByRole('heading', { name: 'Archived' }).parentElement).toHaveClass('h-4')
     expect(screen.getByRole('heading', { name: 'Archived' }).parentElement).not.toHaveClass(
       'h-[13px]'

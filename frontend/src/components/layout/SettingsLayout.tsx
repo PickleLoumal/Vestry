@@ -11,6 +11,7 @@ import {
   FileImportIcon,
   Layers02Icon,
   LayoutAlignLeftIcon,
+  SecurityCheckIcon,
   UserCircleIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -58,6 +59,7 @@ function buildSettingsSections(showTools: boolean, showAiProviders: boolean): Se
       title: 'Personal',
       items: [
         { text: 'Profile', href: '/settings/profile', icon: UserCircleIcon },
+        { text: 'Privacy and diagnostics', href: '/settings/privacy', icon: SecurityCheckIcon },
         ...(showAiProviders
           ? [
               {
