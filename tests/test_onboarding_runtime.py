@@ -131,6 +131,10 @@ async def test_prompt_encodes_fixed_stage_order_and_no_early_formal_writes() -> 
     assert prompt is not None
     assert "baseline → profile → accounts → categories → budget → review" in prompt
     assert "bank-displayed total exposure" in prompt
+    assert "Do not ask the user for a balance date" in prompt
+    assert "June 14 close with due day 8 means July 8" in prompt
+    assert "never impose a universal 21-day minimum" in prompt
+    assert "does not initiate an external bank payment" in prompt
     assert "writes no formal object" in prompt
     assert "Never call Skill" in prompt
 

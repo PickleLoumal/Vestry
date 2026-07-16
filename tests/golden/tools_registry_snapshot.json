@@ -13,8 +13,8 @@
     "market_snapshot",
     "propose_budget_plan",
     "propose_goal_change",
+    "propose_goal_funds_transfer",
     "propose_installment",
-    "propose_savings_transfer",
     "propose_subscription_change",
     "propose_transaction",
     "propose_transactions",
@@ -355,8 +355,8 @@
     "onboarding_state_read",
     "propose_budget_plan",
     "propose_goal_change",
+    "propose_goal_funds_transfer",
     "propose_installment",
-    "propose_savings_transfer",
     "propose_subscription_change",
     "propose_transaction",
     "propose_transactions",
@@ -416,8 +416,8 @@
     "onboarding_state_read",
     "propose_budget_plan",
     "propose_goal_change",
+    "propose_goal_funds_transfer",
     "propose_installment",
-    "propose_savings_transfer",
     "propose_subscription_change",
     "propose_transaction",
     "propose_transactions",
@@ -1572,6 +1572,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "balance": {
+                        "description": "Exact balance in this account's currency; preserve the currency's ISO 4217 minor-unit precision.",
                         "type": "number"
                       },
                       "currency_code": {
@@ -1655,6 +1656,7 @@
                         "type": "string"
                       },
                       "payment_due_day": {
+                        "description": "Day of month. Each due date is the next configured calendar day strictly after statement close; there is no universal minimum-day gap.",
                         "maximum": 31,
                         "minimum": 1,
                         "type": "integer"
@@ -1664,6 +1666,7 @@
                         "type": "number"
                       },
                       "repayment_behavior": {
+                        "description": "Observed or planned repayment behavior only; this does not initiate an external bank payment.",
                         "enum": [
                           "full",
                           "minimum",
@@ -1708,13 +1711,25 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "fee_total": {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "first_due_date": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
                       "installments_paid": {
                         "minimum": 0,
                         "type": "integer"
                       },
                       "installments_total": {
-                        "maximum": 600,
-                        "minimum": 1,
+                        "enum": [
+                          3,
+                          6,
+                          12,
+                          24
+                        ],
                         "type": "integer"
                       },
                       "name": {
@@ -1725,7 +1740,13 @@
                         "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                         "type": "string"
                       },
+                      "original_purchase_amount": {
+                        "description": "Original purchase principal.",
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      },
                       "original_total_repayment_amount": {
+                        "description": "Full contractual repayment including all fees.",
                         "exclusiveMinimum": 0,
                         "type": "number"
                       }
@@ -1735,8 +1756,11 @@
                       "credit_card_draft_id",
                       "name",
                       "original_total_repayment_amount",
+                      "original_purchase_amount",
+                      "fee_total",
                       "installments_total",
                       "installments_paid",
+                      "first_due_date",
                       "next_due_date"
                     ],
                     "type": "object"
@@ -2552,7 +2576,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a quantified financial goal proposal for user approval. Use this after translating a natural-language goal into measurable Quant/deepscan metrics, for example survival_runway.months >= 5 plus guardrails such as savings_rate >= 20. The proposal must be reviewed/approved before it creates or updates a goal. After success, do not repeat goal details in prose—one short line directing the user to the proposal UI is enough.",
+        "description": "Prepare a financial Goal proposal for user approval. A quantified Goal translates a desired outcome into measurable Quant/deepscan metrics, for example survival_runway.months >= 5. A savings Goal creates or binds a dedicated asset account and derives progress from real ledger money, never a duplicate allocation. An existing bound account remains an ordinary account and its whole live balance is Goal progress. A virtual Goal account is system-managed, starts at zero, and only accepts movement through the Goal workflow. Reaching the savings target reports funded progress only and never auto-completes the Goal. Archiving a savings Goal and returning virtual funds must use the dedicated savings-Goal archive workflow; never set status=archived through this update tool. A cross-currency virtual initial contribution freezes a business-date reference settlement when none is supplied; any FX fee must provide amount and currency together in the debited currency. A pre-confirmed Automation capability grant lets the run prepare this proposal without another tool-permission prompt. The run presents one ProposalCard; approving that card creates or updates the Goal. After success, do not repeat goal details in prose—one short line directing the user to the proposal UI is enough.",
         "name": "propose_goal_change",
         "parameters": {
           "additionalProperties": false,
@@ -2606,11 +2630,16 @@
               },
               "type": "array"
             },
-            "linked_piggy_bank_id": {
+            "kind": {
+              "description": "Use quantified for metric-backed outcomes and savings for a dedicated account-backed savings Goal.",
+              "enum": [
+                "quantified",
+                "savings"
+              ],
               "type": "string"
             },
             "memo": {
-              "description": "1-3 short sentences explaining how the natural-language goal was quantified and what the user should verify before approval.",
+              "description": "1-3 short sentences explaining how the natural-language Goal was represented and what the user should verify before approval.",
               "type": "string"
             },
             "metadata": {
@@ -2659,6 +2688,64 @@
               ],
               "type": "string"
             },
+            "savings": {
+              "additionalProperties": false,
+              "description": "Required when kind is savings. Bind an existing dedicated real asset account whose whole live balance becomes progress, or create a system-managed virtual Goal account. Existing accounts keep normal account behavior; virtual accounts start at zero unless an initial contribution transfers real funds.",
+              "properties": {
+                "currency": {
+                  "description": "Three-letter currency required only for virtual funding.",
+                  "type": "string"
+                },
+                "existing_account_id": {
+                  "description": "Required only for existing funding; the whole account balance becomes Goal progress.",
+                  "type": "string"
+                },
+                "funding_mode": {
+                  "enum": [
+                    "existing",
+                    "virtual"
+                  ],
+                  "type": "string"
+                },
+                "initial_contribution": {
+                  "additionalProperties": false,
+                  "description": "Optional real-account transfer into a new virtual Goal account. For cross-currency transfers, amount is in the source currency and settled_amount is in Goal currency. If settlement is omitted, the proposal freezes a dated reference quote for review. FX fee amount and currency must be supplied together, using the source/debited currency.",
+                  "properties": {
+                    "amount": {
+                      "type": "number"
+                    },
+                    "executed_fx_rate": {
+                      "type": "number"
+                    },
+                    "fx_fee_amount": {
+                      "type": "number"
+                    },
+                    "fx_fee_currency": {
+                      "type": "string"
+                    },
+                    "settled_amount": {
+                      "type": "number"
+                    },
+                    "source_account_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "source_account_id",
+                    "amount"
+                  ],
+                  "type": "object"
+                },
+                "target_amount": {
+                  "description": "Optional positive target in the funding account currency. Omit for open-ended accumulation.",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "funding_mode"
+              ],
+              "type": "object"
+            },
             "scope_ref_id": {
               "type": "string"
             },
@@ -2667,8 +2754,7 @@
                 "ledger",
                 "account",
                 "category",
-                "tag",
-                "piggy_bank"
+                "tag"
               ],
               "type": "string"
             },
@@ -2689,7 +2775,7 @@
               "type": "string"
             },
             "template_id": {
-              "description": "Optional stable goal template id such as runway_cash_reserve. If omitted, the backend derives one from title and metric_id.",
+              "description": "Optional stable goal template id such as runway_cash_reserve or savings_goal. If omitted, the backend derives one from goal kind, title, and metric_id.",
               "type": "string"
             },
             "title": {
@@ -2698,6 +2784,99 @@
           },
           "required": [
             "action"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "proposal",
+        "interaction_kind": "proposal",
+        "result_kind": "approval",
+        "result_surface": "answer_body",
+        "user_facing_name": "Propose Goal Funds Transfer"
+      },
+      "facts": {
+        "default_summary": "",
+        "extractors": [],
+        "fact_source_override": null
+      },
+      "is_native": false,
+      "name": "propose_goal_funds_transfer",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "interaction_ref",
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare an approval-gated transfer into or out of a savings Goal. A contribution always debits a real source asset account and credits the Goal funding account; it is never a conceptual allocation. A release debits the Goal funding account and credits a real destination asset account, while the Goal workflow preserves source provenance. For cross-currency transfers, amount is in the debited account currency and settled_amount is in the credited account currency. If settlement is omitted, the proposal freezes a business-date reference quote for the user to review or edit; never describe it as the bank's actual settlement. FX fee amount and currency must be supplied together in the debited currency. A pre-confirmed Automation capability grant lets the run prepare the proposal without another tool-permission prompt. The run presents one ProposalCard; approving it posts the transfer.",
+        "name": "propose_goal_funds_transfer",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "enum": [
+                "contribute",
+                "release"
+              ],
+              "type": "string"
+            },
+            "amount": {
+              "description": "Positive amount in the debited account currency: source currency for contribute, Goal account currency for release.",
+              "type": "number"
+            },
+            "destination_account_id": {
+              "description": "Required for release: the real asset account to credit.",
+              "type": "string"
+            },
+            "executed_fx_rate": {
+              "description": "Optional actual or user-confirmed destination-per-source rate.",
+              "type": "number"
+            },
+            "fx_fee_amount": {
+              "description": "Optional FX fee; requires fx_fee_currency.",
+              "type": "number"
+            },
+            "fx_fee_currency": {
+              "description": "Required with fx_fee_amount and must equal the debited account currency.",
+              "type": "string"
+            },
+            "goal_id": {
+              "description": "The active savings Goal receiving or releasing funds.",
+              "type": "string"
+            },
+            "memo": {
+              "description": "Optional short explanation shown on the proposal card.",
+              "type": "string"
+            },
+            "settled_amount": {
+              "description": "Cross-currency amount credited to the destination account. If omitted, the proposal freezes a dated reference estimate for review.",
+              "type": "number"
+            },
+            "source_account_id": {
+              "description": "Required for contribute: the real asset account to debit.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "goal_id",
+            "amount"
           ],
           "type": "object"
         },
@@ -2738,7 +2917,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo this as installation in finance chat) that requires explicit user approval before execution. Support both manual plan creation and statement-level conversion. Manual setup needs `name`, `total_amount`, `currency`, `frequency`, `installments_total`, `installment_amount`, `start_date`, `account_id`, `category_id`, and `tags`. Do not default currency/frequency/category/tags; ask first. `next_due_date` is derived from start_date + frequency; do not ask the user for it. Statement conversion should carry `conversion_context` plus `settle_date` and `first_due_date`; `first_payment_date` is optional. Use bank-style preset tenors only: 3 / 6 / 12 / 24. When details are missing, use ask_user_question for every missing installment intake field, including name, computed amount/date options, and finite account/category/tag choices. For name, offer sensible title suggestions and rely on the UI custom input for free-form names. Never ask installment intake fields in a plain-text reply.",
+        "description": "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo this as installation in finance chat) that requires explicit user approval before execution. Support both manual plan creation and statement-level conversion. `total_amount` is contractual repayment (principal plus all fees); `original_amount` is principal. Manual setup needs `name`, `total_amount`, `currency`, `frequency`, `installments_total`, `installment_amount`, `start_date`, `account_id`, `category_id`, and `tags`. `start_date` is the first contractual due date, not a purchase or signing date. Do not default currency/frequency/category/tags; ask first. `next_due_date` is derived from the first due anchor, frequency, and paid count; do not ask the user for it. Statement conversion should carry `conversion_context` plus `settle_date` and `first_due_date`; `first_payment_date` is optional. Use bank-style preset tenors only: 3 / 6 / 12 / 24. When details are missing, use ask_user_question for every missing installment intake field, including name, computed amount/date options, and finite account/category/tag choices. For name, offer sensible title suggestions and rely on the UI custom input for free-form names. Never ask installment intake fields in a plain-text reply.",
         "name": "propose_installment",
         "parameters": {
           "additionalProperties": false,
@@ -2798,7 +2977,6 @@
               "enum": [
                 "weekly",
                 "monthly",
-                "quarterly",
                 "yearly"
               ],
               "type": "string"
@@ -2807,13 +2985,10 @@
               "type": "number"
             },
             "installments_total": {
-              "description": "Installment tenor in months. Must be one of the bank preset values: 3, 6, 12, 24.",
+              "description": "Installment payment count. Must be one of the bank preset values: 3, 6, 12, 24.",
               "type": "integer"
             },
             "name": {
-              "type": "string"
-            },
-            "next_due_date": {
               "type": "string"
             },
             "notes": {
@@ -2848,81 +3023,7 @@
             "frequency",
             "installments_total",
             "installment_amount",
-            "start_date",
-            "account_id",
-            "category_id",
-            "tags"
-          ],
-          "type": "object"
-        },
-        "strict": false,
-        "type": "function"
-      }
-    },
-    {
-      "aliases": [],
-      "display": {
-        "activity_surface": "work",
-        "capability_kind": "action",
-        "collapse_kind": "default",
-        "group": "proposal",
-        "interaction_kind": "proposal",
-        "result_kind": "approval",
-        "result_surface": "answer_body",
-        "user_facing_name": "Propose Savings Transfer"
-      },
-      "facts": {
-        "default_summary": "",
-        "extractors": [],
-        "fact_source_override": null
-      },
-      "is_native": false,
-      "name": "propose_savings_transfer",
-      "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
-      },
-      "results": {
-        "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
-        "model_view": "interaction_ref",
-        "never_persist": true,
-        "persist_above_chars": 12000,
-        "reference_kind": "json_ref"
-      },
-      "spec": {
-        "description": "Prepare a savings goal deposit/withdrawal proposal. Always books a ledger transfer: for add, from_account_id is debited and to_account_id must be a goal-linked account; for remove, from_account_id must be linked and to_account_id receives funds.",
-        "name": "propose_savings_transfer",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "amount": {
-              "type": "number"
-            },
-            "direction": {
-              "default": "add",
-              "enum": [
-                "add",
-                "remove"
-              ],
-              "type": "string"
-            },
-            "from_account_id": {
-              "type": "string"
-            },
-            "piggy_bank_id": {
-              "type": "string"
-            },
-            "to_account_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "piggy_bank_id",
-            "amount",
-            "from_account_id",
-            "to_account_id"
+            "account_id"
           ],
           "type": "object"
         },
@@ -3085,10 +3186,10 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. For a transfer whose source and destination account currencies differ, settled_amount must be the actual amount received in the destination account and settled_currency must be the destination account currency. If it is missing, call ask_user_question first. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
+        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. An existing real account bound to a savings Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose source and destination account currencies differ, settled_amount must be the actual amount received in the destination account and settled_currency must be the destination account currency. If it is missing, call ask_user_question first. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
         "name": "propose_transaction",
         "parameters": {
-          "additionalProperties": true,
+          "additionalProperties": false,
           "properties": {
             "amount": {
               "type": "number"
@@ -3189,14 +3290,14 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, and keep any relative wording consistent with that position.",
+        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. An existing real account bound to a savings Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, and keep any relative wording consistent with that position.",
         "name": "propose_transactions",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "items": {
               "items": {
-                "additionalProperties": true,
+                "additionalProperties": false,
                 "properties": {
                   "amount": {
                     "type": "number"
@@ -3891,7 +3992,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "List the user's quantified financial goals straight from the ledger: each goal's title, status, priority, scope, primary metric target, target date, and latest evaluation status. This is the authoritative way to answer 'what goals do I have' or to check existing goals before proposing changes—never infer goals from balances, budgets, or transaction matches. Returns active goals by default; set include_inactive to include drafts/archived.",
+        "description": "List the user's financial Goals straight from the ledger, including both metric-backed quantified Goals and dedicated-account savings Goals. Returns each Goal's title, status, priority, scope, target/date and current progress; savings progress is the actual balance of its bound or virtual Goal asset account, not a conceptual allocation. This is the authoritative way to answer 'what goals do I have' or to check existing goals before proposing changes—never infer goals from balances, budgets, or transaction matches. Returns active goals by default; set include_inactive to include drafts/archived.",
         "name": "quant_get_goals",
         "parameters": {
           "additionalProperties": false,

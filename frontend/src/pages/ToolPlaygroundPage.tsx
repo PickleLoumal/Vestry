@@ -1,18 +1,22 @@
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { cn } from '@/lib/utils'
 import { ApiError, customFetch } from '@/shared/api'
-import { useMutation, useQuery } from '@tanstack/react-query'
 import {
-  AlertTriangle,
-  Braces,
-  CheckCircle2,
-  CircleDashed,
-  FileJson,
-  Play,
-  Search,
-} from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+  Alert02Icon,
+  ArrowDown01Icon,
+  ArrowReloadHorizontalIcon,
+  CheckmarkCircle02Icon,
+  CodeIcon,
+  FileBracesIcon,
+  FilterResetIcon,
+  PlayIcon,
+  Search01Icon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { type KeyboardEvent, useEffect, useMemo, useState } from 'react'
 
 type JsonObject = Record<string, unknown>
 
@@ -76,6 +80,7 @@ type ToolExecuteResponse = {
 }
 
 type StatusFilter = 'all' | 'read_only' | 'native' | 'deferred' | 'proposal'
+type InspectorTab = 'payload' | 'schema' | 'contract'
 
 const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
   { id: 'all', label: 'All states' },
@@ -114,6 +119,10 @@ const WIRE = {
 
 function stringify(value: unknown): string {
   return JSON.stringify(value, null, 2)
+}
+
+function humanizeToken(value: string): string {
+  return value.replaceAll('_', ' ').replace(/^\w/, (character) => character.toUpperCase())
 }
 
 function schemaType(schema: JsonSchema | undefined): string {
@@ -262,18 +271,26 @@ function ToolBadge({
 }) {
   const className =
     tone === 'green'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      ? 'bg-emerald-50 text-emerald-700 shadow-[inset_0_0_0_1px_rgba(5,150,105,0.14)]'
       : tone === 'amber'
-        ? 'border-amber-200 bg-amber-50 text-amber-700'
+        ? 'bg-amber-50 text-amber-700 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.16)]'
         : tone === 'red'
-          ? 'border-red-200 bg-red-50 text-red-700'
-          : 'border-zinc-200 bg-zinc-50 text-zinc-600'
+          ? 'bg-red-50 text-red-700 shadow-[inset_0_0_0_1px_rgba(220,38,38,0.14)]'
+          : 'bg-zinc-100 text-zinc-600 shadow-[inset_0_0_0_1px_rgba(24,24,27,0.05)]'
   return (
-    <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', className)}>
+    <span
+      className={cn(
+        'inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium',
+        className
+      )}
+    >
       {children}
     </span>
   )
 }
+
+const FIELD_CONTROL_CLASS =
+  'h-9 rounded-lg border-0 bg-zinc-50 text-[13px] shadow-[inset_0_0_0_1px_rgba(24,24,27,0.09)] outline-none transition-[background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-0'
 
 function SchemaField({
   name,
@@ -294,44 +311,60 @@ function SchemaField({
   const fieldId = `tool-arg-${name.replace(/[^A-Za-z0-9_-]/g, '-')}`
 
   return (
-    <div className="block rounded-[10px] border border-zinc-200 bg-white p-3">
-      <div className="flex min-w-0 items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={fieldId} className="font-mono text-[12px] font-semibold text-zinc-900">
-              {name}
-            </label>
-            <ToolBadge tone={required ? 'amber' : 'zinc'}>{required ? 'required' : type}</ToolBadge>
-          </div>
-          {description ? (
-            <p className="mt-1 text-xs leading-5 text-zinc-500">{description}</p>
-          ) : null}
+    <div className="grid gap-3 border-t border-zinc-100 py-4 first:border-t-0 lg:grid-cols-[minmax(0,0.88fr)_minmax(220px,1.12fr)] lg:gap-6">
+      <div className="min-w-0 pt-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={fieldId} className="font-mono text-[12px] font-medium text-zinc-900">
+            {name}
+          </label>
+          <ToolBadge tone={required ? 'amber' : 'zinc'}>{required ? 'Required' : type}</ToolBadge>
         </div>
+        {description ? (
+          <p className="mt-1.5 text-xs leading-5 text-zinc-500">{description}</p>
+        ) : null}
       </div>
 
-      <div className="mt-3">
+      <div className="min-w-0">
         {enumValues.length > 0 ? (
-          <select
-            id={fieldId}
-            value={value == null ? '' : String(value)}
-            onChange={(event) => onChange(event.target.value || undefined)}
-            className="h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-zinc-400"
-          >
-            <option value="">Select value</option>
-            {enumValues.map((option) => (
-              <option key={String(option)} value={String(option)}>
-                {String(option)}
-              </option>
-            ))}
-          </select>
+          <div className="relative">
+            <select
+              id={fieldId}
+              value={value == null ? '' : String(value)}
+              onChange={(event) => onChange(event.target.value || undefined)}
+              className={cn(FIELD_CONTROL_CLASS, 'w-full appearance-none px-3 pr-9')}
+            >
+              <option value="">Select value</option>
+              {enumValues.map((option) => (
+                <option key={String(option)} value={String(option)}>
+                  {String(option)}
+                </option>
+              ))}
+            </select>
+            <HugeiconsIcon
+              icon={ArrowDown01Icon}
+              size={14}
+              strokeWidth={1.7}
+              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
+              aria-hidden
+            />
+          </div>
         ) : type === 'boolean' ? (
-          <input
-            id={fieldId}
-            type="checkbox"
-            checked={Boolean(value)}
-            onChange={(event) => onChange(event.target.checked)}
-            className="size-4 rounded border-zinc-300"
-          />
+          <label
+            htmlFor={fieldId}
+            className={cn(
+              FIELD_CONTROL_CLASS,
+              'flex w-full cursor-pointer items-center justify-between px-3'
+            )}
+          >
+            <span className="text-zinc-600">{value ? 'Enabled' : 'Disabled'}</span>
+            <input
+              id={fieldId}
+              type="checkbox"
+              checked={Boolean(value)}
+              onChange={(event) => onChange(event.target.checked)}
+              className="size-4 rounded border-zinc-300 accent-[#504B04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#504B04]/25"
+            />
+          </label>
         ) : type === 'number' || type === 'integer' ? (
           <Input
             id={fieldId}
@@ -343,6 +376,7 @@ function SchemaField({
               const next = event.target.value
               onChange(next === '' ? undefined : Number(next))
             }}
+            className={cn(FIELD_CONTROL_CLASS, 'w-full px-3')}
           />
         ) : type === 'array' || type === 'object' ? (
           <textarea
@@ -355,13 +389,14 @@ function SchemaField({
                 // Keep the canonical JSON editor as the validation source.
               }
             }}
-            className="h-28 w-full rounded-md border border-zinc-200 bg-zinc-950 px-3 py-2 font-mono text-xs leading-5 text-zinc-100 outline-none focus:border-zinc-400"
+            className="h-28 w-full resize-y rounded-lg border-0 bg-zinc-50 px-3 py-2.5 font-mono text-xs leading-5 text-zinc-800 shadow-[inset_0_0_0_1px_rgba(24,24,27,0.09)] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-zinc-300"
           />
         ) : (
           <Input
             id={fieldId}
             value={typeof value === 'string' ? value : ''}
             onChange={(event) => onChange(event.target.value || undefined)}
+            className={cn(FIELD_CONTROL_CLASS, 'w-full px-3')}
           />
         )}
       </div>
@@ -369,11 +404,48 @@ function SchemaField({
   )
 }
 
-function JsonBlock({ value }: { value: unknown }) {
+function JsonBlock({ value, className }: { value: unknown; className?: string }) {
   return (
-    <pre className="max-h-[420px] overflow-auto rounded-[10px] bg-zinc-950 p-4 text-xs leading-5 text-zinc-100">
+    <pre
+      className={cn(
+        'max-h-[460px] overflow-auto rounded-xl bg-[#181817] p-4 font-mono text-[11px] leading-5 text-zinc-200 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)]',
+        className
+      )}
+    >
       {stringify(value)}
     </pre>
+  )
+}
+
+function InspectorTabButton({
+  active,
+  children,
+  onClick,
+}: {
+  active: boolean
+  children: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={cn(
+        'relative h-8 px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+        active ? 'text-zinc-950' : 'text-zinc-400 hover:text-zinc-700'
+      )}
+    >
+      {children}
+      <span
+        className={cn(
+          'absolute inset-x-2 bottom-0 h-px bg-zinc-950 transition-opacity',
+          active ? 'opacity-100' : 'opacity-0'
+        )}
+        aria-hidden
+      />
+    </button>
   )
 }
 
@@ -386,6 +458,7 @@ export function ToolPlaygroundPage() {
   const [argumentsObject, setArgumentsObject] = useState<JsonObject>({})
   const [jsonText, setJsonText] = useState('{}')
   const [jsonError, setJsonError] = useState<string | null>(null)
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('payload')
 
   const catalogQuery = useQuery({
     queryKey: ['tools', 'catalog'],
@@ -423,7 +496,7 @@ export function ToolPlaygroundPage() {
   }, [allTools, executableOnly, groupFilter, searchQuery, statusFilter])
 
   const selectedTool =
-    allTools.find((tool) => tool.name === selectedName) ?? filteredTools[0] ?? allTools[0] ?? null
+    filteredTools.find((tool) => tool.name === selectedName) ?? filteredTools[0] ?? null
 
   // Reset the editor only when switching tools.
   // biome-ignore lint/correctness/useExhaustiveDependencies: mutation state reset is tied to selected tool identity
@@ -436,6 +509,7 @@ export function ToolPlaygroundPage() {
     setArgumentsObject(defaults)
     setJsonText(stringify(defaults))
     setJsonError(null)
+    setInspectorTab('payload')
     executeMutation.reset()
   }, [selectedTool?.name])
 
@@ -450,8 +524,15 @@ export function ToolPlaygroundPage() {
   }, [filteredTools])
 
   const requiredMissing = missingRequiredArguments(selectedTool?.inputSchema, argumentsObject)
+  const parameterEntries = Object.entries(selectedTool?.inputSchema.properties ?? {})
   const canExecute =
     Boolean(selectedTool?.isExecutable) && !jsonError && requiredMissing.length === 0
+  const executableCount = allTools.filter((tool) => tool.isExecutable).length
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 ||
+    groupFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    executableOnly
 
   const updateArguments = (next: JsonObject) => {
     setArgumentsObject(next)
@@ -492,127 +573,241 @@ export function ToolPlaygroundPage() {
     })
   }
 
+  const handleWorkspaceKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (!(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return
+    event.preventDefault()
+    if (!executeMutation.isPending) handleExecute()
+  }
+
+  const resetFilters = () => {
+    setSearchQuery('')
+    setGroupFilter('all')
+    setStatusFilter('all')
+    setExecutableOnly(false)
+  }
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white text-zinc-900">
-      <main className="min-h-0 flex-1 overflow-y-auto px-6 pb-16 pt-8 lg:px-10">
-        <div className="mx-auto flex max-w-[1500px] flex-col gap-6">
-          <header className="flex flex-col gap-4 border-b border-zinc-200 pb-6 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-3xl">
-              <p className="text-[11px] uppercase tracking-[0.22em] text-zinc-400">Agent Runtime</p>
-              <h1 className="mt-2 text-4xl font-semibold tracking-[-0.04em] text-zinc-950">
-                Tool Playground
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-zinc-900">
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Tools', icon: CodeIcon }]} />
+
+      <main
+        className="min-h-0 flex-1 overflow-y-auto px-5 pb-16 pt-8 lg:px-8 lg:pt-10"
+        onKeyDown={handleWorkspaceKeyDown}
+      >
+        <div className="mx-auto w-full max-w-[1580px]">
+          <header className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h1 className="text-2xl font-medium tracking-[-0.035em] text-zinc-950">
+                Tool playground
               </h1>
-              <p className="mt-3 text-sm leading-6 text-zinc-500">
-                Browse every registered runtime tool, inspect its arguments and result contract,
-                then run read-only local tools against the current backend context.
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-500">
+                Inspect registered capabilities, shape arguments, and run safe local tools against
+                the active ledger context.
               </p>
             </div>
-            <div className="grid grid-cols-3 gap-2 text-center sm:min-w-[360px]">
-              <div className="rounded-[10px] border border-zinc-200 bg-white px-3 py-2">
-                <div className="text-xl font-semibold tabular-nums">{allTools.length}</div>
-                <div className="text-[11px] text-zinc-400">tools</div>
+            <dl className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-500">
+              <div className="flex items-baseline gap-1.5">
+                <dd className="font-mono text-[13px] font-medium tabular-nums text-zinc-900">
+                  {allTools.length}
+                </dd>
+                <dt>registered</dt>
               </div>
-              <div className="rounded-[10px] border border-zinc-200 bg-white px-3 py-2">
-                <div className="text-xl font-semibold tabular-nums">
-                  {allTools.filter((tool) => tool.isExecutable).length}
-                </div>
-                <div className="text-[11px] text-zinc-400">executable</div>
+              <div className="h-3 w-px bg-zinc-200" aria-hidden />
+              <div className="flex items-baseline gap-1.5">
+                <dd className="font-mono text-[13px] font-medium tabular-nums text-zinc-900">
+                  {executableCount}
+                </dd>
+                <dt>executable</dt>
               </div>
-              <div className="rounded-[10px] border border-zinc-200 bg-white px-3 py-2">
-                <div className="text-xl font-semibold tabular-nums">{groups.length - 1}</div>
-                <div className="text-[11px] text-zinc-400">groups</div>
+              <div className="h-3 w-px bg-zinc-200" aria-hidden />
+              <div className="flex items-baseline gap-1.5">
+                <dd className="font-mono text-[13px] font-medium tabular-nums text-zinc-900">
+                  {groups.length - 1}
+                </dd>
+                <dt>groups</dt>
               </div>
-            </div>
+            </dl>
           </header>
 
-          <section className="grid min-h-[720px] gap-5 xl:grid-cols-[390px,minmax(0,1fr)]">
-            <aside className="min-h-0 rounded-[14px] border border-zinc-200 bg-white">
-              <div className="space-y-3 border-b border-zinc-200 p-4">
-                <div className="relative block">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
+          <section className="grid min-h-[760px] overflow-hidden rounded-[18px] bg-white shadow-[0_0_0_1px_rgba(24,24,27,0.10),0_18px_50px_rgba(24,24,27,0.04)] xl:grid-cols-[280px_minmax(390px,1fr)_330px] 2xl:grid-cols-[310px_minmax(480px,1fr)_370px]">
+            <aside className="min-w-0 border-b border-zinc-200 bg-zinc-50/40 xl:border-b-0 xl:border-r">
+              <div className="border-b border-zinc-200 p-4">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-medium text-zinc-900">Tool catalog</h2>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      {filteredTools.length} of {allTools.length} shown
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Reset filters"
+                    title="Reset filters"
+                    disabled={!hasActiveFilters}
+                    onClick={resetFilters}
+                    className="text-zinc-400 hover:text-zinc-800"
+                  >
+                    <HugeiconsIcon icon={FilterResetIcon} size={14} strokeWidth={1.7} aria-hidden />
+                  </Button>
+                </div>
+
+                <div className="relative">
+                  <HugeiconsIcon
+                    icon={Search01Icon}
+                    size={15}
+                    strokeWidth={1.7}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+                    aria-hidden
+                  />
                   <Input
                     aria-label="Search tools"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
-                    placeholder="Search tools, groups, aliases"
-                    className="pl-9"
+                    placeholder="Search tools"
+                    className={cn(FIELD_CONTROL_CLASS, 'w-full pl-9 pr-3')}
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={groupFilter}
-                    onChange={(event) => setGroupFilter(event.target.value)}
-                    className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm outline-none focus:border-zinc-400"
-                  >
-                    {groups.map((group) => (
-                      <option key={group} value={group}>
-                        {group === 'all' ? 'All groups' : group}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={statusFilter}
-                    onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-                    className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm outline-none focus:border-zinc-400"
-                  >
-                    {STATUS_FILTERS.map((filter) => (
-                      <option key={filter.id} value={filter.id}>
-                        {filter.label}
-                      </option>
-                    ))}
-                  </select>
+
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <div className="relative">
+                    <select
+                      aria-label="Filter by tool group"
+                      value={groupFilter}
+                      onChange={(event) => setGroupFilter(event.target.value)}
+                      className={cn(
+                        FIELD_CONTROL_CLASS,
+                        'w-full appearance-none px-2.5 pr-8 text-xs'
+                      )}
+                    >
+                      {groups.map((group) => (
+                        <option key={group} value={group}>
+                          {group === 'all' ? 'All groups' : humanizeToken(group)}
+                        </option>
+                      ))}
+                    </select>
+                    <HugeiconsIcon
+                      icon={ArrowDown01Icon}
+                      size={13}
+                      strokeWidth={1.7}
+                      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                      aria-hidden
+                    />
+                  </div>
+                  <div className="relative">
+                    <select
+                      aria-label="Filter by tool state"
+                      value={statusFilter}
+                      onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+                      className={cn(
+                        FIELD_CONTROL_CLASS,
+                        'w-full appearance-none px-2.5 pr-8 text-xs'
+                      )}
+                    >
+                      {STATUS_FILTERS.map((filter) => (
+                        <option key={filter.id} value={filter.id}>
+                          {filter.label}
+                        </option>
+                      ))}
+                    </select>
+                    <HugeiconsIcon
+                      icon={ArrowDown01Icon}
+                      size={13}
+                      strokeWidth={1.7}
+                      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                      aria-hidden
+                    />
+                  </div>
                 </div>
-                <label className="flex items-center gap-2 text-sm text-zinc-600">
+
+                <label className="mt-3 flex min-h-7 cursor-pointer items-center gap-2 text-xs text-zinc-600">
                   <input
                     type="checkbox"
                     checked={executableOnly}
                     onChange={(event) => setExecutableOnly(event.target.checked)}
-                    className="size-4 rounded border-zinc-300"
+                    className="size-3.5 rounded border-zinc-300 accent-[#504B04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#504B04]/25"
                   />
                   Executable only
                 </label>
               </div>
 
-              <div className="max-h-[620px] overflow-y-auto p-2">
+              <div className="max-h-[720px] overflow-y-auto px-2 py-3">
                 {catalogQuery.isLoading ? (
-                  <div className="p-8 text-sm text-zinc-400">Loading tool catalog...</div>
+                  <div className="space-y-2 px-2 py-3" aria-label="Loading tool catalog">
+                    {[0, 1, 2, 3, 4].map((index) => (
+                      <div key={index} className="animate-pulse rounded-[10px] px-2 py-2.5">
+                        <div className="h-3 w-3/4 rounded bg-zinc-200" />
+                        <div className="mt-2 h-2.5 w-1/2 rounded bg-zinc-100" />
+                      </div>
+                    ))}
+                  </div>
+                ) : catalogQuery.isError ? (
+                  <div className="px-4 py-10 text-center">
+                    <p className="text-sm font-medium text-zinc-700">Catalog unavailable</p>
+                    <p className="mt-1 text-xs leading-5 text-zinc-400">
+                      The registered tool list could not be loaded.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="mt-4"
+                      onClick={() => void catalogQuery.refetch()}
+                    >
+                      <HugeiconsIcon
+                        icon={ArrowReloadHorizontalIcon}
+                        size={13}
+                        strokeWidth={1.7}
+                        aria-hidden
+                      />
+                      Try again
+                    </Button>
+                  </div>
                 ) : toolsByGroup.length === 0 ? (
-                  <div className="p-8 text-sm text-zinc-400">No tools match these filters.</div>
+                  <div className="px-4 py-12 text-center">
+                    <p className="text-sm font-medium text-zinc-700">No matching tools</p>
+                    <p className="mt-1 text-xs leading-5 text-zinc-400">
+                      Adjust the catalog filters to widen the result set.
+                    </p>
+                  </div>
                 ) : (
                   toolsByGroup.map(([group, tools]) => (
-                    <div key={group} className="mb-4">
-                      <div className="px-2 pb-2 text-[11px] uppercase tracking-[0.18em] text-zinc-400">
-                        {group}
+                    <div key={group} className="mb-5 last:mb-0">
+                      <div className="flex items-center justify-between px-2 pb-1.5 text-[11px] font-medium text-zinc-400">
+                        <span>{humanizeToken(group)}</span>
+                        <span className="font-mono tabular-nums">{tools.length}</span>
                       </div>
-                      <div className="space-y-1">
+                      <div className="space-y-0.5">
                         {tools.map((tool) => {
                           const active = selectedTool?.name === tool.name
                           return (
                             <button
                               key={tool.name}
                               type="button"
+                              aria-current={active ? 'true' : undefined}
                               onClick={() => setSelectedName(tool.name)}
                               className={cn(
-                                'w-full rounded-[10px] px-3 py-2.5 text-left transition',
+                                'group w-full rounded-[10px] px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#504B04]/20',
                                 active
-                                  ? 'bg-zinc-950 text-white'
-                                  : 'text-zinc-700 hover:bg-zinc-100'
+                                  ? 'bg-[#504B04]/[0.06] text-zinc-950'
+                                  : 'text-zinc-700 hover:bg-zinc-100/80'
                               )}
                             >
                               <div className="flex min-w-0 items-center gap-2">
-                                {tool.isExecutable ? (
-                                  <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" />
-                                ) : (
-                                  <CircleDashed className="size-3.5 shrink-0 text-zinc-400" />
-                                )}
-                                <span className="truncate font-mono text-[12px]">{tool.name}</span>
+                                <span
+                                  className={cn(
+                                    'size-1.5 shrink-0 rounded-full',
+                                    active && tool.isExecutable ? 'bg-emerald-500' : 'bg-zinc-300'
+                                  )}
+                                  data-tool-status-marker
+                                  aria-hidden
+                                />
+                                <span className="truncate font-mono text-[12px] font-medium">
+                                  {tool.name}
+                                </span>
                               </div>
-                              <div
-                                className={cn(
-                                  'mt-1 truncate text-xs',
-                                  active ? 'text-zinc-300' : 'text-zinc-400'
-                                )}
-                              >
+                              <div className="mt-1 truncate pl-3.5 text-[11px] text-zinc-400 transition-colors group-hover:text-zinc-500">
                                 {tool.userFacingName}
                               </div>
                             </button>
@@ -625,176 +820,365 @@ export function ToolPlaygroundPage() {
               </div>
             </aside>
 
-            <section className="min-w-0 rounded-[14px] border border-zinc-200 bg-white">
+            <section className="min-w-0 border-b border-zinc-200 bg-white xl:border-b-0 xl:border-r">
               {selectedTool ? (
-                <div className="grid min-h-full lg:grid-cols-[minmax(0,1fr),420px]">
-                  <div className="min-w-0 border-b border-zinc-200 p-5 lg:border-b-0 lg:border-r">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="font-mono text-xl font-semibold tracking-[-0.03em]">
-                            {selectedTool.name}
-                          </h2>
-                          <ToolBadge tone={selectedTool.isExecutable ? 'green' : 'zinc'}>
-                            {selectedTool.isExecutable ? 'executable' : 'docs only'}
-                          </ToolBadge>
-                          {selectedTool.isNative ? <ToolBadge>native</ToolBadge> : null}
-                          {selectedTool.shouldDefer ? (
-                            <ToolBadge tone="amber">deferred</ToolBadge>
-                          ) : null}
+                <div className="p-5 sm:p-6 2xl:p-7">
+                  <header>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="break-all font-mono text-lg font-medium tracking-[-0.025em] text-zinc-950">
+                        {selectedTool.name}
+                      </h2>
+                      <ToolBadge tone={selectedTool.isExecutable ? 'green' : 'zinc'}>
+                        {selectedTool.isExecutable ? 'executable' : 'docs only'}
+                      </ToolBadge>
+                      {selectedTool.isNative ? <ToolBadge>native</ToolBadge> : null}
+                      {selectedTool.shouldDefer ? (
+                        <ToolBadge tone="amber">deferred</ToolBadge>
+                      ) : null}
+                    </div>
+                    <p className="mt-1.5 text-xs font-medium text-zinc-400">
+                      {selectedTool.userFacingName}
+                    </p>
+                    <p className="mt-4 max-w-3xl text-sm leading-6 text-zinc-600">
+                      {selectedTool.description || 'No description provided.'}
+                    </p>
+                  </header>
+
+                  {!selectedTool.isExecutable && selectedTool.disabledReason ? (
+                    <div
+                      role="note"
+                      className="mt-5 flex items-start gap-2.5 rounded-[10px] bg-amber-50 px-3.5 py-3 text-xs leading-5 text-amber-800 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.14)]"
+                    >
+                      <HugeiconsIcon
+                        icon={Alert02Icon}
+                        size={15}
+                        strokeWidth={1.7}
+                        className="mt-0.5 shrink-0"
+                        aria-hidden
+                      />
+                      <span>{selectedTool.disabledReason}</span>
+                    </div>
+                  ) : null}
+
+                  <dl className="mt-6 grid grid-cols-2 border-y border-zinc-100 sm:grid-cols-4 sm:divide-x sm:divide-zinc-100">
+                    {[
+                      ['Group', selectedTool.group],
+                      ['Collapse', selectedTool.collapseKind],
+                      ['Result', selectedTool.resultKind],
+                      ['Reference', selectedTool.resultMetadata.referenceKind],
+                    ].map(([label, value]) => (
+                      <div key={label} className="min-w-0 px-3 py-3 first:pl-0 sm:last:pr-0">
+                        <dt className="text-[11px] text-zinc-400">{label}</dt>
+                        <dd className="mt-1 truncate font-mono text-[11px] font-medium text-zinc-700">
+                          {value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+
+                  <section className="mt-7" aria-labelledby="tool-arguments-title">
+                    <div className="flex items-end justify-between gap-4 border-b border-zinc-100 pb-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <HugeiconsIcon
+                            icon={FileBracesIcon}
+                            size={15}
+                            strokeWidth={1.7}
+                            className="text-zinc-500"
+                            aria-hidden
+                          />
+                          <h3
+                            id="tool-arguments-title"
+                            className="text-sm font-medium text-zinc-900"
+                          >
+                            Arguments
+                          </h3>
                         </div>
-                        <p className="mt-3 max-w-3xl text-sm leading-6 text-zinc-600">
-                          {selectedTool.description || 'No description provided.'}
+                        <p className="mt-1 text-xs text-zinc-400">
+                          {parameterEntries.length} parameters ·{' '}
+                          {(selectedTool.inputSchema.required ?? []).length} required
                         </p>
+                      </div>
+                    </div>
+
+                    {parameterEntries.length === 0 ? (
+                      <div className="flex min-h-28 items-center justify-center border-b border-zinc-100 text-center">
+                        <p className="text-sm text-zinc-400">No input parameters declared.</p>
+                      </div>
+                    ) : (
+                      <div>
+                        {parameterEntries.map(([name, schema]) => (
+                          <SchemaField
+                            key={name}
+                            name={name}
+                            schema={schema}
+                            value={argumentsObject[name]}
+                            required={(selectedTool.inputSchema.required ?? []).includes(name)}
+                            onChange={(value) => updateField(name, value)}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="mt-4 flex flex-col gap-3 border-t border-zinc-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 text-xs leading-5">
+                        {jsonError ? (
+                          <span className="text-red-600">Fix the payload JSON before running.</span>
+                        ) : requiredMissing.length > 0 ? (
+                          <span className="text-amber-700">
+                            Missing required: {requiredMissing.join(', ')}
+                          </span>
+                        ) : selectedTool.isExecutable ? (
+                          <span className="text-zinc-400">
+                            {selectedTool.isReadOnly
+                              ? 'Read-only execution in the current context.'
+                              : 'Executable in the current context.'}
+                          </span>
+                        ) : (
+                          <span className="text-zinc-400">Contract inspection only.</span>
+                        )}
                       </div>
                       <Button
                         type="button"
                         onClick={handleExecute}
                         disabled={!canExecute || executeMutation.isPending}
-                        className="shrink-0 gap-2"
+                        className="min-w-24 shrink-0 gap-2"
                       >
-                        <Play className="size-4" />
-                        {executeMutation.isPending ? 'Running' : 'Run'}
+                        {executeMutation.isPending ? (
+                          <span
+                            className="size-1.5 animate-pulse rounded-full bg-current"
+                            aria-hidden
+                          />
+                        ) : (
+                          <HugeiconsIcon icon={PlayIcon} size={14} strokeWidth={1.9} aria-hidden />
+                        )}
+                        {executeMutation.isPending ? 'Running…' : 'Run'}
+                        <span
+                          className="ml-1 hidden text-[10px] font-normal text-white/55 sm:inline"
+                          aria-hidden
+                        >
+                          ⌘↵
+                        </span>
                       </Button>
                     </div>
+                  </section>
 
-                    {!selectedTool.isExecutable && selectedTool.disabledReason ? (
-                      <div className="mt-5 flex items-start gap-3 rounded-[10px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                        <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                        <span>{selectedTool.disabledReason}</span>
-                      </div>
-                    ) : null}
-
-                    <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                      {[
-                        ['group', selectedTool.group],
-                        ['collapse', selectedTool.collapseKind],
-                        ['result', selectedTool.resultKind],
-                        ['reference', selectedTool.resultMetadata.referenceKind],
-                      ].map(([label, value]) => (
-                        <div key={label} className="rounded-[10px] border border-zinc-200 p-3">
-                          <div className="text-[11px] uppercase tracking-[0.16em] text-zinc-400">
-                            {label}
+                  {executeMutation.data || executeMutation.error ? (
+                    <section
+                      className="mt-8 border-t border-zinc-200 pt-6"
+                      aria-labelledby="execution-result-title"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <HugeiconsIcon
+                              icon={CheckmarkCircle02Icon}
+                              size={15}
+                              strokeWidth={1.7}
+                              className={
+                                executeMutation.data?.status === 'success'
+                                  ? 'text-emerald-600'
+                                  : 'text-red-600'
+                              }
+                              aria-hidden
+                            />
+                            <h3
+                              id="execution-result-title"
+                              className="text-sm font-medium text-zinc-900"
+                            >
+                              Execution result
+                            </h3>
                           </div>
-                          <div className="mt-1 truncate font-mono text-xs text-zinc-800">
-                            {value}
-                          </div>
+                          {executeMutation.data ? (
+                            <p className="mt-2 text-sm leading-6 text-zinc-600">
+                              {executeMutation.data.summary}
+                            </p>
+                          ) : null}
                         </div>
-                      ))}
-                    </div>
-
-                    <div className="mt-7">
-                      <div className="mb-3 flex items-center gap-2">
-                        <Braces className="size-4 text-zinc-500" />
-                        <h3 className="text-sm font-semibold text-zinc-900">Arguments</h3>
-                      </div>
-                      <div className="grid gap-3">
-                        {Object.entries(selectedTool.inputSchema.properties ?? {}).length === 0 ? (
-                          <div className="rounded-[10px] border border-zinc-200 bg-zinc-50 p-5 text-sm text-zinc-500">
-                            This tool does not declare input parameters.
-                          </div>
-                        ) : (
-                          Object.entries(selectedTool.inputSchema.properties ?? {}).map(
-                            ([name, schema]) => (
-                              <SchemaField
-                                key={name}
-                                name={name}
-                                schema={schema}
-                                value={argumentsObject[name]}
-                                required={(selectedTool.inputSchema.required ?? []).includes(name)}
-                                onChange={(value) => updateField(name, value)}
-                              />
-                            )
-                          )
-                        )}
-                      </div>
-                    </div>
-
-                    {executeMutation.data || executeMutation.error ? (
-                      <div className="mt-7">
-                        <div className="mb-3 flex items-center gap-2">
-                          <FileJson className="size-4 text-zinc-500" />
-                          <h3 className="text-sm font-semibold text-zinc-900">Result</h3>
-                        </div>
-                        {executeMutation.error ? (
-                          <div className="rounded-[10px] border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                            {executeMutation.error instanceof ApiError
-                              ? executeMutation.error.message
-                              : 'Tool execution failed.'}
+                        {executeMutation.data ? (
+                          <div className="flex items-center gap-2">
+                            <ToolBadge
+                              tone={executeMutation.data.status === 'success' ? 'green' : 'red'}
+                            >
+                              {executeMutation.data.status}
+                            </ToolBadge>
+                            <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                              {executeMutation.data.durationMs} ms
+                            </span>
                           </div>
                         ) : null}
-                        {executeMutation.data ? (
-                          <div className="space-y-4">
-                            <div className="rounded-[10px] border border-zinc-200 p-4">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <ToolBadge
-                                  tone={executeMutation.data.status === 'success' ? 'green' : 'red'}
-                                >
-                                  {executeMutation.data.status}
-                                </ToolBadge>
-                                <span className="text-sm text-zinc-600">
-                                  {executeMutation.data.summary}
-                                </span>
-                                <span className="text-xs text-zinc-400">
-                                  {executeMutation.data.durationMs}ms
-                                </span>
-                              </div>
-                            </div>
-                            {executeMutation.data.facts.length > 0 ? (
-                              <div className="rounded-[10px] border border-zinc-200 p-4">
-                                <div className="mb-2 text-[11px] uppercase tracking-[0.16em] text-zinc-400">
-                                  Facts
-                                </div>
-                                <JsonBlock value={executeMutation.data.facts} />
-                              </div>
-                            ) : null}
+                      </div>
+
+                      {executeMutation.error ? (
+                        <div
+                          role="alert"
+                          className="mt-4 rounded-[10px] bg-red-50 px-3.5 py-3 text-sm text-red-700 shadow-[inset_0_0_0_1px_rgba(220,38,38,0.14)]"
+                        >
+                          {executeMutation.error instanceof ApiError
+                            ? executeMutation.error.message
+                            : 'Tool execution failed.'}
+                        </div>
+                      ) : null}
+
+                      {executeMutation.data ? (
+                        <div className="mt-5 space-y-5">
+                          <div>
+                            <h4 className="mb-2 text-xs font-medium text-zinc-500">Output</h4>
                             <JsonBlock value={executeMutation.data.output} />
                           </div>
-                        ) : null}
-                      </div>
-                    ) : null}
+                          {executeMutation.data.facts.length > 0 ? (
+                            <div>
+                              <h4 className="mb-2 text-xs font-medium text-zinc-500">Facts</h4>
+                              <JsonBlock value={executeMutation.data.facts} />
+                            </div>
+                          ) : null}
+                          {executeMutation.data.display ? (
+                            <div>
+                              <h4 className="mb-2 text-xs font-medium text-zinc-500">
+                                Display contract
+                              </h4>
+                              <JsonBlock value={executeMutation.data.display} />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </section>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="flex min-h-[520px] items-center justify-center px-8 text-center">
+                  <div>
+                    <HugeiconsIcon
+                      icon={CodeIcon}
+                      size={22}
+                      strokeWidth={1.4}
+                      className="mx-auto text-zinc-300"
+                      aria-hidden
+                    />
+                    <p className="mt-3 text-sm font-medium text-zinc-700">No tool selected</p>
+                    <p className="mt-1 text-xs text-zinc-400">
+                      Choose a catalog entry or reset the active filters.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <aside className="min-w-0 bg-zinc-50/40">
+              {selectedTool ? (
+                <div className="p-4 2xl:p-5">
+                  <div className="flex items-center justify-between gap-3 border-b border-zinc-200">
+                    <h2 className="text-sm font-medium text-zinc-900">Contract inspector</h2>
+                    <div
+                      className="flex items-center gap-1"
+                      role="tablist"
+                      aria-label="Contract inspector"
+                    >
+                      <InspectorTabButton
+                        active={inspectorTab === 'payload'}
+                        onClick={() => setInspectorTab('payload')}
+                      >
+                        Payload
+                      </InspectorTabButton>
+                      <InspectorTabButton
+                        active={inspectorTab === 'schema'}
+                        onClick={() => setInspectorTab('schema')}
+                      >
+                        Schema
+                      </InspectorTabButton>
+                      <InspectorTabButton
+                        active={inspectorTab === 'contract'}
+                        onClick={() => setInspectorTab('contract')}
+                      >
+                        Result
+                      </InspectorTabButton>
+                    </div>
                   </div>
 
-                  <aside className="min-w-0 space-y-5 p-5">
-                    <div>
-                      <div className="mb-2 text-[11px] uppercase tracking-[0.16em] text-zinc-400">
+                  {inspectorTab === 'payload' ? (
+                    <div className="pt-4" role="tabpanel">
+                      <label
+                        htmlFor="tool-arguments-json"
+                        className="mb-2 block text-xs font-medium text-zinc-500"
+                      >
                         Arguments JSON
-                      </div>
+                      </label>
                       <textarea
+                        id="tool-arguments-json"
+                        spellCheck={false}
                         value={jsonText}
                         onChange={(event) => handleJsonChange(event.target.value)}
                         className={cn(
-                          'h-56 w-full rounded-[10px] border bg-zinc-950 p-4 font-mono text-xs leading-5 text-zinc-100 outline-none',
-                          jsonError ? 'border-red-400' : 'border-zinc-800 focus:border-zinc-500'
+                          'h-[360px] w-full resize-y rounded-xl border-0 bg-[#181817] p-4 font-mono text-[11px] leading-5 text-zinc-200 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)] outline-none transition-shadow placeholder:text-zinc-600 focus-visible:ring-2',
+                          jsonError ? 'ring-2 ring-red-400/50' : 'focus-visible:ring-zinc-400'
                         )}
                       />
-                      {jsonError ? <p className="mt-2 text-xs text-red-600">{jsonError}</p> : null}
-                      {requiredMissing.length > 0 ? (
-                        <p className="mt-2 text-xs text-amber-700">
+                      {jsonError ? (
+                        <p className="mt-2 text-xs leading-5 text-red-600">{jsonError}</p>
+                      ) : requiredMissing.length > 0 ? (
+                        <p className="mt-2 text-xs leading-5 text-amber-700">
                           Missing required: {requiredMissing.join(', ')}
                         </p>
-                      ) : null}
+                      ) : (
+                        <p className="mt-2 text-xs leading-5 text-zinc-400">
+                          Changes here stay synchronized with the form.
+                        </p>
+                      )}
                     </div>
+                  ) : null}
 
-                    <div>
-                      <div className="mb-2 text-[11px] uppercase tracking-[0.16em] text-zinc-400">
-                        Input Schema
-                      </div>
-                      <JsonBlock value={selectedTool.inputSchema} />
+                  {inspectorTab === 'schema' ? (
+                    <div className="pt-4" role="tabpanel">
+                      <p className="mb-2 text-xs font-medium text-zinc-500">Input schema</p>
+                      <JsonBlock value={selectedTool.inputSchema} className="max-h-[640px]" />
                     </div>
+                  ) : null}
 
-                    <div>
-                      <div className="mb-2 text-[11px] uppercase tracking-[0.16em] text-zinc-400">
-                        Result Metadata
+                  {inspectorTab === 'contract' ? (
+                    <div className="pt-4" role="tabpanel">
+                      <dl className="divide-y divide-zinc-100 border-y border-zinc-100">
+                        {[
+                          ['Reference', selectedTool.resultMetadata.referenceKind],
+                          ['Maximum result', `${selectedTool.resultMetadata.maxResultChars} chars`],
+                          [
+                            'Persist above',
+                            selectedTool.resultMetadata.persistAboveChars == null
+                              ? 'Not configured'
+                              : `${selectedTool.resultMetadata.persistAboveChars} chars`,
+                          ],
+                          [
+                            'Extracts facts',
+                            selectedTool.resultMetadata.extractsFacts ? 'Yes' : 'No',
+                          ],
+                          [
+                            'Never persists',
+                            selectedTool.resultMetadata.neverPersist ? 'Yes' : 'No',
+                          ],
+                          ['Fetch tool', selectedTool.resultMetadata.fetchToolName ?? 'None'],
+                        ].map(([label, value]) => (
+                          <div key={label} className="flex items-start justify-between gap-4 py-3">
+                            <dt className="text-xs text-zinc-400">{label}</dt>
+                            <dd className="max-w-[58%] break-words text-right font-mono text-[11px] leading-5 text-zinc-700">
+                              {value}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <div className="mt-5">
+                        <p className="mb-2 text-xs font-medium text-zinc-500">Output schema</p>
+                        {selectedTool.resultMetadata.outputSchema ? (
+                          <JsonBlock value={selectedTool.resultMetadata.outputSchema} />
+                        ) : (
+                          <div className="flex min-h-24 items-center justify-center border-y border-zinc-100 text-xs text-zinc-400">
+                            No output schema declared.
+                          </div>
+                        )}
                       </div>
-                      <JsonBlock value={selectedTool.resultMetadata} />
                     </div>
-                  </aside>
+                  ) : null}
                 </div>
-              ) : (
-                <div className="p-10 text-sm text-zinc-400">Select a tool to inspect.</div>
-              )}
-            </section>
+              ) : null}
+            </aside>
           </section>
         </div>
       </main>

@@ -8,10 +8,16 @@ stage is applied to ledger or memory services.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from vestry.application.services.installment_policy import (
+    derive_first_due_date,
+    scheduled_due_date,
+    validate_installment_tenor,
+)
 from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.onboarding.models import OnboardingStep
 from vestry.presentation.schemas.accounts import (
@@ -264,14 +270,52 @@ class InstallmentDraft(_DraftModel):
     credit_card_draft_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=255)
     original_total_repayment_amount: float = Field(gt=0)
+    original_purchase_amount: float | None = Field(default=None, gt=0)
+    fee_total: float | None = Field(default=None, ge=0)
     installments_total: int = Field(gt=0, le=600)
     installments_paid: int = Field(ge=0)
+    first_due_date: date | None = None
     next_due_date: date
 
     @model_validator(mode="after")
     def validate_progress(self) -> InstallmentDraft:
+        validate_installment_tenor(self.installments_total)
         if self.installments_paid >= self.installments_total:
             raise ValueError("an onboarding installment must have payments remaining")
+        contract_total = Decimal(str(self.original_total_repayment_amount))
+        principal = (
+            Decimal(str(self.original_purchase_amount))
+            if self.original_purchase_amount is not None
+            else None
+        )
+        fee = Decimal(str(self.fee_total)) if self.fee_total is not None else None
+        if principal is None and fee is None:
+            principal, fee = contract_total, Decimal("0")
+        elif principal is None:
+            principal = contract_total - (fee or Decimal("0"))
+        elif fee is None:
+            fee = contract_total - principal
+        if principal <= 0 or fee < 0 or principal + fee != contract_total:
+            raise ValueError(
+                "original total repayment must equal principal plus fee"
+            )
+        self.original_purchase_amount = float(principal)
+        self.fee_total = float(fee)
+
+        anchor = self.first_due_date or derive_first_due_date(
+            next_due_date=self.next_due_date,
+            frequency="monthly",
+            installments_paid=self.installments_paid,
+        )
+        if scheduled_due_date(
+            anchor_date=anchor,
+            frequency="monthly",
+            payment_number=self.installments_paid + 1,
+        ) != self.next_due_date:
+            raise ValueError(
+                "next_due_date must follow first_due_date and installments_paid"
+            )
+        self.first_due_date = anchor
         return self
 
     def to_application_payload(self) -> dict[str, Any]:

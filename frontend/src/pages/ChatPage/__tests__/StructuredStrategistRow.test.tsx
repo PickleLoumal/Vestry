@@ -663,6 +663,40 @@ describe('StructuredStrategistRow', () => {
     )
   })
 
+  it('labels Goal funds proposal activity without the legacy savings transfer noun', async () => {
+    const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
+    const proposalGroup = buildMessage().proposalGroups?.[0]
+    if (!proposalGroup) {
+      throw new Error('proposal fixture is required')
+    }
+    const goalFundsGroup = {
+      ...proposalGroup,
+      group_id: 'goal-funds-group',
+      kind: 'goal_funds',
+    }
+
+    render(
+      <StructuredStrategistRow
+        msg={buildMessage({
+          streamVersion: 'langgraph_runtime_v2',
+          proposalGroups: [goalFundsGroup],
+          runTimeline: [
+            {
+              kind: 'proposal',
+              groupId: goalFundsGroup.group_id,
+              proposalGroup: goalFundsGroup,
+            },
+          ],
+        })}
+        onFactSelect={vi.fn()}
+        onToolPermissionDecision={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTestId('thinking-block')).toHaveTextContent('Prepared 1 goal funds proposal')
+    expect(screen.getByTestId('thinking-block')).not.toHaveTextContent('savings transfer')
+  })
+
   it('lets completed work collapse while its proposal is still pending user review', async () => {
     const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
     const proposalGroup = buildMessage().proposalGroups?.[0]

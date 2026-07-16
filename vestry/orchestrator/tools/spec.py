@@ -641,9 +641,11 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_get_goals",
         description=(
-            "List the user's quantified financial goals straight from the ledger: each "
-            "goal's title, status, priority, scope, primary metric target, target date, "
-            "and latest evaluation status. This is the authoritative way to answer "
+            "List the user's financial Goals straight from the ledger, including both "
+            "metric-backed quantified Goals and dedicated-account savings Goals. Returns "
+            "each Goal's title, status, priority, scope, target/date and current progress; "
+            "savings progress is the actual balance of its bound or virtual Goal asset "
+            "account, not a conceptual allocation. This is the authoritative way to answer "
             "'what goals do I have' or to check existing goals before proposing changes—"
             "never infer goals from balances, budgets, or transaction matches. Returns "
             "active goals by default; set include_inactive to include drafts/archived."

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import ClassVar
 
@@ -362,3 +364,52 @@ def test_completion_account_match_allows_balance_changed_by_installments() -> No
         expected,
         compare_balance=False,
     )
+
+
+async def test_completion_preserves_installment_contract_and_schedule_anchor() -> None:
+    class _InstallmentRepository:
+        create_kwargs: dict | None = None
+
+        async def create(self, **kwargs):
+            self.create_kwargs = kwargs
+            return {"id": "installment-1", **kwargs}
+
+    installments = _InstallmentRepository()
+    applier = LedgerOnboardingCompletionApplier(
+        installment_repository_factory=lambda **_kwargs: installments,
+    )
+
+    created = await applier._apply_installments(
+        owner_user_id="owner-1",
+        draft={
+            "credit_cards": [
+                {"draft_id": "card-1", "currency_code": "KWD"},
+            ],
+            "installments": [
+                {
+                    "draft_id": "installment-draft-1",
+                    "credit_card_draft_id": "card-1",
+                    "name": "Laptop",
+                    "original_total_repayment_amount": 309.9,
+                    "original_purchase_amount": 300,
+                    "fee_total": 9.9,
+                    "installments_total": 3,
+                    "installments_paid": 1,
+                    "installment_amount": 103.3,
+                    "first_due_date": "2026-01-31",
+                    "next_due_date": "2026-02-28",
+                }
+            ],
+        },
+        account_by_draft={"card-1": "account-1"},
+        idempotency_key="onboarding:owner-1:complete:1",
+    )
+
+    assert created == ["installment-1"]
+    assert installments.create_kwargs is not None
+    assert installments.create_kwargs["total_amount"] == Decimal("309.9")
+    assert installments.create_kwargs["original_amount"] == Decimal("300")
+    assert installments.create_kwargs["fee_total"] == Decimal("9.9")
+    assert installments.create_kwargs["currency"] == "KWD"
+    assert installments.create_kwargs["start_date"] == date(2026, 1, 31)
+    assert installments.create_kwargs["next_due_date"] == date(2026, 2, 28)

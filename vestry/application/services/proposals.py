@@ -27,6 +27,10 @@ ProposalRevisionBuilder = Callable[
     Awaitable["ProposalRevisionContent"],
 ]
 ProposalPayloadNormalizer = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+ProposalPayloadPatchNormalizer = Callable[
+    [dict[str, Any], dict[str, Any], dict[str, Any]],
+    Awaitable[dict[str, Any]],
+]
 DEFAULT_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
     "create_transaction": (
         "description",
@@ -87,6 +91,8 @@ class ProposalService:
         executors: dict[str, ProposalExecutor],
         revision_builders: dict[str, ProposalRevisionBuilder] | None = None,
         payload_normalizers: dict[str, ProposalPayloadNormalizer] | None = None,
+        payload_patch_normalizers: dict[str, ProposalPayloadPatchNormalizer]
+        | None = None,
         editable_fields: dict[str, tuple[str, ...]] | None = None,
         ttl: timedelta = timedelta(minutes=15),
     ) -> None:
@@ -94,6 +100,7 @@ class ProposalService:
         self._executors = executors
         self._revision_builders = revision_builders or {}
         self._payload_normalizers = payload_normalizers or {}
+        self._payload_patch_normalizers = payload_patch_normalizers or {}
         merged_editable_fields = dict(DEFAULT_EDITABLE_FIELDS)
         if editable_fields:
             merged_editable_fields.update(editable_fields)
@@ -346,9 +353,11 @@ class ProposalService:
             for key in editable_fields:
                 if key in patch:
                     payload[key] = patch[key]
-            payload = await self._normalize_payload_for(
+            payload = await self._normalize_patched_payload_for(
                 action_type=item.action_type,
                 payload=payload,
+                previous_payload=dict(rev.payload),
+                patch=patch,
             )
             content = await self._revision_content_for(
                 action_type=item.action_type,
@@ -507,6 +516,26 @@ class ProposalService:
             return payload
         return await normalizer(dict(payload))
 
+    async def _normalize_patched_payload_for(
+        self,
+        *,
+        action_type: str,
+        payload: dict[str, Any],
+        previous_payload: dict[str, Any],
+        patch: dict[str, Any],
+    ) -> dict[str, Any]:
+        normalizer = self._payload_patch_normalizers.get(action_type)
+        if normalizer is None:
+            return await self._normalize_payload_for(
+                action_type=action_type,
+                payload=payload,
+            )
+        return await normalizer(
+            dict(payload),
+            dict(previous_payload),
+            dict(patch),
+        )
+
     async def edit_item(
         self,
         group_id: str,
@@ -560,9 +589,11 @@ class ProposalService:
                     new_payload[key] = {**new_payload[key], **patch[key]}
                 else:
                     new_payload[key] = patch[key]
-        new_payload = await self._normalize_payload_for(
+        new_payload = await self._normalize_patched_payload_for(
             action_type=item.action_type,
             payload=new_payload,
+            previous_payload=dict(old_rev.payload),
+            patch=patch,
         )
 
         content = await self._revision_content_for(

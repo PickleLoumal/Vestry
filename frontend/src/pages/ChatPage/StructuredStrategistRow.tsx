@@ -168,8 +168,10 @@ const proposalActivityNoun = (group: ProposalGroup): string => {
       return `${count} subscription proposal${plural}`
     case 'create_installment':
       return `${count} installment proposal${plural}`
-    case 'savings_transfer':
-      return `${count} savings transfer proposal${plural}`
+    case 'goal':
+      return `${count} goal proposal${plural}`
+    case 'goal_funds':
+      return `${count} goal funds proposal${plural}`
     default:
       return `${count} proposal${plural}`
   }

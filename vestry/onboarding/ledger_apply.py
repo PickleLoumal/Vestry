@@ -328,7 +328,8 @@ class LedgerOnboardingCompletionApplier:
             created = await repo.create(
                 name=row["name"],
                 total_amount=Decimal(str(row["original_total_repayment_amount"])),
-                original_amount=Decimal(str(row["original_total_repayment_amount"])),
+                original_amount=Decimal(str(row["original_purchase_amount"])),
+                fee_total=Decimal(str(row["fee_total"])),
                 currency=next(
                     card["currency_code"]
                     for card in draft["credit_cards"]
@@ -338,7 +339,7 @@ class LedgerOnboardingCompletionApplier:
                 installments_total=row["installments_total"],
                 installments_paid=row["installments_paid"],
                 installment_amount=Decimal(str(row["installment_amount"])),
-                start_date=date.fromisoformat(row["next_due_date"]),
+                start_date=date.fromisoformat(row["first_due_date"]),
                 next_due_date=date.fromisoformat(row["next_due_date"]),
                 account_id=account_by_draft[row["credit_card_draft_id"]],
                 category_id=None,

@@ -595,7 +595,13 @@ _DRAFT_SCHEMA_BY_STEP = {
                             "type": "string",
                             "pattern": r"^[A-Za-z]{3}$",
                         },
-                        "balance": {"type": "number"},
+                        "balance": {
+                            "type": "number",
+                            "description": (
+                                "Exact balance in this account's currency; preserve "
+                                "the currency's ISO 4217 minor-unit precision."
+                            ),
+                        },
                     },
                     required=(
                         "draft_id",
@@ -644,10 +650,19 @@ _DRAFT_SCHEMA_BY_STEP = {
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 31,
+                            "description": (
+                                "Day of month. Each due date is the next configured "
+                                "calendar day strictly after statement close; there "
+                                "is no universal minimum-day gap."
+                            ),
                         },
                         "repayment_behavior": {
                             "type": "string",
                             "enum": ["full", "minimum", "custom"],
+                            "description": (
+                                "Observed or planned repayment behavior only; this "
+                                "does not initiate an external bank payment."
+                            ),
                         },
                         "apr": {"type": "number", "minimum": 0, "maximum": 100},
                         "planned_monthly_payment": {
@@ -682,13 +697,28 @@ _DRAFT_SCHEMA_BY_STEP = {
                         "original_total_repayment_amount": {
                             "type": "number",
                             "exclusiveMinimum": 0,
+                            "description": (
+                                "Full contractual repayment including all fees."
+                            ),
+                        },
+                        "original_purchase_amount": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "description": "Original purchase principal.",
+                        },
+                        "fee_total": {
+                            "type": "number",
+                            "minimum": 0,
                         },
                         "installments_total": {
                             "type": "integer",
-                            "minimum": 1,
-                            "maximum": 600,
+                            "enum": [3, 6, 12, 24],
                         },
                         "installments_paid": {"type": "integer", "minimum": 0},
+                        "first_due_date": {
+                            "type": "string",
+                            "pattern": r"^\d{4}-\d{2}-\d{2}$",
+                        },
                         "next_due_date": {
                             "type": "string",
                             "pattern": r"^\d{4}-\d{2}-\d{2}$",
@@ -699,8 +729,11 @@ _DRAFT_SCHEMA_BY_STEP = {
                         "credit_card_draft_id",
                         "name",
                         "original_total_repayment_amount",
+                        "original_purchase_amount",
+                        "fee_total",
                         "installments_total",
                         "installments_paid",
+                        "first_due_date",
                         "next_due_date",
                     ),
                 ),
@@ -945,8 +978,12 @@ def _normalize_account_rows(draft: Mapping[str, Any]) -> dict[str, Any]:
                 {
                     "card_draft_id": "credit_card_draft_id",
                     "total_amount": "original_total_repayment_amount",
+                    "principal_amount": "original_purchase_amount",
+                    "original_amount": "original_purchase_amount",
+                    "fees": "fee_total",
                     "total_terms": "installments_total",
                     "paid_terms": "installments_paid",
+                    "first_payment_due_date": "first_due_date",
                     "due_date": "next_due_date",
                 },
             )
@@ -1620,17 +1657,25 @@ def render_onboarding_system_prompt(
             "valid and must be persisted as empty arrays. Persist only the canonical "
             "values in the profile draft and do not add them to form progress. Never "
             "infer student, retired, or family categories from age. Do not create a "
-            "formal Goal or Piggy Bank."
+            "formal Goal."
         ),
         "accounts": (
-            "Collect at least one exact cash/checking/savings/e-wallet balance and its "
-            "user-supplied as-of date; never default the date to today. Ask explicitly "
+            "Collect at least one exact current cash/checking/savings/e-wallet "
+            "balance. Do not ask the user for a balance date; the system records the "
+            "balance at the onboarding completion business date. Ask explicitly "
             "whether the user has credit cards. For each "
             "card collect network, last four, currency, bank-displayed total exposure, "
             "limit, statement and due days, repayment behavior, and conditional APR "
-            "and payment. Never fabricate a card network or last four. Equal-payment "
+            "and payment. A due day is a day-of-month: use the next configured "
+            "calendar date strictly after statement close, so a June 14 close with "
+            "due day 8 means July 8; never impose a universal 21-day minimum. "
+            "Repayment behavior records a plan or observed behavior and does not "
+            "initiate an external bank payment. Never fabricate a card network or "
+            "last four. Equal-payment "
             "installments reference a card and collect "
-            "total repayment, tenor, paid count, and next due date."
+            "contractual total repayment, original purchase principal, total fees, "
+            "preset payment count, paid count, original first due date, and next due "
+            "date. Total repayment must equal principal plus fees."
         ),
         "categories": (
             "Use AskQuestion for single-level versus multi-level. Maintain the "

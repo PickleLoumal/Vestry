@@ -232,14 +232,19 @@ def _derive_permission_summary(
 ) -> PermissionSummary | None:
     """Coarse per-tool policy snapshot for the system-prompt fragment.
 
-    Evaluates every tool def with empty arguments and a default request ctx;
+    Evaluates every tool def with empty arguments and the active request policy;
     this is an intentionally coarse summary (no live call args). Per-tool
     failures are skipped defensively so prompt assembly never crashes.
     """
     if tool_registry is None or not tool_registry.tool_defs:
         return None
-    engine = build_default_tool_policy_engine()
     req = turn_context.tool_pool_request()
+    is_automation = req.mode == "automation" or req.automation_id is not None
+    engine = (
+        AutomationToolPolicyEngine()
+        if is_automation
+        else build_default_tool_policy_engine()
+    )
     ask: list[str] = []
     for td in tool_registry.tool_defs:
         try:
@@ -259,7 +264,7 @@ def _derive_permission_summary(
     return PermissionSummary(
         ask_gated_tools=tuple(ask),
         has_propose_tools=any(
-            td.name in ask and td.display.interaction_kind == "proposal"
+            td.display.interaction_kind == "proposal"
             for td in tool_registry.tool_defs
         ),
     )

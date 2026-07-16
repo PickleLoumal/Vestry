@@ -57,6 +57,7 @@ export const proposalKindLabel = (group: ProposalGroupView): string => {
   if (group.kind === 'create_subscription') return 'Subscription proposal'
   if (group.kind === 'subscription_change') return 'Subscription changes'
   if (group.kind === 'create_installment') return 'Installment proposal'
-  if (group.kind === 'savings_transfer') return 'Savings transfer proposal'
+  if (group.kind === 'goal') return 'Goal proposal'
+  if (group.kind === 'goal_funds') return 'Goal funds proposal'
   return humanizeKey(group.kind)
 }
