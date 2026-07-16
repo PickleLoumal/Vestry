@@ -6,7 +6,9 @@ import { VestryLogo } from '@/components/brand/VestryLogo'
 import { VestryThinkingLogo } from '@/components/brand/VestryThinkingLogo'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
+import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { convertMoneyAmount } from '@/components/subscriptions/currency'
 import { Button } from '@/components/ui/Button'
 import { Calendar } from '@/components/ui/calendar'
 import {
@@ -30,6 +32,7 @@ import { Spinner } from '@/components/ui/spinner'
 import type { CategoryRecord } from '@/features/categories/types'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { cn } from '@/lib/utils'
+import type { MarketQuote } from '@/shared/api/generated/model'
 import { ledgerBusinessTagCoveredByOptions, longBusinessTagLabel } from '@/shared/businessTags'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
@@ -445,6 +448,7 @@ function AccountPicker({
   disabledAccountId,
   disabled,
   loading,
+  placeholder = label,
 }: {
   label: string
   value: string
@@ -453,6 +457,7 @@ function AccountPicker({
   disabledAccountId?: string
   disabled?: boolean
   loading?: boolean
+  placeholder?: string
 }) {
   const [open, setOpen] = useState(false)
   const selected = accounts.find((account) => account.id === value)
@@ -463,10 +468,11 @@ function AccountPicker({
       <PopoverTrigger asChild>
         <AttributeChip
           icon={Wallet01Icon}
-          label={loading ? 'Loading accounts…' : label}
+          label={loading ? 'Loading accounts…' : placeholder}
           value={selected?.name}
           open={open}
           disabled={disabled || loading}
+          aria-label={`${label}: ${selected?.name || `Choose ${label.toLowerCase()}`}`}
         >
           {selected ? (
             <span className="flex min-w-0 max-w-[18rem] items-center gap-1.5 text-left">
@@ -538,6 +544,176 @@ function AccountPicker({
         </Command>
       </TransactionPickerPopoverContent>
     </Popover>
+  )
+}
+
+function TransferMoneyPanel({
+  amount,
+  amountInputRef,
+  amountInvalid,
+  receivedAmount,
+  receivedAmountInvalid,
+  sourceCurrency,
+  destinationCurrency,
+  destinationAccount,
+  sourceAccounts,
+  destinationAccounts,
+  sourceAccountId,
+  destinationAccountId,
+  accountsLoading,
+  disabled,
+  crossCurrency,
+  marketExchangeRate,
+  fxRatesLoading,
+  onAmountChange,
+  onReceivedAmountChange,
+  onSourceAccountChange,
+  onDestinationAccountChange,
+  onSwap,
+  canSwap,
+}: {
+  amount: string
+  amountInputRef: ComponentProps<'input'>['ref']
+  amountInvalid: boolean
+  receivedAmount: string
+  receivedAmountInvalid: boolean
+  sourceCurrency: string
+  destinationCurrency: string
+  destinationAccount?: AccountOption
+  sourceAccounts: AccountOption[]
+  destinationAccounts: AccountOption[]
+  sourceAccountId: string
+  destinationAccountId: string
+  accountsLoading: boolean
+  disabled: boolean
+  crossCurrency: boolean
+  marketExchangeRate: number | null
+  fxRatesLoading: boolean
+  onAmountChange: (value: string) => void
+  onReceivedAmountChange: (value: string) => void
+  onSourceAccountChange: (value: string) => void
+  onDestinationAccountChange: (value: string) => void
+  onSwap: () => void
+  canSwap: boolean
+}) {
+  const destinationAmount = crossCurrency ? receivedAmount : amount
+  const exchangeRateLabel = crossCurrency
+    ? marketExchangeRate !== null
+      ? `1 ${sourceCurrency} = ${new Intl.NumberFormat('en-US', {
+          maximumFractionDigits: 4,
+        }).format(marketExchangeRate)} ${destinationCurrency}`
+      : fxRatesLoading
+        ? 'Loading rate…'
+        : 'Rate unavailable'
+    : null
+
+  return (
+    <div
+      data-testid="transfer-money-panel"
+      className="rounded-[18px] border border-zinc-200 bg-white"
+    >
+      <section className="min-h-[112px] px-4 py-3.5">
+        <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-zinc-500">
+          <span className="shrink-0">From</span>
+          <AccountPicker
+            label="From account"
+            value={sourceAccountId}
+            accounts={sourceAccounts}
+            onValueChange={onSourceAccountChange}
+            disabledAccountId={destinationAccountId || undefined}
+            loading={accountsLoading}
+            disabled={disabled}
+            placeholder="Account"
+          />
+        </div>
+        <div className="mt-4 flex min-w-0 items-center gap-4">
+          <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <input
+              ref={amountInputRef}
+              id="new-transaction-amount"
+              type="text"
+              inputMode="decimal"
+              aria-label="Amount"
+              aria-invalid={amountInvalid}
+              value={amount}
+              onChange={(event) => onAmountChange(event.target.value)}
+              placeholder="0.00"
+              required
+              disabled={disabled}
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[30px] font-light leading-none tabular-nums tracking-[-0.045em] text-zinc-950 outline-none placeholder:text-zinc-300 [font-family:var(--font-family-sans)]"
+            />
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-normal text-zinc-400">
+              <CurrencyFlag code={sourceCurrency} variant="small" className="size-3" />
+              {sourceCurrency}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <div data-testid="transfer-money-divider" className="flex items-center gap-2 px-4">
+        <span className="h-px min-w-0 flex-1 bg-zinc-100" aria-hidden />
+        <button
+          type="button"
+          aria-label="Swap source and destination accounts"
+          title="Swap source and destination accounts"
+          disabled={disabled || !canSwap}
+          onClick={onSwap}
+          className="relative inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-full border-0 bg-zinc-100 px-2.5 text-[11px] font-normal tabular-nums text-zinc-500 transition-[color,background-color,transform] duration-150 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] hover:bg-zinc-200 hover:text-zinc-900 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-default disabled:text-zinc-300 disabled:opacity-100"
+        >
+          <HugeiconsIcon
+            icon={ArrowLeftRightIcon}
+            size={13}
+            strokeWidth={1.5}
+            className="text-zinc-400"
+            aria-hidden
+          />
+          {exchangeRateLabel ? <span>{exchangeRateLabel}</span> : null}
+        </button>
+        <span className="h-px min-w-0 flex-1 bg-zinc-100" aria-hidden />
+      </div>
+
+      <section className="min-h-[120px] px-4 pt-3.5 pb-8">
+        <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-zinc-500">
+          <span className="shrink-0">To</span>
+          <AccountPicker
+            label="To account"
+            value={destinationAccountId}
+            accounts={destinationAccounts}
+            onValueChange={onDestinationAccountChange}
+            disabledAccountId={sourceAccountId || undefined}
+            loading={accountsLoading}
+            disabled={disabled || !sourceAccountId}
+            placeholder="Account"
+          />
+        </div>
+        <div className="mt-4 flex min-w-0 items-center gap-4">
+          <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <input
+              id="new-transaction-received-amount"
+              type="text"
+              inputMode="decimal"
+              aria-label="Received amount"
+              aria-invalid={receivedAmountInvalid}
+              value={destinationAmount}
+              onChange={(event) =>
+                crossCurrency
+                  ? onReceivedAmountChange(event.target.value)
+                  : onAmountChange(event.target.value)
+              }
+              placeholder="0.00"
+              disabled={disabled || !destinationAccount}
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[30px] font-light leading-none tabular-nums tracking-[-0.045em] text-zinc-950 outline-none placeholder:text-zinc-300 disabled:text-zinc-400 [font-family:var(--font-family-sans)]"
+            />
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-normal text-zinc-400">
+              {destinationCurrency ? (
+                <CurrencyFlag code={destinationCurrency} variant="small" className="size-3" />
+              ) : null}
+              {destinationCurrency || '—'}
+            </span>
+          </div>
+        </div>
+      </section>
+    </div>
   )
 }
 
@@ -1136,6 +1312,8 @@ export interface AccountTransactionCreateFormProps {
   transaction?: TransactionResponse | null
   initialCategoryId?: string | null
   initialTag?: string | null
+  fxRates?: MarketQuote[]
+  fxRatesLoading?: boolean
   onCancel: () => void
   onCreated: () => void
   onSubmittingChange?: (isSubmitting: boolean) => void
@@ -1147,6 +1325,8 @@ export function AccountTransactionCreateForm({
   transaction,
   initialCategoryId,
   initialTag,
+  fxRates,
+  fxRatesLoading = false,
   onCancel,
   onCreated,
   onSubmittingChange,
@@ -1193,6 +1373,9 @@ export function AccountTransactionCreateForm({
   const [formTag, setFormTag] = useState(initialFormTag)
   const [receivedAmount, setReceivedAmount] = useState(() =>
     transaction?.settled_amount != null ? String(transaction.settled_amount) : ''
+  )
+  const [receivedAmountTouched, setReceivedAmountTouched] = useState(
+    transaction?.settled_amount != null
   )
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitAttempted, setSubmitAttempted] = useState(false)
@@ -1303,6 +1486,30 @@ export function AccountTransactionCreateForm({
     type === 'transfer' &&
     Boolean(selectedSourceAccount && selectedDestinationAccount) &&
     sourceCurrency !== destinationCurrency
+  const canSwapTransferAccounts = Boolean(
+    selectedSourceAccount &&
+      selectedDestinationAccount &&
+      sourceAccounts.some((account) => account.id === selectedDestinationAccount.id) &&
+      destinationAccounts.some((account) => account.id === selectedSourceAccount.id)
+  )
+  const marketExchangeRate = useMemo(
+    () =>
+      isCrossCurrencyTransfer
+        ? convertMoneyAmount(1, sourceCurrency, destinationCurrency, fxRates)
+        : null,
+    [destinationCurrency, fxRates, isCrossCurrencyTransfer, sourceCurrency]
+  )
+
+  useEffect(() => {
+    if (!isCrossCurrencyTransfer || receivedAmountTouched) return
+    if (!isPositiveAmount(amount) || marketExchangeRate === null) {
+      setReceivedAmount('')
+      return
+    }
+    const convertedAmount = (Number(amount) * marketExchangeRate).toFixed(2)
+    setReceivedAmount((current) => (current === convertedAmount ? current : convertedAmount))
+  }, [amount, isCrossCurrencyTransfer, marketExchangeRate, receivedAmountTouched])
+
   const amountInvalid = !isPositiveAmount(amount)
   const receivedAmountInvalid = isCrossCurrencyTransfer && !isPositiveAmount(receivedAmount)
   const descriptionInvalid = !description.trim()
@@ -1338,6 +1545,7 @@ export function AccountTransactionCreateForm({
     setSourceAccountId('')
     setDestinationAccountId('')
     setReceivedAmount('')
+    setReceivedAmountTouched(false)
     setCategoryId('')
     setSubmitError(null)
     setCurrency('HKD')
@@ -1354,6 +1562,7 @@ export function AccountTransactionCreateForm({
     setSourceAccountId(nextAccountId)
     if (destinationAccountId === nextAccountId) setDestinationAccountId('')
     setReceivedAmount('')
+    setReceivedAmountTouched(false)
     setSubmitError(null)
     if (account?.currency_code && (type === 'transfer' || !currencyTouched)) {
       setCurrency(account.currency_code.toUpperCase())
@@ -1363,6 +1572,23 @@ export function AccountTransactionCreateForm({
   function selectDestinationAccount(nextAccountId: string) {
     setDestinationAccountId(nextAccountId)
     setReceivedAmount('')
+    setReceivedAmountTouched(false)
+    setSubmitError(null)
+  }
+
+  function swapTransferAccounts() {
+    if (!selectedSourceAccount || !selectedDestinationAccount || !canSwapTransferAccounts) return
+    const previousAmount = amount
+    setSourceTouched(true)
+    setSourceAccountId(selectedDestinationAccount.id)
+    setDestinationAccountId(selectedSourceAccount.id)
+    setCurrency(selectedDestinationAccount.currency_code.toUpperCase())
+    if (isCrossCurrencyTransfer) {
+      setAmount(receivedAmount)
+      setReceivedAmount(previousAmount)
+    } else {
+      setReceivedAmount('')
+    }
     setSubmitError(null)
   }
 
@@ -1502,23 +1728,14 @@ export function AccountTransactionCreateForm({
   const chipRow: ReactNode = (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-3" aria-label="Transaction details">
       <TypePicker value={type} onValueChange={selectType} disabled={transactionPending} />
-      <AccountPicker
-        label={type === 'transfer' ? 'From account' : 'Account'}
-        value={sourceAccountId}
-        accounts={sourceAccounts}
-        onValueChange={selectSourceAccount}
-        loading={accountsLoading}
-        disabled={transactionPending}
-      />
-      {type === 'transfer' ? (
+      {type !== 'transfer' ? (
         <AccountPicker
-          label="To account"
-          value={destinationAccountId}
-          accounts={destinationAccounts}
-          onValueChange={selectDestinationAccount}
-          disabledAccountId={sourceAccountId || undefined}
+          label="Account"
+          value={sourceAccountId}
+          accounts={sourceAccounts}
+          onValueChange={selectSourceAccount}
           loading={accountsLoading}
-          disabled={transactionPending || !sourceAccountId}
+          disabled={transactionPending}
         />
       ) : null}
       {type !== 'transfer' ? (
@@ -1562,6 +1779,7 @@ export function AccountTransactionCreateForm({
       className="flex min-h-0 flex-1 flex-col text-[16px] font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
       data-testid={isEdit ? 'transaction-edit-form' : 'transaction-create-form'}
       data-mode={isEdit ? 'edit' : 'create'}
+      data-transaction-type={type}
     >
       <header className="flex h-14 shrink-0 items-center justify-between px-5">
         <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
@@ -1596,35 +1814,69 @@ export function AccountTransactionCreateForm({
         </button>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-3 sm:px-8 sm:pb-4">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-3 sm:pb-4">
         <div className="flex min-h-0 flex-1 flex-col pt-3">
-          <CurrencyAmountInput
-            id="new-transaction"
-            currency={currency}
-            currencyOptions={currencyOptions}
-            userCurrencyCodes={userCurrencyCodes}
-            amount={amount}
-            amountInputRef={amountRef}
-            amountAriaInvalid={submitAttempted && amountInvalid}
-            amountInputClassName="font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
-            currencyLabelClassName="font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
-            onCurrencyChange={(value) => {
-              setCurrency(value)
-              setCurrencyTouched(true)
-              setSubmitError(null)
-            }}
-            onAmountChange={(value) => {
-              updateDecimalInput(value, setAmount)
-              setSubmitError(null)
-            }}
-            currencyDisabled={type === 'transfer'}
-            disabled={transactionPending}
-            required
-            className={cn(
-              'h-[4.5rem] rounded-[20px] border-zinc-100 shadow-[0_20px_55px_-38px_rgba(24,24,27,0.5)]',
-              submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
-            )}
-          />
+          {type === 'transfer' ? (
+            <TransferMoneyPanel
+              amount={amount}
+              amountInputRef={amountRef}
+              amountInvalid={submitAttempted && amountInvalid}
+              receivedAmount={receivedAmount}
+              receivedAmountInvalid={submitAttempted && receivedAmountInvalid}
+              sourceCurrency={sourceCurrency}
+              destinationCurrency={destinationCurrency}
+              destinationAccount={selectedDestinationAccount}
+              sourceAccounts={sourceAccounts}
+              destinationAccounts={destinationAccounts}
+              sourceAccountId={sourceAccountId}
+              destinationAccountId={destinationAccountId}
+              accountsLoading={accountsLoading}
+              disabled={transactionPending}
+              crossCurrency={isCrossCurrencyTransfer}
+              marketExchangeRate={marketExchangeRate}
+              fxRatesLoading={fxRatesLoading}
+              canSwap={canSwapTransferAccounts}
+              onAmountChange={(value) => {
+                updateDecimalInput(value, setAmount)
+                setSubmitError(null)
+              }}
+              onReceivedAmountChange={(value) => {
+                updateDecimalInput(value, setReceivedAmount)
+                setReceivedAmountTouched(true)
+                setSubmitError(null)
+              }}
+              onSourceAccountChange={selectSourceAccount}
+              onDestinationAccountChange={selectDestinationAccount}
+              onSwap={swapTransferAccounts}
+            />
+          ) : (
+            <CurrencyAmountInput
+              id="new-transaction"
+              currency={currency}
+              currencyOptions={currencyOptions}
+              userCurrencyCodes={userCurrencyCodes}
+              amount={amount}
+              amountInputRef={amountRef}
+              amountAriaInvalid={submitAttempted && amountInvalid}
+              amountInputClassName="font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
+              currencyLabelClassName="font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
+              onCurrencyChange={(value) => {
+                setCurrency(value)
+                setCurrencyTouched(true)
+                setSubmitError(null)
+              }}
+              onAmountChange={(value) => {
+                updateDecimalInput(value, setAmount)
+                setSubmitError(null)
+              }}
+              disabled={transactionPending}
+              required
+              className={cn(
+                'h-[4.5rem] rounded-[20px] border-zinc-100 shadow-[0_20px_55px_-38px_rgba(24,24,27,0.5)]',
+                submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
+              )}
+            />
+          )}
           <textarea
             aria-label="Description"
             aria-invalid={submitAttempted && descriptionInvalid}
@@ -1636,48 +1888,11 @@ export function AccountTransactionCreateForm({
             placeholder="What is this transaction for?"
             maxLength={500}
             disabled={transactionPending}
-            className="mt-6 min-h-24 w-full flex-1 resize-none border-0 bg-transparent p-0 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-300 disabled:opacity-50"
+            className={cn(
+              'min-h-24 w-full flex-1 resize-none border-0 bg-transparent p-0 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-300 disabled:opacity-50',
+              type === 'transfer' ? 'mt-4' : 'mt-6'
+            )}
           />
-
-          {isCrossCurrencyTransfer ? (
-            <div className="mt-5 border-t border-zinc-100 pt-4">
-              <div className="flex items-end gap-3">
-                <label
-                  htmlFor="new-transaction-received-amount"
-                  className="min-w-0 flex-1 text-[12px] text-zinc-500"
-                >
-                  Destination receives
-                  <span className="mt-1 block truncate text-[11px] text-zinc-400">
-                    Actual amount credited to {selectedDestinationAccount?.name}
-                  </span>
-                </label>
-                <div
-                  className={cn(
-                    'flex items-baseline gap-1 border-b border-zinc-200 pb-1 focus-within:border-zinc-500',
-                    submitAttempted && receivedAmountInvalid && 'border-red-400'
-                  )}
-                >
-                  <input
-                    id="new-transaction-received-amount"
-                    aria-label="Received amount"
-                    aria-invalid={submitAttempted && receivedAmountInvalid}
-                    inputMode="decimal"
-                    value={receivedAmount}
-                    onChange={(event) => {
-                      updateDecimalInput(event.target.value, setReceivedAmount)
-                      setSubmitError(null)
-                    }}
-                    placeholder="0.00"
-                    disabled={transactionPending}
-                    className="w-28 border-0 bg-transparent p-0 text-right text-[20px] font-normal tabular-nums tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-300"
-                  />
-                  <span className="text-[12px] font-medium text-zinc-400">
-                    {destinationCurrency}
-                  </span>
-                </div>
-              </div>
-            </div>
-          ) : null}
         </div>
 
         <div className="shrink-0 pt-4">
@@ -1781,7 +1996,7 @@ export function AccountTransactionCreateForm({
         </div>
       </div>
 
-      <footer className="flex min-h-16 shrink-0 flex-wrap items-center justify-end gap-3 bg-white px-5 py-3 sm:px-6">
+      <footer className="flex min-h-16 shrink-0 flex-wrap items-center justify-end gap-3 bg-white px-5 py-3">
         {submitError ? (
           <p role="alert" className="mr-auto min-w-0 truncate text-[12px] text-red-600">
             {submitError}

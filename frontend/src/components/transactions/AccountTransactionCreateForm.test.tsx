@@ -202,6 +202,31 @@ const EDIT_TRANSACTION: TransactionResponse = {
   entry_kind: 'subscription_charge',
 }
 
+const EDIT_TRANSFER_TRANSACTION: TransactionResponse = {
+  ...EDIT_TRANSACTION,
+  id: 'tx-transfer-edit',
+  type: 'transfer',
+  amount: 780,
+  currency: 'HKD',
+  amount_base: 780,
+  reporting_currency: 'HKD',
+  original_amount: 780,
+  original_currency: 'HKD',
+  settled_amount: 100,
+  settled_currency: 'USD',
+  description: 'Move to US wallet',
+  source_account: 'HSBC Checking',
+  source_account_id: 'acc-hkd',
+  destination_account: 'US Wallet',
+  destination_account_id: 'acc-usd',
+  category: null,
+  category_id: null,
+  category_name: null,
+  category_path: null,
+  tags: [],
+  entry_kind: 'transfer',
+}
+
 function renderForm(props: Partial<ComponentProps<typeof AccountTransactionCreateForm>> = {}) {
   const onCancel = vi.fn()
   const onCreated = vi.fn()
@@ -210,6 +235,7 @@ function renderForm(props: Partial<ComponentProps<typeof AccountTransactionCreat
       <DialogContent className="flex p-0">
         <AccountTransactionCreateForm
           categories={CATEGORIES}
+          fxRates={[{ symbol: 'HKD=X', label: 'USD/HKD', price: 7.8 }]}
           onCancel={onCancel}
           onCreated={onCreated}
           {...props}
@@ -293,6 +319,10 @@ describe('AccountTransactionCreateForm', () => {
     expect(
       document.querySelector('[data-testid="transaction-create-form"] footer')
     ).not.toHaveClass('border-t')
+    const transactionForm = screen.getByTestId('transaction-create-form')
+    expect(transactionForm.querySelector('header')).toHaveClass('px-5')
+    expect(transactionForm.querySelector('header + div')).toHaveClass('px-5')
+    expect(transactionForm.querySelector('footer')).toHaveClass('px-5')
     const typePill = screen.getByRole('button', { name: 'Type: Expense' })
     expect(typePill).toHaveClass('h-[26px]', 'border-0')
     expect(typePill.querySelectorAll('svg')).toHaveLength(1)
@@ -375,6 +405,24 @@ describe('AccountTransactionCreateForm', () => {
     expect(toastMocks.success).toHaveBeenCalledWith('Transaction updated', {
       description: 'Client coffee',
     })
+  })
+
+  it('edits transfers in the shared send and receive money panel', async () => {
+    const user = userEvent.setup()
+    renderForm({ transaction: EDIT_TRANSFER_TRANSACTION })
+
+    expect(screen.getByTestId('transfer-money-panel')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('780')
+    expect(screen.getByRole('textbox', { name: 'Received amount' })).toHaveValue('100')
+    expect(screen.getByRole('button', { name: 'From account: HSBC Checking' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'To account: US Wallet' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Swap source and destination accounts' }))
+
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('100')
+    expect(screen.getByRole('textbox', { name: 'Received amount' })).toHaveValue('780')
+    expect(screen.getByRole('button', { name: 'From account: US Wallet' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'To account: HSBC Checking' })).toBeInTheDocument()
   })
 
   it('preserves a source-linked entry kind while clearing stale FX settlement on edit', async () => {
@@ -805,16 +853,45 @@ describe('AccountTransactionCreateForm', () => {
 
     await user.click(screen.getByRole('button', { name: 'Type: Expense' }))
     await user.click(screen.getByText('Transfer'))
+
+    expect(screen.getByTestId('transaction-create-form')).toHaveAttribute(
+      'data-transaction-type',
+      'transfer'
+    )
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveClass('min-h-24', 'flex-1')
+    expect(screen.getByRole('textbox', { name: 'Description' })).not.toHaveClass('h-24', 'shrink-0')
+    expect(
+      screen.getByRole('button', { name: 'From account: Choose from account' })
+    ).toHaveTextContent('Account')
+    expect(
+      screen.getByRole('button', { name: 'From account: Choose from account' })
+    ).not.toHaveTextContent('From account')
+    expect(screen.getByRole('button', { name: 'To account: Choose to account' })).toHaveTextContent(
+      'Account'
+    )
+    const transferPanel = screen.getByTestId('transfer-money-panel')
+    expect(transferPanel).toHaveClass('border', 'rounded-[18px]')
+    expect(transferPanel.querySelectorAll('section')).toHaveLength(2)
+    for (const section of transferPanel.querySelectorAll('section')) {
+      expect(section).not.toHaveClass('border')
+    }
+    expect(screen.getByTestId('transfer-money-divider')).toBeInTheDocument()
+
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '780')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Move to US wallet')
     await choosePickerOption(/^From account:/, 'HSBC Checking')
     await choosePickerOption(/^To account:/, 'US Wallet')
 
-    expect(screen.getByRole('textbox', { name: 'Received amount' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter the amount received in USD.')
-
-    await user.type(screen.getByRole('textbox', { name: 'Received amount' }), '100')
+    expect(screen.queryByText(/^Available /)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Actual amount credited to/)).not.toBeInTheDocument()
+    expect(screen.getByText('1 HKD = 0.1282 USD')).toBeInTheDocument()
+    expect(
+      screen
+        .getByTestId('transfer-money-panel')
+        .querySelectorAll('[data-currency-flag-variant="small"]')
+    ).toHaveLength(2)
+    const receivedAmountInput = screen.getByRole('textbox', { name: 'Received amount' })
+    await waitFor(() => expect(receivedAmountInput).toHaveValue('100.00'))
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
 
     await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
@@ -834,6 +911,27 @@ describe('AccountTransactionCreateForm', () => {
       tags: [],
     })
     expect(onCreated).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a manually edited received amount when the source amount changes', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: 'Type: Expense' }))
+    await user.click(screen.getByText('Transfer'))
+    const amountInput = screen.getByRole('textbox', { name: 'Amount' })
+    await user.type(amountInput, '780')
+    await choosePickerOption(/^From account:/, 'HSBC Checking')
+    await choosePickerOption(/^To account:/, 'US Wallet')
+
+    const receivedAmountInput = screen.getByRole('textbox', { name: 'Received amount' })
+    await waitFor(() => expect(receivedAmountInput).toHaveValue('100.00'))
+    await user.clear(receivedAmountInput)
+    await user.type(receivedAmountInput, '90')
+    await user.clear(amountInput)
+    await user.type(amountInput, '800')
+
+    expect(receivedAmountInput).toHaveValue('90')
   })
 
   it('guards against duplicate submits and does not close on an unsuccessful response', async () => {

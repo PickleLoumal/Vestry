@@ -7,6 +7,7 @@
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { useCategories } from '@/features/categories/hooks'
@@ -14,7 +15,7 @@ import { FloatingChatInputDock } from '@/pages/ChatPage/FloatingChatInputDock'
 import { Cancel01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useOutletContext, useSearchParams } from 'react-router-dom'
 
 import {
   AccountTransactionCreateForm,
@@ -33,6 +34,7 @@ export function TransactionsPage() {
   const [transactionSubmitting, setTransactionSubmitting] = useState(false)
   const [activeTag, setActiveTag] = useState<string>('all')
   const [searchParams, setSearchParams] = useSearchParams()
+  const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const categoriesQuery = useCategories()
   const categoryFilter = useMemo(() => {
     const raw = searchParams.get('category')?.trim()
@@ -155,7 +157,7 @@ export function TransactionsPage() {
           }}
           motion="none"
           overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
-          className="flex h-[min(480px,calc(100vh-2rem))] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[760px]"
+          className="flex h-[min(480px,calc(100vh-2rem))] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden p-0 has-[[data-transaction-type=transfer]]:h-[min(672px,calc(100vh-2rem))] sm:max-w-[760px]"
         >
           {transactionDialog ? (
             <AccountTransactionCreateForm
@@ -164,6 +166,8 @@ export function TransactionsPage() {
               transaction={editingTransaction}
               initialCategoryId={editingTransaction ? null : categoryFilter}
               initialTag={editingTransaction ? null : activeTag}
+              fxRates={layoutContext?.marketData?.fx_rates}
+              fxRatesLoading={layoutContext?.marketLoading ?? false}
               onCancel={() => setTransactionDialog(null)}
               onCreated={() => {
                 setTransactionSubmitting(false)
