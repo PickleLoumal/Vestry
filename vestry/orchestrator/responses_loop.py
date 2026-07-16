@@ -1,24 +1,34 @@
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import AsyncGenerator, Awaitable, Callable
+import time
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from vestry.infrastructure.clients.responses_types import (
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseAssistantMessageStart,
     ResponseCompleted,
     ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseTextDelta,
     ResponseToolCall,
 )
+from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     merge_user_answers_into_arguments,
 )
+from vestry.orchestrator.tool_contract import ToolDef
+from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
+    PendingToolInvocation,
     PendingToolPermission,
     PermissionDecision,
     ToolPermissionContext,
@@ -35,6 +45,8 @@ from vestry.orchestrator.tool_result_store import FileToolResultStore
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tool_scheduler import (
     BufferedToolCall,
+    ScheduledTurnResult,
+    SchedulerEvent,
     SchedulerPermissionRequest,
     SchedulerPermissionResolved,
     SchedulerToolResult,
@@ -42,8 +54,104 @@ from vestry.orchestrator.tool_scheduler import (
     ToolSchedulerV2,
 )
 from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.runtime.ordered_rollout import OrderedRollout
+from vestry.runtime.skills.constants import SKILL_TOOL_NAME
+from vestry.runtime.transcript_items import (
+    ModelFunctionCallItem,
+    ModelFunctionCallOutputItem,
+    ModelResponseItem,
+    ModelRolloutItem,
+    response_item_from_function_call,
+    response_item_from_function_call_output,
+    response_item_from_message,
+    validate_response_item,
+)
 
 ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
+logger = get_logger(__name__)
+
+_ONBOARDING_TRANSITION_RESULT_KIND_BY_TOOL = {
+    "onboarding_stage_review": "onboarding_stage_review",
+    "onboarding_complete": "onboarding_completion",
+}
+
+_BOOKKEEPING_WRITE_FOLLOWUP_TOOL_NAMES = frozenset(
+    {
+        SKILL_TOOL_NAME,
+        "bookkeeping_suggest_defaults",
+        ASK_USER_QUESTION_TOOL_NAME,
+        "propose_transaction",
+        "propose_transactions",
+        "tool_result_fetch",
+    }
+)
+
+
+def _is_bookkeeping_write_suggestion_batch(
+    calls: tuple[BufferedToolCall, ...],
+) -> bool:
+    """Detect a provider-confirmed simple expense/income write lane.
+
+    This deliberately keys off the model's explicit tool arguments after the
+    first provider turn.  It does not guess intent from the raw user query,
+    which keeps transfers and analytical questions on the full tool surface.
+    """
+
+    return bool(calls) and all(
+        call.tool_name == "bookkeeping_suggest_defaults"
+        and call.arguments.get("type") in {"expense", "income"}
+        for call in calls
+    )
+
+
+def _successful_text_only_transition_kind(
+    event: SchedulerToolResult,
+) -> Literal["onboarding", "proposal"] | None:
+    expected_kind = _ONBOARDING_TRANSITION_RESULT_KIND_BY_TOOL.get(event.tool_name)
+    if not isinstance(event.output, dict):
+        return None
+    if event.output.get("error") is True:
+        return None
+    if expected_kind is not None and event.output.get("kind") == expected_kind:
+        return "onboarding"
+    if (
+        event.tool_def is not None
+        and event.tool_def.display.interaction_kind == "proposal"
+    ):
+        return "proposal"
+    if isinstance(event.output.get("proposal_group"), dict):
+        return "proposal"
+    return None
+
+
+def _proposal_closeout_extra_body(
+    extra_body: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Disable GLM reasoning for the schema-free proposal acknowledgement."""
+
+    next_extra_body = dict(extra_body or {})
+    raw_options = next_extra_body.get("provider_options")
+    options = dict(raw_options) if isinstance(raw_options, Mapping) else {}
+    options["thinking"] = False
+    options.pop("reasoning_effort", None)
+    options.pop("clear_thinking", None)
+    next_extra_body["provider_options"] = options
+    return next_extra_body
+
+
+def _onboarding_tool_limit_output(call: BufferedToolCall) -> dict[str, Any]:
+    return ToolOutcomeAdapter.function_call_output(
+        call_id=call.call_id,
+        output={
+            "kind": "onboarding_tool_limit_reached",
+            "status": "not_executed",
+            "summary": "No further onboarding actions were executed in this turn.",
+            "instruction": (
+                "Give the user a concise progress update and ask them to continue "
+                "in a new message. Do not call any more tools in this turn."
+            ),
+        },
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,11 +165,35 @@ class RuntimeReasoning:
 
 
 @dataclass(frozen=True, slots=True)
+class RuntimeToolExecutionGroup:
+    id: str
+    mode: Literal["parallel", "sequential"]
+    index: int
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeWorkUpdate:
+    """Deterministic runtime status; deliberately not assistant commentary."""
+
+    item_id: str
+    provider_turn: int
+    state: Literal["working"]
+    label_key: Literal["working"]
+    related_call_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeToolStart:
     call_id: str
     tool_name: str
     is_native: bool
     arguments: dict[str, Any] = field(default_factory=dict)
+    execution_group: RuntimeToolExecutionGroup | None = None
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +203,10 @@ class RuntimeToolPermissionRequest:
     arguments: dict[str, Any]
     reason: str | None = None
     matched_rule: str | None = None
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +216,10 @@ class RuntimeToolPermissionResolved:
     decision: str
     reason: str | None = None
     matched_rule: str | None = None
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,12 +231,40 @@ class RuntimeToolEnd:
     output: Any
     duration_ms: int
     facts: list[dict[str, Any]] | None = None
+    execution_group: RuntimeToolExecutionGroup | None = None
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
 class RuntimeTextDelta:
     text: str
     visibility: Literal["user", "transient"] = "user"
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeAssistantMessage:
+    item_id: str
+    phase: Literal["commentary"]
+    text: str
+    output_index: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeAssistantMessageStart:
+    item_id: str
+    phase: Literal["commentary"]
+    output_index: int
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeAssistantMessageDelta:
+    item_id: str
+    phase: Literal["commentary"]
+    text: str
+    output_index: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,19 +278,240 @@ class RuntimeSource:
 class RuntimeCompleted:
     response_id: str
     usage: dict[str, int]
+    response_items: tuple[ModelRolloutItem, ...] = field(
+        default_factory=tuple,
+        compare=False,
+        repr=False,
+    )
+    final_response_identity: dict[str, Any] | None = field(
+        default=None,
+        compare=False,
+        repr=False,
+    )
+
+
+_LOOP_STATE_SCHEMA_VERSION = 2
+_LOOP_STATE_LEGACY_SCHEMA_VERSION = 1
+_USAGE_KEYS = ("input_tokens", "output_tokens", "reasoning_tokens")
+
+
+def _nonnegative_int(value: object, *, default: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return default
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class ResponsesLoopState:
+    """Provider-independent counters that must survive permission pauses."""
+
+    emitted_source_urls: tuple[str, ...] = ()
+    accumulated_usage: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(_USAGE_KEYS, 0)
+    )
+    executed_tool_call_count: int = 0
+    turn_index: int = 0
+    onboarding_text_only_closeout: bool = False
+    proposal_text_only_closeout: bool = False
+    bookkeeping_write_followup: bool = False
+    resolved_max_tool_calls: int | None = None
+    accumulated_facts: tuple[dict[str, Any], ...] = ()
+    response_items: tuple[dict[str, Any], ...] = ()
+
+    @classmethod
+    def from_payload(cls, payload: object) -> ResponsesLoopState | None:
+        if not isinstance(payload, Mapping):
+            return None
+        schema_version = payload.get("schema_version")
+        if schema_version not in {
+            _LOOP_STATE_LEGACY_SCHEMA_VERSION,
+            _LOOP_STATE_SCHEMA_VERSION,
+        }:
+            return None
+        raw_usage = payload.get("accumulated_usage")
+        usage = {
+            key: _nonnegative_int(
+                raw_usage.get(key) if isinstance(raw_usage, Mapping) else None
+            )
+            for key in _USAGE_KEYS
+        }
+        raw_urls = payload.get("emitted_source_urls")
+        urls = tuple(
+            dict.fromkeys(
+                url.strip()
+                for url in (
+                    raw_urls if isinstance(raw_urls, (list, tuple)) else ()
+                )
+                if isinstance(url, str) and url.strip()
+            )
+        )
+        raw_facts = payload.get("accumulated_facts")
+        facts = tuple(
+            dict(fact)
+            for fact in (
+                raw_facts if isinstance(raw_facts, (list, tuple)) else ()
+            )
+            if isinstance(fact, Mapping)
+        )
+        raw_response_items = payload.get("response_items")
+        response_items = tuple(
+            dict(item)
+            for item in (
+                raw_response_items
+                if isinstance(raw_response_items, (list, tuple))
+                else ()
+            )
+            if isinstance(item, Mapping)
+        )
+        raw_max = payload.get("resolved_max_tool_calls")
+        resolved_max = (
+            _nonnegative_int(raw_max)
+            if isinstance(raw_max, int) and not isinstance(raw_max, bool)
+            else None
+        )
+        return cls(
+            emitted_source_urls=urls,
+            accumulated_usage=usage,
+            executed_tool_call_count=_nonnegative_int(
+                payload.get("executed_tool_call_count")
+            ),
+            # v1 snapshots stored the provider turn that produced the pending
+            # permission. v2 stores the *next* provider turn to execute, which
+            # avoids replaying identities after a cold resume.
+            turn_index=(
+                _nonnegative_int(payload.get("turn_index"))
+                + (1 if schema_version == _LOOP_STATE_LEGACY_SCHEMA_VERSION else 0)
+            ),
+            onboarding_text_only_closeout=(
+                payload.get("onboarding_text_only_closeout") is True
+            ),
+            proposal_text_only_closeout=(
+                payload.get("proposal_text_only_closeout") is True
+            ),
+            bookkeeping_write_followup=(
+                payload.get("bookkeeping_write_followup") is True
+            ),
+            resolved_max_tool_calls=resolved_max,
+            accumulated_facts=facts,
+            response_items=response_items,
+        )
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "schema_version": _LOOP_STATE_SCHEMA_VERSION,
+            "emitted_source_urls": list(self.emitted_source_urls),
+            "emitted_source_count": len(self.emitted_source_urls),
+            "accumulated_usage": {
+                key: _nonnegative_int(self.accumulated_usage.get(key))
+                for key in _USAGE_KEYS
+            },
+            "executed_tool_call_count": self.executed_tool_call_count,
+            "turn_index": self.turn_index,
+            "onboarding_text_only_closeout": self.onboarding_text_only_closeout,
+            "proposal_text_only_closeout": self.proposal_text_only_closeout,
+            "bookkeeping_write_followup": self.bookkeeping_write_followup,
+            "resolved_max_tool_calls": self.resolved_max_tool_calls,
+            "accumulated_facts": [dict(fact) for fact in self.accumulated_facts],
+            "response_items": [dict(item) for item in self.response_items],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class _ScheduledTurnCompleted:
+    result: ScheduledTurnResult
+
+
+@dataclass(frozen=True, slots=True)
+class _ScheduledTurnFailed:
+    error: BaseException
 
 
 RuntimeEvent = (
     RuntimeReasoningDelta
     | RuntimeReasoning
+    | RuntimeWorkUpdate
     | RuntimeToolStart
     | RuntimeToolPermissionRequest
     | RuntimeToolPermissionResolved
     | RuntimeToolEnd
+    | RuntimeAssistantMessageStart
+    | RuntimeAssistantMessageDelta
+    | RuntimeAssistantMessage
     | RuntimeTextDelta
     | RuntimeSource
     | RuntimeCompleted
 )
+
+
+def _runtime_event_from_scheduler(event: SchedulerEvent) -> RuntimeEvent:
+    if isinstance(event, SchedulerPermissionResolved):
+        return RuntimeToolPermissionResolved(
+            call_id=event.call_id,
+            tool_name=event.tool_name,
+            decision=event.decision,
+            reason=event.reason,
+            matched_rule=event.matched_rule,
+            tool_def=event.tool_def,
+            item_id=event.item_id,
+            output_index=event.output_index,
+            provider_turn=event.provider_turn,
+        )
+    if isinstance(event, SchedulerPermissionRequest):
+        return RuntimeToolPermissionRequest(
+            call_id=event.call_id,
+            tool_name=event.tool_name,
+            arguments=event.arguments,
+            reason=event.reason,
+            matched_rule=event.matched_rule,
+            tool_def=event.tool_def,
+            item_id=event.item_id,
+            output_index=event.output_index,
+            provider_turn=event.provider_turn,
+        )
+    if isinstance(event, SchedulerToolStart):
+        return RuntimeToolStart(
+            call_id=event.call_id,
+            tool_name=event.tool_name,
+            is_native=False,
+            arguments=dict(event.arguments),
+            item_id=event.item_id,
+            output_index=event.output_index,
+            provider_turn=event.provider_turn,
+            tool_def=event.tool_def,
+            execution_group=(
+                RuntimeToolExecutionGroup(
+                    id=event.execution_group.id,
+                    mode=event.execution_group.mode,
+                    index=event.execution_group.index,
+                    size=event.execution_group.size,
+                )
+                if event.execution_group is not None
+                else None
+            ),
+        )
+    return RuntimeToolEnd(
+        call_id=event.call_id,
+        tool_name=event.tool_name,
+        is_native=False,
+        summary=event.summary,
+        output=event.output,
+        duration_ms=event.duration_ms,
+        facts=event.facts,
+        item_id=event.item_id,
+        output_index=event.output_index,
+        provider_turn=event.provider_turn,
+        tool_def=event.tool_def,
+        execution_group=(
+            RuntimeToolExecutionGroup(
+                id=event.execution_group.id,
+                mode=event.execution_group.mode,
+                index=event.execution_group.index,
+                size=event.execution_group.size,
+            )
+            if event.execution_group is not None
+            else None
+        ),
+    )
 
 
 def _parse_tool_arguments(arguments: str) -> dict[str, Any]:
@@ -156,14 +545,80 @@ def _find_buffered_call(
     raise KeyError(f"Buffered tool call {call_id!r} was not found")
 
 
+def _ordered_tool_outputs(
+    outputs: list[dict[str, Any]],
+    *,
+    calls: list[BufferedToolCall],
+) -> list[dict[str, Any]]:
+    """Deduplicate outputs and project them in provider call order."""
+
+    call_order = {call.call_id: call.index for call in calls}
+    latest_by_call_id: dict[str, dict[str, Any]] = {}
+    unknown_order: dict[str, int] = {}
+    for output in outputs:
+        call_id = str(output.get("call_id", ""))
+        if not call_id:
+            continue
+        if call_id not in latest_by_call_id:
+            unknown_order[call_id] = len(unknown_order)
+        latest_by_call_id[call_id] = dict(output)
+    return [
+        latest_by_call_id[call_id]
+        for call_id in sorted(
+            latest_by_call_id,
+            key=lambda candidate: (
+                call_order.get(candidate, len(call_order)),
+                unknown_order[candidate],
+            ),
+        )
+    ]
+
+
+def _tool_output_response_items(
+    outputs: list[dict[str, Any]],
+    *,
+    calls: list[BufferedToolCall],
+    run_id: str,
+    response_id: str,
+) -> list[ModelFunctionCallOutputItem]:
+    """Pair model-visible outputs with their canonical provider call identity."""
+
+    call_by_id = {call.call_id: call for call in calls}
+    items: list[ModelFunctionCallOutputItem] = []
+    for output in _ordered_tool_outputs(outputs, calls=calls):
+        call_id = str(output.get("call_id", ""))
+        call = call_by_id.get(call_id)
+        model_output = output.get("output")
+        if call is None or not isinstance(model_output, str) or not model_output:
+            continue
+        items.append(
+            response_item_from_function_call_output(
+                call_id=call_id,
+                output=model_output,
+                run_id=run_id,
+                response_id=response_id,
+                item_id=f"{call.item_id or call_id}:output",
+                output_index=call.output_index,
+                provider_turn=call.provider_turn,
+            )
+        )
+    return items
+
+
 def _call_with_resolution(
     call: BufferedToolCall,
     *,
     resolution: ToolPermissionResolution,
+    request_arguments: dict[str, Any] | None = None,
 ) -> BufferedToolCall:
+    base_arguments = (
+        dict(request_arguments)
+        if request_arguments is not None
+        else dict(call.arguments)
+    )
     if call.tool_name == ASK_USER_QUESTION_TOOL_NAME:
         arguments = merge_user_answers_into_arguments(
-            dict(call.arguments),
+            base_arguments,
             resolution.answers or {},
         )
     elif resolution.answers:
@@ -239,15 +694,32 @@ class ResponsesAgentLoop:
         )
 
     def _resolved_tools(
-        self, fallback_tools: list[dict[str, Any]] | None
+        self,
+        fallback_tools: list[dict[str, Any]] | None,
+        *,
+        bookkeeping_write_followup: bool = False,
     ) -> list[dict[str, Any]] | None:
         if self._tool_registry is None or not self._tool_registry.tool_defs:
-            return fallback_tools
-        tool_pool = assemble_tool_pool(
-            ToolRegistry(tool_defs=self._tool_registry.tool_defs),
-            self._resolved_request_ctx(),
-        )
-        return list(tool_pool.rendered_tools)
+            resolved_tools = (
+                list(fallback_tools) if fallback_tools is not None else None
+            )
+        else:
+            tool_pool = assemble_tool_pool(
+                ToolRegistry(tool_defs=self._tool_registry.tool_defs),
+                self._resolved_request_ctx(),
+            )
+            resolved_tools = list(tool_pool.rendered_tools)
+        if not bookkeeping_write_followup or resolved_tools is None:
+            return resolved_tools
+        visible_names = {
+            *_BOOKKEEPING_WRITE_FOLLOWUP_TOOL_NAMES,
+            *self._tool_runtime_state.discovered_tool_names,
+        }
+        return [
+            tool
+            for tool in resolved_tools
+            if isinstance(tool.get("name"), str) and tool["name"] in visible_names
+        ]
 
     def _record_discovered_tool_names(self, output: Any) -> None:
         if not isinstance(output, dict):
@@ -294,6 +766,7 @@ class ResponsesAgentLoop:
         *,
         metadata: dict[str, str] | None,
         index: int,
+        provider_turn: int,
     ) -> BufferedToolCall:
         handler = self._resolve_handler(tool_name=item.tool_name, metadata=metadata)
         arguments = _parse_tool_arguments(item.arguments)
@@ -324,6 +797,15 @@ class ResponsesAgentLoop:
             interrupt_behavior = tool_def.semantics.interrupt_behavior
             deadline_seconds = tool_def.semantics.deadline_seconds
 
+        item_scope = (
+            metadata.get("run_id")
+            if metadata is not None and metadata.get("run_id")
+            else "runtime"
+        )
+        item_id = item.item_id or (
+            f"{item_scope}:function-call:{provider_turn}:{index}"
+        )
+        output_index = item.output_index if item.output_index is not None else index
         return BufferedToolCall(
             index=index,
             call_id=item.call_id,
@@ -335,6 +817,10 @@ class ResponsesAgentLoop:
             is_concurrent_safe=is_concurrent_safe,
             interrupt_behavior=interrupt_behavior,
             deadline_seconds=deadline_seconds,
+            item_id=item_id,
+            output_index=output_index,
+            provider_turn=provider_turn,
+            raw_arguments=item.arguments,
         )
 
     async def _execute_tool_result_fetch(
@@ -390,6 +876,53 @@ class ResponsesAgentLoop:
                 "reference_id": reference_id,
             }
 
+    async def _stream_scheduled_turn(
+        self,
+        calls: tuple[BufferedToolCall, ...],
+        *,
+        session_id: str | None,
+    ) -> AsyncGenerator[SchedulerEvent | _ScheduledTurnCompleted, None]:
+        """Yield scheduler lifecycle events while handlers are still running."""
+
+        queue: asyncio.Queue[
+            SchedulerEvent | _ScheduledTurnCompleted | _ScheduledTurnFailed
+        ] = asyncio.Queue()
+
+        async def _execute() -> None:
+            def _publish_live_event(event: SchedulerEvent) -> None:
+                # The permission request cannot be user-actionable until its
+                # resumable state has been persisted below. Publishing it from
+                # the live sink would allow a fast approval to race store.put.
+                if isinstance(event, SchedulerPermissionRequest):
+                    return
+                queue.put_nowait(event)
+
+            try:
+                result = await self._tool_scheduler.execute_turn(
+                    calls,
+                    session_id=session_id,
+                    event_sink=_publish_live_event,
+                )
+            except BaseException as exc:
+                queue.put_nowait(_ScheduledTurnFailed(error=exc))
+                return
+            queue.put_nowait(_ScheduledTurnCompleted(result=result))
+
+        task = asyncio.create_task(_execute())
+        try:
+            while True:
+                event = await queue.get()
+                if isinstance(event, _ScheduledTurnFailed):
+                    raise event.error
+                yield event
+                if isinstance(event, _ScheduledTurnCompleted):
+                    return
+        finally:
+            if not task.done():
+                task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
     async def run(
         self,
         *,
@@ -405,19 +938,116 @@ class ResponsesAgentLoop:
         parallel_tool_calls: bool | None = None,
         max_tool_calls: int | None = None,
         metadata: dict[str, str] | None = None,
+        runtime_metadata: Mapping[str, Any] | None = None,
         previous_response_id: str | None = None,
+        continuation_state: dict[str, Any] | None = None,
+        resume_state: Mapping[str, Any] | None = None,
         extra_body: dict[str, Any] | None = None,
     ) -> AsyncGenerator[RuntimeEvent, None]:
         current_input = input
+        rollout_scope = (
+            metadata.get("run_id")
+            if metadata is not None and metadata.get("run_id")
+            else "runtime"
+        )
+        ordered_rollout = OrderedRollout(run_id=rollout_scope)
         current_previous_response_id = previous_response_id
-        emitted_source_urls: set[str] = set()
-        accumulated_facts: list[dict[str, Any]] = []
-        accumulated_usage = {
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "reasoning_tokens": 0,
+        current_continuation_state = (
+            dict(continuation_state) if continuation_state is not None else None
+        )
+        restored_loop_state = ResponsesLoopState.from_payload(resume_state)
+        rollout_response_items = [
+            validate_response_item(item)
+            for item in (
+                restored_loop_state.response_items
+                if restored_loop_state is not None
+                else ()
+            )
+        ]
+        recorded_message_item_ids = {
+            item.item_id
+            for item in rollout_response_items
+            if isinstance(item, ModelResponseItem) and item.item_id is not None
         }
-        turn_index = 0
+        recorded_call_ids = {
+            item.call_id
+            for item in rollout_response_items
+            if isinstance(item, ModelFunctionCallItem)
+        }
+        recorded_output_call_ids = {
+            item.call_id
+            for item in rollout_response_items
+            if isinstance(item, ModelFunctionCallOutputItem)
+        }
+
+        def record_tool_output_items(
+            outputs: list[dict[str, Any]],
+            *,
+            calls: list[BufferedToolCall],
+            response_id: str,
+        ) -> None:
+            for response_item in _tool_output_response_items(
+                outputs,
+                calls=calls,
+                run_id=rollout_scope,
+                response_id=response_id,
+            ):
+                if response_item.call_id in recorded_output_call_ids:
+                    continue
+                rollout_response_items.append(response_item)
+                recorded_output_call_ids.add(response_item.call_id)
+        emitted_source_urls = set(
+            restored_loop_state.emitted_source_urls
+            if restored_loop_state is not None
+            else ()
+        )
+        accumulated_facts = [
+            dict(fact)
+            for fact in (
+                restored_loop_state.accumulated_facts
+                if restored_loop_state is not None
+                else ()
+            )
+        ]
+        accumulated_usage = (
+            dict(restored_loop_state.accumulated_usage)
+            if restored_loop_state is not None
+            else dict.fromkeys(_USAGE_KEYS, 0)
+        )
+        resolved_max_tool_calls = (
+            restored_loop_state.resolved_max_tool_calls
+            if restored_loop_state is not None
+            else max_tool_calls
+        )
+        turn_runtime_metadata = dict(runtime_metadata or metadata or {})
+        if (
+            resolved_max_tool_calls is None
+            and turn_runtime_metadata.get("current_route") == "/onboarding"
+        ):
+            resolved_max_tool_calls = 6
+        executed_tool_call_count = (
+            restored_loop_state.executed_tool_call_count
+            if restored_loop_state is not None
+            else 0
+        )
+        turn_index = (
+            restored_loop_state.turn_index
+            if restored_loop_state is not None
+            else 0
+        )
+        onboarding_text_only_closeout = bool(
+            restored_loop_state is not None
+            and restored_loop_state.onboarding_text_only_closeout
+        )
+        proposal_text_only_closeout = bool(
+            restored_loop_state is not None
+            and restored_loop_state.proposal_text_only_closeout
+        )
+        bookkeeping_write_followup = bool(
+            restored_loop_state is not None
+            and restored_loop_state.bookkeeping_write_followup
+        )
+        final_response_identity: dict[str, Any] | None = None
 
         while True:
             # Bootstrap sentinel: emitted before each provider call so
@@ -433,37 +1063,204 @@ class ResponsesAgentLoop:
                 instructions if current_previous_response_id is None else None
             )
 
-            resolved_tools = self._resolved_tools(tools)
+            text_only_closeout = (
+                onboarding_text_only_closeout or proposal_text_only_closeout
+            )
+            resolved_tools = (
+                None
+                if text_only_closeout
+                else self._resolved_tools(
+                    tools,
+                    bookkeeping_write_followup=bookkeeping_write_followup,
+                )
+            )
+            resolved_tool_choice = (
+                None if text_only_closeout else tool_choice
+            )
+            request_max_tool_calls = (
+                None
+                if text_only_closeout
+                else resolved_max_tool_calls
+            )
             resolved_parallel_tool_calls = (
-                parallel_tool_calls
-                if parallel_tool_calls is not None
-                else (True if resolved_tools else None)
+                None
+                if text_only_closeout
+                else (
+                    parallel_tool_calls
+                    if parallel_tool_calls is not None
+                    else (True if resolved_tools else None)
+                )
             )
+            request_extra_body = extra_body
+            request_provider = self._request_ctx.provider or (
+                (metadata or {}).get("provider")
+            )
+            if proposal_text_only_closeout and request_provider == "glm":
+                request_extra_body = _proposal_closeout_extra_body(extra_body)
+            create_kwargs: dict[str, Any] = {
+                "model": model,
+                "input": current_input,
+                "tools": resolved_tools,
+                "include": include,
+                "reasoning": reasoning,
+                "instructions": turn_instructions,
+                "temperature": temperature,
+                "max_output_tokens": max_output_tokens,
+                "tool_choice": resolved_tool_choice,
+                "parallel_tool_calls": resolved_parallel_tool_calls,
+                "max_tool_calls": request_max_tool_calls,
+                "metadata": metadata,
+                "previous_response_id": current_previous_response_id,
+                "extra_body": request_extra_body,
+                "stream": True,
+            }
+            if current_continuation_state is not None:
+                create_kwargs["continuation_state"] = current_continuation_state
+            tool_schema_count = len(resolved_tools or ())
+            tool_schema_chars = len(
+                json.dumps(
+                    resolved_tools or (),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    default=str,
+                )
+            )
+            provider_started_at = time.perf_counter()
             stream = await self._client.create(
-                model=model,
-                input=current_input,
-                tools=resolved_tools,
-                include=include,
-                reasoning=reasoning,
-                instructions=turn_instructions,
-                temperature=temperature,
-                max_output_tokens=max_output_tokens,
-                tool_choice=tool_choice,
-                parallel_tool_calls=resolved_parallel_tool_calls,
-                max_tool_calls=max_tool_calls,
-                metadata=metadata,
-                previous_response_id=current_previous_response_id,
-                extra_body=extra_body,
-                stream=True,
+                **create_kwargs,
             )
+            current_continuation_state = None
 
             pending_tool_outputs: list[dict[str, Any]] = []
             pending_permission_requests: list[dict[str, Any]] = []
             buffered_tool_calls: list[BufferedToolCall] = []
+            turn_result: ScheduledTurnResult | None = None
+            response_text_chunks: list[str] = []
+            commentary_chunks_by_item: dict[str, list[str]] = {}
+            commentary_output_index_by_item: dict[str, int] = {}
+            commentary_started_items: set[str] = set()
+            commentary_completed_items: set[str] = set()
+            commentary_snapshots: dict[str, tuple[int, str]] = {}
+            final_chunks_by_item: dict[str, list[str]] = {}
+            final_completed_items: set[str] = set()
+            final_item_id: str | None = None
+            final_output_index: int | None = None
             last_completed: ResponseCompleted | None = None
             async for item in stream:
+                if isinstance(item, ResponseAssistantMessageStart):
+                    if item.phase == "commentary":
+                        commentary_chunks_by_item.setdefault(item.item_id, [])
+                        commentary_output_index_by_item.setdefault(
+                            item.item_id,
+                            item.output_index,
+                        )
+                        if item.item_id not in commentary_started_items:
+                            commentary_started_items.add(item.item_id)
+                            yield RuntimeAssistantMessageStart(
+                                item_id=item.item_id,
+                                phase="commentary",
+                                output_index=item.output_index,
+                            )
+                    else:
+                        final_chunks_by_item.setdefault(item.item_id, [])
+                        final_item_id = item.item_id
+                        final_output_index = item.output_index
+                    continue
+
+                if isinstance(item, ResponseAssistantMessageDelta):
+                    if item.phase == "commentary":
+                        ordered_rollout.note_commentary(
+                            provider_turn=turn_index,
+                            text=item.text,
+                        )
+                        chunks = commentary_chunks_by_item.setdefault(item.item_id, [])
+                        output_index = commentary_output_index_by_item.setdefault(
+                            item.item_id,
+                            item.output_index,
+                        )
+                        if item.item_id not in commentary_started_items:
+                            commentary_started_items.add(item.item_id)
+                            yield RuntimeAssistantMessageStart(
+                                item_id=item.item_id,
+                                phase="commentary",
+                                output_index=output_index,
+                            )
+                        chunks.append(item.text)
+                        yield RuntimeAssistantMessageDelta(
+                            item_id=item.item_id,
+                            phase="commentary",
+                            text=item.text,
+                            output_index=output_index,
+                        )
+                    else:
+                        final_chunks_by_item.setdefault(item.item_id, []).append(
+                            item.text
+                        )
+                        final_item_id = item.item_id
+                        final_output_index = item.output_index
+                    continue
+
+                if isinstance(item, ResponseAssistantMessageDone):
+                    if item.phase == "commentary":
+                        ordered_rollout.note_commentary(
+                            provider_turn=turn_index,
+                            text=item.text,
+                        )
+                        chunks = commentary_chunks_by_item.setdefault(item.item_id, [])
+                        output_index = commentary_output_index_by_item.setdefault(
+                            item.item_id,
+                            item.output_index,
+                        )
+                        if item.item_id not in commentary_started_items:
+                            commentary_started_items.add(item.item_id)
+                            yield RuntimeAssistantMessageStart(
+                                item_id=item.item_id,
+                                phase="commentary",
+                                output_index=output_index,
+                            )
+                        streamed_text = "".join(chunks)
+                        authoritative_text = item.text or streamed_text
+                        if not streamed_text and authoritative_text:
+                            chunks.append(authoritative_text)
+                            yield RuntimeAssistantMessageDelta(
+                                item_id=item.item_id,
+                                phase="commentary",
+                                text=authoritative_text,
+                                output_index=output_index,
+                            )
+                        elif authoritative_text.startswith(streamed_text):
+                            suffix = authoritative_text[len(streamed_text) :]
+                            if suffix:
+                                chunks.append(suffix)
+                                yield RuntimeAssistantMessageDelta(
+                                    item_id=item.item_id,
+                                    phase="commentary",
+                                    text=suffix,
+                                    output_index=output_index,
+                                )
+                        commentary_completed_items.add(item.item_id)
+                        commentary_snapshots[item.item_id] = (
+                            output_index,
+                            authoritative_text,
+                        )
+                        yield RuntimeAssistantMessage(
+                            item_id=item.item_id,
+                            phase="commentary",
+                            text=authoritative_text,
+                            output_index=output_index,
+                        )
+                    else:
+                        chunks = final_chunks_by_item.setdefault(item.item_id, [])
+                        final_text = item.text or "".join(chunks)
+                        if final_text:
+                            yield RuntimeTextDelta(text=final_text)
+                        final_completed_items.add(item.item_id)
+                        final_item_id = item.item_id
+                        final_output_index = item.output_index
+                    continue
+
                 if isinstance(item, ResponseTextDelta):
-                    yield RuntimeTextDelta(text=item.text)
+                    response_text_chunks.append(item.text)
                     continue
 
                 if isinstance(item, ResponseReasoningDelta):
@@ -480,6 +1277,7 @@ class ResponsesAgentLoop:
                             item,
                             metadata=metadata,
                             index=len(buffered_tool_calls),
+                            provider_turn=turn_index,
                         )
                     )
                     continue
@@ -487,15 +1285,10 @@ class ResponsesAgentLoop:
                 if isinstance(item, ResponseCompleted):
                     last_completed = item
                     _add_token_usage(accumulated_usage, item.usage)
-                    for source in item.sources:
-                        if source.url in emitted_source_urls:
-                            continue
-                        emitted_source_urls.add(source.url)
-                        yield RuntimeSource(
-                            url=source.url,
-                            title=source.title,
-                            source_type=source.source_type,
-                        )
+
+            provider_elapsed_ms = int(
+                (time.perf_counter() - provider_started_at) * 1000
+            )
 
             if last_completed is None:
                 raise RuntimeError(
@@ -503,141 +1296,388 @@ class ResponsesAgentLoop:
                     "ResponseCompleted event"
                 )
 
+            for item_id, chunks in commentary_chunks_by_item.items():
+                if item_id in commentary_completed_items:
+                    continue
+                text = "".join(chunks)
+                commentary_snapshots[item_id] = (
+                    commentary_output_index_by_item.get(item_id, 0),
+                    text,
+                )
+                yield RuntimeAssistantMessage(
+                    item_id=item_id,
+                    phase="commentary",
+                    text=text,
+                    output_index=commentary_output_index_by_item.get(item_id, 0),
+                )
+            for item_id, chunks in final_chunks_by_item.items():
+                if item_id in final_completed_items:
+                    continue
+                text = "".join(chunks)
+                if text:
+                    yield RuntimeTextDelta(text=text)
+
             if buffered_tool_calls:
-                session_id = (
-                    metadata.get("session_id") if metadata is not None else None
+                commentary_text = "".join(response_text_chunks)
+                if commentary_text.strip():
+                    ordered_rollout.note_commentary(
+                        provider_turn=turn_index,
+                        text=commentary_text,
+                    )
+                    run_item_scope = (
+                        metadata.get("run_id")
+                        if metadata is not None and metadata.get("run_id")
+                        else last_completed.response_id
+                    )
+                    commentary_item_id = (
+                        f"{run_item_scope}:{last_completed.response_id}:"
+                        f"assistant:commentary:{turn_index}"
+                    )
+                    commentary_output_index = min(
+                        (
+                            call.output_index
+                            for call in buffered_tool_calls
+                            if call.output_index is not None
+                        ),
+                        default=1,
+                    ) - 1
+                    commentary_output_index = max(0, commentary_output_index)
+                    commentary_snapshots[commentary_item_id] = (
+                        commentary_output_index,
+                        commentary_text,
+                    )
+                    yield RuntimeAssistantMessage(
+                        item_id=commentary_item_id,
+                        phase="commentary",
+                        text=commentary_text,
+                        output_index=commentary_output_index,
+                    )
+            else:
+                for text in response_text_chunks:
+                    yield RuntimeTextDelta(text=text)
+                if "".join(response_text_chunks).strip():
+                    final_item_id = (
+                        f"{rollout_scope}:{last_completed.response_id}:"
+                        f"assistant:final:{turn_index}"
+                    )
+                    final_output_index = 0
+
+            if final_item_id is not None:
+                final_response_identity = {
+                    "response_id": last_completed.response_id,
+                    "item_id": final_item_id,
+                    "output_index": final_output_index or 0,
+                    "provider_turn": turn_index,
+                }
+
+            provider_output_items: list[
+                tuple[int, int, ModelResponseItem | ModelFunctionCallItem]
+            ] = []
+            for position, (item_id, snapshot) in enumerate(
+                commentary_snapshots.items()
+            ):
+                output_index, text = snapshot
+                if not text.strip() or item_id in recorded_message_item_ids:
+                    continue
+                provider_output_items.append(
+                    (
+                        output_index,
+                        position,
+                        response_item_from_message(
+                            role="assistant",
+                            content=text,
+                            run_id=rollout_scope,
+                            response_id=last_completed.response_id,
+                            phase="commentary",
+                            item_id=item_id,
+                            output_index=output_index,
+                            provider_turn=turn_index,
+                        ),
+                    )
                 )
-                turn_result = await self._tool_scheduler.execute_turn(
-                    tuple(buffered_tool_calls),
-                    session_id=session_id,
+            commentary_count = len(provider_output_items)
+            for position, call in enumerate(buffered_tool_calls):
+                if call.call_id in recorded_call_ids:
+                    continue
+                provider_output_items.append(
+                    (
+                        call.output_index
+                        if call.output_index is not None
+                        else commentary_count + position,
+                        commentary_count + position,
+                        response_item_from_function_call(
+                            call_id=call.call_id,
+                            tool_name=call.tool_name,
+                            arguments=(
+                                call.raw_arguments
+                                if call.raw_arguments is not None
+                                else json.dumps(
+                                    call.arguments,
+                                    ensure_ascii=False,
+                                    separators=(",", ":"),
+                                )
+                            ),
+                            run_id=rollout_scope,
+                            response_id=last_completed.response_id,
+                            item_id=call.item_id,
+                            output_index=call.output_index,
+                            provider_turn=call.provider_turn,
+                        ),
+                    )
                 )
-                pending_tool_outputs.extend(turn_result.pending_tool_outputs)
-                pending_permission_requests.extend(
-                    turn_result.pending_permission_requests
+            for _, _, response_item in sorted(
+                provider_output_items,
+                key=lambda candidate: (candidate[0], candidate[1]),
+            ):
+                rollout_response_items.append(response_item)
+                if isinstance(response_item, ModelResponseItem):
+                    if response_item.item_id is not None:
+                        recorded_message_item_ids.add(response_item.item_id)
+                else:
+                    recorded_call_ids.add(response_item.call_id)
+
+            for source in last_completed.sources:
+                if source.url in emitted_source_urls:
+                    continue
+                emitted_source_urls.add(source.url)
+                yield RuntimeSource(
+                    url=source.url,
+                    title=source.title,
+                    source_type=source.source_type,
                 )
 
-                for event in turn_result.events:
-                    if not isinstance(event, SchedulerToolResult):
-                        continue
-                    for fact in event.facts or ():
-                        if isinstance(fact, dict):
-                            accumulated_facts.append(dict(fact))
+            logger.info(
+                "responses_provider_turn_completed",
+                provider=request_provider or "unknown",
+                model=model,
+                provider_turn=turn_index,
+                response_id=last_completed.response_id,
+                duration_ms=provider_elapsed_ms,
+                tool_schema_count=tool_schema_count,
+                tool_schema_chars=tool_schema_chars,
+                requested_tool_call_count=len(buffered_tool_calls),
+                commentary_present=any(
+                    text.strip() for _, text in commentary_snapshots.values()
+                ),
+                final_text_present=bool(
+                    "".join(response_text_chunks).strip()
+                    or any(
+                        "".join(chunks).strip()
+                        for chunks in final_chunks_by_item.values()
+                    )
+                ),
+                schema_free_closeout=text_only_closeout,
+                bookkeeping_write_followup=bookkeeping_write_followup,
+                input_tokens=_nonnegative_int(last_completed.usage.get("input_tokens")),
+                output_tokens=_nonnegative_int(last_completed.usage.get("output_tokens")),
+                reasoning_tokens=_nonnegative_int(
+                    last_completed.usage.get("reasoning_tokens")
+                ),
+            )
 
-                if pending_permission_requests:
-                    actor = metadata.get("actor") if metadata is not None else None
-                    provider = (
-                        metadata.get("provider") if metadata is not None else None
+            if buffered_tool_calls:
+                visible_call_ids = tuple(
+                    call.call_id
+                    for call in buffered_tool_calls
+                    if not is_user_hidden_tool_call(
+                        tool_name=call.tool_name,
+                        arguments=call.arguments,
                     )
-                    original_query = (
-                        metadata.get("original_query") if metadata is not None else None
+                )
+                work_update = ordered_rollout.begin_visible_tool_batch(
+                    provider_turn=turn_index,
+                    call_ids=visible_call_ids,
+                )
+                if work_update is not None:
+                    logger.info(
+                        "responses_work_update_fallback_emitted",
+                        provider=request_provider or "unknown",
+                        model=model,
+                        provider_turn=turn_index,
+                        visible_tool_call_count=len(visible_call_ids),
                     )
+                    yield RuntimeWorkUpdate(
+                        item_id=work_update.item_id,
+                        provider_turn=work_update.provider_turn,
+                        state=work_update.state,
+                        label_key=work_update.label_key,
+                        related_call_ids=work_update.related_call_ids,
+                    )
+                if (
+                    resolved_max_tool_calls is not None
+                    and executed_tool_call_count + len(buffered_tool_calls)
+                    > resolved_max_tool_calls
+                ):
                     if not (
-                        self._tool_permission_store is not None
-                        and isinstance(session_id, str)
-                        and session_id.strip()
-                        and isinstance(actor, str)
-                        and actor.strip()
-                        and isinstance(provider, str)
-                        and provider.strip()
+                        metadata is not None
+                        and metadata.get("current_route") == "/onboarding"
                     ):
-                        raise RuntimeError(
-                            "Tool permission suspension is not configured"
-                        )
-
-                    prepared_outputs = tuple(
-                        dict(output) for output in pending_tool_outputs
+                        raise RuntimeError("Tool call limit exceeded")
+                    pending_tool_outputs.extend(
+                        _onboarding_tool_limit_output(call)
+                        for call in buffered_tool_calls
                     )
-                    for pending_permission in pending_permission_requests:
-                        runtime_metadata: dict[str, Any] = {
-                            key: value
-                            for key, value in (metadata or {}).items()
-                            if key.startswith("automation_") or key == "current_route"
-                        }
-                        if self._request_ctx.automation_id is not None:
-                            runtime_metadata["automation_id"] = (
-                                self._request_ctx.automation_id
-                            )
-                            runtime_metadata["automation_enabled_tool_names"] = sorted(
-                                self._request_ctx.enabled_tool_names
-                            )
-                            runtime_metadata["automation_grants"] = [
-                                dict(grant)
-                                for grant in self._request_ctx.automation_grants
-                            ]
-                        self._tool_permission_store.put(
-                            PendingToolPermission(
-                                session_id=session_id,
-                                actor=actor,
-                                call_id=str(pending_permission["call_id"]),
-                                tool_name=str(pending_permission["tool_name"]),
-                                arguments=dict(pending_permission["arguments"]),
-                                previous_response_id=last_completed.response_id,
-                                provider=provider,
-                                provider_model=model,
-                                prepared_outputs=prepared_outputs,
-                                collected_facts=tuple(accumulated_facts),
-                                original_query=(
-                                    original_query
-                                    if isinstance(original_query, str)
-                                    else None
-                                ),
-                                run_id=(metadata or {}).get("run_id"),
-                                runtime_metadata=runtime_metadata or None,
-                            )
+                    onboarding_text_only_closeout = True
+                else:
+                    executed_tool_call_count += len(buffered_tool_calls)
+                    session_id = turn_runtime_metadata.get("session_id")
+                    bookkeeping_write_candidate = (
+                        _is_bookkeeping_write_suggestion_batch(
+                            tuple(buffered_tool_calls)
                         )
+                    )
+                    bookkeeping_write_results_ok = True
+                    async for scheduler_event in self._stream_scheduled_turn(
+                        tuple(buffered_tool_calls),
+                        session_id=session_id,
+                    ):
+                        if isinstance(scheduler_event, _ScheduledTurnCompleted):
+                            turn_result = scheduler_event.result
+                            continue
+                        if isinstance(scheduler_event, SchedulerToolResult):
+                            if (
+                                isinstance(scheduler_event.output, Mapping)
+                                and scheduler_event.output.get("error") is True
+                            ):
+                                bookkeeping_write_results_ok = False
+                            closeout_kind = _successful_text_only_transition_kind(
+                                scheduler_event
+                            )
+                            if closeout_kind == "onboarding":
+                                onboarding_text_only_closeout = True
+                            elif closeout_kind == "proposal":
+                                proposal_text_only_closeout = True
+                            for fact in scheduler_event.facts or ():
+                                if isinstance(fact, dict):
+                                    accumulated_facts.append(dict(fact))
+                        yield _runtime_event_from_scheduler(scheduler_event)
+                    if turn_result is None:
+                        raise RuntimeError(
+                            "Tool scheduler stream completed without a result"
+                        )
+                    if (
+                        bookkeeping_write_candidate
+                        and bookkeeping_write_results_ok
+                    ):
+                        bookkeeping_write_followup = True
+                    pending_tool_outputs.extend(turn_result.pending_tool_outputs)
+                    pending_permission_requests.extend(
+                        turn_result.pending_permission_requests
+                    )
 
-                for event in turn_result.events:
-                    if isinstance(event, SchedulerPermissionResolved):
-                        yield RuntimeToolPermissionResolved(
-                            call_id=event.call_id,
-                            tool_name=event.tool_name,
-                            decision=event.decision,
-                            reason=event.reason,
-                            matched_rule=event.matched_rule,
-                        )
-                        continue
-                    if isinstance(event, SchedulerPermissionRequest):
-                        yield RuntimeToolPermissionRequest(
-                            call_id=event.call_id,
-                            tool_name=event.tool_name,
-                            arguments=event.arguments,
-                            reason=event.reason,
-                            matched_rule=event.matched_rule,
-                        )
-                        continue
-                    if isinstance(event, SchedulerToolStart):
-                        yield RuntimeToolStart(
-                            call_id=event.call_id,
-                            tool_name=event.tool_name,
-                            is_native=False,
-                            arguments=dict(event.arguments),
-                        )
-                        continue
-                    if isinstance(event, SchedulerToolResult):
-                        yield RuntimeToolEnd(
-                            call_id=event.call_id,
-                            tool_name=event.tool_name,
-                            is_native=False,
-                            summary=event.summary,
-                            output=event.output,
-                            duration_ms=event.duration_ms,
-                            facts=event.facts,
-                        )
-                        continue
-
-            if pending_permission_requests:
-                session_id = (
-                    metadata.get("session_id") if metadata is not None else None
-                )
-                actor = metadata.get("actor") if metadata is not None else None
+            active_turn_result = turn_result
+            while pending_permission_requests:
+                session_id = turn_runtime_metadata.get("session_id")
+                actor = turn_runtime_metadata.get("actor")
+                provider = turn_runtime_metadata.get("provider")
+                original_query = turn_runtime_metadata.get("original_query")
                 if not (
                     self._tool_permission_store is not None
                     and isinstance(session_id, str)
                     and session_id.strip()
                     and isinstance(actor, str)
                     and actor.strip()
+                    and isinstance(provider, str)
+                    and provider.strip()
                 ):
                     raise RuntimeError("Tool permission suspension is not configured")
+
+                deferred_calls = (
+                    active_turn_result.deferred_calls
+                    if active_turn_result is not None
+                    else ()
+                )
+                record_tool_output_items(
+                    pending_tool_outputs,
+                    calls=buffered_tool_calls,
+                    response_id=last_completed.response_id,
+                )
+                prepared_outputs = tuple(
+                    _ordered_tool_outputs(
+                        pending_tool_outputs,
+                        calls=buffered_tool_calls,
+                    )
+                )
+                pending_runtime_metadata = dict(turn_runtime_metadata)
+                if self._request_ctx.automation_id is not None:
+                    pending_runtime_metadata["automation_id"] = (
+                        self._request_ctx.automation_id
+                    )
+                    pending_runtime_metadata["automation_enabled_tool_names"] = sorted(
+                        self._request_ctx.enabled_tool_names
+                    )
+                    pending_runtime_metadata["automation_grants"] = [
+                        dict(grant) for grant in self._request_ctx.automation_grants
+                    ]
+
+                loop_state = ResponsesLoopState(
+                    emitted_source_urls=tuple(sorted(emitted_source_urls)),
+                    accumulated_usage=dict(accumulated_usage),
+                    executed_tool_call_count=executed_tool_call_count,
+                    # A durable permission continuation resumes by making the
+                    # *next* provider request, not by replaying this response.
+                    turn_index=turn_index + 1,
+                    onboarding_text_only_closeout=onboarding_text_only_closeout,
+                    proposal_text_only_closeout=proposal_text_only_closeout,
+                    bookkeeping_write_followup=bookkeeping_write_followup,
+                    resolved_max_tool_calls=resolved_max_tool_calls,
+                    accumulated_facts=tuple(accumulated_facts),
+                    response_items=tuple(
+                        item.model_dump(mode="json", exclude_none=True)
+                        for item in rollout_response_items
+                    ),
+                ).to_payload()
+
+                for pending_permission in pending_permission_requests:
+                    snapshot_call = _find_buffered_call(
+                        buffered_tool_calls,
+                        call_id=str(pending_permission["call_id"]),
+                    )
+                    self._tool_permission_store.put(
+                        PendingToolPermission(
+                            session_id=session_id,
+                            actor=actor,
+                            call_id=str(pending_permission["call_id"]),
+                            tool_name=str(pending_permission["tool_name"]),
+                            arguments=dict(pending_permission["arguments"]),
+                            previous_response_id=last_completed.response_id,
+                            provider=provider,
+                            provider_model=model,
+                            continuation_state=last_completed.continuation_state,
+                            prepared_outputs=prepared_outputs,
+                            deferred_calls=tuple(
+                                PendingToolInvocation(
+                                    index=call.index,
+                                    call_id=call.call_id,
+                                    tool_name=call.tool_name,
+                                    arguments=dict(call.arguments),
+                                    item_id=call.item_id,
+                                    output_index=call.output_index,
+                                    provider_turn=call.provider_turn,
+                                    raw_arguments=call.raw_arguments,
+                                )
+                                for call in deferred_calls
+                            ),
+                            collected_facts=tuple(accumulated_facts),
+                            original_query=(
+                                original_query
+                                if isinstance(original_query, str)
+                                else None
+                            ),
+                            run_id=(metadata or {}).get("run_id"),
+                            runtime_metadata=pending_runtime_metadata or None,
+                            loop_state=loop_state,
+                            item_id=snapshot_call.item_id,
+                            output_index=snapshot_call.output_index,
+                            provider_turn=snapshot_call.provider_turn,
+                            raw_arguments=snapshot_call.raw_arguments,
+                        )
+                    )
+                for event in (
+                    active_turn_result.events if active_turn_result is not None else ()
+                ):
+                    if isinstance(event, SchedulerPermissionRequest):
+                        yield _runtime_event_from_scheduler(event)
 
                 pending_permission = pending_permission_requests[0]
                 call_id = str(pending_permission["call_id"])
@@ -646,7 +1686,10 @@ class ResponsesAgentLoop:
                     call_id=call_id,
                     actor=actor,
                 )
-                pending_call = _find_buffered_call(buffered_tool_calls, call_id=call_id)
+                pending_call = _find_buffered_call(
+                    buffered_tool_calls,
+                    call_id=call_id,
+                )
                 resolved_reason = (
                     "User approved the action."
                     if resolution.approved
@@ -658,41 +1701,22 @@ class ResponsesAgentLoop:
                     decision="allow" if resolution.approved else "deny",
                     reason=resolved_reason,
                     matched_rule="user-decision",
+                    tool_def=pending_call.tool_def,
+                    item_id=pending_call.item_id,
+                    output_index=pending_call.output_index,
+                    provider_turn=pending_call.provider_turn,
                 )
 
+                calls_to_resume: tuple[BufferedToolCall, ...]
                 if resolution.approved:
-                    resolved_call = _call_with_resolution(
-                        pending_call,
-                        resolution=resolution,
+                    calls_to_resume = (
+                        _call_with_resolution(
+                            pending_call,
+                            resolution=resolution,
+                            request_arguments=dict(pending_permission["arguments"]),
+                        ),
+                        *deferred_calls,
                     )
-                    resolved_turn = await self._tool_scheduler.execute_turn(
-                        (resolved_call,),
-                        session_id=session_id,
-                    )
-                    pending_tool_outputs.extend(resolved_turn.pending_tool_outputs)
-                    for event in resolved_turn.events:
-                        if isinstance(event, SchedulerToolStart):
-                            yield RuntimeToolStart(
-                                call_id=event.call_id,
-                                tool_name=event.tool_name,
-                                is_native=False,
-                                arguments=dict(event.arguments),
-                            )
-                            continue
-                        if isinstance(event, SchedulerToolResult):
-                            for fact in event.facts or ():
-                                if isinstance(fact, dict):
-                                    accumulated_facts.append(dict(fact))
-                            yield RuntimeToolEnd(
-                                call_id=event.call_id,
-                                tool_name=event.tool_name,
-                                is_native=False,
-                                summary=event.summary,
-                                output=event.output,
-                                duration_ms=event.duration_ms,
-                                facts=event.facts,
-                            )
-                            continue
                 else:
                     denial = PermissionDecision.deny(
                         reason=resolved_reason,
@@ -707,8 +1731,51 @@ class ResponsesAgentLoop:
                             ),
                         )
                     )
+                    calls_to_resume = deferred_calls
 
-                current_input = pending_tool_outputs
+                active_turn_result = None
+                pending_permission_requests = []
+                if calls_to_resume:
+                    async for scheduler_event in self._stream_scheduled_turn(
+                        calls_to_resume,
+                        session_id=session_id,
+                    ):
+                        if isinstance(scheduler_event, _ScheduledTurnCompleted):
+                            active_turn_result = scheduler_event.result
+                            continue
+                        if isinstance(scheduler_event, SchedulerToolResult):
+                            closeout_kind = _successful_text_only_transition_kind(
+                                scheduler_event
+                            )
+                            if closeout_kind == "onboarding":
+                                onboarding_text_only_closeout = True
+                            elif closeout_kind == "proposal":
+                                proposal_text_only_closeout = True
+                            for fact in scheduler_event.facts or ():
+                                if isinstance(fact, dict):
+                                    accumulated_facts.append(dict(fact))
+                        yield _runtime_event_from_scheduler(scheduler_event)
+                    if active_turn_result is None:
+                        raise RuntimeError(
+                            "Tool scheduler stream completed without a result"
+                        )
+                    pending_tool_outputs.extend(
+                        active_turn_result.pending_tool_outputs
+                    )
+                    pending_permission_requests.extend(
+                        active_turn_result.pending_permission_requests
+                    )
+
+            if buffered_tool_calls and pending_tool_outputs:
+                record_tool_output_items(
+                    pending_tool_outputs,
+                    calls=buffered_tool_calls,
+                    response_id=last_completed.response_id,
+                )
+                current_input = _ordered_tool_outputs(
+                    pending_tool_outputs,
+                    calls=buffered_tool_calls,
+                )
                 current_previous_response_id = last_completed.response_id
                 turn_index += 1
                 continue
@@ -722,5 +1789,7 @@ class ResponsesAgentLoop:
             yield RuntimeCompleted(
                 response_id=last_completed.response_id,
                 usage=accumulated_usage,
+                response_items=tuple(rollout_response_items),
+                final_response_identity=final_response_identity,
             )
             return

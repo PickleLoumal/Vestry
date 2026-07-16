@@ -1,0 +1,28 @@
+{
+  "supabaseUrl": "https://YOUR_PROJECT.supabase.co",
+  "supabasePublishableKey": "sb_publishable_YOUR_KEY",
+  "supabaseAnonKey": "sb_publishable_YOUR_KEY",
+  "posthog": {
+    "enabled": true,
+    "apiKey": "phc_YOUR_PROJECT_KEY",
+    "host": "https://eu.i.posthog.com"
+  },
+  "sentry": {
+    "enabled": true,
+    "desktopDsn": "https://PUBLIC_KEY@oYOUR_ORG.ingest.de.sentry.io/DESKTOP_PROJECT",
+    "sidecarDsn": "https://PUBLIC_KEY@oYOUR_ORG.ingest.de.sentry.io/SIDECAR_PROJECT",
+    "environment": "beta"
+  },
+  "feedback": {
+    "enabled": true,
+    "maxQueuedItems": 20,
+    "queueTtlDays": 7
+  },
+  "license": {
+    "enforce": false,
+    "graceDays": 14
+  },
+  "updates": {
+    "enabled": false
+  }
+}

@@ -8,9 +8,11 @@ import pytest
 
 from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
 from vestry.infrastructure.clients.responses_types import (
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseAssistantMessageStart,
     ResponseCompleted,
-    ResponseReasoningDelta,
-    ResponseTextDelta,
+    ResponseReasoningUpdate,
     ResponseToolCall,
 )
 
@@ -73,13 +75,18 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
 @pytest.mark.asyncio
 async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
     requests: list[dict[str, Any]] = []
+    private_reasoning = "raw private GLM reasoning"
 
     async def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads((await request.aread()).decode())
         requests.append(body)
         if len(requests) == 1:
             chunks = [
-                {"choices": [{"delta": {"reasoning_content": "think"}}]},
+                {
+                    "choices": [
+                        {"delta": {"reasoning_content": private_reasoning}}
+                    ]
+                },
                 {"choices": [{"delta": {"content": "answer"}}]},
                 {
                     "choices": [
@@ -170,20 +177,43 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
     events = [event async for event in stream]
 
     completed = next(event for event in events if isinstance(event, ResponseCompleted))
-    assert any(
-        isinstance(event, ResponseReasoningDelta) and event.text == "think"
+    assert any(isinstance(event, ResponseReasoningUpdate) for event in events)
+    assert all(getattr(event, "text", None) != private_reasoning for event in events)
+    output_events = [
+        event
         for event in events
-    )
-    assert any(
-        isinstance(event, ResponseTextDelta) and event.text == "answer"
-        for event in events
-    )
-    assert any(
-        isinstance(event, ResponseToolCall)
-        and event.call_id == "call_1"
-        and event.tool_name == "lookup"
-        and event.arguments == '{"x":1}'
-        for event in events
+        if isinstance(
+            event,
+            (
+                ResponseAssistantMessageStart,
+                ResponseAssistantMessageDelta,
+                ResponseAssistantMessageDone,
+                ResponseToolCall,
+            ),
+        )
+    ]
+    assert [type(event).__name__ for event in output_events] == [
+        "ResponseAssistantMessageStart",
+        "ResponseAssistantMessageDelta",
+        "ResponseToolCall",
+        "ResponseAssistantMessageDone",
+    ]
+    start, delta, tool_call, done = output_events
+    assert isinstance(start, ResponseAssistantMessageStart)
+    assert isinstance(delta, ResponseAssistantMessageDelta)
+    assert isinstance(tool_call, ResponseToolCall)
+    assert isinstance(done, ResponseAssistantMessageDone)
+    assert start.item_id == delta.item_id == done.item_id
+    assert start.phase == delta.phase == done.phase == "commentary"
+    assert start.output_index == delta.output_index == done.output_index == 0
+    assert delta.text == done.text == "answer"
+    assert tool_call.call_id == "call_1"
+    assert tool_call.tool_name == "lookup"
+    assert tool_call.arguments == '{"x":1}'
+    assert tool_call.item_id and tool_call.item_id != tool_call.call_id
+    assert tool_call.output_index == 1
+    assert all(
+        getattr(event, "text", None) != private_reasoning for event in output_events
     )
     assert completed.usage == {
         "input_tokens": 5,
@@ -191,11 +221,17 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
         "reasoning_tokens": 2,
     }
     assert requests[0]["thinking"] == {"type": "enabled", "clear_thinking": False}
-    assert requests[0]["reasoning_effort"] == "max"
+    assert requests[0]["reasoning_effort"] == "high"
     assert requests[0]["tool_stream"] is True
     assert requests[0]["max_tokens"] == 100000
 
-    followup_stream = await client.create(
+    checkpoint = completed.continuation_state
+    assert checkpoint is not None
+    assert checkpoint["messages"][-1]["reasoning_content"] == private_reasoning
+
+    resumed_client = GLMResponsesClient(api_key="test-key")
+    resumed_client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    followup_stream = await resumed_client.create(
         model="glm-5.2",
         input=[
             {
@@ -205,15 +241,46 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
             }
         ],
         previous_response_id=completed.response_id,
+        continuation_state=checkpoint,
         stream=True,
         extra_body={"provider_options": {"thinking": False}},
     )
-    _ = [event async for event in followup_stream]
+    followup_events = [event async for event in followup_stream]
+
+    followup_assistant_events = [
+        event
+        for event in followup_events
+        if isinstance(
+            event,
+            (
+                ResponseAssistantMessageStart,
+                ResponseAssistantMessageDelta,
+                ResponseAssistantMessageDone,
+            ),
+        )
+    ]
+    assert [type(event).__name__ for event in followup_assistant_events] == [
+        "ResponseAssistantMessageStart",
+        "ResponseAssistantMessageDelta",
+        "ResponseAssistantMessageDone",
+    ]
+    followup_start, followup_delta, followup_done = followup_assistant_events
+    assert isinstance(followup_start, ResponseAssistantMessageStart)
+    assert isinstance(followup_delta, ResponseAssistantMessageDelta)
+    assert isinstance(followup_done, ResponseAssistantMessageDone)
+    assert followup_start.item_id == followup_delta.item_id == followup_done.item_id
+    assert (
+        followup_start.phase
+        == followup_delta.phase
+        == followup_done.phase
+        == "final_answer"
+    )
+    assert followup_delta.text == followup_done.text == "done"
 
     assert requests[1]["messages"][-2] == {
         "role": "assistant",
         "content": "answer",
-        "reasoning_content": "think",
+        "reasoning_content": private_reasoning,
         "tool_calls": [
             {
                 "id": "call_1",
@@ -230,6 +297,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
     assert requests[1]["thinking"] == {"type": "disabled"}
 
     await client.close()
+    await resumed_client.close()
 
 
 @pytest.mark.asyncio

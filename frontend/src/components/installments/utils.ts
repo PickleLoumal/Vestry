@@ -1,5 +1,7 @@
 import type { InstallmentResponse } from '@/shared/api/generated/model'
 
+import { currencyMinorUnits, roundCurrencyAmount } from './installmentPolicy'
+
 /* ─────────────────────── frequency / labels ─────────────────────── */
 
 export const FREQUENCY_LABEL: Record<string, string> = {
@@ -31,9 +33,9 @@ export function getCurrencySymbol(code: string): string {
   return CURRENCY_SYMBOL[code] ?? code
 }
 
-export function formatMoney(amount: number, currency: string, decimals = 0): string {
+export function formatMoney(amount: number, currency: string, decimals?: number): string {
   const symbol = getCurrencySymbol(currency)
-  const fixed = amount.toFixed(decimals)
+  const fixed = amount.toFixed(decimals ?? currencyMinorUnits(currency))
   const grouped = fixed.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return `${symbol} ${grouped}`
 }
@@ -64,7 +66,24 @@ export function remainingPeriods(installment: InstallmentResponse): number {
 
 /** Outstanding face-value cash to be paid (per-period × remaining). */
 export function outstandingAmount(installment: InstallmentResponse): number {
-  return remainingPeriods(installment) * installment.installment_amount
+  if (remainingPeriods(installment) === 0) return 0
+  return Math.max(
+    roundCurrencyAmount(
+      installment.total_amount - installment.installments_paid * installment.installment_amount,
+      installment.currency
+    ),
+    0
+  )
+}
+
+export function bookedAmount(installment: InstallmentResponse): number {
+  return Math.max(
+    roundCurrencyAmount(
+      installment.total_amount - outstandingAmount(installment),
+      installment.currency
+    ),
+    0
+  )
 }
 
 export function getProgressPercent(installment: InstallmentResponse): number {
@@ -144,96 +163,6 @@ export function getBrandTone(name: string): { bg: string; ink: string; ring: str
     ink: `hsl(${hue} 28% 28%)`,
     ring: `hsl(${hue} 30% 86%)`,
   }
-}
-
-/* ─────────────────────── payoff projection ─────────────────────── */
-
-export interface PayoffPoint {
-  /** ISO month label `YYYY-MM`. */
-  month: string
-  /** Compact display label like `Apr` (current year) or `Apr '25` (prior years). */
-  label: string
-  /** Sum of installment cash projected to clear that month (face value, mixed currencies). */
-  amount: number
-  /** Number of distinct charges due that month. */
-  count: number
-}
-
-function isoMonth(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
-
-function shortMonthLabel(d: Date, currentYear: number): string {
-  const m = d.toLocaleString('en-US', { month: 'short' })
-  return d.getFullYear() === currentYear ? m : `${m} '${String(d.getFullYear()).slice(-2)}`
-}
-
-/**
- * Project upcoming installment cash flows over the next `months` calendar buckets,
- * starting at the current month. For each active plan, walk forward from `next_due_date`
- * by frequency for the remaining periods and bucket each charge into its month.
- *
- * Notes:
- * - Mixes currencies at face value (no FX) — same trade-off as the subscriptions chart.
- * - Skips inactive plans and plans without a `next_due_date`.
- */
-export function computePayoffSchedule(
-  installments: InstallmentResponse[],
-  months = 12
-): PayoffPoint[] {
-  const now = new Date()
-  const currentYear = now.getFullYear()
-
-  const buckets = new Map<string, { amount: number; count: number }>()
-  for (let i = 0; i < months; i += 1) {
-    const d = new Date(now.getFullYear(), now.getMonth() + i, 1)
-    buckets.set(isoMonth(d), { amount: 0, count: 0 })
-  }
-
-  for (const plan of installments) {
-    const status = plan.status ?? 'active'
-    if (status !== 'active') continue
-    if (!plan.next_due_date) continue
-
-    const remaining = remainingPeriods(plan)
-    if (remaining <= 0) continue
-
-    const freq = getFrequency(plan)
-    const cursor = new Date(`${plan.next_due_date}T00:00:00`)
-    if (Number.isNaN(cursor.getTime())) continue
-
-    for (let i = 0; i < remaining; i += 1) {
-      const key = isoMonth(cursor)
-      const bucket = buckets.get(key)
-      if (bucket) {
-        bucket.amount += plan.installment_amount
-        bucket.count += 1
-      }
-      // Step forward by frequency
-      if (freq === 'weekly') {
-        cursor.setDate(cursor.getDate() + 7)
-      } else if (freq === 'yearly') {
-        cursor.setFullYear(cursor.getFullYear() + 1)
-      } else {
-        cursor.setMonth(cursor.getMonth() + 1)
-      }
-      // Bail out if we've stepped past the chart window — no point projecting further
-      if (cursor.getTime() > new Date(now.getFullYear(), now.getMonth() + months, 1).getTime()) {
-        break
-      }
-    }
-  }
-
-  return Array.from(buckets.entries()).map(([month, b]) => {
-    const [yyyy, mm] = month.split('-').map(Number)
-    const d = new Date(yyyy, (mm ?? 1) - 1, 1)
-    return {
-      month,
-      label: shortMonthLabel(d, currentYear),
-      amount: b.amount,
-      count: b.count,
-    }
-  })
 }
 
 /* ─────────────────────── upcoming-window helpers ─────────────────────── */

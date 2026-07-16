@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import calendar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
+
+from vestry.ledger.currencies import (
+    quantize_currency_amount,
+    validate_currency_amount_precision,
+)
 
 Money = Decimal
 PaymentMode = Literal["minimum", "full", "custom"]
 PaymentClassification = Literal["under", "exact", "over"]
 PaymentProgressKind = Literal["paid", "overpaid"]
-
-_CENT = Decimal("0.01")
-
 
 @dataclass(frozen=True)
 class CardCycle:
@@ -33,6 +35,8 @@ class DraftStatement:
     minimum_payment_due: Money
     is_open: bool
     paid_amount: Money = Decimal("0.00")
+    cash_payments: Money = Decimal("0.00")
+    statement_credits: Money = Decimal("0.00")
 
 
 @dataclass(frozen=True)
@@ -43,12 +47,24 @@ class PaymentProgress:
     overpaid_percent: int | None = None
 
 
-def _q2(value: Decimal | float | int | str | None) -> Decimal:
+def _money(
+    value: Decimal | float | int | str | None,
+    *,
+    currency: str = "HKD",
+) -> Decimal:
     if value is None:
-        return Decimal("0.00")
+        value = Decimal("0")
     if not isinstance(value, Decimal):
         value = Decimal(str(value))
-    return value.quantize(_CENT, rounding=ROUND_HALF_UP)
+    return quantize_currency_amount(value, currency)
+
+
+def _validated_money(
+    value: Decimal | float | int | str,
+    *,
+    currency: str,
+) -> Decimal:
+    return validate_currency_amount_precision(Decimal(str(value)), currency)
 
 
 def _month_with_delta(year: int, month: int, delta: int) -> tuple[int, int]:
@@ -62,11 +78,29 @@ def _day_in_month(year: int, month: int, preferred_day: int) -> date:
     return date(year, month, min(preferred_day, last_day))
 
 
+def _next_closing_after(cycle_start: date, statement_day: int) -> date:
+    """Return the first statement date strictly after ``cycle_start``.
+
+    A changed statement day can make the first forward-effective cycle shorter
+    or longer than a calendar month.  Keeping the supplied start boundary is
+    what prevents the new schedule from reaching back into a preserved cycle.
+    """
+    closing_date = _day_in_month(
+        cycle_start.year,
+        cycle_start.month,
+        statement_day,
+    )
+    if closing_date <= cycle_start:
+        year, month = _month_with_delta(cycle_start.year, cycle_start.month, 1)
+        closing_date = _day_in_month(year, month, statement_day)
+    return closing_date
+
+
 def compute_due_date(closing_date: date, payment_due_day: int) -> date:
     due_date = _day_in_month(closing_date.year, closing_date.month, payment_due_day)
-    if due_date < closing_date:
+    if due_date <= closing_date:
         due_year, due_month = _month_with_delta(
-            closing_date.year, closing_date.month, 1
+            due_date.year, due_date.month, 1
         )
         due_date = _day_in_month(due_year, due_month, payment_due_day)
     return due_date
@@ -111,12 +145,7 @@ def enumerate_closed_cycles(
     cycle_start = first_cycle_start
 
     while True:
-        next_year, next_month = _month_with_delta(
-            cycle_start.year,
-            cycle_start.month,
-            1,
-        )
-        closing_date = _day_in_month(next_year, next_month, statement_day)
+        closing_date = _next_closing_after(cycle_start, statement_day)
         if closing_date > today:
             break
         cycles.append(
@@ -152,23 +181,43 @@ def compute_minimum_payment(
     statement_balance: Decimal,
     minimum_payment_fixed_amount: Decimal | None,
     minimum_payment_rule: str | None = None,
+    *,
+    currency: str = "HKD",
 ) -> Decimal:
-    balance = max(_q2(statement_balance), Decimal("0.00"))
+    balance = max(_money(statement_balance, currency=currency), Decimal("0"))
     if minimum_payment_rule == "fixed_amount":
-        fixed = max(_q2(minimum_payment_fixed_amount), Decimal("0.00"))
-        return min(balance, fixed).quantize(_CENT, rounding=ROUND_HALF_UP)
-    # issuer_default or unset (None) => pay the full remaining balance.
-    return balance.quantize(_CENT, rounding=ROUND_HALF_UP)
+        fixed = max(
+            _money(minimum_payment_fixed_amount, currency=currency),
+            Decimal("0"),
+        )
+        return _money(min(balance, fixed), currency=currency)
+    # The issuer formula is not represented in this model. Until it is, use the
+    # full remaining balance as a conservative fallback rather than inventing a
+    # minimum and presenting it as the issuer's requirement.
+    return _money(balance, currency=currency)
+
+
+def validate_funding_currency(*, card_currency: str, funding_currency: str) -> None:
+    """A statement payment is a same-currency transfer until FX is explicit."""
+    if card_currency.strip().upper() != funding_currency.strip().upper():
+        raise ValueError(
+            "Funding account must use the same currency as the credit card"
+        )
 
 
 def remaining_statement_due(
     *,
     statement_balance: Decimal,
     paid_amount: Decimal,
+    currency: str = "HKD",
 ) -> Decimal:
-    return max(_q2(statement_balance) - _q2(paid_amount), Decimal("0.00")).quantize(
-        _CENT,
-        rounding=ROUND_HALF_UP,
+    return _money(
+        max(
+            _money(statement_balance, currency=currency)
+            - _money(paid_amount, currency=currency),
+            Decimal("0"),
+        ),
+        currency=currency,
     )
 
 
@@ -179,21 +228,29 @@ def resolve_payment_amount(
     minimum_due: Decimal,
     statement_balance: Decimal,
     paid_amount: Decimal = Decimal("0.00"),
+    currency: str = "HKD",
 ) -> Decimal:
     remaining_due = remaining_statement_due(
         statement_balance=statement_balance,
         paid_amount=paid_amount,
+        currency=currency,
     )
     if mode == "minimum":
-        return min(_q2(minimum_due), remaining_due).quantize(
-            _CENT, rounding=ROUND_HALF_UP
+        minimum_remaining = max(
+            _money(minimum_due, currency=currency)
+            - max(_money(paid_amount, currency=currency), Decimal("0")),
+            Decimal("0"),
+        )
+        return _money(
+            min(minimum_remaining, remaining_due),
+            currency=currency,
         )
     if mode == "full":
         return remaining_due
     if mode == "custom":
         if custom_amount is None:
             raise ValueError("custom_amount is required when mode='custom'")
-        amount = _q2(custom_amount)
+        amount = _validated_money(custom_amount, currency=currency)
         if amount < 0:
             raise ValueError("custom_amount must be non-negative")
         return amount
@@ -204,9 +261,10 @@ def classify_payment(
     *,
     paid_amount: Decimal,
     statement_balance: Decimal,
+    currency: str = "HKD",
 ) -> PaymentClassification:
-    paid = _q2(paid_amount)
-    balance = _q2(statement_balance)
+    paid = _money(paid_amount, currency=currency)
+    balance = _money(statement_balance, currency=currency)
     if paid < balance:
         return "under"
     if paid > balance:
@@ -218,9 +276,10 @@ def payment_progress(
     *,
     paid_amount: Decimal,
     statement_balance: Decimal,
+    currency: str = "HKD",
 ) -> PaymentProgress:
-    paid = max(_q2(paid_amount), Decimal("0.00"))
-    balance = max(_q2(statement_balance), Decimal("0.00"))
+    paid = max(_money(paid_amount, currency=currency), Decimal("0"))
+    balance = max(_money(statement_balance, currency=currency), Decimal("0"))
     if balance <= Decimal("0.00"):
         if paid > Decimal("0.00"):
             return PaymentProgress(
@@ -260,10 +319,12 @@ def payment_progress_label(
     *,
     paid_amount: Decimal,
     statement_balance: Decimal,
+    currency: str = "HKD",
 ) -> str:
     return payment_progress(
         paid_amount=paid_amount,
         statement_balance=statement_balance,
+        currency=currency,
     ).label
 
 
@@ -280,6 +341,7 @@ def build_statement_drafts(
     minimum_payment_rule: str | None = None,
     carry_forward_disabled_closing_dates: set[date] | None = None,
     manual_close_dates_by_closing_date: dict[date, date] | None = None,
+    currency: str = "HKD",
 ) -> list[DraftStatement]:
     closed_cycles = enumerate_closed_cycles(
         statement_day=statement_day,
@@ -287,16 +349,20 @@ def build_statement_drafts(
         first_cycle_start=first_cycle_start,
         as_of=as_of,
     )
+    open_cycle_start = (
+        closed_cycles[-1].closing_date if closed_cycles else first_cycle_start
+    )
+    open_closing_date = _next_closing_after(open_cycle_start, statement_day)
     cycles = [
         *closed_cycles,
-        current_open_cycle(
-            statement_day=statement_day,
-            payment_due_day=payment_due_day,
-            as_of=as_of,
+        CardCycle(
+            cycle_start=open_cycle_start,
+            closing_date=open_closing_date,
+            due_date=compute_due_date(open_closing_date, payment_due_day),
         ),
     ]
     account_id_str = str(account_id)
-    carried_balance = _q2(opening_owed)
+    carried_balance = _money(opening_owed, currency=currency)
     no_carry_closings = carry_forward_disabled_closing_dates or set()
     manual_close_dates = manual_close_dates_by_closing_date or {}
     drafts: list[DraftStatement] = []
@@ -305,12 +371,7 @@ def build_statement_drafts(
         return manual_close_dates.get(cycle.closing_date)
 
     def next_cycle_after(cycle: CardCycle) -> CardCycle:
-        next_year, next_month = _month_with_delta(
-            cycle.closing_date.year,
-            cycle.closing_date.month,
-            1,
-        )
-        closing_date = _day_in_month(next_year, next_month, statement_day)
+        closing_date = _next_closing_after(cycle.closing_date, statement_day)
         return CardCycle(
             cycle_start=cycle.closing_date,
             closing_date=closing_date,
@@ -370,6 +431,24 @@ def build_statement_drafts(
             and str(source_account_id) != account_id_str
         )
 
+    def is_cash_payment(flow: dict[str, Any]) -> bool:
+        """Cash settlement is narrower than a positive card adjustment.
+
+        Merchant refunds and rewards reduce debt but must not be reported as
+        money paid from a funding account. Reconciliation is not issuer
+        activity at all and is excluded from statement calculations below.
+        """
+        tx_type = str(flow.get("type") or "").lower()
+        entry_kind = str(flow.get("entry_kind") or "").lower()
+        source_type = str(flow.get("source_type") or "").lower()
+        return (
+            tx_type == "transfer"
+            and str(flow.get("destination_account_id")) == account_id_str
+            and str(flow.get("source_account_id")) != account_id_str
+            and entry_kind in {"", "transfer", "credit_card_payment"}
+            and source_type != "installment"
+        )
+
     def charge_cycle(flow_date: date) -> CardCycle | None:
         for index, candidate in enumerate(cycles):
             starts_on = effective_charge_cycle_start(index)
@@ -396,43 +475,64 @@ def build_statement_drafts(
 
     for cycle in cycles:
         new_charges = Decimal("0.00")
-        payments = Decimal("0.00")
+        cash_payments = Decimal("0.00")
+        statement_credits = Decimal("0.00")
         for flow in flows:
             flow_date = flow.get("date")
             if flow_date is None:
                 continue
-            amount = _q2(flow.get("amount"))
+            amount = _money(flow.get("amount"), currency=currency)
 
             if is_card_charge(flow) and charge_cycle(flow_date) == cycle:
                 new_charges += amount
             elif is_card_credit(flow) and credit_cycle(flow_date) == cycle:
-                # Every positive card inflow is a payment. It never reduces the
-                # statement's owed amount; over/under payment carries forward.
-                payments += amount
+                # A bookkeeping reconciliation changes the ledger balance, but
+                # it is neither cash received by the issuer nor an issuer
+                # statement credit.  Presenting it as either would make the
+                # statement history claim activity that never occurred.
+                if str(flow.get("entry_kind") or "").lower() == "reconciliation":
+                    continue
+                if is_cash_payment(flow):
+                    cash_payments += amount
+                else:
+                    statement_credits += amount
 
-        billed_balance = _q2(carried_balance + new_charges)
-        statement_balance = max(billed_balance, Decimal("0.00")).quantize(
-            _CENT,
-            rounding=ROUND_HALF_UP,
+        billed_balance = _money(carried_balance + new_charges, currency=currency)
+        credited_balance = _money(
+            billed_balance - statement_credits,
+            currency=currency,
         )
-        remaining_balance = _q2(billed_balance - payments)
+        statement_balance = _money(
+            max(credited_balance, Decimal("0")),
+            currency=currency,
+        )
+        remaining_balance = _money(
+            credited_balance - cash_payments,
+            currency=currency,
+        )
         draft = DraftStatement(
             cycle=cycle,
-            previous_balance=_q2(carried_balance),
-            new_charges=_q2(new_charges),
-            payments_credits=_q2(payments),
+            previous_balance=_money(carried_balance, currency=currency),
+            new_charges=_money(new_charges, currency=currency),
+            payments_credits=_money(
+                cash_payments + statement_credits,
+                currency=currency,
+            ),
             statement_balance=statement_balance,
             minimum_payment_due=compute_minimum_payment(
                 max(remaining_balance, Decimal("0.00")),
                 minimum_payment_fixed_amount,
                 minimum_payment_rule,
+                currency=currency,
             ),
             is_open=cycle.closing_date > as_of
             and (
                 manual_close_date(cycle) is None
                 or manual_close_date(cycle) > as_of
             ),
-            paid_amount=_q2(payments),
+            paid_amount=_money(cash_payments, currency=currency),
+            cash_payments=_money(cash_payments, currency=currency),
+            statement_credits=_money(statement_credits, currency=currency),
         )
         drafts.append(draft)
         carried_balance = (
@@ -441,4 +541,36 @@ def build_statement_drafts(
             else remaining_balance
         )
 
-    return drafts
+    # A card payment made after a statement's grace window is date-owned by a
+    # later cycle, but it still settles debt carried from older statements.
+    # Apply later-cycle inflows FIFO to every statement whose balance remained
+    # in the carry chain. ``payments_credits`` stays date-owned so the cash-flow
+    # audit remains exact; ``paid_amount`` becomes the effective amount applied
+    # to that statement and prevents a settled historical balance being paid
+    # again. A disabled carry boundary deliberately stops this look-ahead.
+    effective_drafts: list[DraftStatement] = []
+    for index, draft in enumerate(drafts):
+        carry_horizon = len(drafts) - 1
+        for candidate_index in range(index, len(drafts)):
+            if drafts[candidate_index].cycle.closing_date in no_carry_closings:
+                carry_horizon = candidate_index
+                break
+        later_payments = sum(
+            (
+                candidate.cash_payments
+                for candidate in drafts[index : carry_horizon + 1]
+            ),
+            Decimal("0.00"),
+        )
+        applied_to_statement = min(
+            draft.statement_balance,
+            _money(later_payments, currency=currency),
+        )
+        effective_drafts.append(
+            replace(
+                draft,
+                paid_amount=max(draft.paid_amount, applied_to_statement),
+            )
+        )
+
+    return effective_drafts

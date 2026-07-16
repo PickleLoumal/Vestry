@@ -11,6 +11,23 @@ PermissionDecisionType = Literal["allow", "ask", "deny", "passthrough"]
 
 
 @dataclass(frozen=True, slots=True)
+class PendingToolInvocation:
+    """Serializable remainder of a provider tool batch across suspension."""
+
+    index: int
+    call_id: str
+    tool_name: str
+    arguments: dict[str, Any]
+    item_id: str | None = None
+    output_index: int | None = None
+    provider_turn: int = 0
+    raw_arguments: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "arguments", dict(self.arguments))
+
+
+@dataclass(frozen=True, slots=True)
 class PendingToolPermission:
     session_id: str
     actor: str
@@ -20,11 +37,18 @@ class PendingToolPermission:
     previous_response_id: str
     provider: str
     provider_model: str | None
+    continuation_state: dict[str, Any] | None = None
     prepared_outputs: tuple[dict[str, Any], ...] = ()
+    deferred_calls: tuple[PendingToolInvocation, ...] = ()
     collected_facts: tuple[dict[str, Any], ...] = ()
     original_query: str | None = None
     run_id: str | None = None
     runtime_metadata: dict[str, Any] | None = None
+    loop_state: dict[str, Any] | None = None
+    item_id: str | None = None
+    output_index: int | None = None
+    provider_turn: int = 0
+    raw_arguments: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "arguments", dict(self.arguments))
@@ -32,6 +56,22 @@ class PendingToolPermission:
             self,
             "prepared_outputs",
             tuple(dict(output) for output in self.prepared_outputs),
+        )
+        if self.continuation_state is not None:
+            object.__setattr__(
+                self,
+                "continuation_state",
+                dict(self.continuation_state),
+            )
+        object.__setattr__(
+            self,
+            "deferred_calls",
+            tuple(
+                call
+                if isinstance(call, PendingToolInvocation)
+                else PendingToolInvocation(**call)
+                for call in self.deferred_calls
+            ),
         )
         object.__setattr__(
             self,
@@ -52,6 +92,8 @@ class PendingToolPermission:
                 "runtime_metadata",
                 dict(self.runtime_metadata),
             )
+        if self.loop_state is not None:
+            object.__setattr__(self, "loop_state", dict(self.loop_state))
 
 
 @dataclass(frozen=True, slots=True)

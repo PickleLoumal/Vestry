@@ -10,7 +10,7 @@ export const DEMO_MEMORY = [
   { kind: 'User profile', text: 'Risk-averse — keep at least 6 months of runway liquid' },
   { kind: 'Feedback', text: 'Wants the working shown, not just a summary' },
   { kind: 'Financial state', text: 'Dining climbs ~40% in weeks with project deadlines' },
-  { kind: 'Playbook', text: 'For trip budgets, check the Travel piggy bank first' },
+  { kind: 'Playbook', text: 'For trip budgets, check the Travel savings Goal first' },
 ]
 
 /** Real skill ids from `vestry/runtime/skills/library/` — 86 SKILL.md files. */

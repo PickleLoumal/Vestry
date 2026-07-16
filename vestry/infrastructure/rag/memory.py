@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +27,8 @@ from vestry.infrastructure.rag.models import (
 )
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
+from vestry.runtime.answer_parts import normalize_analysis_parts_json
+from vestry.runtime.chat_run_events import ATTENTION_RUNTIME_EVENTS
 
 if TYPE_CHECKING:
     from vestry.infrastructure.rag.curated import CuratedMemoryService
@@ -34,6 +36,22 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 INTERACTION_FEEDBACK_UPVOTE_BOOST = 0.08
 INTERACTION_FEEDBACK_DOWNVOTE_PENALTY = 0.20
+_AUTOMATION_TITLE_SUFFIX_PATTERN = (
+    r"([[:space:]]*·[[:space:]]*[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"[[:space:]]+[0-9]{2}:[0-9]{2}[[:space:]]+HKT)?"
+    r"[[:space:]]*·[[:space:]]*Attempt[[:space:]]+[0-9]+[[:space:]]*$"
+)
+
+
+class ToolContinuationResolutionConflict(RuntimeError):
+    """A pending continuation already has a different immutable decision."""
+
+    def __init__(self, *, session_id: str, call_id: str) -> None:
+        self.session_id = session_id
+        self.call_id = call_id
+        super().__init__(
+            "Tool continuation already has a different first-write-wins decision"
+        )
 
 
 def apply_interaction_feedback_score(
@@ -428,6 +446,62 @@ class MemoryService:
             ALTER TABLE rag_session_meta
             ADD COLUMN IF NOT EXISTS automation_attempt_id TEXT
         """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_session_meta
+            ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_session_meta_owner_archive
+            ON rag_session_meta (user_id, archived_at)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_session_meta_owner_pinned
+            ON rag_session_meta (user_id, updated_at DESC)
+            WHERE is_pinned = TRUE AND archived_at IS NULL
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_tool_continuations (
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                call_id TEXT NOT NULL,
+                run_id TEXT,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'resolved', 'claimed', 'completed')),
+                snapshot JSONB NOT NULL,
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0),
+                decision_id UUID,
+                resolved_at TIMESTAMPTZ,
+                lease_id UUID,
+                lease_expires_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, session_id, call_id)
+            )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_tool_continuations
+            ADD COLUMN IF NOT EXISTS decision_id UUID
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_tool_continuations
+            ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_tool_continuations_pending
+            ON rag_tool_continuations (
+                user_id, session_id, status, updated_at DESC
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_tool_continuations_decision_id
+            ON rag_tool_continuations (decision_id)
+            WHERE decision_id IS NOT NULL
+        """)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_user_skill_preferences (
@@ -597,6 +671,74 @@ class MemoryService:
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_run
             ON chat_run_events (run_id, seq)
         """)
+
+        # A read state is a per-user consumer cursor over the durable session
+        # event log. Keep it separate from rag_session_meta so lifecycle/title
+        # writes cannot accidentally advance what the user has actually seen.
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_session_meta_owner_session_unique
+            ON rag_session_meta (user_id, session_id)
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_session_read_cursors (
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                last_read_global_seq BIGINT NOT NULL DEFAULT 0
+                    CHECK (last_read_global_seq >= 0),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, session_id),
+                CONSTRAINT chat_session_read_cursors_owner_session_fkey
+                    FOREIGN KEY (user_id, session_id)
+                    REFERENCES rag_session_meta (user_id, session_id)
+                    ON DELETE CASCADE
+            )
+        """)
+        await conn.execute("""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1
+                    FROM pg_constraint
+                    WHERE conname = 'chat_session_read_cursors_owner_session_fkey'
+                      AND conrelid = 'chat_session_read_cursors'::regclass
+                ) THEN
+                    ALTER TABLE chat_session_read_cursors
+                    ADD CONSTRAINT chat_session_read_cursors_owner_session_fkey
+                    FOREIGN KEY (user_id, session_id)
+                    REFERENCES rag_session_meta (user_id, session_id)
+                    ON DELETE CASCADE;
+                END IF;
+            END
+            $$
+        """)
+        # Existing sessions predate read cursors. Seed them at their current
+        # attention cursor once so enabling this capability does not turn the
+        # entire historical session list unread. register_session creates a
+        # zero cursor for every new session, so this backfill cannot advance
+        # unread work after a service restart.
+        await conn.execute("""
+            INSERT INTO chat_session_read_cursors (
+                user_id, session_id, last_read_global_seq, updated_at
+            )
+            SELECT
+                meta.user_id,
+                meta.session_id,
+                COALESCE(
+                    MAX(events.global_seq) FILTER (
+                        WHERE events.item_kind = 'emitted_event'
+                          AND events.event->>'event' = ANY($1::text[])
+                    ),
+                    0
+                ),
+                NOW()
+            FROM rag_session_meta AS meta
+            LEFT JOIN chat_run_events AS events
+              ON events.session_id = meta.session_id
+             AND events.user_id = meta.user_id
+            WHERE meta.user_id IS NOT NULL
+            GROUP BY meta.user_id, meta.session_id
+            ON CONFLICT (user_id, session_id) DO NOTHING
+        """, sorted(ATTENTION_RUNTIME_EVENTS))
 
         # Local/desktop MemoryService startup owns the dynamic memory schema.
         # Cloud/Supabase deployments disable this path and use the checked-in
@@ -941,30 +1083,7 @@ class MemoryService:
     @staticmethod
     def _parts_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
         raw = MemoryService._parse_jsonb(value)
-        if raw is None:
-            return None
-        if not isinstance(raw, list):
-            return None
-
-        parts: list[dict[str, Any]] = []
-        for item in raw:
-            if not isinstance(item, dict):
-                continue
-
-            if item.get("type") == "text" and isinstance(item.get("text"), str):
-                text = item["text"]
-                if parts and parts[-1].get("type") == "text":
-                    parts[-1]["text"] += text
-                else:
-                    parts.append({"type": "text", "text": text})
-                continue
-
-            if item.get("type") == "ref" and isinstance(item.get("fact_id"), str):
-                fact_id = item["fact_id"].strip()
-                if fact_id:
-                    parts.append({"type": "ref", "fact_id": fact_id})
-
-        return parts
+        return normalize_analysis_parts_json(raw)
 
     @staticmethod
     def _legacy_document_to_parts(value: Any) -> list[dict[str, Any]] | None:
@@ -1217,6 +1336,348 @@ class MemoryService:
         if self._use_tiered:
             await self.store_interaction_tiered(interaction, user_id=user_id)
         await self._store_to_conversations(interaction, user_id=user_id)
+
+    async def persist_tool_continuation(
+        self,
+        *,
+        snapshot: Mapping[str, Any],
+        session_id: str,
+        call_id: str,
+        user_id: str,
+        run_id: str | None = None,
+    ) -> None:
+        """Persist a backend-private resumable tool/question checkpoint."""
+
+        payload = json.dumps(dict(snapshot), ensure_ascii=False)
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_tool_continuations (
+                    user_id, session_id, call_id, run_id, status, snapshot,
+                    version, decision_id, resolved_at, lease_id,
+                    lease_expires_at, created_at, updated_at
+                )
+                VALUES ($1, $2, $3, $4, 'pending', $5::jsonb,
+                        1, NULL, NULL, NULL, NULL, NOW(), NOW())
+                ON CONFLICT (user_id, session_id, call_id) DO UPDATE SET
+                    run_id = EXCLUDED.run_id,
+                    status = 'pending',
+                    snapshot = EXCLUDED.snapshot,
+                    version = rag_tool_continuations.version + 1,
+                    decision_id = NULL,
+                    resolved_at = NULL,
+                    lease_id = NULL,
+                    lease_expires_at = NULL,
+                    updated_at = NOW()
+                WHERE rag_tool_continuations.status = 'pending'
+                """,
+                user_id,
+                session_id,
+                call_id,
+                run_id,
+                payload,
+            )
+
+    async def claim_tool_continuation(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        user_id: str,
+        lease_id: str,
+        lease_seconds: int = 300,
+    ) -> dict[str, Any] | None:
+        """CAS-claim a pending checkpoint so duplicate resumes cannot execute."""
+
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE rag_tool_continuations
+                SET status = 'claimed',
+                    lease_id = $4::uuid,
+                    lease_expires_at = NOW() + make_interval(secs => $5),
+                    version = version + 1,
+                    updated_at = NOW()
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND call_id = $3
+                  AND (
+                      status = 'resolved'
+                      OR (
+                          status = 'claimed'
+                          AND (
+                              lease_id = $4::uuid
+                              OR lease_expires_at IS NULL
+                              OR lease_expires_at <= NOW()
+                          )
+                      )
+                  )
+                RETURNING snapshot
+                """,
+                user_id,
+                session_id,
+                call_id,
+                lease_id,
+                max(30, int(lease_seconds)),
+            )
+        if row is None:
+            return None
+        parsed = self._parse_jsonb(row.get("snapshot"))
+        return dict(parsed) if isinstance(parsed, Mapping) else None
+
+    async def load_tool_continuation(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        user_id: str,
+    ) -> dict[str, Any] | None:
+        """Read a pending checkpoint for permission validation without claiming it."""
+
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT snapshot
+                FROM rag_tool_continuations
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND call_id = $3
+                  AND status IN ('pending', 'resolved', 'claimed')
+                """,
+                user_id,
+                session_id,
+                call_id,
+            )
+        if row is None:
+            return None
+        parsed = self._parse_jsonb(row.get("snapshot"))
+        return dict(parsed) if isinstance(parsed, Mapping) else None
+
+    async def list_tool_continuation_states(
+        self,
+        *,
+        session_id: str,
+        user_id: str,
+    ) -> list[dict[str, Any]]:
+        """List non-terminal private continuations for one session.
+
+        ``recoverable`` is computed by PostgreSQL at read time so lease expiry
+        uses the database clock shared by all workers.  Callers use every row
+        to protect an in-flight run from cold-start abortion, but may only
+        execute rows explicitly marked recoverable (resolved or an expired
+        claim).
+        """
+
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT
+                    call_id,
+                    run_id,
+                    status,
+                    CASE
+                        WHEN status = 'claimed'
+                         AND lease_expires_at > NOW()
+                        THEN GREATEST(
+                            EXTRACT(EPOCH FROM lease_expires_at - NOW()),
+                            0
+                        )
+                        ELSE NULL
+                    END AS retry_after_seconds,
+                    CASE
+                        WHEN status = 'resolved' THEN TRUE
+                        WHEN status = 'claimed'
+                         AND (
+                            lease_expires_at IS NULL
+                            OR lease_expires_at <= NOW()
+                         ) THEN TRUE
+                        ELSE FALSE
+                    END AS recoverable
+                FROM rag_tool_continuations
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND status IN ('pending', 'resolved', 'claimed')
+                ORDER BY created_at ASC, call_id ASC
+                """,
+                user_id,
+                session_id,
+            )
+        return [
+            {
+                "call_id": str(row["call_id"]),
+                "run_id": (
+                    str(row["run_id"]) if row.get("run_id") is not None else None
+                ),
+                "status": str(row["status"]),
+                "recoverable": bool(row["recoverable"]),
+                "retry_after_seconds": (
+                    float(row["retry_after_seconds"])
+                    if row.get("retry_after_seconds") is not None
+                    else None
+                ),
+            }
+            for row in rows
+        ]
+
+    async def resolve_tool_continuation(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        user_id: str,
+        approved: bool,
+        answers: Mapping[str, str] | None = None,
+    ) -> bool:
+        """Record one immutable user decision before any execution can start.
+
+        The first writer is authoritative. Repeating the same canonical payload
+        is idempotent, while a later contradictory click raises a typed conflict
+        instead of rewriting history after a warm waiter may already be running.
+        """
+
+        normalized_answers = (
+            {str(key): str(value) for key, value in sorted(answers.items())}
+            if answers
+            else None
+        )
+        resolution_payload = {
+            "approved": bool(approved),
+            "answers": normalized_answers,
+        }
+        resolution = json.dumps(
+            resolution_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        decision_id = str(uuid.uuid4())
+        async with self._connection() as conn, conn.transaction():
+            written = await conn.fetchrow(
+                """
+                UPDATE rag_tool_continuations
+                SET status = 'resolved',
+                    snapshot = jsonb_set(
+                        snapshot,
+                        '{resolution}',
+                        $4::jsonb,
+                        true
+                    ),
+                    decision_id = $5::uuid,
+                    resolved_at = NOW(),
+                    version = version + 1,
+                    updated_at = NOW()
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND call_id = $3
+                  AND status = 'pending'
+                RETURNING snapshot, status, decision_id
+                """,
+                user_id,
+                session_id,
+                call_id,
+                resolution,
+                decision_id,
+            )
+            if written is not None:
+                return True
+
+            # This second statement intentionally runs after the CAS UPDATE.
+            # Under READ COMMITTED it sees a concurrent winner once its row
+            # lock is released, allowing deterministic idempotency/conflict
+            # handling instead of reporting a spurious not-found result.
+            existing = await conn.fetchrow(
+                """
+                SELECT status, snapshot, decision_id
+                FROM rag_tool_continuations
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND call_id = $3
+                """,
+                user_id,
+                session_id,
+                call_id,
+            )
+
+        if existing is None:
+            return False
+        status = existing.get("status")
+        if status not in {"resolved", "claimed"}:
+            return False
+        snapshot = self._parse_jsonb(existing.get("snapshot"))
+        stored_resolution = (
+            snapshot.get("resolution") if isinstance(snapshot, Mapping) else None
+        )
+        if stored_resolution == resolution_payload:
+            return True
+        raise ToolContinuationResolutionConflict(
+            session_id=session_id,
+            call_id=call_id,
+        )
+
+    async def complete_tool_continuation(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        user_id: str,
+        lease_id: str | None = None,
+    ) -> bool:
+        """Mark a checkpoint consumed and erase its private payload."""
+
+        async with self._connection() as conn:
+            result = await conn.execute(
+                """
+                UPDATE rag_tool_continuations
+                SET status = 'completed',
+                    snapshot = '{}'::jsonb,
+                    lease_id = NULL,
+                    lease_expires_at = NULL,
+                    version = version + 1,
+                    updated_at = NOW()
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND call_id = $3
+                  AND status <> 'completed'
+                  AND ($4::uuid IS NULL OR lease_id = $4::uuid)
+                """,
+                user_id,
+                session_id,
+                call_id,
+                lease_id,
+            )
+        return result.endswith(" 1")
+
+    async def release_tool_continuation(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        user_id: str,
+        lease_id: str,
+    ) -> bool:
+        """Release a failed detached continuation for an explicit retry."""
+
+        async with self._connection() as conn:
+            result = await conn.execute(
+                """
+                UPDATE rag_tool_continuations
+                SET status = 'resolved',
+                    lease_id = NULL,
+                    lease_expires_at = NULL,
+                    version = version + 1,
+                    updated_at = NOW()
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND call_id = $3
+                  AND status = 'claimed'
+                  AND lease_id = $4::uuid
+                """,
+                user_id,
+                session_id,
+                call_id,
+                lease_id,
+            )
+        return result.endswith(" 1")
 
     def _memory_owner_user_id(self, interaction: Interaction) -> str:
         return get_ledger_owner_user_id() or self._interaction_user_id(interaction)
@@ -2979,6 +3440,17 @@ class MemoryService:
                     session_id,
                     owner,
                 )
+            # The event log is the source of both transcript replay and unread
+            # attention. It belongs to the session lifecycle and must not
+            # survive a user-owned session deletion.
+            await conn.execute(
+                """
+                DELETE FROM chat_run_events
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
             await conn.execute(
                 """
                 DELETE FROM rag_session_meta
@@ -3003,6 +3475,69 @@ class MemoryService:
             deleted_count=deleted,
         )
         return deleted
+
+    async def update_session_organization(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+        is_pinned: bool | None = None,
+        is_archived: bool | None = None,
+    ) -> dict[str, Any] | None:
+        """Update owner-scoped list organization without changing chat activity."""
+        if is_pinned is None and is_archived is None:
+            raise ValueError("At least one session organization field is required")
+
+        async with self._connection() as conn:
+            owner = user_id or self._default_user_id
+            async with conn.transaction():
+                # Older sessions may predate rag_session_meta. Hydrate only
+                # from an interaction owned by this exact user; a conflicting
+                # session id owned elsewhere remains untouched.
+                await conn.execute(
+                    """
+                    INSERT INTO rag_session_meta (
+                        session_id, user_id, title, title_status,
+                        title_source, updated_at
+                    )
+                    SELECT
+                        $1, $2, '', 'pending', 'fallback', MAX(created_at)
+                    FROM rag_conversations
+                    WHERE session_id = $1 AND user_id = $2
+                    HAVING COUNT(*) > 0
+                    ON CONFLICT (session_id) DO NOTHING
+                    """,
+                    session_id,
+                    owner,
+                )
+                row = await conn.fetchrow(
+                    """
+                    UPDATE rag_session_meta
+                    SET
+                        is_pinned = CASE
+                            WHEN $4::boolean IS TRUE THEN FALSE
+                            WHEN $4::boolean IS FALSE
+                             AND archived_at IS NOT NULL THEN FALSE
+                            WHEN archived_at IS NOT NULL
+                             AND $4::boolean IS NULL THEN FALSE
+                            WHEN $3::boolean IS NOT NULL THEN $3::boolean
+                            ELSE is_pinned
+                        END,
+                        archived_at = CASE
+                            WHEN $4::boolean IS TRUE
+                            THEN COALESCE(archived_at, NOW())
+                            WHEN $4::boolean IS FALSE THEN NULL
+                            ELSE archived_at
+                        END
+                    WHERE session_id = $1 AND user_id = $2
+                    RETURNING session_id, is_pinned, archived_at, updated_at
+                    """,
+                    session_id,
+                    owner,
+                    is_pinned,
+                    is_archived,
+                )
+        return dict(row) if row is not None else None
 
     async def upsert_session_title(
         self,
@@ -3049,19 +3584,44 @@ class MemoryService:
         *,
         user_id: str | None = None,
     ) -> dict[str, str]:
-        """Return custom titles for the given session ids (subset may be empty)."""
+        """Return user-visible titles for the given session ids."""
         if not session_ids:
             return {}
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
             rows = await conn.fetch(
                 """
-                SELECT session_id, title
+                SELECT
+                    session_id,
+                    CASE
+                        WHEN (
+                            source_kind = 'automation'
+                            OR session_id LIKE 'automation:%'
+                            OR session_id LIKE 'automation-attempt-session:%'
+                        )
+                         AND COALESCE(title_source, '') <> 'manual'
+                        THEN COALESCE(
+                            NULLIF(BTRIM(automation_name), ''),
+                            NULLIF(
+                                BTRIM(
+                                    REGEXP_REPLACE(
+                                        title,
+                                        $3,
+                                        ''
+                                    )
+                                ),
+                                ''
+                            ),
+                            title
+                        )
+                        ELSE title
+                    END AS title
                 FROM rag_session_meta
                 WHERE session_id = ANY($1::text[]) AND user_id = $2
                 """,
                 session_ids,
                 owner,
+                _AUTOMATION_TITLE_SUFFIX_PATTERN,
             )
         return {row["session_id"]: row["title"] for row in rows}
 
@@ -3071,7 +3631,7 @@ class MemoryService:
         *,
         user_id: str | None = None,
     ) -> tuple[dict[str, str], dict[str, dict[str, str | None]]]:
-        """Return titles and metadata from one DB snapshot."""
+        """Return user-visible titles and metadata from one DB snapshot."""
         if not session_ids:
             return {}, {}
         async with self._connection() as conn:
@@ -3080,7 +3640,29 @@ class MemoryService:
                 """
                 SELECT
                     session_id,
-                    title,
+                    CASE
+                        WHEN (
+                            source_kind = 'automation'
+                            OR session_id LIKE 'automation:%'
+                            OR session_id LIKE 'automation-attempt-session:%'
+                        )
+                         AND COALESCE(title_source, '') <> 'manual'
+                        THEN COALESCE(
+                            NULLIF(BTRIM(automation_name), ''),
+                            NULLIF(
+                                BTRIM(
+                                    REGEXP_REPLACE(
+                                        title,
+                                        $3,
+                                        ''
+                                    )
+                                ),
+                                ''
+                            ),
+                            title
+                        )
+                        ELSE title
+                    END AS title,
                     COALESCE(title_status, 'ready') AS title_status,
                     COALESCE(title_source, 'manual') AS title_source,
                     title_error,
@@ -3090,6 +3672,7 @@ class MemoryService:
                 """,
                 session_ids,
                 owner,
+                _AUTOMATION_TITLE_SUFFIX_PATTERN,
             )
         titles: dict[str, str] = {}
         statuses: dict[str, dict[str, str | None]] = {}
@@ -3114,31 +3697,48 @@ class MemoryService:
         limit: int = 100,
         *,
         user_id: str | None = None,
+        archived: bool = False,
     ) -> list[dict[str, Any]]:
         """Return SSOT rows for the chat history list."""
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
             rows = await conn.fetch(
                 """
-                WITH activity AS (
+                WITH combined_activity AS (
+                    SELECT session_id, created_at AS last_activity
+                    FROM rag_conversations
+                    WHERE user_id = $2
+                    UNION ALL
+                    SELECT session_id, updated_at AS last_activity
+                    FROM rag_session_meta
+                    WHERE user_id = $2
+                    UNION ALL
+                    SELECT s.session_id, s.created_at AS last_activity
+                    FROM rag_memory_short s
+                    JOIN rag_session_meta m ON m.session_id = s.session_id
+                    WHERE m.user_id = $2
+                      AND s.expires_at > NOW()
+                ),
+                activity_totals AS (
                     SELECT session_id, MAX(last_activity) AS last_activity_at
-                    FROM (
-                        SELECT session_id, created_at AS last_activity
-                        FROM rag_conversations
-                        WHERE user_id = $2
-                        UNION ALL
-                        SELECT session_id, updated_at AS last_activity
-                        FROM rag_session_meta
-                        WHERE user_id = $2
-                        UNION ALL
-                        SELECT s.session_id, s.created_at AS last_activity
-                        FROM rag_memory_short s
-                        JOIN rag_session_meta m ON m.session_id = s.session_id
-                        WHERE m.user_id = $2
-                          AND s.expires_at > NOW()
-                    ) AS combined
+                    FROM combined_activity
                     GROUP BY session_id
-                    ORDER BY last_activity_at DESC
+                ),
+                activity AS (
+                    SELECT totals.session_id, totals.last_activity_at
+                    FROM activity_totals AS totals
+                    LEFT JOIN rag_session_meta AS list_meta
+                      ON list_meta.session_id = totals.session_id
+                     AND list_meta.user_id = $2
+                    WHERE (
+                        $3::boolean = TRUE AND list_meta.archived_at IS NOT NULL
+                    ) OR (
+                        $3::boolean = FALSE AND list_meta.archived_at IS NULL
+                    )
+                    ORDER BY CASE
+                        WHEN $3::boolean THEN list_meta.archived_at
+                        ELSE totals.last_activity_at
+                    END DESC
                     LIMIT $1
                 ),
                 proposal_kinds AS (
@@ -3159,7 +3759,29 @@ class MemoryService:
                 SELECT
                     a.session_id,
                     a.last_activity_at,
-                    m.title,
+                    CASE
+                        WHEN (
+                            m.source_kind = 'automation'
+                            OR a.session_id LIKE 'automation:%'
+                            OR a.session_id LIKE 'automation-attempt-session:%'
+                        )
+                         AND COALESCE(m.title_source, '') <> 'manual'
+                        THEN COALESCE(
+                            NULLIF(BTRIM(m.automation_name), ''),
+                            NULLIF(
+                                BTRIM(
+                                    REGEXP_REPLACE(
+                                        m.title,
+                                        $4,
+                                        ''
+                                    )
+                                ),
+                                ''
+                            ),
+                            m.title
+                        )
+                        ELSE m.title
+                    END AS title,
                     COALESCE(m.title_status, 'ready') AS title_status,
                     COALESCE(m.title_source, 'fallback') AS title_source,
                     m.title_error,
@@ -3192,22 +3814,30 @@ class MemoryService:
                         )
                         ELSE FALSE
                     END AS automation_deleted,
+                    COALESCE(m.is_pinned, FALSE) AS is_pinned,
+                    m.archived_at,
                     COALESCE(pk.kinds, ARRAY[]::text[]) AS proposal_kinds
                 FROM activity a
                 LEFT JOIN rag_session_meta m
                   ON m.session_id = a.session_id
                  AND m.user_id = $2
                 LEFT JOIN proposal_kinds pk ON pk.session_id = a.session_id
-                ORDER BY a.last_activity_at DESC
+                ORDER BY CASE
+                    WHEN $3::boolean THEN m.archived_at
+                    ELSE a.last_activity_at
+                END DESC
                 """,
                 limit,
                 owner,
+                archived,
+                _AUTOMATION_TITLE_SUFFIX_PATTERN,
             )
 
         summaries: list[dict[str, Any]] = []
         for row in rows:
             title_updated_at = row["title_updated_at"]
             last_activity_at = row["last_activity_at"]
+            archived_at = row.get("archived_at")
             summaries.append(
                 {
                     "session_id": row["session_id"],
@@ -3236,6 +3866,10 @@ class MemoryService:
                     "is_processing": bool(row.get("is_processing", False)),
                     "automation_deleted": bool(
                         row.get("automation_deleted", False)
+                    ),
+                    "is_pinned": bool(row.get("is_pinned", False)),
+                    "archived_at": (
+                        archived_at.isoformat() if archived_at is not None else None
                     ),
                 }
             )
@@ -3555,7 +4189,7 @@ class MemoryService:
         scoped to the same user as its eventual completed interaction.
         """
         owner = get_ledger_owner_user_id() or user_id or self._default_user_id
-        async with self._connection() as conn:
+        async with self._connection() as conn, conn.transaction():
             await conn.execute(
                 """
                 INSERT INTO rag_session_meta (
@@ -3589,11 +4223,26 @@ class MemoryService:
                         WHEN EXCLUDED.title <> '' THEN NOW()
                         ELSE rag_session_meta.title_updated_at
                     END,
-                    source_kind = COALESCE(EXCLUDED.source_kind, rag_session_meta.source_kind),
-                    automation_id = COALESCE(EXCLUDED.automation_id, rag_session_meta.automation_id),
-                    automation_name = COALESCE(EXCLUDED.automation_name, rag_session_meta.automation_name),
-                    automation_run_id = COALESCE(EXCLUDED.automation_run_id, rag_session_meta.automation_run_id),
-                    automation_attempt_id = COALESCE(EXCLUDED.automation_attempt_id, rag_session_meta.automation_attempt_id),
+                    source_kind = COALESCE(
+                        EXCLUDED.source_kind,
+                        rag_session_meta.source_kind
+                    ),
+                    automation_id = COALESCE(
+                        EXCLUDED.automation_id,
+                        rag_session_meta.automation_id
+                    ),
+                    automation_name = COALESCE(
+                        EXCLUDED.automation_name,
+                        rag_session_meta.automation_name
+                    ),
+                    automation_run_id = COALESCE(
+                        EXCLUDED.automation_run_id,
+                        rag_session_meta.automation_run_id
+                    ),
+                    automation_attempt_id = COALESCE(
+                        EXCLUDED.automation_attempt_id,
+                        rag_session_meta.automation_attempt_id
+                    ),
                     updated_at = NOW()
                 WHERE rag_session_meta.user_id = EXCLUDED.user_id
                 """,
@@ -3605,4 +4254,17 @@ class MemoryService:
                 automation_name,
                 automation_run_id,
                 automation_attempt_id,
+            )
+            await conn.execute(
+                """
+                INSERT INTO chat_session_read_cursors (
+                    user_id, session_id, last_read_global_seq, updated_at
+                )
+                SELECT user_id, session_id, 0, NOW()
+                FROM rag_session_meta
+                WHERE session_id = $1 AND user_id = $2
+                ON CONFLICT (user_id, session_id) DO NOTHING
+                """,
+                session_id,
+                owner,
             )

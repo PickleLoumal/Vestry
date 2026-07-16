@@ -3,10 +3,11 @@
  *
  * Mounted above the router so the chat WebSocket and the transcript store both
  * survive route changes ("the agent process owns the session; the UI is just a
- * subscriber"). It owns a single {@link ChatWsClient} and a single
- * {@link ChatTranscriptStore}, and performs **resident ingest**: WS envelopes
- * are projected into the store regardless of whether the chat view is mounted,
- * so navigating away mid-turn no longer drops thinking steps or freezes the run.
+ * subscriber"). It owns one {@link ChatWsClient} per resident session plus a
+ * single {@link ChatTranscriptStore}, and performs **resident ingest**: WS
+ * envelopes are projected into the store regardless of whether the chat view
+ * is mounted, so navigating away or switching sessions mid-turn no longer
+ * drops thinking steps or freezes the run.
  *
  * Cold session → full replay (`after_seq=0`) buffered then rebuilt via
  * `buildChatHistoryFromEvents`. Warm session (cached in the store) → incremental
@@ -14,6 +15,10 @@
  * transcript. Replay never re-hydrates a warm session.
  */
 
+import {
+  invalidateChatSessionList,
+  isChatSessionAttentionEvent,
+} from '@/features/chat/sessionListLifecycle'
 import { ChatTranscriptStore } from '@/pages/ChatPage/chatTranscriptStore'
 import {
   type ChatClientOp,
@@ -53,75 +58,144 @@ export interface ChatStreamContextValue {
 const ChatStreamContext = createContext<ChatStreamContextValue | null>(null)
 
 export function ChatStreamProvider({ children }: { children: ReactNode }) {
-  const clientRef = useRef<ChatWsClient | null>(null)
+  const clientsRef = useRef<Map<string, ChatWsClient>>(new Map())
+  const activeClientRef = useRef<ChatWsClient | null>(null)
   const storeRef = useRef<ChatTranscriptStore | null>(null)
   const proposalHandlerRef = useRef<((m: ProposalDecisionMessage) => void) | null>(null)
   const currentSessionIdRef = useRef<string | null>(null)
+  const replayingSessionIdsRef = useRef<Set<string>>(new Set())
+  const replayAttentionSessionIdsRef = useRef<Set<string>>(new Set())
   const [status, setStatus] = useState<ChatWsStatus>('idle')
 
-  if (clientRef.current === null) {
-    clientRef.current = new ChatWsClient()
-  }
   if (storeRef.current === null) {
     storeRef.current = new ChatTranscriptStore({
-      // LRU eviction forgets the WS cursor so a later revisit replays in full.
-      onEvict: (sessionId) => clientRef.current?.resetSessionSeq(sessionId),
+      // LRU eviction closes the matching transport and forgets its cursor so a
+      // later revisit rebuilds from a full replay.
+      onEvict: (sessionId) => {
+        const client = clientsRef.current.get(sessionId)
+        client?.resetSessionSeq(sessionId)
+        client?.close()
+        clientsRef.current.delete(sessionId)
+        replayingSessionIdsRef.current.delete(sessionId)
+        replayAttentionSessionIdsRef.current.delete(sessionId)
+      },
     })
   }
 
   const store = storeRef.current
 
-  // Resident ingest: runtime events are projected into the store keyed by the
-  // currently-bound session (not delegated to a view), so the projection keeps
-  // running while the chat page is unmounted.
-  useEffect(() => {
-    const activeClient = clientRef.current
-    const activeStore = storeRef.current
-    if (!activeClient || !activeStore) return
+  const getOrCreateClient = useCallback((sessionId: string): ChatWsClient => {
+    const existing = clientsRef.current.get(sessionId)
+    if (existing) return existing
 
+    const client = new ChatWsClient()
     const handlers: ChatWsHandlers = {
       onEnvelope: (envelope) => {
-        const sessionId = currentSessionIdRef.current
-        if (sessionId) {
-          activeStore.ingestEnvelope(sessionId, envelope)
+        const activeStore = storeRef.current
+        if (!activeStore) return
+
+        activeStore.ingestEnvelope(sessionId, envelope)
+        if (isChatSessionAttentionEvent(envelope.event.event)) {
+          if (replayingSessionIdsRef.current.has(sessionId)) {
+            replayAttentionSessionIdsRef.current.add(sessionId)
+          } else {
+            invalidateChatSessionList()
+          }
+        }
+
+        const terminal =
+          envelope.event.event === 'run_completed' || envelope.event.event === 'run_failed'
+        if (
+          terminal &&
+          currentSessionIdRef.current !== sessionId &&
+          !replayingSessionIdsRef.current.has(sessionId)
+        ) {
+          // The terminal envelope has already been projected and invalidated.
+          // The cursor remains on this client for a later incremental revisit.
+          client.close()
         }
       },
       onReplayComplete: (seq, transcriptSource) => {
-        const sessionId = currentSessionIdRef.current
-        if (sessionId) {
-          activeStore.completeReplay(sessionId, seq, transcriptSource)
+        const activeStore = storeRef.current
+        if (!activeStore) return
+
+        activeStore.completeReplay(sessionId, seq, transcriptSource)
+        replayingSessionIdsRef.current.delete(sessionId)
+        if (replayAttentionSessionIdsRef.current.delete(sessionId)) {
+          // Historical attention is already represented by the server summary;
+          // one refresh after the replay is sufficient regardless of event count.
+          invalidateChatSessionList()
+        }
+        if (
+          currentSessionIdRef.current !== sessionId &&
+          !activeStore.getSnapshot(sessionId).isProcessing
+        ) {
+          client.close()
         }
       },
       onSessionState: (message) => {
-        const sessionId = currentSessionIdRef.current
-        if (sessionId) {
-          activeStore.applySessionState(sessionId, message)
-        }
+        storeRef.current?.applySessionState(sessionId, message)
       },
-      onProposalDecision: (m) => proposalHandlerRef.current?.(m),
-      onStatusChange: setStatus,
+      onProposalDecision: (message) => proposalHandlerRef.current?.(message),
+      onStatusChange: (nextStatus) => {
+        if (nextStatus === 'connecting') {
+          // Every socket open starts with an after_seq replay, including the
+          // transport's own automatic reconnects.
+          replayingSessionIdsRef.current.add(sessionId)
+        }
+        if (currentSessionIdRef.current === sessionId) setStatus(nextStatus)
+      },
     }
-    activeClient.setHandlers(handlers)
+    client.setHandlers(handlers)
+    clientsRef.current.set(sessionId, client)
+    return client
+  }, [])
+
+  useEffect(() => {
     return () => {
-      activeClient.close()
+      for (const client of clientsRef.current.values()) client.close()
+      clientsRef.current.clear()
+      activeClientRef.current = null
+      replayingSessionIdsRef.current.clear()
+      replayAttentionSessionIdsRef.current.clear()
     }
   }, [])
 
-  const connect = useCallback((sessionId: string) => {
-    const activeClient = clientRef.current
-    const activeStore = storeRef.current
-    if (!activeClient || !activeStore) return
-    currentSessionIdRef.current = sessionId
-    activeStore.setActiveSession(sessionId)
-    const snapshot = activeStore.getSnapshot(sessionId)
-    const warm = snapshot.historyReady && snapshot.hydrationSource !== 'pending'
-    if (!warm) {
-      // Cold: forget any cursor and replay the full active chain from scratch.
-      activeClient.resetSessionSeq(sessionId)
-      activeStore.beginReplay(sessionId)
-    }
-    void activeClient.connect(sessionId, 0)
-  }, [])
+  const connect = useCallback(
+    (sessionId: string) => {
+      const activeStore = storeRef.current
+      if (!activeStore) return
+
+      const previousSessionId = currentSessionIdRef.current
+      if (previousSessionId && previousSessionId !== sessionId) {
+        const previousSnapshot = activeStore.getSnapshot(previousSessionId)
+        if (!previousSnapshot.isProcessing) {
+          clientsRef.current.get(previousSessionId)?.close()
+        }
+      }
+
+      currentSessionIdRef.current = sessionId
+      activeStore.setActiveSession(sessionId)
+      const client = getOrCreateClient(sessionId)
+      activeClientRef.current = client
+
+      const clientStatus = client.getStatus?.() ?? 'idle'
+      setStatus(clientStatus)
+      if (clientStatus === 'open' || clientStatus === 'connecting') return
+
+      const snapshot = activeStore.getSnapshot(sessionId)
+      const warm = snapshot.historyReady && snapshot.hydrationSource !== 'pending'
+      replayingSessionIdsRef.current.add(sessionId)
+      replayAttentionSessionIdsRef.current.delete(sessionId)
+      if (!warm) {
+        // Cold: forget any cursor and replay the full active chain from scratch.
+        client.resetSessionSeq(sessionId)
+        activeStore.beginReplay(sessionId)
+      }
+      void client.connect(sessionId, 0)
+    },
+    [getOrCreateClient]
+  )
 
   const setProposalDecisionHandler = useCallback(
     (handler: ((m: ProposalDecisionMessage) => void) | null) => {
@@ -131,20 +205,20 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   )
 
   const sendUserTurn = useCallback((op: Extract<ChatClientOp, { op: 'user_turn' }>) => {
-    clientRef.current?.send(op)
+    activeClientRef.current?.send(op)
   }, [])
 
   const sendInterrupt = useCallback(() => {
-    clientRef.current?.send({ op: 'interrupt' })
+    activeClientRef.current?.send({ op: 'interrupt' })
   }, [])
 
   const sendToolPermission = useCallback((op: Extract<ChatClientOp, { op: 'tool_permission' }>) => {
-    clientRef.current?.send(op)
+    activeClientRef.current?.send(op)
   }, [])
 
   const sendProposalDecision = useCallback(
     (op: Extract<ChatClientOp, { op: 'approve' | 'reject' }>) => {
-      clientRef.current?.send(op)
+      activeClientRef.current?.send(op)
     },
     []
   )

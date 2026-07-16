@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from decimal import Decimal
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -52,6 +54,12 @@ def test_admin_rejects_invalid_token(monkeypatch):
 
 def test_admin_reset_apply_requires_confirm_header(monkeypatch):
     monkeypatch.setenv("VESTRY_API_TOKEN", "expected-token")
+    monkeypatch.setattr(
+        admin._settings,
+        "admin_destructive_reset_enabled",
+        True,
+        raising=False,
+    )
     client = TestClient(_admin_app())
 
     response = client.post(
@@ -60,12 +68,53 @@ def test_admin_reset_apply_requires_confirm_header(monkeypatch):
             "Authorization": "Bearer expected-token",
             "X-Vestry-Admin": "1",
         },
-        data={"apply": "true"},
+        data={
+            "apply": "true",
+            "owner_user_id": "owner-1",
+            "ledger_id": str(uuid4()),
+        },
         files={"file": ("cookie.csv", b"header\nvalue\n", "text/csv")},
     )
 
     assert response.status_code == 400
     assert "X-Vestry-Admin-Confirm" in response.json()["detail"]
+
+
+def test_admin_reset_is_disabled_without_explicit_configuration(monkeypatch):
+    monkeypatch.setenv("VESTRY_API_TOKEN", "expected-token")
+    monkeypatch.setattr(
+        admin._settings,
+        "admin_destructive_reset_enabled",
+        False,
+        raising=False,
+    )
+    called = False
+
+    async def _unexpected_reset(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("disabled reset must not reach the service")
+
+    monkeypatch.setattr(admin, "reset_from_cookie_csv", _unexpected_reset)
+    client = TestClient(_admin_app())
+
+    response = client.post(
+        "/admin/reset/run",
+        headers={
+            "Authorization": "Bearer expected-token",
+            "X-Vestry-Admin": "1",
+        },
+        data={
+            "apply": "false",
+            "owner_user_id": "owner-1",
+            "ledger_id": str(uuid4()),
+        },
+        files={"file": ("cookie.csv", b"header\nvalue\n", "text/csv")},
+    )
+
+    assert response.status_code == 403
+    assert "disabled" in response.json()["detail"].lower()
+    assert called is False
 
 
 def test_admin_writes_require_csrf_header(monkeypatch):
@@ -82,12 +131,80 @@ def test_admin_writes_require_csrf_header(monkeypatch):
     assert "X-Vestry-Admin" in response.json()["detail"]
 
 
+def test_admin_reconcile_requires_and_forwards_explicit_tenant_targets(monkeypatch):
+    monkeypatch.setenv("VESTRY_API_TOKEN", "expected-token")
+    ledger_id = uuid4()
+    account_id = uuid4()
+    captured = {}
+
+    async def _fake_reconcile(
+        target_balances,
+        *,
+        owner_user_id: str,
+        ledger_id: str,
+    ):
+        captured.update(
+            {
+                "target_balances": target_balances,
+                "owner_user_id": owner_user_id,
+                "ledger_id": ledger_id,
+            }
+        )
+        return {"updated": [], "errors": []}
+
+    monkeypatch.setattr(admin, "reconcile_opening_balances", _fake_reconcile)
+    client = TestClient(_admin_app())
+
+    response = client.post(
+        "/admin/accounts/reconcile-opening",
+        headers={
+            "Authorization": "Bearer expected-token",
+            "X-Vestry-Admin": "1",
+        },
+        json={
+            "owner_user_id": "owner-1",
+            "ledger_id": str(ledger_id),
+            "targets": [
+                {
+                    "account_id": str(account_id),
+                    "amount": "123.45",
+                    "currency": "hkd",
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    assert captured == {
+        "target_balances": {
+            str(account_id): (Decimal("123.45"), "HKD"),
+        },
+        "owner_user_id": "owner-1",
+        "ledger_id": str(ledger_id),
+    }
+
+
 def test_admin_reset_dry_run_works_with_upload(monkeypatch):
     monkeypatch.setenv("VESTRY_API_TOKEN", "expected-token")
+    monkeypatch.setattr(
+        admin._settings,
+        "admin_destructive_reset_enabled",
+        True,
+        raising=False,
+    )
+    ledger_id = uuid4()
 
-    async def _fake_reset_from_cookie_csv(csv_path: Path, *, apply: bool):
+    async def _fake_reset_from_cookie_csv(
+        csv_path: Path,
+        *,
+        apply: bool,
+        owner_user_id: str,
+        ledger_id: str,
+    ):
         assert csv_path.exists()
         assert apply is False
+        assert owner_user_id == "owner-1"
+        assert ledger_id == str(ledger_id_value)
         return {
             "dry_run": True,
             "rows_total": 1,
@@ -108,6 +225,7 @@ def test_admin_reset_dry_run_works_with_upload(monkeypatch):
 
     monkeypatch.setattr(admin, "reset_from_cookie_csv", _fake_reset_from_cookie_csv)
     client = TestClient(_admin_app())
+    ledger_id_value = ledger_id
 
     response = client.post(
         "/admin/reset/run",
@@ -115,7 +233,11 @@ def test_admin_reset_dry_run_works_with_upload(monkeypatch):
             "Authorization": "Bearer expected-token",
             "X-Vestry-Admin": "1",
         },
-        data={"apply": "false"},
+        data={
+            "apply": "false",
+            "owner_user_id": "owner-1",
+            "ledger_id": str(ledger_id),
+        },
         files={"file": ("cookie.csv", b"header\nvalue\n", "text/csv")},
     )
 
@@ -127,6 +249,12 @@ def test_admin_reset_dry_run_works_with_upload(monkeypatch):
 
 def test_admin_reset_rejects_oversized_upload_before_processing(monkeypatch):
     monkeypatch.setenv("VESTRY_API_TOKEN", "expected-token")
+    monkeypatch.setattr(
+        admin._settings,
+        "admin_destructive_reset_enabled",
+        True,
+        raising=False,
+    )
     client = TestClient(_admin_app())
 
     response = client.post(
@@ -135,7 +263,11 @@ def test_admin_reset_rejects_oversized_upload_before_processing(monkeypatch):
             "Authorization": "Bearer expected-token",
             "X-Vestry-Admin": "1",
         },
-        data={"apply": "false"},
+        data={
+            "apply": "false",
+            "owner_user_id": "owner-1",
+            "ledger_id": str(uuid4()),
+        },
         files={
             "file": (
                 "cookie.csv",
@@ -147,6 +279,39 @@ def test_admin_reset_rejects_oversized_upload_before_processing(monkeypatch):
 
     assert response.status_code == 413
     assert "max 5MB" in response.json()["detail"]
+
+
+def test_admin_reset_reports_invalid_owner_scope_as_client_error(monkeypatch):
+    monkeypatch.setenv("VESTRY_API_TOKEN", "expected-token")
+    monkeypatch.setattr(
+        admin._settings,
+        "admin_destructive_reset_enabled",
+        True,
+        raising=False,
+    )
+
+    async def _reject_scope(*_args, **_kwargs):
+        raise ValueError("Ledger not found for owner")
+
+    monkeypatch.setattr(admin, "reset_from_cookie_csv", _reject_scope)
+    client = TestClient(_admin_app())
+
+    response = client.post(
+        "/admin/reset/run",
+        headers={
+            "Authorization": "Bearer expected-token",
+            "X-Vestry-Admin": "1",
+        },
+        data={
+            "apply": "false",
+            "owner_user_id": "owner-1",
+            "ledger_id": str(uuid4()),
+        },
+        files={"file": ("cookie.csv", b"header\nvalue\n", "text/csv")},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Ledger not found for owner"
 
 
 def test_categories_get_endpoint_available(monkeypatch):

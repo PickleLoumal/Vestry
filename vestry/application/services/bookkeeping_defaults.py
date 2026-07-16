@@ -24,6 +24,10 @@ from vestry.application.services.habit import (
 )
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.tag_query import (
+    extract_business_tag_from_stored,
+    long_business_tag_label,
+)
 
 _BOOKKEEPING_LEAD = re.compile(
     r"^\s*(?:记账|记一笔|bookkeeping)\s*[:\uFF1A]?\s*",
@@ -265,9 +269,7 @@ def rank_matching_transactions(
     candidates = _text_candidates(scored)
 
     if tags_set:
-        tag_hits = [
-            item for item in candidates if _tag_overlap(item.tx.tags, tags_set)
-        ]
+        tag_hits = [item for item in candidates if _tag_overlap(item.tx.tags, tags_set)]
         if tag_hits:
             candidates = tag_hits
 
@@ -321,9 +323,7 @@ def _category_profile_suggestion(
         category_weight = max(float(category_weights[cid]), 1.0)
         score = min(
             0.76,
-            0.56
-            + (0.08 * len(matched))
-            + min(0.12, term_strength / category_weight),
+            0.56 + (0.08 * len(matched)) + min(0.12, term_strength / category_weight),
         )
         meta = category_meta.get(cid, {})
         suggestions.append(
@@ -518,9 +518,14 @@ class BookkeepingDefaultsService:
         if not candidates and amount_dec is not None:
             candidates = _amount_only_candidates(scored_all)
             if candidates:
-                candidate_source = "expanded_history" if any(
-                    item.candidate_source == "expanded_history" for item in candidates
-                ) else "recent_rows"
+                candidate_source = (
+                    "expanded_history"
+                    if any(
+                        item.candidate_source == "expanded_history"
+                        for item in candidates
+                    )
+                    else "recent_rows"
+                )
                 match_strategy = (
                     "amount_only_fallback" if has_desc_signal else "amount_only"
                 )
@@ -685,18 +690,17 @@ class BookkeepingDefaultsService:
         if suggested_tags and candidates:
             tag_counter: Counter[str] = Counter()
             for item in candidates:
-                for raw_tag in item.tx.tags or []:
-                    tag = str(raw_tag).strip()
-                    if tag:
-                        tag_counter[tag] += item.score * item.recency_weight
+                stored_tag = extract_business_tag_from_stored(item.tx.tags)
+                if stored_tag is not None:
+                    tag_counter[long_business_tag_label(stored_tag)] += (
+                        item.score * item.recency_weight
+                    )
             tag_ranked = tag_counter.most_common()
             tag_confidence = _confidence_from_weighted_votes(
                 tag_ranked,
                 total_weight=max(total_weight, 0.0001),
                 field_score=(
-                    tag_ranked[0][1] / max(total_weight, 0.0001)
-                    if tag_ranked
-                    else None
+                    tag_ranked[0][1] / max(total_weight, 0.0001) if tag_ranked else None
                 ),
             )
 
@@ -721,11 +725,7 @@ class BookkeepingDefaultsService:
             for item in sorted_recent
         ]
         matched_terms = sorted(
-            {
-                term
-                for item in candidates[:8]
-                for term in item.matched_terms
-            }
+            {term for item in candidates[:8] for term in item.matched_terms}
             | (set(profile.matched_terms) if profile else set())
         )[:8]
 

@@ -7,11 +7,9 @@
  */
 
 /**
- * Flat text fragment for the simplified analysis stream.
+ * Literal answer text retained verbatim between structured references.
  */
 export interface AnalysisTextPart {
-  /** Inline analysis part discriminator */
   type?: 'text'
-  /** Natural-language text fragment */
   text: string
 }

@@ -2,13 +2,19 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from vestry.infrastructure.rag.memory import (
+    MemoryService,
+    ToolContinuationResolutionConflict,
+)
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
+    PendingToolInvocation,
     PendingToolPermission,
 )
 from vestry.runtime import ToolPermissionRequestEvent, ToolPermissionResolvedEvent
@@ -25,6 +31,11 @@ def _pending(**overrides: object) -> PendingToolPermission:
         "previous_response_id": "resp-pending-1",
         "provider": "xai",
         "provider_model": "grok-test",
+        "continuation_state": {
+            "schema_version": 1,
+            "provider": "xai_sdk",
+            "messages": [{"role": "assistant", "tool_calls": ["call-perm-1"]}],
+        },
         "prepared_outputs": (
             {
                 "type": "function_call_output",
@@ -53,6 +64,11 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
         "previous_response_id": "resp-pending-1",
         "provider": "xai",
         "provider_model": "grok-test",
+        "continuation_state": {
+            "schema_version": 1,
+            "provider": "xai_sdk",
+            "messages": [{"role": "assistant", "tool_calls": ["call-perm-1"]}],
+        },
         "prepared_outputs": [
             {
                 "type": "function_call_output",
@@ -60,6 +76,7 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
                 "output": "{}",
             }
         ],
+        "deferred_calls": [],
         "collected_facts": [{"id": "q_001", "label": "Net Worth"}],
         "original_query": "Record this transaction.",
     }
@@ -83,6 +100,43 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
     )
 
 
+def test_permission_snapshot_round_trips_provider_item_identity() -> None:
+    pending = _pending(
+        item_id="fc-current",
+        output_index=2,
+        provider_turn=4,
+        raw_arguments='{"amount":88.2}',
+        deferred_calls=(
+            PendingToolInvocation(
+                index=3,
+                call_id="call-next",
+                tool_name="read_after_approval",
+                arguments={"scope": "ledger"},
+                item_id="fc-next",
+                output_index=3,
+                provider_turn=4,
+                raw_arguments='{"scope":"ledger"}',
+            ),
+        ),
+    )
+
+    snapshot = PermissionSession.serialize_pending(pending)
+    restored = PermissionSession.pending_from_payload(
+        snapshot,
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+    )
+
+    assert restored == pending
+    assert restored is not None
+    assert restored.item_id == "fc-current"
+    assert restored.output_index == 2
+    assert restored.provider_turn == 4
+    assert restored.deferred_calls[0].item_id == "fc-next"
+    assert restored.deferred_calls[0].output_index == 3
+    assert restored.deferred_calls[0].provider_turn == 4
+
 def test_permission_session_preserves_automation_resume_boundary() -> None:
     pending = _pending(
         run_id="automation-attempt:attempt-1",
@@ -92,6 +146,11 @@ def test_permission_session_preserves_automation_resume_boundary() -> None:
             "automation_grants": [
                 {"tool_name": "dream_profile_write", "resource_scope": {}}
             ],
+        },
+        loop_state={
+            "schema_version": 1,
+            "accumulated_usage": {"input_tokens": 10, "output_tokens": 4},
+            "executed_tool_call_count": 2,
         },
     )
 
@@ -106,9 +165,10 @@ def test_permission_session_preserves_automation_resume_boundary() -> None:
     assert restored == pending
     assert snapshot["run_id"] == "automation-attempt:attempt-1"
     assert snapshot["runtime_metadata"] == pending.runtime_metadata
+    assert snapshot["loop_state"] == pending.loop_state
 
 
-def test_permission_session_snapshots_and_clears_resolved_pending() -> None:
+def test_permission_session_clears_resolved_pending() -> None:
     store = InMemoryToolPermissionStore()
     store.put(_pending())
     session = PermissionSession(store=store, memory_service=None)
@@ -133,13 +193,6 @@ def test_permission_session_snapshots_and_clears_resolved_pending() -> None:
         ),
     )
 
-    snapshots = session.pending_snapshots_for_events(
-        events,
-        session_id="sess-perm-1",
-        actor="dev-token",
-    )
-
-    assert snapshots == [PermissionSession.serialize_pending(_pending())]
     session.clear_resolved(events, session_id="sess-perm-1", actor="dev-token")
     with pytest.raises(KeyError):
         store.get(
@@ -299,3 +352,391 @@ async def test_permission_session_resolve_restores_detached_pending() -> None:
         )
         == _pending()
     )
+
+
+@pytest.mark.asyncio
+async def test_private_continuation_persists_decision_and_claims_after_restart() -> (
+    None
+):
+    pending = _pending()
+    snapshot = PermissionSession.serialize_pending(pending)
+    persisted_snapshot = {
+        **snapshot,
+        "resolution": {
+            "approved": True,
+            "answers": {"Account": "Checking"},
+        },
+    }
+    first_memory = SimpleNamespace(
+        persist_tool_continuation=AsyncMock(),
+        resolve_tool_continuation=AsyncMock(return_value=True),
+        claim_tool_continuation=AsyncMock(return_value=persisted_snapshot),
+    )
+    first_store = InMemoryToolPermissionStore()
+    first_store.put(pending)
+    first_session = PermissionSession(store=first_store, memory_service=first_memory)
+    request_event = ToolPermissionRequestEvent(
+        run_id="run-private-1",
+        sequence=0,
+        call_id=pending.call_id,
+        tool_name=pending.tool_name,
+        arguments=pending.arguments,
+    )
+
+    await first_session.persist_pending_for_events(
+        (request_event,),
+        session_id=pending.session_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+    )
+    resolution = await first_session.resolve(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+        approved=True,
+        answers={"Account": "Checking"},
+    )
+
+    assert resolution.status == "continuation_required"
+    first_memory.persist_tool_continuation.assert_awaited_once_with(
+        snapshot=snapshot,
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        user_id="tenant-1",
+        run_id=pending.run_id,
+    )
+    first_memory.resolve_tool_continuation.assert_awaited_once_with(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        user_id="tenant-1",
+        approved=True,
+        answers={"Account": "Checking"},
+    )
+    first_claim_kwargs = first_memory.claim_tool_continuation.await_args.kwargs
+    assert first_claim_kwargs["session_id"] == pending.session_id
+    assert first_claim_kwargs["call_id"] == pending.call_id
+    assert first_claim_kwargs["user_id"] == "tenant-1"
+    assert isinstance(first_claim_kwargs["lease_id"], str)
+
+    restarted_memory = SimpleNamespace(
+        claim_tool_continuation=AsyncMock(return_value=persisted_snapshot),
+        complete_tool_continuation=AsyncMock(return_value=True),
+    )
+    restarted_store = InMemoryToolPermissionStore()
+    restarted_session = PermissionSession(
+        store=restarted_store,
+        memory_service=restarted_memory,
+    )
+    restored = await restarted_session.get_or_restore_pending(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+    )
+
+    assert restored == pending
+    claimed = restarted_session.claimed_resolution(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+    )
+    assert claimed is not None
+    assert claimed.approved is True
+    assert claimed.answers == {"Account": "Checking"}
+
+    await restarted_session.complete_pending(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+    )
+    completed_kwargs = restarted_memory.complete_tool_continuation.await_args.kwargs
+    assert completed_kwargs["session_id"] == pending.session_id
+    assert completed_kwargs["call_id"] == pending.call_id
+    assert completed_kwargs["user_id"] == "tenant-1"
+    assert isinstance(completed_kwargs["lease_id"], str)
+
+
+@pytest.mark.asyncio
+async def test_memory_continuation_resolution_is_first_write_wins() -> None:
+    pending = _pending()
+    state: dict[str, object] = {
+        "status": "pending",
+        "snapshot": PermissionSession.serialize_pending(pending),
+        "decision_id": None,
+    }
+    queries: list[str] = []
+    transaction_lock = asyncio.Lock()
+
+    class Connection:
+        def transaction(self):
+            @contextlib.asynccontextmanager
+            async def transaction_context():
+                async with transaction_lock:
+                    # Let a second resolution reach the same transactional
+                    # boundary so this exercises winner/loser behavior.
+                    await asyncio.sleep(0)
+                    yield
+
+            return transaction_context()
+
+        async def fetchrow(self, query: str, *args: object):
+            queries.append(query)
+            normalized = " ".join(query.split())
+            if normalized.startswith("UPDATE rag_tool_continuations"):
+                if state["status"] != "pending":
+                    return None
+                assert "AND status = 'pending'" in normalized
+                assert "status IN ('pending', 'resolved')" not in normalized
+                snapshot = dict(state["snapshot"])
+                snapshot["resolution"] = json.loads(str(args[3]))
+                state.update(
+                    status="resolved",
+                    snapshot=snapshot,
+                    decision_id=args[4],
+                )
+                return dict(state)
+            if normalized.startswith("SELECT status, snapshot, decision_id"):
+                return dict(state)
+            raise AssertionError(f"Unexpected query: {normalized}")
+
+    memory = MemoryService(use_voyage_embeddings=False)
+
+    @contextlib.asynccontextmanager
+    async def connection():
+        yield Connection()
+
+    memory._connection = connection  # type: ignore[method-assign]
+
+    results = await asyncio.gather(
+        memory.resolve_tool_continuation(
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            user_id="tenant-1",
+            approved=True,
+            answers={"b": "2", "a": "1"},
+        ),
+        memory.resolve_tool_continuation(
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            user_id="tenant-1",
+            approved=False,
+            answers={"a": "1", "b": "2"},
+        ),
+        return_exceptions=True,
+    )
+    assert sum(result is True for result in results) == 1
+    assert (
+        sum(
+            isinstance(result, ToolContinuationResolutionConflict) for result in results
+        )
+        == 1
+    )
+    first_resolution = dict(state["snapshot"])["resolution"]
+    assert isinstance(first_resolution, dict)
+    winning_approval = bool(first_resolution["approved"])
+
+    # JSON object ordering differences are the same decision and retry safely.
+    assert await memory.resolve_tool_continuation(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        user_id="tenant-1",
+        approved=winning_approval,
+        answers={"a": "1", "b": "2"},
+    )
+    assert dict(state["snapshot"])["resolution"] == first_resolution
+
+    with pytest.raises(ToolContinuationResolutionConflict):
+        await memory.resolve_tool_continuation(
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            user_id="tenant-1",
+            approved=not winning_approval,
+            answers={"a": "1", "b": "2"},
+        )
+    assert dict(state["snapshot"])["resolution"] == first_resolution
+    assert len([query for query in queries if "UPDATE" in query]) == 4
+
+
+@pytest.mark.asyncio
+async def test_memory_lists_only_database_clock_recoverable_continuations() -> None:
+    seen_query = ""
+
+    class Connection:
+        async def fetch(self, query: str, *args: object):
+            nonlocal seen_query
+            seen_query = " ".join(query.split())
+            assert args == ("tenant-1", "session-1")
+            return [
+                {
+                    "call_id": "call-resolved",
+                    "run_id": "run-1",
+                    "status": "resolved",
+                    "recoverable": True,
+                    "retry_after_seconds": None,
+                },
+                {
+                    "call_id": "call-live-lease",
+                    "run_id": "run-1",
+                    "status": "claimed",
+                    "recoverable": False,
+                    "retry_after_seconds": 42.5,
+                },
+            ]
+
+    memory = MemoryService(use_voyage_embeddings=False)
+
+    @contextlib.asynccontextmanager
+    async def connection():
+        yield Connection()
+
+    memory._connection = connection  # type: ignore[method-assign]
+
+    states = await memory.list_tool_continuation_states(
+        session_id="session-1",
+        user_id="tenant-1",
+    )
+
+    assert states == [
+        {
+            "call_id": "call-resolved",
+            "run_id": "run-1",
+            "status": "resolved",
+            "recoverable": True,
+            "retry_after_seconds": None,
+        },
+        {
+            "call_id": "call-live-lease",
+            "run_id": "run-1",
+            "status": "claimed",
+            "recoverable": False,
+            "retry_after_seconds": 42.5,
+        },
+    ]
+    assert "lease_expires_at <= NOW()" in seen_query
+    assert "EXTRACT(EPOCH FROM lease_expires_at - NOW())" in seen_query
+    assert "status IN ('pending', 'resolved', 'claimed')" in seen_query
+
+
+@pytest.mark.asyncio
+async def test_permission_session_claims_before_notifying_warm_waiter() -> None:
+    pending = _pending()
+    snapshot = {
+        **PermissionSession.serialize_pending(pending),
+        "resolution": {"approved": True, "answers": None},
+    }
+    order: list[str] = []
+
+    async def resolve_durable(**_kwargs: object) -> bool:
+        order.append("resolved")
+        return True
+
+    async def claim_durable(**_kwargs: object) -> dict[str, object]:
+        order.append("claimed")
+        return snapshot
+
+    memory = SimpleNamespace(
+        resolve_tool_continuation=resolve_durable,
+        claim_tool_continuation=claim_durable,
+    )
+    store = InMemoryToolPermissionStore()
+    store.put(pending)
+    session = PermissionSession(store=store, memory_service=memory)
+    waiter = asyncio.create_task(
+        store.wait_for_resolution(
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            actor=pending.actor,
+        )
+    )
+    await asyncio.sleep(0)
+
+    result = await session.resolve(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+        approved=True,
+    )
+
+    assert order == ["resolved", "claimed"]
+    assert result.status == "live_waiter_notified"
+    assert (await waiter).approved is True
+
+
+@pytest.mark.asyncio
+async def test_permission_session_losing_claim_never_notifies_warm_waiter() -> None:
+    pending = _pending()
+    memory = SimpleNamespace(
+        resolve_tool_continuation=AsyncMock(return_value=True),
+        claim_tool_continuation=AsyncMock(return_value=None),
+    )
+    store = InMemoryToolPermissionStore()
+    store.put(pending)
+    session = PermissionSession(store=store, memory_service=memory)
+    waiter = asyncio.create_task(
+        store.wait_for_resolution(
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            actor=pending.actor,
+        )
+    )
+    await asyncio.sleep(0)
+
+    result = await session.resolve(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+        approved=True,
+    )
+
+    assert result.status == "continuation_already_claimed"
+    assert not waiter.done()
+    waiter.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await waiter
+
+
+@pytest.mark.asyncio
+async def test_permission_session_does_not_dispatch_same_local_claim_twice() -> None:
+    pending = _pending()
+    snapshot = {
+        **PermissionSession.serialize_pending(pending),
+        "resolution": {"approved": True, "answers": None},
+    }
+    memory = SimpleNamespace(
+        resolve_tool_continuation=AsyncMock(return_value=True),
+        claim_tool_continuation=AsyncMock(return_value=snapshot),
+    )
+    store = InMemoryToolPermissionStore()
+    store.put(pending)
+    session = PermissionSession(store=store, memory_service=memory)
+
+    first = await session.resolve(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+        approved=True,
+    )
+    second = await session.resolve(
+        session_id=pending.session_id,
+        call_id=pending.call_id,
+        actor=pending.actor,
+        user_id="tenant-1",
+        approved=True,
+    )
+
+    assert first.status == "continuation_required"
+    assert second.status == "continuation_already_claimed"
+    resolution = await asyncio.wait_for(
+        store.wait_for_resolution(
+            session_id=pending.session_id,
+            call_id=pending.call_id,
+            actor=pending.actor,
+        ),
+        timeout=0.1,
+    )
+    assert resolution.approved is True

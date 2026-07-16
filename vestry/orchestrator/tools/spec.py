@@ -12,6 +12,7 @@ from typing import Any
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
+    ToolCapabilityKind,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
@@ -640,9 +641,11 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_get_goals",
         description=(
-            "List the user's quantified financial goals straight from the ledger: each "
-            "goal's title, status, priority, scope, primary metric target, target date, "
-            "and latest evaluation status. This is the authoritative way to answer "
+            "List the user's financial Goals straight from the ledger, including both "
+            "metric-backed quantified Goals and dedicated-account savings Goals. Returns "
+            "each Goal's title, status, priority, scope, target/date and current progress; "
+            "savings progress is the actual balance of its bound or virtual Goal asset "
+            "account, not a conceptual allocation. This is the authoritative way to answer "
             "'what goals do I have' or to check existing goals before proposing changes—"
             "never infer goals from balances, budgets, or transaction matches. Returns "
             "active goals by default; set include_inactive to include drafts/archived."
@@ -1421,6 +1424,26 @@ _TRAVEL_TOOLS: list[dict[str, Any]] = [
 
 _INLINE_ARTIFACT_TOOL_NAMES = frozenset({"travel_budget_affordability_table"})
 
+_CUSTOM_GROUP_CAPABILITY: dict[str, ToolCapabilityKind] = {
+    "skills": "skill",
+    "quant": "analysis",
+    "cashflow": "analysis",
+    "risk": "analysis",
+    "valuation": "analysis",
+    "market": "analysis",
+    "scoring": "analysis",
+    "travel": "analysis",
+}
+
+# These tools are returned by the ledger proposal factory for implementation
+# cohesion, but they do not create proposals. Keeping the distinction here makes
+# the registry branch on an authored contract instead of a name prefix or the
+# Python list that happened to contain the schema.
+_PROPOSAL_LOOKUP_CAPABILITIES: dict[str, ToolCapabilityKind] = {
+    "budget_get_plan": "read",
+    "subscription_search": "search",
+}
+
 _FACTS_ONLY_TOOL_NAMES = frozenset({
     "quant_deep_scan",
     "quant_get_balance",
@@ -1469,6 +1492,10 @@ def _custom_tool_def(
 ) -> ToolDef:
     name = str(tool_schema["name"])
     description = str(tool_schema.get("description") or "")
+    try:
+        capability_kind = _CUSTOM_GROUP_CAPABILITY[group]
+    except KeyError as exc:
+        raise ValueError(f"custom tool group {group!r} has no capability contract") from exc
     return ToolDef(
         name=name,
         input_schema=dict(tool_schema.get("parameters") or {}),
@@ -1477,6 +1504,10 @@ def _custom_tool_def(
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),
             group=group,
+            capability_kind=capability_kind,
+            result_surface=(
+                "answer_body" if name in _INLINE_ARTIFACT_TOOL_NAMES else "work"
+            ),
             search_hint=description,
             result_kind="table" if name in _INLINE_ARTIFACT_TOOL_NAMES else "text",
         ),
@@ -1548,6 +1579,7 @@ def _bookkeeping_suggest_tool_def(
         display=ToolDisplaySpec(
             user_facing_name="Transaction Match",
             group="proposal",
+            capability_kind="analysis",
             search_hint=description,
             result_kind="text",
             activity_description=_activity_description,
@@ -1593,6 +1625,7 @@ def _ledger_read_tool_def(
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),
             group="ledger",
+            capability_kind="read",
             collapse_kind="read",
             search_hint=description,
             result_kind="text",
@@ -1643,6 +1676,9 @@ def _ask_user_question_tool_def(
         display=ToolDisplaySpec(
             user_facing_name="Clarification",
             group="chat",
+            capability_kind="action",
+            interaction_kind="question",
+            result_surface="interaction",
             search_hint=description,
             result_kind="text",
             activity_description=_activity_description,
@@ -1704,6 +1740,7 @@ def _remember_tool_def(
         display=ToolDisplaySpec(
             user_facing_name="Remember",
             group="memory",
+            capability_kind="action",
             search_hint=description[:240],
             result_kind="text",
             activity_description=_activity_description,
@@ -1732,12 +1769,54 @@ def _proposal_tool_def(
             is_concurrent_safe=lambda _ctx: False,
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
+        results=ToolResultSpec(
+            never_persist=True,
+            model_view="interaction_ref",
+        ),
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),
             group="proposal",
+            capability_kind="action",
+            interaction_kind="proposal",
+            result_surface="answer_body",
             search_hint=description,
             result_kind="approval",
         ),
+    )
+
+
+def _proposal_lookup_tool_def(
+    tool_schema: dict[str, Any],
+    *,
+    handler: ToolHandler,
+    capability_kind: ToolCapabilityKind,
+) -> ToolDef:
+    """Build a read/search tool co-located with the ledger proposal handlers."""
+
+    name = str(tool_schema["name"])
+    description = str(tool_schema.get("description") or "")
+    return ToolDef(
+        name=name,
+        input_schema=dict(tool_schema.get("parameters") or {}),
+        handler=handler,
+        description_builder=description,
+        semantics=ToolSemanticsSpec(
+            is_read_only=lambda _request: True,
+            is_concurrent_safe=lambda _ctx: True,
+        ),
+        permissions=ToolPermissionSpec(
+            check_permissions=lambda _ctx: PermissionDecision.allow(),
+        ),
+        results=ToolResultSpec(never_persist=True),
+        display=ToolDisplaySpec(
+            user_facing_name=_tool_display_name(name),
+            group="proposal_lookup",
+            capability_kind=capability_kind,
+            collapse_kind="read" if capability_kind == "read" else "search",
+            search_hint=description,
+            result_kind="text",
+        ),
+        facts=_fact_spec_for_tool(name),
     )
 
 
@@ -1785,6 +1864,7 @@ def _tool_search_def(
         display=ToolDisplaySpec(
             user_facing_name="Tool Search",
             group="runtime",
+            capability_kind="search",
             collapse_kind="search",
         ),
     )
@@ -1843,6 +1923,7 @@ def _tool_result_fetch_def() -> ToolDef:
         display=ToolDisplaySpec(
             user_facing_name="Tool Result Fetch",
             group="runtime",
+            capability_kind="read",
             result_kind="artifact_ref",
         ),
     )
@@ -1859,6 +1940,7 @@ def _native_tool_defs() -> tuple[ToolDef, ...]:
             display=ToolDisplaySpec(
                 user_facing_name="Web Search",
                 group="native",
+                capability_kind="search",
                 collapse_kind="search",
             ),
         ),
@@ -1871,6 +1953,7 @@ def _native_tool_defs() -> tuple[ToolDef, ...]:
             display=ToolDisplaySpec(
                 user_facing_name="X Search",
                 group="native",
+                capability_kind="search",
                 collapse_kind="search",
             ),
         ),
@@ -1883,6 +1966,7 @@ def _native_tool_defs() -> tuple[ToolDef, ...]:
             display=ToolDisplaySpec(
                 user_facing_name="Code Interpreter",
                 group="native",
+                capability_kind="command",
             ),
         ),
     )

@@ -5,6 +5,11 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { ToolDisplayPayloadSchemaVersion } from './toolDisplayPayloadSchemaVersion'
+import type { ToolDisplayPayloadCapabilityKind } from './toolDisplayPayloadCapabilityKind'
+import type { ToolDisplayPayloadInteractionKind } from './toolDisplayPayloadInteractionKind'
+import type { ToolDisplayPayloadActivitySurface } from './toolDisplayPayloadActivitySurface'
+import type { ToolDisplayPayloadResultSurface } from './toolDisplayPayloadResultSurface'
 import type { ToolDisplayPayloadCollapseKind } from './toolDisplayPayloadCollapseKind'
 import type { ToolDisplayPayloadResultKind } from './toolDisplayPayloadResultKind'
 import type { ToolDisplayPayloadState } from './toolDisplayPayloadState'
@@ -16,10 +21,15 @@ import type { ToolDisplayPayloadArtifactRef } from './toolDisplayPayloadArtifact
  * Structured UI metadata for tool lifecycle events.
  */
 export interface ToolDisplayPayload {
+  schema_version?: ToolDisplayPayloadSchemaVersion
   /** @minLength 1 */
   user_facing_name: string
   /** @minLength 1 */
   group: string
+  capability_kind?: ToolDisplayPayloadCapabilityKind
+  interaction_kind?: ToolDisplayPayloadInteractionKind
+  activity_surface?: ToolDisplayPayloadActivitySurface
+  result_surface?: ToolDisplayPayloadResultSurface
   collapse_kind?: ToolDisplayPayloadCollapseKind
   result_kind?: ToolDisplayPayloadResultKind
   transparent_wrapper?: boolean

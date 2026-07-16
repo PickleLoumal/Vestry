@@ -17,17 +17,21 @@ from vestry.onboarding.errors import (
 )
 from vestry.onboarding.models import (
     ONBOARDING_STEP_ORDER,
+    OnboardingProfileFocus,
     OnboardingStage,
     OnboardingStageStatus,
     OnboardingState,
     OnboardingStatus,
     OnboardingStep,
+    profile_focus_for_draft,
 )
 
 _SELECT_STATE = text(
     """
     SELECT owner_user_id, status, current_step, session_id, steps,
+           locale, welcome_completed, profile_focus,
            applying_step, apply_token, apply_started_at,
+           completion_entity_ids_by_type, initial_health_snapshot,
            created_at, updated_at, completed_at
     FROM user_onboarding
     WHERE owner_user_id = :owner_user_id
@@ -58,17 +62,19 @@ class PostgresOnboardingRepository:
                 owner_user_id, status, current_step, session_id, steps
             )
             VALUES (
-                :owner_user_id, 'in_progress', 'profile_goals', :session_id, :steps
+                :owner_user_id, 'in_progress', 'baseline', :session_id, :steps
             )
             ON CONFLICT (owner_user_id) DO UPDATE
             SET status = 'in_progress',
-                current_step = 'profile_goals',
+                current_step = 'baseline',
                 session_id = EXCLUDED.session_id,
                 steps = EXCLUDED.steps,
                 updated_at = NOW()
             WHERE user_onboarding.status = 'not_started'
             RETURNING owner_user_id, status, current_step, session_id, steps,
+                      locale, welcome_completed, profile_focus,
                       applying_step, apply_token, apply_started_at,
+                      completion_entity_ids_by_type, initial_health_snapshot,
                       created_at, updated_at, completed_at
             """
         ).bindparams(bindparam("steps", type_=JSONB))
@@ -89,6 +95,53 @@ class PostgresOnboardingRepository:
                         {"owner_user_id": owner_user_id},
                     )
                     row = result.mappings().one()
+        return self._from_mapping(row)
+
+    async def save_welcome(self, *, owner_user_id: str, locale: str) -> OnboardingState:
+        with ledger_owner_scope(owner_user_id):
+            async with session_scope() as session:
+                current = await self._get_in_session(session, owner_user_id)
+                if current is None:
+                    raise LookupError("onboarding state not found")
+                stage = current.stage(OnboardingStep.BASELINE)
+                desired = {**stage.draft, "locale": locale}
+                if (
+                    current.welcome_completed
+                    and current.locale == locale
+                    and stage.draft == desired
+                ):
+                    return current
+                stage.draft = desired
+                stage.version += 1
+                statement = text(
+                    """
+                    UPDATE user_onboarding
+                    SET locale = :locale,
+                        welcome_completed = TRUE,
+                        profile_focus = 'about_me',
+                        steps = :steps,
+                        updated_at = NOW()
+                    WHERE owner_user_id = :owner_user_id
+                      AND status = 'in_progress'
+                      AND current_step = 'baseline'
+                      AND apply_token IS NULL
+                    RETURNING owner_user_id, status, current_step, session_id, steps,
+                              locale, welcome_completed, profile_focus,
+                              applying_step, apply_token, apply_started_at,
+                              completion_entity_ids_by_type,
+                              initial_health_snapshot,
+                              created_at, updated_at, completed_at
+                    """
+                ).bindparams(bindparam("steps", type_=JSONB))
+                result = await session.execute(
+                    statement,
+                    {
+                        "owner_user_id": owner_user_id,
+                        "locale": locale,
+                        "steps": [item.to_dict() for item in current.steps],
+                    },
+                )
+                row = result.mappings().one()
         return self._from_mapping(row)
 
     async def replace_stage_draft(
@@ -116,6 +169,56 @@ class PostgresOnboardingRepository:
                 updated_stage = updated_steps[ONBOARDING_STEP_ORDER.index(step)]
                 updated_stage.draft = deepcopy(draft)
                 updated_stage.version += 1
+                if (
+                    current.current_step == OnboardingStep.REVIEW
+                    and step != OnboardingStep.REVIEW
+                ):
+                    index = ONBOARDING_STEP_ORDER.index(step)
+                    updated_stage.status = OnboardingStageStatus.DRAFT
+                    for downstream in updated_steps[index + 1 :]:
+                        downstream.status = OnboardingStageStatus.PENDING
+                    statement = text(
+                        """
+                        UPDATE user_onboarding
+                        SET steps = :steps,
+                            current_step = :target_step,
+                            updated_at = NOW()
+                        WHERE owner_user_id = :owner_user_id
+                          AND status = 'in_progress'
+                          AND current_step = 'review'
+                          AND apply_token IS NULL
+                          AND steps = :expected_steps
+                        RETURNING owner_user_id, status, current_step, session_id,
+                                  steps, locale, welcome_completed, profile_focus,
+                                  applying_step, apply_token, apply_started_at,
+                                  completion_entity_ids_by_type,
+                                  initial_health_snapshot,
+                                  created_at, updated_at, completed_at
+                        """
+                    ).bindparams(
+                        bindparam("steps", type_=JSONB),
+                        bindparam("expected_steps", type_=JSONB),
+                    )
+                    result = await session.execute(
+                        statement,
+                        {
+                            "steps": [row.to_dict() for row in updated_steps],
+                            "expected_steps": [row.to_dict() for row in current.steps],
+                            "target_step": step.value,
+                            "owner_user_id": owner_user_id,
+                        },
+                    )
+                    row = result.mappings().first()
+                    if row is None:
+                        latest = await self._get_in_session(session, owner_user_id)
+                        current_version = (
+                            latest.stage(step).version if latest is not None else -1
+                        )
+                        raise self._version_conflict(
+                            expected_version,
+                            current_version,
+                        )
+                    return self._from_mapping(row)
                 row = await self._update_steps(
                     session=session,
                     owner_user_id=owner_user_id,
@@ -138,6 +241,176 @@ class PostgresOnboardingRepository:
                         latest.stage(step).version if latest is not None else -1
                     )
                     raise self._version_conflict(expected_version, current_version)
+        return self._from_mapping(row)
+
+    async def review_stage(
+        self,
+        *,
+        owner_user_id: str,
+        step: OnboardingStep,
+        expected_version: int,
+        next_stage_draft: dict[str, Any] | None = None,
+    ) -> OnboardingState:
+        with ledger_owner_scope(owner_user_id):
+            async with session_scope() as session:
+                current = await self._get_in_session(session, owner_user_id)
+                if current is None:
+                    raise LookupError("onboarding state not found")
+                stage = current.stage(step)
+                if stage.version != expected_version:
+                    raise self._version_conflict(expected_version, stage.version)
+                updated_steps = [deepcopy(item) for item in current.steps]
+                index = ONBOARDING_STEP_ORDER.index(step)
+                updated_steps[index].status = OnboardingStageStatus.REVIEWED
+                next_step = ONBOARDING_STEP_ORDER[index + 1]
+                next_stage = updated_steps[index + 1]
+                next_stage.status = OnboardingStageStatus.DRAFT
+                if next_stage_draft is not None and not next_stage.draft:
+                    next_stage.draft = deepcopy(next_stage_draft)
+                row = await self._update_steps(
+                    session=session,
+                    owner_user_id=owner_user_id,
+                    step=step,
+                    expected_version=expected_version,
+                    expected_stage_status=OnboardingStageStatus.DRAFT,
+                    steps=updated_steps,
+                    status=OnboardingStatus.IN_PROGRESS,
+                    current_step=next_step,
+                    completed_at=current.completed_at,
+                )
+                if row is None:
+                    latest = await self._get_in_session(session, owner_user_id)
+                    current_version = (
+                        latest.stage(step).version if latest is not None else -1
+                    )
+                    raise self._version_conflict(expected_version, current_version)
+        return self._from_mapping(row)
+
+    async def claim_completion(
+        self,
+        *,
+        owner_user_id: str,
+        stage_versions: dict[OnboardingStep, int],
+        claim_token: str,
+    ) -> OnboardingState:
+        with ledger_owner_scope(owner_user_id):
+            async with session_scope() as session:
+                current = await self._get_in_session(session, owner_user_id)
+                if current is None:
+                    raise LookupError("onboarding state not found")
+                for step, expected_version in stage_versions.items():
+                    current_version = current.stage(step).version
+                    if current_version != expected_version:
+                        raise DraftVersionConflictError(
+                            "Draft was updated before completion",
+                            expected_version=expected_version,
+                            current_version=current_version,
+                            step=step.value,
+                        )
+                statement = text(
+                    """
+                    UPDATE user_onboarding
+                    SET applying_step = 'review',
+                        apply_token = :claim_token,
+                        apply_started_at = NOW(),
+                        updated_at = NOW()
+                    WHERE owner_user_id = :owner_user_id
+                      AND status = 'in_progress'
+                      AND current_step = 'review'
+                      AND apply_token IS NULL
+                      AND steps = :expected_steps
+                    RETURNING owner_user_id, status, current_step, session_id, steps,
+                              locale, welcome_completed, profile_focus,
+                              applying_step, apply_token, apply_started_at,
+                              completion_entity_ids_by_type,
+                              initial_health_snapshot,
+                              created_at, updated_at, completed_at
+                    """
+                ).bindparams(bindparam("expected_steps", type_=JSONB))
+                result = await session.execute(
+                    statement,
+                    {
+                        "owner_user_id": owner_user_id,
+                        "claim_token": claim_token,
+                        "expected_steps": [row.to_dict() for row in current.steps],
+                    },
+                )
+                row = result.mappings().first()
+                if row is None:
+                    latest = await self._get_in_session(session, owner_user_id)
+                    if latest is not None and latest.apply_token is not None:
+                        raise StageApplicationInProgressError(
+                            "Onboarding completion is already in progress",
+                            current_step=OnboardingStep.REVIEW.value,
+                        )
+                    raise DraftVersionConflictError(
+                        "Onboarding drafts changed before completion"
+                    )
+        return self._from_mapping(row)
+
+    async def finish_completion(
+        self,
+        *,
+        owner_user_id: str,
+        claim_token: str,
+        entity_ids_by_type: dict[str, list[str]],
+        health_snapshot: dict[str, Any],
+    ) -> OnboardingState:
+        with ledger_owner_scope(owner_user_id):
+            async with session_scope() as session:
+                current = await self._get_in_session(session, owner_user_id)
+                if current is None or current.apply_token != claim_token:
+                    raise StageApplicationInProgressError(
+                        "The onboarding completion claim is no longer active",
+                        current_step=OnboardingStep.REVIEW.value,
+                    )
+                completed_steps = [deepcopy(stage) for stage in current.steps]
+                for stage in completed_steps:
+                    stage.status = OnboardingStageStatus.CONFIRMED
+                statement = text(
+                    """
+                    UPDATE user_onboarding
+                    SET status = 'completed',
+                        current_step = NULL,
+                        steps = :steps,
+                        completion_entity_ids_by_type = :entity_ids,
+                        initial_health_snapshot = :health_snapshot,
+                        applying_step = NULL,
+                        apply_token = NULL,
+                        apply_started_at = NULL,
+                        completed_at = NOW(),
+                        updated_at = NOW()
+                    WHERE owner_user_id = :owner_user_id
+                      AND apply_token = :claim_token
+                      AND applying_step = 'review'
+                    RETURNING owner_user_id, status, current_step, session_id, steps,
+                              locale, welcome_completed, profile_focus,
+                              applying_step, apply_token, apply_started_at,
+                              completion_entity_ids_by_type,
+                              initial_health_snapshot,
+                              created_at, updated_at, completed_at
+                    """
+                ).bindparams(
+                    bindparam("steps", type_=JSONB),
+                    bindparam("entity_ids", type_=JSONB),
+                    bindparam("health_snapshot", type_=JSONB),
+                )
+                result = await session.execute(
+                    statement,
+                    {
+                        "owner_user_id": owner_user_id,
+                        "claim_token": claim_token,
+                        "steps": [stage.to_dict() for stage in completed_steps],
+                        "entity_ids": entity_ids_by_type,
+                        "health_snapshot": health_snapshot,
+                    },
+                )
+                row = result.mappings().first()
+                if row is None:
+                    raise StageApplicationInProgressError(
+                        "The onboarding completion claim is no longer active",
+                        current_step=OnboardingStep.REVIEW.value,
+                    )
         return self._from_mapping(row)
 
     async def claim_stage_application(
@@ -166,7 +439,9 @@ class PostgresOnboardingRepository:
                     OR apply_started_at < NOW() - make_interval(secs => 300)
                   )
             RETURNING owner_user_id, status, current_step, session_id, steps,
+                      locale, welcome_completed, profile_focus,
                       applying_step, apply_token, apply_started_at,
+                      completion_entity_ids_by_type, initial_health_snapshot,
                       created_at, updated_at, completed_at
             """
         )
@@ -340,6 +615,7 @@ class PostgresOnboardingRepository:
             SET steps = :steps,
                 status = :status,
                 current_step = :current_step,
+                profile_focus = :profile_focus,
                 completed_at = {completed_at_sql},
                 updated_at = NOW(){claim_set_sql}
             WHERE owner_user_id = :owner_user_id
@@ -349,7 +625,9 @@ class PostgresOnboardingRepository:
               AND steps -> {index} ->> 'status' = :expected_stage_status
               {claim_where_sql}
             RETURNING owner_user_id, status, current_step, session_id, steps,
+                      locale, welcome_completed, profile_focus,
                       applying_step, apply_token, apply_started_at,
+                      completion_entity_ids_by_type, initial_health_snapshot,
                       created_at, updated_at, completed_at
             """
         ).bindparams(bindparam("steps", type_=JSONB))
@@ -359,6 +637,7 @@ class PostgresOnboardingRepository:
                 "steps": [stage.to_dict() for stage in steps],
                 "status": status.value,
                 "current_step": current_step.value if current_step else None,
+                "profile_focus": profile_focus_for_draft(steps[0].draft).value,
                 "completed_at": completed_at,
                 "owner_user_id": owner_user_id,
                 "expected_current_step": step.value,
@@ -414,4 +693,20 @@ class PostgresOnboardingRepository:
             ),
             apply_token=(str(row["apply_token"]) if row.get("apply_token") else None),
             apply_started_at=row.get("apply_started_at"),
+            locale=(str(row["locale"]) if row.get("locale") else None),
+            welcome_completed=bool(row.get("welcome_completed", False)),
+            profile_focus=OnboardingProfileFocus(
+                row.get("profile_focus") or OnboardingProfileFocus.ABOUT_ME.value
+            ),
+            completion_entity_ids_by_type={
+                str(key): [str(value) for value in values]
+                for key, values in (
+                    row.get("completion_entity_ids_by_type") or {}
+                ).items()
+            },
+            initial_health_snapshot=(
+                dict(row["initial_health_snapshot"])
+                if row.get("initial_health_snapshot")
+                else None
+            ),
         )

@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { ToolCatalogItemInputSchema } from './toolCatalogItemInputSchema'
+import type { ToolCatalogItemCapabilityKind } from './toolCatalogItemCapabilityKind'
+import type { ToolCatalogItemInteractionKind } from './toolCatalogItemInteractionKind'
+import type { ToolCatalogItemActivitySurface } from './toolCatalogItemActivitySurface'
+import type { ToolCatalogItemResultSurface } from './toolCatalogItemResultSurface'
 import type { ToolCatalogItemDisabledReason } from './toolCatalogItemDisabledReason'
 import type { ToolResultMetadata } from './toolResultMetadata'
 
@@ -19,6 +23,10 @@ export interface ToolCatalogItem {
   input_schema?: ToolCatalogItemInputSchema
   group: string
   user_facing_name: string
+  capability_kind: ToolCatalogItemCapabilityKind
+  interaction_kind: ToolCatalogItemInteractionKind
+  activity_surface: ToolCatalogItemActivitySurface
+  result_surface: ToolCatalogItemResultSurface
   collapse_kind: string
   result_kind: string
   is_native: boolean

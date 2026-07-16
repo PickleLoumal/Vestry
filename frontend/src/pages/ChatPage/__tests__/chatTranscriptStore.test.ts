@@ -64,6 +64,14 @@ const runCompleted = (runId: string, text: string, sequence = 3): Record<string,
   },
 })
 
+const runFailed = (runId: string, sequence = 3): Record<string, unknown> => ({
+  event: 'run_failed',
+  run_id: runId,
+  sequence,
+  node: 'synthesis',
+  error: { code: 'provider_unavailable', message: 'Provider unavailable', retryable: true },
+})
+
 const strategistRow = (messages: ChatMessage[]): ChatMessage | undefined =>
   messages.find((message) => message.role === 'strategist')
 
@@ -170,6 +178,17 @@ describe('ChatTranscriptStore — startLocalTurn', () => {
 })
 
 describe('ChatTranscriptStore — live ingest', () => {
+  it('advances the rendered attention cursor only for user-attention events', () => {
+    store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
+
+    store.ingestEnvelope('sess-1', envelope(41, runStarted('run-attention', { input: 'Prompt' })))
+    store.ingestEnvelope('sess-1', envelope(42, answerDelta('run-attention', 'Answer')))
+    expect(store.getSnapshot('sess-1').latestAttentionGlobalSeq).toBe(0)
+
+    store.ingestEnvelope('sess-1', envelope(43, runCompleted('run-attention', 'Answer')))
+    expect(store.getSnapshot('sess-1').latestAttentionGlobalSeq).toBe(43)
+  })
+
   it('binds run_started, streams answer deltas, and finalizes on run_completed', () => {
     store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
 
@@ -187,10 +206,23 @@ describe('ChatTranscriptStore — live ingest', () => {
     snapshot = store.getSnapshot('sess-1')
     expect(snapshot.isProcessing).toBe(false)
     expect(snapshot.activeRunId).toBeNull()
+    expect(snapshot.lastRunOutcome).toBe('completed')
     const strategist = strategistRow(snapshot.messages)
     expect(strategist?.isLoading).toBe(false)
     expect(strategist?.content).toBe('Hello world')
     expect(store.peekActiveRun('sess-1')).toBeNull()
+  })
+
+  it('records a failed terminal outcome separately from completion', () => {
+    store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-failed', { input: 'Prompt' })))
+
+    store.ingestEnvelope('sess-1', envelope(2, runFailed('run-failed')))
+
+    expect(store.getSnapshot('sess-1')).toMatchObject({
+      isProcessing: false,
+      lastRunOutcome: 'failed',
+    })
   })
 
   it('applies a duplicate globalSeq envelope only once (replay→live dedup)', () => {
@@ -486,11 +518,25 @@ describe('ChatTranscriptStore — cancelActiveRun', () => {
     expect(snapshot.messages).toHaveLength(0)
     expect(snapshot.isProcessing).toBe(false)
     expect(snapshot.activeRunId).toBeNull()
+    expect(snapshot.lastRunOutcome).toBe('cancelled')
     expect(store.peekActiveRun('sess-1')).toBeNull()
   })
 
   it('marks the loading row sse-complete by default and stops processing', () => {
     store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Q' })
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-stop', { input: 'Q' })))
+    store.ingestEnvelope(
+      'sess-1',
+      envelope(2, {
+        event: 'tool_call',
+        run_id: 'run-stop',
+        sequence: 1,
+        node: 'tool_execution',
+        call_id: 'call-running',
+        tool_name: 'ledger_read',
+        arguments: {},
+      })
+    )
     store.cancelActiveRun('sess-1')
 
     const snapshot = store.getSnapshot('sess-1')
@@ -499,6 +545,16 @@ describe('ChatTranscriptStore — cancelActiveRun', () => {
     const strategist = strategistRow(snapshot.messages)
     expect(strategist?.isLoading).toBe(false)
     expect(strategist?.sseComplete).toBe(true)
+    expect(strategist?.runTimeline).toMatchObject([
+      {
+        kind: 'tool',
+        callId: 'call-running',
+        step: {
+          action: 'Failed ledger_read: Stopped by user',
+          metadata: { status: 'error', summary: 'Stopped by user' },
+        },
+      },
+    ])
     expect(store.peekActiveRun('sess-1')).toBeNull()
   })
 })

@@ -5,9 +5,11 @@ Proposal-based ledger write tools for the unified Responses agent.
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -15,13 +17,17 @@ from difflib import SequenceMatcher
 from typing import Any
 
 import structlog
+from sqlalchemy import select
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
-from vestry.application.services.installment_policy import validate_installment_tenor
+from vestry.application.services.installment_policy import (
+    scheduled_due_date,
+    validate_installment_contract,
+    validate_installment_tenor,
+)
 from vestry.application.services.installments import (
     InstallmentSettlementCommand,
     InstallmentSettlementService,
-    advance_due_date,
 )
 from vestry.application.services.proposal_models import grouped_tool_result
 from vestry.application.services.proposals import (
@@ -32,12 +38,17 @@ from vestry.application.services.proposals_store import InMemoryProposalStore
 from vestry.application.services.subscription_icons import resolve_subscription_icon
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.config import settings
+from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.currencies import (
+    quantize_currency_amount,
+    validate_currency_amount_precision,
+)
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import AccountModel, CategoryModel, PiggyBankModel
+from vestry.ledger.models import AccountModel, CategoryModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
+from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
-from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
 from vestry.ledger.repositories.proposal_store import PostgresProposalStore
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
@@ -46,7 +57,9 @@ from vestry.ledger.tag_query import (
     normalize_transaction_tags_for_write,
 )
 from vestry.presentation.schemas.goals import (
+    GoalContributionRequest,
     GoalCreateRequest,
+    GoalReleaseRequest,
     GoalResponse,
     GoalUpdateRequest,
 )
@@ -54,6 +67,23 @@ from vestry.presentation.schemas.goals import (
 logger = structlog.get_logger(__name__)
 
 ProposalToolHandler = Callable[..., Awaitable[dict[str, Any]]]
+
+_FORBIDDEN_USER_TRANSACTION_FIELDS = frozenset(
+    {
+        "entry_kind",
+        "fx_gain_loss_amount",
+        "fx_gain_loss_currency",
+        "fx_rate_source",
+        "idempotency_key",
+        "journal_entry_id",
+        "reference_fx_rate",
+        "reference_fx_rate_source",
+        "request_fingerprint",
+        "source_id",
+        "source_type",
+        "transaction_type",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +149,12 @@ async def _assert_account_exists(account_id: str) -> None:
             raise ValueError("Account not found")
 
 
-async def _assert_category_exists(category_id: str) -> None:
+async def _assert_category_exists(
+    category_id: str,
+    *,
+    expected_type: str | None = None,
+    require_leaf: bool = True,
+) -> None:
     try:
         category_uuid = TransactionWriteService()._coerce_uuid(category_id)
     except ValueError:
@@ -127,19 +162,25 @@ async def _assert_category_exists(category_id: str) -> None:
             f"Category not found: {category_id!r} is not a known category name or id. "
             "Resolve the category to a valid category_id before proposing the change."
         ) from None
+    service = TransactionWriteService()
     async with session_scope() as session:
+        ledger_id = await service._resolve_ledger_id(session)
         row = await session.get(CategoryModel, category_uuid)
-        if row is None:
-            raise ValueError("Category not found")
-
-
-async def _assert_piggy_bank_exists(piggy_bank_id: str) -> None:
-    async with session_scope() as session:
-        row = await session.get(
-            PiggyBankModel, TransactionWriteService()._coerce_uuid(piggy_bank_id)
-        )
-        if row is None:
-            raise ValueError("Piggy bank not found")
+        if row is None or row.ledger_id != ledger_id:
+            raise ValueError("Category not found in ledger")
+        if expected_type is not None and row.type != expected_type:
+            raise ValueError("Category type does not match transaction type")
+        if require_leaf:
+            child_id = await session.scalar(
+                select(CategoryModel.id)
+                .where(
+                    CategoryModel.ledger_id == ledger_id,
+                    CategoryModel.parent_id == row.id,
+                )
+                .limit(1)
+            )
+            if child_id is not None:
+                raise ValueError("Transactions must use a leaf category")
 
 
 def _normalized_text(value: object) -> str:
@@ -233,6 +274,37 @@ def _account_display_name(account_id: str, accounts: list[dict[str, Any]]) -> st
             name = row.get("name")
             return str(name).strip() if name else aid
     return aid
+
+
+def _account_context(
+    account_id: str | None,
+    accounts: list[dict[str, Any]],
+) -> tuple[str, str]:
+    """Return an account's display name and ledger currency without guessing."""
+
+    aid = str(account_id or "").strip()
+    if not aid:
+        return "", ""
+    for row in accounts:
+        if str(row.get("id")) == aid:
+            name = str(row.get("name") or aid).strip()
+            currency = str(row.get("currency_code") or "").strip().upper()
+            return name, currency
+    return aid, ""
+
+
+def _account_current_balance(
+    account_id: str | None,
+    accounts: list[dict[str, Any]],
+) -> Decimal | None:
+    """Return the tenant-scoped live balance when the account projection exposes it."""
+
+    aid = str(account_id or "").strip()
+    for row in accounts:
+        if str(row.get("id")) != aid or row.get("current_balance") is None:
+            continue
+        return Decimal(str(row["current_balance"]))
+    return None
 
 
 def _category_display_name(category_id: str, categories: list[dict[str, Any]]) -> str:
@@ -331,7 +403,151 @@ def _build_transaction_display_details(
         "category_display": category_line,
         "tags_display": tags_line,
         "posting_date_display": date_line,
+        "original_amount": resolved.get("amount"),
+        "original_currency": str(resolved.get("currency") or "HKD"),
+        "settled_amount": resolved.get("settled_amount"),
+        "settled_currency": resolved.get("settled_currency"),
+        "transfer_fee_amount": resolved.get("fx_fee_amount"),
+        "transfer_fee_currency": resolved.get("fx_fee_currency"),
     }
+
+
+def _normalize_cross_currency_transfer_settlement(
+    resolved: dict[str, Any],
+    *,
+    accounts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    transaction_type = str(resolved.get("type") or "").strip().lower()
+    if transaction_type not in {"expense", "income", "transfer"}:
+        raise ValueError("type must be expense, income, or transfer")
+    if resolved.get("amount") is None:
+        raise ValueError("amount is required")
+    if not str(resolved.get("currency") or "").strip():
+        raise ValueError("currency is required and must not be inferred")
+
+    source_id = str(resolved.get("source_account_id") or "").strip()
+    destination_id = str(resolved.get("destination_account_id") or "").strip()
+    accounts_by_id = {str(row.get("id") or ""): row for row in accounts}
+    source = accounts_by_id.get(source_id)
+    destination = accounts_by_id.get(destination_id)
+    source_currency = (
+        str(
+            (source or {}).get("currency_code")
+            or (source or {}).get("currency")
+            or resolved.get("currency")
+            or ""
+        )
+        .strip()
+        .upper()
+    )
+    destination_currency = (
+        str(
+            (destination or {}).get("currency_code")
+            or (destination or {}).get("currency")
+            or ""
+        )
+        .strip()
+        .upper()
+    )
+
+    normalized = dict(resolved)
+    if source_currency:
+        provided_currency = str(resolved.get("currency") or source_currency).upper()
+        if provided_currency != source_currency:
+            raise ValueError("currency must match the source account currency")
+        normalized["currency"] = source_currency
+        normalized["amount"] = float(
+            validate_currency_amount_precision(
+                Decimal(str(resolved.get("amount"))),
+                source_currency,
+            )
+        )
+
+    if transaction_type != "transfer":
+        if (
+            resolved.get("fx_fee_amount") is not None
+            or resolved.get("fx_fee_currency") is not None
+        ):
+            raise ValueError("Transfer fee fields are only valid for transfers")
+        return normalized
+
+    if not destination_id:
+        raise ValueError("destination_account_id is required for a transfer")
+    if source_id == destination_id:
+        raise ValueError("Transfer source and destination must be different accounts")
+    if resolved.get("category_id"):
+        raise ValueError("Transfers must not use an expense or income category")
+
+    fee_is_set = resolved.get("fx_fee_amount") is not None
+    fee_currency_is_set = resolved.get("fx_fee_currency") is not None
+    if fee_currency_is_set and not fee_is_set:
+        raise ValueError("fx_fee_currency requires fx_fee_amount")
+    if fee_is_set:
+        if not source_currency:
+            raise ValueError("Transfer fee currency requires a known source account")
+        fee_amount = validate_currency_amount_precision(
+            Decimal(str(resolved["fx_fee_amount"])),
+            source_currency,
+        )
+        if fee_amount < 0:
+            raise ValueError("fx_fee_amount must be non-negative")
+        fee_currency = str(
+            resolved.get("fx_fee_currency") or source_currency
+        ).upper()
+        if fee_currency != source_currency:
+            raise ValueError("Transfer fee must use the source account currency")
+        normalized["fx_fee_amount"] = float(fee_amount)
+        normalized["fx_fee_currency"] = source_currency
+
+    if not source_currency or not destination_currency:
+        return normalized
+    if source_currency == destination_currency:
+        if resolved.get("settled_currency") is not None and str(
+            resolved["settled_currency"]
+        ).upper() != destination_currency:
+            raise ValueError(
+                "settled_currency must match the destination account currency"
+            )
+        if resolved.get("settled_amount") is not None:
+            settled_amount = validate_currency_amount_precision(
+                Decimal(str(resolved["settled_amount"])),
+                destination_currency,
+            )
+            amount = validate_currency_amount_precision(
+                Decimal(str(resolved.get("amount"))),
+                source_currency,
+            )
+            if settled_amount != amount:
+                raise ValueError(
+                    "Received amount must equal the sent amount for a "
+                    "same-currency transfer; record fees separately"
+                )
+            normalized["settled_amount"] = float(settled_amount)
+            normalized["settled_currency"] = destination_currency
+        return normalized
+
+    if resolved.get("settled_amount") is None:
+        raise ValueError(
+            "Cross-currency transfer requires the actual amount received in the "
+            "destination account. Call ask_user_question before proposing it."
+        )
+    settled_amount = validate_currency_amount_precision(
+        Decimal(str(resolved["settled_amount"])),
+        destination_currency,
+    )
+    if settled_amount <= 0:
+        raise ValueError("settled_amount must be positive")
+
+    settled_currency = (
+        str(resolved.get("settled_currency") or destination_currency).strip().upper()
+    )
+    if settled_currency != destination_currency:
+        raise ValueError("settled_currency must match the destination account currency")
+
+    normalized["currency"] = source_currency
+    normalized["settled_amount"] = float(settled_amount)
+    normalized["settled_currency"] = destination_currency
+    return normalized
 
 
 async def _resolve_transaction_references(
@@ -474,6 +690,10 @@ TRANSACTION_EDITABLE_FIELDS: tuple[str, ...] = (
     "description",
     "amount",
     "currency",
+    "settled_amount",
+    "settled_currency",
+    "fx_fee_amount",
+    "fx_fee_currency",
     "category_id",
     "source_account_id",
     "destination_account_id",
@@ -526,7 +746,6 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
         "installments_total",
         "installment_amount",
         "start_date",
-        "next_due_date",
         "account_id",
         "category_id",
         "tags",
@@ -560,15 +779,9 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
         "exclude_from_ei",
         "notes",
     ),
-    "savings_transfer": (
-        "piggy_bank_id",
-        "amount",
-        "direction",
-        "from_account_id",
-        "to_account_id",
-    ),
     "create_goal": (
         "title",
+        "kind",
         "template_id",
         "status",
         "priority",
@@ -578,10 +791,24 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
         "primary_metric",
         "guardrails",
         "target_date",
-        "linked_piggy_bank_id",
+        "savings",
         "metadata",
     ),
-    "update_goal": ("goal_id", "patch"),
+    "update_goal": ("patch",),
+    "contribute_goal_funds": (
+        "source_account_id",
+        "amount",
+        "settled_amount",
+        "executed_fx_rate",
+        "fx_fee_amount",
+    ),
+    "release_goal_funds": (
+        "destination_account_id",
+        "amount",
+        "settled_amount",
+        "executed_fx_rate",
+        "fx_fee_amount",
+    ),
 }
 
 
@@ -1007,27 +1234,6 @@ async def _installment_settlement_revision_content(
     )
 
 
-async def _savings_transfer_revision_content(
-    payload: dict[str, Any],
-    previous_revision,
-) -> ProposalRevisionContent:
-    direction = str(payload.get("direction") or "add")
-    summary = f"{direction} savings transfer".strip() or previous_revision.summary
-    return ProposalRevisionContent(
-        summary=summary or "Savings transfer",
-        details={
-            "piggy_bank_id": str(payload.get("piggy_bank_id") or ""),
-            "direction": direction,
-            "from_account_id": str(payload.get("from_account_id") or ""),
-            "to_account_id": str(payload.get("to_account_id") or ""),
-        },
-        impact_snapshot={
-            "direction": direction,
-            "amount": payload.get("amount"),
-        },
-    )
-
-
 _GOAL_OPERATOR_SYMBOL = {
     "gte": ">=",
     "lte": "<=",
@@ -1053,6 +1259,26 @@ def _goal_metric_target_display(metric: object) -> str:
 def _goal_display_details(payload: dict[str, Any]) -> dict[str, Any]:
     patch = payload.get("patch")
     source = patch if isinstance(patch, dict) else payload
+    savings = source.get("savings")
+    savings_details = None
+    if isinstance(savings, dict):
+        initial = savings.get("initial_contribution")
+        savings_details = {
+            "funding_mode": str(savings.get("funding_mode") or ""),
+            "existing_account_id": savings.get("existing_account_id"),
+            "currency": savings.get("currency"),
+            "target_amount": savings.get("target_amount"),
+            "initial_contribution": (
+                {
+                    "source_account_id": initial.get("source_account_id"),
+                    "amount": initial.get("amount"),
+                    "settled_amount": initial.get("settled_amount"),
+                    "executed_fx_rate": initial.get("executed_fx_rate"),
+                }
+                if isinstance(initial, dict)
+                else None
+            ),
+        }
     guardrails = [
         _goal_metric_target_display(item)
         for item in source.get("guardrails") or []
@@ -1060,6 +1286,10 @@ def _goal_display_details(payload: dict[str, Any]) -> dict[str, Any]:
     ]
     return {
         "title": str(source.get("title") or ""),
+        "kind": str(
+            source.get("kind")
+            or ("savings" if savings_details is not None else "quantified")
+        ),
         "status": str(source.get("status") or ""),
         "priority": str(source.get("priority") or ""),
         "scope_type": str(source.get("scope_type") or ""),
@@ -1068,6 +1298,7 @@ def _goal_display_details(payload: dict[str, Any]) -> dict[str, Any]:
         "primary_metric": _goal_metric_target_display(source.get("primary_metric")),
         "guardrails": guardrails,
         "target_date": source.get("target_date"),
+        "savings": savings_details,
         "goal_id": payload.get("goal_id"),
     }
 
@@ -1095,7 +1326,7 @@ async def _goal_metric_snapshot(payload: dict[str, Any]) -> dict[str, Any] | Non
 
         report = await QuantAgent().perform_deep_scan()
         evaluation = GoalEvaluator().evaluate(source, report)
-    except Exception as exc:  # noqa: BLE001 — snapshot is best-effort, never fatal
+    except Exception as exc:  # snapshot is best-effort and never fatal
         logger.warning("goal_metric_snapshot_failed", error=str(exc))
         return None
 
@@ -1110,6 +1341,69 @@ async def _goal_metric_snapshot(payload: dict[str, Any]) -> dict[str, Any] | Non
 async def _goal_details_with_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     """``_goal_display_details`` plus a best-effort current-value snapshot."""
     details = _goal_display_details(payload)
+    savings = details.get("savings")
+    if isinstance(savings, dict):
+        goal_id = str(payload.get("goal_id") or "").strip()
+        if goal_id:
+            existing_goal = await LedgerGoalRepository().get_by_id(goal_id)
+            if existing_goal is None:
+                raise ValueError("Goal not found")
+            existing_savings = existing_goal.get("savings")
+            if existing_goal.get("kind") != "savings" or not isinstance(
+                existing_savings,
+                dict,
+            ):
+                raise ValueError("Only savings Goals accept a savings update")
+            funding_account = dict(existing_savings.get("funding_account") or {})
+            funding_currency = str(
+                funding_account.get("currency_code") or ""
+            ).upper()
+            if not funding_account.get("id") or not funding_currency:
+                raise ValueError("Savings Goal funding account is unavailable")
+            details["title"] = str(
+                details.get("title") or existing_goal.get("title") or goal_id
+            )
+            details["kind"] = "savings"
+            savings["funding_mode"] = str(
+                existing_savings.get("funding_mode") or ""
+            )
+            savings["funding_account_display"] = str(
+                funding_account.get("name") or details["title"]
+            )
+            savings["funding_account_currency"] = funding_currency
+            savings["currency"] = funding_currency
+            if savings["funding_mode"] == "existing":
+                savings["existing_account_id"] = str(funding_account["id"])
+
+        existing_id = str(savings.get("existing_account_id") or "")
+        initial = savings.get("initial_contribution")
+        accounts = (
+            await LedgerTransactionRepository().get_all_accounts()
+            if (existing_id and not goal_id) or isinstance(initial, dict)
+            else []
+        )
+        existing_display, existing_currency = _account_context(existing_id, accounts)
+        if existing_id and not goal_id:
+            if not existing_currency:
+                raise ValueError("Savings Goal funding account not found")
+            savings["funding_account_display"] = existing_display
+            savings["funding_account_currency"] = existing_currency
+
+        if isinstance(initial, dict):
+            source_display, source_currency = _account_context(
+                str(initial.get("source_account_id") or ""),
+                accounts,
+            )
+            if not source_currency:
+                raise ValueError("Initial contribution source account not found")
+            initial["source_account_display"] = source_display
+            initial["source_currency"] = source_currency
+            initial["destination_account_display"] = str(
+                details.get("title") or "Goal account"
+            )
+            initial["destination_currency"] = str(
+                savings.get("currency") or existing_currency
+            ).upper()
     snapshot = await _goal_metric_snapshot(payload)
     if snapshot is not None:
         details["metric_snapshot"] = snapshot
@@ -1128,16 +1422,248 @@ async def _goal_revision_content(
         summary=summary or "Goal change",
         details=details,
         impact_snapshot={
+            "kind": details.get("kind"),
             "primary_metric": details.get("primary_metric"),
+            "target_amount": (details.get("savings") or {}).get("target_amount"),
             "status": details.get("status"),
             "priority": details.get("priority"),
         },
     )
 
 
+async def _goal_funds_details(
+    payload: dict[str, Any],
+    *,
+    action: str,
+) -> dict[str, Any]:
+    goal_id = str(payload.get("goal_id") or "")
+    goal = await LedgerGoalRepository().get_by_id(goal_id)
+    if goal is None or goal.get("kind") != "savings" or not goal.get("savings"):
+        raise ValueError("Savings Goal not found")
+    if str(goal.get("status") or "") == "archived":
+        raise ValueError("Goal is not an active savings Goal")
+
+    accounts = await LedgerTransactionRepository().get_all_accounts()
+    savings = dict(goal["savings"])
+    funding_account = dict(savings.get("funding_account") or {})
+    funding_id = str(funding_account.get("id") or "")
+    funding_display = str(funding_account.get("name") or goal.get("title") or funding_id)
+    funding_currency = str(funding_account.get("currency_code") or "").upper()
+    if not funding_id or not funding_currency:
+        raise ValueError("Savings Goal funding account is unavailable")
+
+    if action == "contribute":
+        source_id = str(payload.get("source_account_id") or "")
+        destination_id = funding_id
+        source_display, source_currency = _account_context(source_id, accounts)
+        if not source_currency:
+            raise ValueError("Contribution source account not found")
+        source_available_balance = _account_current_balance(source_id, accounts)
+        destination_display = funding_display
+        destination_currency = funding_currency
+    else:
+        source_id = funding_id
+        destination_id = str(payload.get("destination_account_id") or "")
+        source_display = funding_display
+        source_currency = funding_currency
+        source_available_balance = (
+            Decimal(str(funding_account["current_balance"]))
+            if funding_account.get("current_balance") is not None
+            else None
+        )
+        destination_display, destination_currency = _account_context(
+            destination_id,
+            accounts,
+        )
+        if not destination_currency:
+            raise ValueError("Release destination account not found")
+
+    return {
+        "goal_id": goal_id,
+        "goal_display": str(goal.get("title") or goal_id),
+        "action": action,
+        "source_account_id": source_id,
+        "source_account_display": source_display,
+        "source_currency": source_currency,
+        "source_available_balance": (
+            float(source_available_balance)
+            if source_available_balance is not None
+            else None
+        ),
+        "destination_account_id": destination_id,
+        "destination_account_display": destination_display,
+        "destination_currency": destination_currency,
+        "amount": payload.get("amount"),
+        "settled_amount": payload.get("settled_amount"),
+        "executed_fx_rate": payload.get("executed_fx_rate"),
+        "fx_fee_amount": payload.get("fx_fee_amount"),
+        "fx_fee_currency": payload.get("fx_fee_currency"),
+    }
+
+
+def _normalize_goal_proposal_fee(
+    payload: dict[str, Any],
+    *,
+    debit_currency: str,
+) -> None:
+    amount_is_set = payload.get("fx_fee_amount") is not None
+    currency_is_set = payload.get("fx_fee_currency") is not None
+    if amount_is_set != currency_is_set:
+        raise ValueError("fx_fee_amount and fx_fee_currency must be provided together")
+    if not amount_is_set:
+        return
+
+    normalized_currency = str(payload["fx_fee_currency"]).upper()
+    if normalized_currency != debit_currency:
+        raise ValueError("FX fee must use the debited account currency")
+    amount = validate_currency_amount_precision(
+        Decimal(str(payload["fx_fee_amount"])),
+        debit_currency,
+    )
+    payload["fx_fee_amount"] = float(amount)
+    payload["fx_fee_currency"] = normalized_currency
+
+
+async def _freeze_goal_funds_quote(
+    payload: dict[str, Any],
+    *,
+    action: str,
+    resolved_details: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Resolve tenant-scoped currencies and freeze any FX settlement in a proposal."""
+
+    details = (
+        dict(resolved_details)
+        if resolved_details is not None
+        else await _goal_funds_details(payload, action=action)
+    )
+    source_currency = str(details["source_currency"]).upper()
+    destination_currency = str(details["destination_currency"]).upper()
+    amount = validate_currency_amount_precision(
+        Decimal(str(payload.get("amount"))),
+        source_currency,
+    )
+    if amount <= 0:
+        raise ValueError("Goal transfer amount must be positive")
+
+    normalized = dict(payload)
+    normalized["amount"] = float(amount)
+    _normalize_goal_proposal_fee(
+        normalized,
+        debit_currency=source_currency,
+    )
+    source_available_balance = details.get("source_available_balance")
+    if source_available_balance is not None:
+        fee_amount = Decimal(str(normalized.get("fx_fee_amount") or 0))
+        if amount + fee_amount > Decimal(str(source_available_balance)):
+            raise ValueError("Insufficient funds in the debited account")
+    quote_date = ledger_business_date()
+    is_cross_currency = source_currency != destination_currency
+    system_rate = Decimal("1")
+    system_settlement = amount
+    settlement_source = "identity"
+
+    if is_cross_currency:
+        system_rate = await LedgerFxService().get_rate(
+            source_currency,
+            destination_currency,
+            as_of=quote_date,
+        )
+        if system_rate <= 0:
+            raise ValueError("FX rate must be positive")
+        system_settlement = quantize_currency_amount(
+            amount * system_rate,
+            destination_currency,
+        )
+
+        provided_settlement = payload.get("settled_amount")
+        provided_rate = payload.get("executed_fx_rate")
+        if provided_settlement is None:
+            execution_rate = (
+                Decimal(str(provided_rate))
+                if provided_rate is not None
+                else system_rate
+            )
+            settled_amount = quantize_currency_amount(
+                amount * execution_rate,
+                destination_currency,
+            )
+            normalized["settled_amount"] = float(settled_amount)
+            normalized["executed_fx_rate"] = float(execution_rate)
+            settlement_source = (
+                "user_rate_override" if provided_rate is not None else "system_quote"
+            )
+        else:
+            settled_amount = validate_currency_amount_precision(
+                Decimal(str(provided_settlement)),
+                destination_currency,
+            )
+            if settled_amount <= 0:
+                raise ValueError("settled_amount must be positive")
+            normalized["settled_amount"] = float(settled_amount)
+            if provided_rate is not None:
+                expected_settlement = quantize_currency_amount(
+                    amount * Decimal(str(provided_rate)),
+                    destination_currency,
+                )
+                if expected_settlement != settled_amount:
+                    raise ValueError("executed_fx_rate does not match settled_amount")
+            normalized["executed_fx_rate"] = float(
+                (settled_amount / amount).quantize(Decimal("0.0000000001"))
+            )
+            settlement_source = "user_settlement_override"
+    else:
+        normalized.pop("settled_amount", None)
+        normalized.pop("executed_fx_rate", None)
+
+    details.update(
+        {
+            "amount": normalized["amount"],
+            "settled_amount": normalized.get("settled_amount"),
+            "executed_fx_rate": normalized.get("executed_fx_rate"),
+            "system_fx_rate": float(system_rate),
+            "system_settled_amount": float(system_settlement),
+            "is_cross_currency": is_cross_currency,
+            "fx_quote_date": quote_date.isoformat(),
+            "settlement_source": settlement_source,
+            "fx_fee_amount": normalized.get("fx_fee_amount"),
+            "fx_fee_currency": normalized.get("fx_fee_currency"),
+        }
+    )
+    return normalized, details
+
+
+async def _goal_contribution_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    details = await _goal_funds_details(payload, action="contribute")
+    return ProposalRevisionContent(
+        summary=previous_revision.summary or "Contribute to Goal",
+        details=details,
+        impact_snapshot={"action": "contribute", "amount": payload.get("amount")},
+    )
+
+
+async def _goal_release_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    details = await _goal_funds_details(payload, action="release")
+    return ProposalRevisionContent(
+        summary=previous_revision.summary or "Release from Goal",
+        details=details,
+        impact_snapshot={"action": "release", "amount": payload.get("amount")},
+    )
+
+
 async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    resolved_arguments, _accounts, _categories = await _resolve_transaction_references(
+    resolved_arguments, accounts, _categories = await _resolve_transaction_references(
         payload
+    )
+    resolved_arguments = _normalize_cross_currency_transfer_settlement(
+        resolved_arguments,
+        accounts=accounts,
     )
     if float(resolved_arguments.get("amount", 0)) <= 0:
         raise ValueError("amount must be positive")
@@ -1148,7 +1674,14 @@ async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, A
     if resolved_arguments.get("destination_account_id"):
         await _assert_account_exists(str(resolved_arguments["destination_account_id"]))
     if resolved_arguments.get("category_id"):
-        await _assert_category_exists(str(resolved_arguments["category_id"]))
+        await _assert_category_exists(
+            str(resolved_arguments["category_id"]),
+            expected_type=(
+                "income"
+                if str(resolved_arguments.get("type") or "").lower() == "income"
+                else "expense"
+            ),
+        )
     date.fromisoformat(
         str(
             resolved_arguments.get("date") or resolved_arguments.get("transaction_date")
@@ -1180,7 +1713,10 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
     await _assert_account_exists(str(payload.get("account_id") or ""))
     if not str(payload.get("category_id") or "").strip():
         raise ValueError("category_id is required")
-    await _assert_category_exists(str(payload["category_id"]))
+    await _assert_category_exists(
+        str(payload["category_id"]),
+        expected_type="expense",
+    )
     if "next_billing_date" in payload:
         raise ValueError(
             "legacy billing date field is no longer accepted; use billing_anchor_date"
@@ -1388,7 +1924,10 @@ async def _validate_subscription_update_patch_references(
     if "account_id" in patch:
         await _assert_account_exists(str(patch.get("account_id") or ""))
     if "category_id" in patch and patch.get("category_id") is not None:
-        await _assert_category_exists(str(patch["category_id"]))
+        await _assert_category_exists(
+            str(patch["category_id"]),
+            expected_type="expense",
+        )
 
 
 async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1398,21 +1937,59 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
         raise ValueError("currency is required")
     if not str(payload.get("frequency") or "").strip():
         raise ValueError("frequency is required")
-    validate_installment_tenor(int(payload["installments_total"]))
+    installments_total = validate_installment_tenor(
+        int(payload["installments_total"])
+    )
     await _assert_account_exists(str(payload.get("account_id") or ""))
     if not str(payload.get("category_id") or "").strip():
         raise ValueError("category_id is required")
-    await _assert_category_exists(str(payload["category_id"]))
+    await _assert_category_exists(
+        str(payload["category_id"]),
+        expected_type="expense",
+    )
     date.fromisoformat(str(payload["start_date"]))
     normalized = dict(payload)
     normalized["tags"] = _normalize_required_installment_tags(payload.get("tags"))
-    if not normalized.get("next_due_date"):
-        normalized["next_due_date"] = advance_due_date(
-            date.fromisoformat(str(normalized["start_date"])),
-            str(normalized.get("frequency") or "monthly"),
-        ).isoformat()
-    else:
-        date.fromisoformat(str(normalized["next_due_date"]))
+    contract = validate_installment_contract(
+        installments_total=installments_total,
+        total_amount=payload["total_amount"],
+        original_amount=payload.get("original_amount"),
+        installment_amount=payload["installment_amount"],
+        fee_total=(
+            Decimal(str(payload["fee_total"]))
+            if payload.get("fee_total") is not None
+            else None
+        ),
+        fee_per_period=(
+            Decimal(str(payload["fee_per_period"]))
+            if payload.get("fee_per_period") is not None
+            else None
+        ),
+        currency=str(payload["currency"]),
+    )
+    normalized.update(
+        {
+            "total_amount": float(contract.total_amount),
+            "original_amount": float(contract.original_amount),
+            "installment_amount": float(contract.installment_amount),
+            "fee_total": float(contract.fee_total),
+            "fee_per_period": float(contract.fee_per_period),
+        }
+    )
+    first_due_date = date.fromisoformat(str(normalized["start_date"]))
+    payment_number = int(normalized.get("installments_paid") or 0) + 1
+    derived_next_due_date = scheduled_due_date(
+        anchor_date=first_due_date,
+        frequency=str(normalized["frequency"]),
+        payment_number=payment_number,
+    )
+    if normalized.get("next_due_date") and date.fromisoformat(
+        str(normalized["next_due_date"])
+    ) != derived_next_due_date:
+        raise ValueError(
+            "next_due_date is derived from start_date and installments_paid"
+        )
+    normalized["next_due_date"] = derived_next_due_date.isoformat()
     return normalized
 
 
@@ -1422,7 +1999,10 @@ async def _normalize_settle_installment_payload(
     command = InstallmentSettlementCommand.from_mapping(payload)
     await _assert_account_exists(command.account_id)
     if command.category_id:
-        await _assert_category_exists(command.category_id)
+        await _assert_category_exists(
+            command.category_id,
+            expected_type="expense",
+        )
     return {
         "name": command.name,
         "total_amount": float(command.total_amount),
@@ -1461,23 +2041,82 @@ async def _normalize_settle_installment_payload(
     }
 
 
-async def _normalize_savings_transfer_payload(
-    payload: dict[str, Any],
-) -> dict[str, Any]:
-    if float(payload.get("amount", 0)) <= 0:
-        raise ValueError("amount must be positive")
-    if not str(payload.get("from_account_id") or "").strip():
-        raise ValueError("from_account_id is required")
-    if not str(payload.get("to_account_id") or "").strip():
-        raise ValueError("to_account_id is required")
-    await _assert_piggy_bank_exists(str(payload.get("piggy_bank_id") or ""))
-    await _assert_account_exists(str(payload.get("from_account_id") or ""))
-    await _assert_account_exists(str(payload.get("to_account_id") or ""))
-    return dict(payload)
-
-
 async def _normalize_create_goal_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    return GoalCreateRequest.model_validate(payload).model_dump(mode="json")
+    normalized = GoalCreateRequest.model_validate(payload).model_dump(mode="json")
+    savings = normalized.get("savings")
+    if not isinstance(savings, dict) or savings.get("funding_mode") != "virtual":
+        return normalized
+    initial = savings.get("initial_contribution")
+    if not isinstance(initial, dict):
+        return normalized
+
+    accounts = await LedgerTransactionRepository().get_all_accounts()
+    _source_display, source_currency = _account_context(
+        str(initial.get("source_account_id") or ""),
+        accounts,
+    )
+    if not source_currency:
+        raise ValueError("Initial contribution source account not found")
+    destination_currency = str(savings.get("currency") or "").upper()
+    amount = validate_currency_amount_precision(
+        Decimal(str(initial.get("amount"))),
+        source_currency,
+    )
+    initial["amount"] = float(amount)
+    _normalize_goal_proposal_fee(
+        initial,
+        debit_currency=source_currency,
+    )
+    source_available_balance = _account_current_balance(
+        str(initial.get("source_account_id") or ""),
+        accounts,
+    )
+    if source_available_balance is not None:
+        fee_amount = Decimal(str(initial.get("fx_fee_amount") or 0))
+        if amount + fee_amount > source_available_balance:
+            raise ValueError("Insufficient funds in the debited account")
+    if source_currency == destination_currency:
+        initial.pop("settled_amount", None)
+        initial.pop("executed_fx_rate", None)
+        return normalized
+
+    provided_settlement = initial.get("settled_amount")
+    if provided_settlement is not None:
+        settled_amount = validate_currency_amount_precision(
+            Decimal(str(provided_settlement)),
+            destination_currency,
+        )
+        initial["settled_amount"] = float(settled_amount)
+        provided_rate = initial.get("executed_fx_rate")
+        if provided_rate is not None:
+            expected_settlement = quantize_currency_amount(
+                amount * Decimal(str(provided_rate)),
+                destination_currency,
+            )
+            if expected_settlement != settled_amount:
+                raise ValueError("executed_fx_rate does not match settled_amount")
+        initial["executed_fx_rate"] = float(
+            (settled_amount / amount).quantize(Decimal("0.0000000001"))
+        )
+        return normalized
+
+    provided_rate = initial.get("executed_fx_rate")
+    rate = (
+        Decimal(str(provided_rate))
+        if provided_rate is not None
+        else await LedgerFxService().get_rate(
+            source_currency,
+            destination_currency,
+            as_of=ledger_business_date(),
+        )
+    )
+    if rate <= 0:
+        raise ValueError("FX rate must be positive")
+    initial["executed_fx_rate"] = float(rate)
+    initial["settled_amount"] = float(
+        quantize_currency_amount(amount * rate, destination_currency)
+    )
+    return normalized
 
 
 async def _normalize_update_goal_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1491,6 +2130,180 @@ async def _normalize_update_goal_payload(payload: dict[str, Any]) -> dict[str, A
         "goal_id": goal_id,
         "patch": GoalUpdateRequest.model_validate(patch).to_patch(),
     }
+
+
+async def _normalize_goal_contribution_payload(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    goal_id = str(payload.get("goal_id") or "").strip()
+    if not goal_id:
+        raise ValueError("goal_id is required")
+    request = GoalContributionRequest.model_validate(
+        {key: value for key, value in payload.items() if key != "goal_id"}
+    )
+    return {"goal_id": goal_id, **request.model_dump(mode="json")}
+
+
+async def _normalize_goal_release_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    goal_id = str(payload.get("goal_id") or "").strip()
+    if not goal_id:
+        raise ValueError("goal_id is required")
+    request = GoalReleaseRequest.model_validate(
+        {key: value for key, value in payload.items() if key != "goal_id"}
+    )
+    return {"goal_id": goal_id, **request.model_dump(mode="json")}
+
+
+async def _normalize_create_goal_patched_payload(
+    payload: dict[str, Any],
+    previous_payload: dict[str, Any],
+    patch: dict[str, Any],
+) -> dict[str, Any]:
+    """Refresh a virtual Goal's initial FX quote when its transfer basis changes."""
+
+    normalized = deepcopy(payload)
+    savings = normalized.get("savings")
+    if not isinstance(savings, dict) or savings.get("funding_mode") != "virtual":
+        return await _normalize_create_goal_payload(normalized)
+    initial = savings.get("initial_contribution")
+    if not isinstance(initial, dict):
+        return await _normalize_create_goal_payload(normalized)
+
+    accounts = await LedgerTransactionRepository().get_all_accounts()
+    _source_display, source_currency = _account_context(
+        str(initial.get("source_account_id") or ""),
+        accounts,
+    )
+    if not source_currency:
+        raise ValueError("Initial contribution source account not found")
+    if initial.get("fx_fee_amount") is None:
+        initial.pop("fx_fee_currency", None)
+    else:
+        initial["fx_fee_currency"] = source_currency
+
+    previous_savings = previous_payload.get("savings")
+    previous_savings = previous_savings if isinstance(previous_savings, dict) else {}
+    previous_initial = previous_savings.get("initial_contribution")
+    previous_initial = previous_initial if isinstance(previous_initial, dict) else {}
+    quote_basis_changed = (
+        str(previous_savings.get("funding_mode") or "")
+        != str(savings.get("funding_mode") or "")
+        or str(previous_savings.get("currency") or "").upper()
+        != str(savings.get("currency") or "").upper()
+        or previous_initial.get("source_account_id") != initial.get("source_account_id")
+        or previous_initial.get("amount") != initial.get("amount")
+    )
+    patch_savings = patch.get("savings")
+    patch_savings = patch_savings if isinstance(patch_savings, dict) else {}
+    patch_initial = patch_savings.get("initial_contribution")
+    patch_initial = patch_initial if isinstance(patch_initial, dict) else {}
+    settlement_provided = (
+        "settled_amount" in patch_initial
+        and patch_initial.get("settled_amount") is not None
+    )
+    rate_provided = (
+        "executed_fx_rate" in patch_initial
+        and patch_initial.get("executed_fx_rate") is not None
+    )
+    if quote_basis_changed:
+        if not settlement_provided and not rate_provided:
+            initial.pop("settled_amount", None)
+            initial.pop("executed_fx_rate", None)
+        elif settlement_provided and not rate_provided:
+            initial.pop("executed_fx_rate", None)
+        elif rate_provided and not settlement_provided:
+            initial.pop("settled_amount", None)
+    else:
+        settlement_changed = previous_initial.get("settled_amount") != initial.get(
+            "settled_amount"
+        )
+        rate_changed = previous_initial.get("executed_fx_rate") != initial.get(
+            "executed_fx_rate"
+        )
+        if settlement_changed and not rate_changed:
+            initial.pop("executed_fx_rate", None)
+        elif rate_changed and not settlement_changed:
+            initial.pop("settled_amount", None)
+
+    return await _normalize_create_goal_payload(normalized)
+
+
+async def _normalize_goal_funds_patched_payload(
+    payload: dict[str, Any],
+    _previous_payload: dict[str, Any],
+    patch: dict[str, Any],
+    *,
+    action: str,
+) -> dict[str, Any]:
+    """Re-resolve Goal/account context and freeze a coherent edited transfer."""
+
+    normalized = deepcopy(payload)
+    details = await _goal_funds_details(normalized, action=action)
+    debit_currency = str(details["source_currency"]).upper()
+    if normalized.get("fx_fee_amount") is None:
+        normalized.pop("fx_fee_currency", None)
+    else:
+        normalized["fx_fee_currency"] = debit_currency
+
+    account_field = (
+        "source_account_id" if action == "contribute" else "destination_account_id"
+    )
+    basis_edited = "amount" in patch or account_field in patch
+    settlement_touched = "settled_amount" in patch
+    rate_touched = "executed_fx_rate" in patch
+    settlement_edited = settlement_touched and patch.get("settled_amount") is not None
+    rate_edited = rate_touched and patch.get("executed_fx_rate") is not None
+    if basis_edited and not settlement_edited and not rate_edited:
+        normalized.pop("settled_amount", None)
+        normalized.pop("executed_fx_rate", None)
+    elif settlement_edited and not rate_edited:
+        normalized.pop("executed_fx_rate", None)
+    elif rate_edited and not settlement_edited:
+        normalized.pop("settled_amount", None)
+    elif (
+        not settlement_edited
+        and not rate_edited
+        and (settlement_touched or rate_touched)
+    ):
+        normalized.pop("settled_amount", None)
+        normalized.pop("executed_fx_rate", None)
+
+    if action == "contribute":
+        normalized = await _normalize_goal_contribution_payload(normalized)
+    else:
+        normalized = await _normalize_goal_release_payload(normalized)
+    normalized, _details = await _freeze_goal_funds_quote(
+        normalized,
+        action=action,
+        resolved_details=details,
+    )
+    return normalized
+
+
+async def _normalize_goal_contribution_patched_payload(
+    payload: dict[str, Any],
+    previous_payload: dict[str, Any],
+    patch: dict[str, Any],
+) -> dict[str, Any]:
+    return await _normalize_goal_funds_patched_payload(
+        payload,
+        previous_payload,
+        patch,
+        action="contribute",
+    )
+
+
+async def _normalize_goal_release_patched_payload(
+    payload: dict[str, Any],
+    previous_payload: dict[str, Any],
+    patch: dict[str, Any],
+) -> dict[str, Any]:
+    return await _normalize_goal_funds_patched_payload(
+        payload,
+        previous_payload,
+        patch,
+        action="release",
+    )
 
 
 def create_default_proposal_service() -> ProposalService:
@@ -1655,31 +2468,6 @@ def create_default_proposal_service() -> ProposalService:
         service = InstallmentSettlementService()
         return await service.settle(InstallmentSettlementCommand.from_mapping(payload))
 
-    async def _savings_transfer(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerPiggyBankRepository()
-        direction = str(payload.get("direction") or "add").lower()
-        from_id = str(payload.get("from_account_id") or "").strip()
-        to_id = str(payload.get("to_account_id") or "").strip()
-        if not from_id or not to_id:
-            raise ValueError("from_account_id and to_account_id are required")
-        if direction == "remove":
-            result = await repo.remove_money(
-                piggy_bank_id=str(payload["piggy_bank_id"]),
-                amount=Decimal(str(payload["amount"])),
-                from_account_id=from_id,
-                to_account_id=to_id,
-            )
-        else:
-            result = await repo.add_money(
-                piggy_bank_id=str(payload["piggy_bank_id"]),
-                amount=Decimal(str(payload["amount"])),
-                from_account_id=from_id,
-                to_account_id=to_id,
-            )
-        if result is None:
-            raise ValueError("Piggy bank transfer failed")
-        return result.model_dump(mode="json")
-
     async def _create_goal(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerGoalRepository()
         row = await repo.create(await _normalize_create_goal_payload(payload))
@@ -1695,6 +2483,38 @@ def create_default_proposal_service() -> ProposalService:
         if result is None:
             raise ValueError("Goal not found")
         return GoalResponse.model_validate(result).model_dump(mode="json")
+
+    async def _contribute_goal_funds(payload: dict[str, Any]) -> dict[str, Any]:
+        repo = LedgerGoalRepository()
+        normalized = await _normalize_goal_contribution_payload(payload)
+        goal_id = str(normalized.pop("goal_id"))
+        result = await repo.contribute(goal_id, normalized)
+        if result is None:
+            raise ValueError("Goal not found")
+        return {
+            "goal": GoalResponse.model_validate(result.get("goal")).model_dump(
+                mode="json"
+            ),
+            "transaction": _subscription_json_safe_value(
+                dict(result.get("transaction") or {})
+            ),
+        }
+
+    async def _release_goal_funds(payload: dict[str, Any]) -> dict[str, Any]:
+        repo = LedgerGoalRepository()
+        normalized = await _normalize_goal_release_payload(payload)
+        goal_id = str(normalized.pop("goal_id"))
+        result = await repo.release(goal_id, normalized)
+        if result is None:
+            raise ValueError("Goal not found")
+        return {
+            "goal": GoalResponse.model_validate(result.get("goal")).model_dump(
+                mode="json"
+            ),
+            "transaction": _subscription_json_safe_value(
+                dict(result.get("transaction") or {})
+            ),
+        }
 
     store = (
         InMemoryProposalStore()
@@ -1713,9 +2533,10 @@ def create_default_proposal_service() -> ProposalService:
             "delete_subscription": _delete_subscription,
             "create_installment": _create_installment,
             "settle_installment": _settle_installment,
-            "savings_transfer": _savings_transfer,
             "create_goal": _create_goal,
             "update_goal": _update_goal,
+            "contribute_goal_funds": _contribute_goal_funds,
+            "release_goal_funds": _release_goal_funds,
         },
         revision_builders={
             "create_transaction": _transaction_revision_content,
@@ -1724,9 +2545,10 @@ def create_default_proposal_service() -> ProposalService:
             "update_subscription": _subscription_update_revision_content,
             "create_installment": _installment_revision_content,
             "settle_installment": _installment_settlement_revision_content,
-            "savings_transfer": _savings_transfer_revision_content,
             "create_goal": _goal_revision_content,
             "update_goal": _goal_revision_content,
+            "contribute_goal_funds": _goal_contribution_revision_content,
+            "release_goal_funds": _goal_release_revision_content,
         },
         payload_normalizers={
             "create_transaction": _normalize_transaction_payload,
@@ -1735,9 +2557,15 @@ def create_default_proposal_service() -> ProposalService:
             "update_subscription": _normalize_update_subscription_payload,
             "create_installment": _normalize_installment_payload,
             "settle_installment": _normalize_settle_installment_payload,
-            "savings_transfer": _normalize_savings_transfer_payload,
             "create_goal": _normalize_create_goal_payload,
             "update_goal": _normalize_update_goal_payload,
+            "contribute_goal_funds": _normalize_goal_contribution_payload,
+            "release_goal_funds": _normalize_goal_release_payload,
+        },
+        payload_patch_normalizers={
+            "create_goal": _normalize_create_goal_patched_payload,
+            "contribute_goal_funds": _normalize_goal_contribution_patched_payload,
+            "release_goal_funds": _normalize_goal_release_patched_payload,
         },
         editable_fields=PROPOSAL_EDITABLE_FIELDS,
     )
@@ -1813,8 +2641,18 @@ def create_ledger_proposal_tools(
             description=(
                 "Prepare one or more transaction write proposals in a single batch. "
                 "Requires one user approval gate to commit all rows atomically. "
-                "After success, do not narrate each row in the assistant message—the UI shows the table; "
-                "give only a one-line pointer to review/approve below."
+                "An existing real account bound to a savings Goal remains an ordinary "
+                "account for normal income, spending, and transfers. Do not use this tool "
+                "for a system-managed virtual Goal account or try to supply internal Goal "
+                "source fields; use propose_goal_funds_transfer for Goal contributions and "
+                "releases so their provenance is preserved. "
+                "For a transfer whose account currencies differ, settled_amount is the actual "
+                "amount received in the destination account and settled_currency is that account's "
+                "currency. If the user did not provide it, call ask_user_question first; do not "
+                "silently substitute a market estimate. "
+                "After success, do not narrate each row in the assistant message—the UI shows the table. "
+                "Put the returned answer_token exactly once at the semantic position where the card belongs, "
+                "and keep any relative wording consistent with that position."
             ),
             parameters={
                 "type": "object",
@@ -1839,6 +2677,17 @@ def create_ledger_proposal_tools(
                                 },
                                 "amount": {"type": "number"},
                                 "currency": {"type": "string", "default": "HKD"},
+                                "settled_amount": {
+                                    "type": "number",
+                                    "description": (
+                                        "Actual amount received by the destination account. "
+                                        "Required only for cross-currency transfers."
+                                    ),
+                                },
+                                "settled_currency": {
+                                    "type": "string",
+                                    "description": "Destination account currency for settled_amount.",
+                                },
                                 "description": {"type": "string"},
                                 "date": {"type": "string"},
                                 "source_account_id": {"type": "string"},
@@ -1862,7 +2711,7 @@ def create_ledger_proposal_tools(
                                 "date",
                                 "source_account_id",
                             ],
-                            "additionalProperties": True,
+                            "additionalProperties": False,
                         },
                     },
                 },
@@ -1874,6 +2723,14 @@ def create_ledger_proposal_tools(
             name="propose_transaction",
             description=(
                 "Prepare a transaction write proposal that requires explicit user approval before execution. "
+                "An existing real account bound to a savings Goal remains an ordinary account "
+                "for normal income, spending, and transfers. Do not use this tool for a "
+                "system-managed virtual Goal account or try to supply internal Goal source "
+                "fields; use propose_goal_funds_transfer for Goal contributions and releases "
+                "so their provenance is preserved. "
+                "For a transfer whose source and destination account currencies differ, settled_amount "
+                "must be the actual amount received in the destination account and settled_currency must "
+                "be the destination account currency. If it is missing, call ask_user_question first. "
                 "After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough."
             ),
             parameters={
@@ -1885,6 +2742,17 @@ def create_ledger_proposal_tools(
                     },
                     "amount": {"type": "number"},
                     "currency": {"type": "string", "default": "HKD"},
+                    "settled_amount": {
+                        "type": "number",
+                        "description": (
+                            "Actual amount received by the destination account. "
+                            "Required only for cross-currency transfers."
+                        ),
+                    },
+                    "settled_currency": {
+                        "type": "string",
+                        "description": "Destination account currency for settled_amount.",
+                    },
                     "description": {"type": "string"},
                     "date": {"type": "string"},
                     "source_account_id": {
@@ -1934,16 +2802,28 @@ def create_ledger_proposal_tools(
                     "date",
                     "source_account_id",
                 ],
-                "additionalProperties": True,
+                "additionalProperties": False,
             },
         ),
         _function_tool(
             name="propose_goal_change",
             description=(
-                "Prepare a quantified financial goal proposal for user approval. "
-                "Use this after translating a natural-language goal into measurable Quant/deepscan metrics, "
-                "for example survival_runway.months >= 5 plus guardrails such as savings_rate >= 20. "
-                "The proposal must be reviewed/approved before it creates or updates a goal. "
+                "Prepare a financial Goal proposal for user approval. A quantified Goal translates "
+                "a desired outcome into measurable Quant/deepscan metrics, for example "
+                "survival_runway.months >= 5. A savings Goal creates or binds a dedicated asset "
+                "account and derives progress from real ledger money, never a duplicate allocation. "
+                "An existing bound account remains an ordinary account and its whole live balance "
+                "is Goal progress. A virtual Goal account is system-managed, starts at zero, and "
+                "only accepts movement through the Goal workflow. Reaching the savings target "
+                "reports funded progress only and never auto-completes the Goal. Archiving a "
+                "savings Goal and returning virtual funds must use the dedicated savings-Goal "
+                "archive workflow; never set status=archived through this update tool. "
+                "A cross-currency virtual initial "
+                "contribution freezes a business-date reference settlement when none is supplied; "
+                "any FX fee must provide amount and currency together in the debited currency. "
+                "A pre-confirmed Automation capability grant lets the run prepare this proposal "
+                "without another tool-permission prompt. The run presents one ProposalCard; "
+                "approving that card creates or updates the Goal. "
                 "After success, do not repeat goal details in prose—one short line directing the user to the proposal UI is enough."
             ),
             parameters={
@@ -1959,11 +2839,20 @@ def create_ledger_proposal_tools(
                         "description": "Required when action is update.",
                     },
                     "title": {"type": "string"},
+                    "kind": {
+                        "type": "string",
+                        "enum": ["quantified", "savings"],
+                        "description": (
+                            "Use quantified for metric-backed outcomes and savings for a "
+                            "dedicated account-backed savings Goal."
+                        ),
+                    },
                     "template_id": {
                         "type": "string",
                         "description": (
-                            "Optional stable goal template id such as runway_cash_reserve. "
-                            "If omitted, the backend derives one from title and metric_id."
+                            "Optional stable goal template id such as runway_cash_reserve or "
+                            "savings_goal. If omitted, the backend derives one from goal kind, "
+                            "title, and metric_id."
                         ),
                     },
                     "status": {
@@ -1976,7 +2865,7 @@ def create_ledger_proposal_tools(
                     },
                     "scope_type": {
                         "type": "string",
-                        "enum": ["ledger", "account", "category", "tag", "piggy_bank"],
+                        "enum": ["ledger", "account", "category", "tag"],
                     },
                     "scope_ref_id": {"type": "string"},
                     "scope_value": {"type": "string"},
@@ -2015,7 +2904,65 @@ def create_ledger_proposal_tools(
                         },
                     },
                     "target_date": {"type": "string"},
-                    "linked_piggy_bank_id": {"type": "string"},
+                    "savings": {
+                        "type": "object",
+                        "description": (
+                            "Required when kind is savings. Bind an existing dedicated real "
+                            "asset account whose whole live balance becomes progress, or create "
+                            "a system-managed virtual Goal account. Existing accounts keep normal "
+                            "account behavior; virtual accounts start at zero unless an initial "
+                            "contribution transfers real funds."
+                        ),
+                        "properties": {
+                            "funding_mode": {
+                                "type": "string",
+                                "enum": ["existing", "virtual"],
+                            },
+                            "existing_account_id": {
+                                "type": "string",
+                                "description": (
+                                    "Required only for existing funding; the whole account "
+                                    "balance becomes Goal progress."
+                                ),
+                            },
+                            "currency": {
+                                "type": "string",
+                                "description": (
+                                    "Three-letter currency required only for virtual funding."
+                                ),
+                            },
+                            "target_amount": {
+                                "type": "number",
+                                "description": (
+                                    "Optional positive target in the funding account currency. "
+                                    "Omit for open-ended accumulation."
+                                ),
+                            },
+                            "initial_contribution": {
+                                "type": "object",
+                                "description": (
+                                    "Optional real-account transfer into a new virtual Goal "
+                                    "account. For cross-currency transfers, amount is in the "
+                                    "source currency and settled_amount is in Goal currency. "
+                                    "If settlement is omitted, the proposal freezes a dated "
+                                    "reference quote for review. FX fee amount and currency must "
+                                    "be supplied together, using the source/debited currency."
+                                ),
+                                "properties": {
+                                    "source_account_id": {"type": "string"},
+                                    "amount": {"type": "number"},
+                                    "settled_amount": {"type": "number"},
+                                    "executed_fx_rate": {"type": "number"},
+                                    "fx_fee_amount": {"type": "number"},
+                                    "fx_fee_currency": {"type": "string"},
+                                },
+                                "required": ["source_account_id", "amount"],
+                                "additionalProperties": False,
+                            },
+                        },
+                        "required": ["funding_mode"],
+                        "additionalProperties": False,
+                    },
                     "metadata": {"type": "object"},
                     "patch": {
                         "type": "object",
@@ -2024,12 +2971,91 @@ def create_ledger_proposal_tools(
                     "memo": {
                         "type": "string",
                         "description": (
-                            "1-3 short sentences explaining how the natural-language goal was quantified "
-                            "and what the user should verify before approval."
+                            "1-3 short sentences explaining how the natural-language Goal was "
+                            "represented and what the user should verify before approval."
                         ),
                     },
                 },
                 "required": ["action"],
+                "additionalProperties": False,
+            },
+        ),
+        _function_tool(
+            name="propose_goal_funds_transfer",
+            description=(
+                "Prepare an approval-gated transfer into or out of a savings Goal. "
+                "A contribution always debits a real source asset account and credits the "
+                "Goal funding account; it is never a conceptual allocation. A release debits "
+                "the Goal funding account and credits a real destination asset account, while "
+                "the Goal workflow preserves source provenance. "
+                "For cross-currency transfers, amount is in the debited account currency and "
+                "settled_amount is in the credited account currency. If settlement is omitted, "
+                "the proposal freezes a business-date reference quote for the user to review or "
+                "edit; never describe it as the bank's actual settlement. FX fee amount and "
+                "currency must be supplied together in the debited currency. A pre-confirmed "
+                "Automation capability grant lets the run prepare the proposal without another "
+                "tool-permission prompt. The run presents one ProposalCard; approving it posts "
+                "the transfer."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["contribute", "release"],
+                    },
+                    "goal_id": {
+                        "type": "string",
+                        "description": "The active savings Goal receiving or releasing funds.",
+                    },
+                    "source_account_id": {
+                        "type": "string",
+                        "description": (
+                            "Required for contribute: the real asset account to debit."
+                        ),
+                    },
+                    "destination_account_id": {
+                        "type": "string",
+                        "description": (
+                            "Required for release: the real asset account to credit."
+                        ),
+                    },
+                    "amount": {
+                        "type": "number",
+                        "description": (
+                            "Positive amount in the debited account currency: source currency "
+                            "for contribute, Goal account currency for release."
+                        ),
+                    },
+                    "settled_amount": {
+                        "type": "number",
+                        "description": (
+                            "Cross-currency amount credited to the destination account. If "
+                            "omitted, the proposal freezes a dated reference estimate for review."
+                        ),
+                    },
+                    "executed_fx_rate": {
+                        "type": "number",
+                        "description": "Optional actual or user-confirmed destination-per-source rate.",
+                    },
+                    "fx_fee_amount": {
+                        "type": "number",
+                        "description": "Optional FX fee; requires fx_fee_currency.",
+                    },
+                    "fx_fee_currency": {
+                        "type": "string",
+                        "description": (
+                            "Required with fx_fee_amount and must equal the debited account currency."
+                        ),
+                    },
+                    "memo": {
+                        "type": "string",
+                        "description": (
+                            "Optional short explanation shown on the proposal card."
+                        ),
+                    },
+                },
+                "required": ["action", "goal_id", "amount"],
                 "additionalProperties": False,
             },
         ),
@@ -2227,10 +3253,14 @@ def create_ledger_proposal_tools(
                 "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo "
                 "this as installation in finance chat) that requires explicit user approval before "
                 "execution. Support both manual plan creation and statement-level conversion. "
-                "Manual setup needs `name`, `total_amount`, `currency`, `frequency`, "
+                "`total_amount` is contractual repayment (principal plus all fees); "
+                "`original_amount` is principal. Manual setup needs `name`, `total_amount`, "
+                "`currency`, `frequency`, "
                 "`installments_total`, `installment_amount`, `start_date`, `account_id`, "
-                "`category_id`, and `tags`. Do not default currency/frequency/category/tags; ask first. "
-                "`next_due_date` is derived from start_date + frequency; do not ask the user for it. "
+                "`category_id`, and `tags`. `start_date` is the first contractual due date, "
+                "not a purchase or signing date. Do not default currency/frequency/category/tags; "
+                "ask first. `next_due_date` is derived from the first due anchor, frequency, "
+                "and paid count; do not ask the user for it. "
                 "Statement conversion should "
                 "carry `conversion_context` plus `settle_date` and `first_due_date`; "
                 "`first_payment_date` is optional. Use bank-style preset tenors only: 3 / 6 / 12 / "
@@ -2247,18 +3277,17 @@ def create_ledger_proposal_tools(
                     "currency": {"type": "string", "default": "HKD"},
                     "frequency": {
                         "type": "string",
-                        "enum": ["weekly", "monthly", "quarterly", "yearly"],
+                        "enum": ["weekly", "monthly", "yearly"],
                     },
                     "installments_total": {
                         "type": "integer",
                         "description": (
-                            "Installment tenor in months. Must be one of the bank "
+                            "Installment payment count. Must be one of the bank "
                             "preset values: 3, 6, 12, 24."
                         ),
                     },
                     "installment_amount": {"type": "number"},
                     "start_date": {"type": "string"},
-                    "next_due_date": {"type": "string"},
                     "settle_date": {"type": "string"},
                     "first_due_date": {"type": "string"},
                     "first_payment_date": {"type": "string"},
@@ -2290,40 +3319,7 @@ def create_ledger_proposal_tools(
                     "frequency",
                     "installments_total",
                     "installment_amount",
-                    "start_date",
                     "account_id",
-                    "category_id",
-                    "tags",
-                ],
-                "additionalProperties": False,
-            },
-        ),
-        _function_tool(
-            name="propose_savings_transfer",
-            description=(
-                "Prepare a savings goal deposit/withdrawal proposal. Always books a ledger "
-                "transfer: for add, from_account_id is debited and to_account_id must be a "
-                "goal-linked account; for remove, from_account_id must be linked and to_account_id "
-                "receives funds."
-            ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "piggy_bank_id": {"type": "string"},
-                    "amount": {"type": "number"},
-                    "direction": {
-                        "type": "string",
-                        "enum": ["add", "remove"],
-                        "default": "add",
-                    },
-                    "from_account_id": {"type": "string"},
-                    "to_account_id": {"type": "string"},
-                },
-                "required": [
-                    "piggy_bank_id",
-                    "amount",
-                    "from_account_id",
-                    "to_account_id",
                 ],
                 "additionalProperties": False,
             },
@@ -2365,11 +3361,21 @@ def create_ledger_proposal_tools(
     async def _validate_and_build_transaction_entry(
         txn_arguments: dict[str, Any],
     ) -> dict[str, Any]:
+        forbidden = sorted(_FORBIDDEN_USER_TRANSACTION_FIELDS & txn_arguments.keys())
+        if forbidden:
+            raise ValueError(
+                "Transaction proposals cannot set internal ledger fields: "
+                + ", ".join(forbidden)
+            )
         (
             resolved_arguments,
             accounts,
             categories,
         ) = await _resolve_transaction_references(txn_arguments)
+        resolved_arguments = _normalize_cross_currency_transfer_settlement(
+            resolved_arguments,
+            accounts=accounts,
+        )
         if float(resolved_arguments.get("amount", 0)) <= 0:
             raise ValueError("amount must be positive")
         account_id = str(resolved_arguments.get("source_account_id") or "")
@@ -2381,12 +3387,25 @@ def create_ledger_proposal_tools(
                 str(resolved_arguments["destination_account_id"])
             )
         if resolved_arguments.get("category_id"):
-            await _assert_category_exists(str(resolved_arguments["category_id"]))
+            await _assert_category_exists(
+                str(resolved_arguments["category_id"]),
+                expected_type=(
+                    "income"
+                    if str(resolved_arguments.get("type") or "").lower() == "income"
+                    else "expense"
+                ),
+            )
         date.fromisoformat(
             str(
                 resolved_arguments.get("date")
                 or resolved_arguments.get("transaction_date")
             )
+        )
+        # The model cannot supply internal write identity. Freeze one key in the
+        # proposal so an approval retry reaches TransactionWriteService as an
+        # idempotent replay instead of creating a second journal entry.
+        resolved_arguments["idempotency_key"] = (
+            f"proposal:transaction:{uuid.uuid4().hex}"
         )
         display_details = _build_transaction_display_details(
             resolved_arguments,
@@ -2831,7 +3850,7 @@ def create_ledger_proposal_tools(
                 if n > 1
                 else "1 subscription change ready"
             ),
-            summary="Review and approve the subscription changes below.",
+            summary="Review and approve the subscription changes in the proposal card.",
             entries=entries,
             assign_legacy_ids_for_single_item=False,
         )
@@ -2861,19 +3880,23 @@ def create_ledger_proposal_tools(
         ) = await _resolve_installment_references(arguments)
         if float(resolved_arguments.get("total_amount", 0)) <= 0:
             raise ValueError("total_amount must be positive")
+        if not str(resolved_arguments.get("frequency") or "").strip():
+            raise ValueError("frequency is required")
         await _assert_account_exists(str(resolved_arguments.get("account_id") or ""))
         if resolved_arguments.get("category_id"):
-            await _assert_category_exists(str(resolved_arguments["category_id"]))
+            await _assert_category_exists(
+                str(resolved_arguments["category_id"]),
+                expected_type="expense",
+            )
         is_statement_conversion = bool(resolved_arguments.get("conversion_context"))
         if is_statement_conversion:
-            date.fromisoformat(str(resolved_arguments["settle_date"]))
-            date.fromisoformat(str(resolved_arguments["first_due_date"]))
-            if resolved_arguments.get("first_payment_date"):
-                date.fromisoformat(str(resolved_arguments["first_payment_date"]))
+            resolved_arguments = await _normalize_settle_installment_payload(
+                resolved_arguments
+            )
             action_type = "settle_installment"
             kind = "settle_installment"
             title = "1 installment conversion ready"
-            group_summary = "Review and approve the installment conversion below."
+            group_summary = "Review and approve the installment conversion in the proposal card."
             tool_summary = "Create installment conversion proposal"
             details = {
                 "name": str(resolved_arguments.get("name") or ""),
@@ -2899,28 +3922,13 @@ def create_ledger_proposal_tools(
                 ),
             }
         else:
-            if not str(resolved_arguments.get("currency") or "").strip():
-                raise ValueError("currency is required")
-            if not str(resolved_arguments.get("frequency") or "").strip():
-                raise ValueError("frequency is required")
-            if not str(resolved_arguments.get("category_id") or "").strip():
-                raise ValueError("category_id is required")
-            await _assert_category_exists(str(resolved_arguments["category_id"]))
-            resolved_arguments["tags"] = _normalize_required_installment_tags(
-                resolved_arguments.get("tags")
+            resolved_arguments = await _normalize_installment_payload(
+                resolved_arguments
             )
-            start_date = date.fromisoformat(str(resolved_arguments["start_date"]))
-            if not resolved_arguments.get("next_due_date"):
-                resolved_arguments["next_due_date"] = advance_due_date(
-                    start_date,
-                    str(resolved_arguments.get("frequency") or "monthly"),
-                ).isoformat()
-            else:
-                date.fromisoformat(str(resolved_arguments["next_due_date"]))
             action_type = "create_installment"
             kind = "create_installment"
             title = "1 installment ready"
-            group_summary = "Review and approve the installment below."
+            group_summary = "Review and approve the installment in the proposal card."
             tool_summary = "Create installment proposal"
             details = {
                 "name": str(resolved_arguments.get("name") or ""),
@@ -2954,7 +3962,7 @@ def create_ledger_proposal_tools(
             impact_snapshot={"total_amount": resolved_arguments.get("total_amount")},
         )
 
-    async def propose_savings_transfer(
+    async def propose_goal_funds_transfer(
         arguments: dict[str, Any],
         *,
         session_id: str | None = None,
@@ -2964,34 +3972,52 @@ def create_ledger_proposal_tools(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
-        if float(arguments.get("amount", 0)) <= 0:
-            raise ValueError("amount must be positive")
-        if not str(arguments.get("from_account_id") or "").strip():
-            raise ValueError("from_account_id is required")
-        if not str(arguments.get("to_account_id") or "").strip():
-            raise ValueError("to_account_id is required")
-        await _assert_piggy_bank_exists(str(arguments.get("piggy_bank_id") or ""))
-        await _assert_account_exists(str(arguments.get("from_account_id") or ""))
-        await _assert_account_exists(str(arguments.get("to_account_id") or ""))
+        action = str(arguments.get("action") or "").strip().lower()
+        if action not in {"contribute", "release"}:
+            raise ValueError("action must be contribute or release")
+        goal_id = str(arguments.get("goal_id") or "").strip()
+        if not goal_id:
+            raise ValueError("goal_id is required")
+
+        payload: dict[str, Any] = {
+            "goal_id": goal_id,
+            "amount": arguments.get("amount"),
+            "idempotency_key": f"goal:{goal_id}:{action}:{uuid.uuid4().hex}",
+        }
+        for key in (
+            "settled_amount",
+            "executed_fx_rate",
+            "fx_fee_amount",
+            "fx_fee_currency",
+        ):
+            if arguments.get(key) is not None:
+                payload[key] = arguments[key]
+
+        if action == "contribute":
+            payload["source_account_id"] = arguments.get("source_account_id")
+            payload = await _normalize_goal_contribution_payload(payload)
+            action_type = "contribute_goal_funds"
+            title = "1 Goal contribution ready"
+            item_summary = "Contribute to Goal"
+        else:
+            payload["destination_account_id"] = arguments.get("destination_account_id")
+            payload = await _normalize_goal_release_payload(payload)
+            action_type = "release_goal_funds"
+            title = "1 Goal release ready"
+            item_summary = "Release from Goal"
+
+        payload, details = await _freeze_goal_funds_quote(payload, action=action)
         return await _grouped_single_item_result(
             context=context,
-            action_type="savings_transfer",
-            kind="savings_transfer",
-            title="1 savings transfer ready",
-            group_summary="Review and approve the savings transfer below.",
-            item_summary="Savings transfer",
-            tool_summary="Create savings transfer proposal",
-            payload=dict(arguments),
-            details={
-                "piggy_bank_id": str(arguments.get("piggy_bank_id") or ""),
-                "direction": str(arguments.get("direction") or "add"),
-                "from_account_id": str(arguments.get("from_account_id") or ""),
-                "to_account_id": str(arguments.get("to_account_id") or ""),
-            },
-            impact_snapshot={
-                "direction": str(arguments.get("direction") or "add"),
-                "amount": arguments.get("amount"),
-            },
+            action_type=action_type,
+            kind="goal_funds",
+            title=title,
+            group_summary=_proposal_group_memo_from_arguments(arguments),
+            item_summary=item_summary,
+            tool_summary="Prepared Goal funds transfer proposal",
+            payload=payload,
+            details=details,
+            impact_snapshot={"action": action, "amount": payload.get("amount")},
         )
 
     async def propose_goal_change(
@@ -3052,7 +4078,9 @@ def create_ledger_proposal_tools(
             payload=payload,
             details=details,
             impact_snapshot={
+                "kind": details.get("kind"),
                 "primary_metric": details.get("primary_metric"),
+                "target_amount": (details.get("savings") or {}).get("target_amount"),
                 "status": details.get("status"),
                 "priority": details.get("priority"),
             },
@@ -3065,8 +4093,8 @@ def create_ledger_proposal_tools(
         "propose_transaction": propose_transaction,
         "propose_budget_plan": propose_budget_plan,
         "propose_goal_change": propose_goal_change,
+        "propose_goal_funds_transfer": propose_goal_funds_transfer,
         "subscription_search": subscription_search,
         "propose_subscription_change": propose_subscription_change,
         "propose_installment": propose_installment,
-        "propose_savings_transfer": propose_savings_transfer,
     }

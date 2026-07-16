@@ -16,6 +16,7 @@ from vestry.onboarding.models import (
     OnboardingState,
     OnboardingStatus,
     OnboardingStep,
+    profile_focus_for_draft,
 )
 
 
@@ -29,6 +30,13 @@ class OnboardingRepository(Protocol):
         session_id: str,
     ) -> OnboardingState: ...
 
+    async def save_welcome(
+        self,
+        *,
+        owner_user_id: str,
+        locale: str,
+    ) -> OnboardingState: ...
+
     async def replace_stage_draft(
         self,
         *,
@@ -36,6 +44,32 @@ class OnboardingRepository(Protocol):
         step: OnboardingStep,
         draft: dict[str, Any],
         expected_version: int,
+    ) -> OnboardingState: ...
+
+    async def review_stage(
+        self,
+        *,
+        owner_user_id: str,
+        step: OnboardingStep,
+        expected_version: int,
+        next_stage_draft: dict[str, Any] | None = None,
+    ) -> OnboardingState: ...
+
+    async def claim_completion(
+        self,
+        *,
+        owner_user_id: str,
+        stage_versions: dict[OnboardingStep, int],
+        claim_token: str,
+    ) -> OnboardingState: ...
+
+    async def finish_completion(
+        self,
+        *,
+        owner_user_id: str,
+        claim_token: str,
+        entity_ids_by_type: dict[str, list[str]],
+        health_snapshot: dict[str, Any],
     ) -> OnboardingState: ...
 
     async def claim_stage_application(
@@ -87,6 +121,22 @@ class InMemoryOnboardingRepository:
             self._states[owner_user_id] = existing
         return deepcopy(existing)
 
+    async def save_welcome(self, *, owner_user_id: str, locale: str) -> OnboardingState:
+        state = self._states[owner_user_id]
+        stage = state.stage(OnboardingStep.BASELINE)
+        desired = {**stage.draft, "locale": locale}
+        if (
+            not state.welcome_completed
+            or state.locale != locale
+            or stage.draft != desired
+        ):
+            stage.draft = desired
+            stage.version += 1
+            state.updated_at = datetime.now(UTC)
+        state.locale = locale
+        state.welcome_completed = True
+        return deepcopy(state)
+
     async def replace_stage_draft(
         self,
         *,
@@ -110,9 +160,103 @@ class InMemoryOnboardingRepository:
             )
         stage.draft = deepcopy(draft)
         stage.version += 1
-        from datetime import UTC, datetime
-
+        if (
+            state.current_step == OnboardingStep.REVIEW
+            and step != OnboardingStep.REVIEW
+        ):
+            index = ONBOARDING_STEP_ORDER.index(step)
+            stage.status = OnboardingStageStatus.DRAFT
+            for downstream in state.steps[index + 1 :]:
+                downstream.status = OnboardingStageStatus.PENDING
+            state.current_step = step
+        if step in {OnboardingStep.PROFILE, OnboardingStep.PROFILE_GOALS}:
+            state.profile_focus = profile_focus_for_draft(stage.draft)
         state.updated_at = datetime.now(UTC)
+        return deepcopy(state)
+
+    async def review_stage(
+        self,
+        *,
+        owner_user_id: str,
+        step: OnboardingStep,
+        expected_version: int,
+        next_stage_draft: dict[str, Any] | None = None,
+    ) -> OnboardingState:
+        state = self._states[owner_user_id]
+        stage = state.stage(step)
+        if stage.version != expected_version:
+            raise DraftVersionConflictError(
+                "Draft was updated before review",
+                expected_version=expected_version,
+                current_version=stage.version,
+            )
+        if stage.status == OnboardingStageStatus.REVIEWED:
+            return deepcopy(state)
+        stage.status = OnboardingStageStatus.REVIEWED
+        index = ONBOARDING_STEP_ORDER.index(step)
+        if index < len(ONBOARDING_STEP_ORDER) - 1:
+            next_step = ONBOARDING_STEP_ORDER[index + 1]
+            state.current_step = next_step
+            next_stage = state.stage(next_step)
+            next_stage.status = OnboardingStageStatus.DRAFT
+            if next_stage_draft is not None and not next_stage.draft:
+                next_stage.draft = deepcopy(next_stage_draft)
+        state.updated_at = datetime.now(UTC)
+        return deepcopy(state)
+
+    async def claim_completion(
+        self,
+        *,
+        owner_user_id: str,
+        stage_versions: dict[OnboardingStep, int],
+        claim_token: str,
+    ) -> OnboardingState:
+        state = self._states[owner_user_id]
+        for step, expected_version in stage_versions.items():
+            stage = state.stage(step)
+            if stage.version != expected_version:
+                raise DraftVersionConflictError(
+                    "Draft was updated before completion",
+                    expected_version=expected_version,
+                    current_version=stage.version,
+                    step=step.value,
+                )
+        if state.apply_token is not None:
+            raise StageApplicationInProgressError(
+                "Onboarding completion is already in progress",
+                current_step=OnboardingStep.REVIEW.value,
+            )
+        state.applying_step = OnboardingStep.REVIEW
+        state.apply_token = claim_token
+        state.apply_started_at = datetime.now(UTC)
+        return deepcopy(state)
+
+    async def finish_completion(
+        self,
+        *,
+        owner_user_id: str,
+        claim_token: str,
+        entity_ids_by_type: dict[str, list[str]],
+        health_snapshot: dict[str, Any],
+    ) -> OnboardingState:
+        state = self._states[owner_user_id]
+        if state.apply_token != claim_token:
+            raise StageApplicationInProgressError(
+                "The onboarding completion claim is no longer active",
+                current_step=OnboardingStep.REVIEW.value,
+            )
+        timestamp = datetime.now(UTC)
+        for stage in state.steps:
+            stage.status = OnboardingStageStatus.CONFIRMED
+        state.status = OnboardingStatus.COMPLETED
+        state.current_step = None
+        state.completed_at = timestamp
+        state.updated_at = timestamp
+        state.completion_entity_ids_by_type = deepcopy(entity_ids_by_type)
+        state.initial_health_snapshot = deepcopy(health_snapshot)
+        state.applying_step = None
+        state.apply_token = None
+        state.apply_started_at = None
         return deepcopy(state)
 
     async def claim_stage_application(

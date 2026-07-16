@@ -197,6 +197,19 @@ class CsvImportRowEntityResponse(BaseModel):
     path: list[str] | None = None
 
 
+class CsvImportRowSemanticResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    layer: int
+    status: str
+    classification: str
+    confidence: float
+    reason: str
+    related_row_numbers: list[int]
+    source_account: str | None = None
+    destination_account: str | None = None
+
+
 class CsvImportRowResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -207,7 +220,10 @@ class CsvImportRowResponse(BaseModel):
     amount: float | None
     currency: str | None
     account: CsvImportRowEntityResponse | None
+    counter_account: CsvImportRowEntityResponse | None
     category: CsvImportRowEntityResponse | None
+    transaction_type: str | None
+    semantic: CsvImportRowSemanticResponse | None
     decision: Literal["pending", "include", "exclude"]
     duplicate_status: Literal["none", "exact", "possible"]
     confidence: float
@@ -263,7 +279,14 @@ class CsvImportRowPageResponse(BaseModel):
                     or _mapped_value(raw, mapping, "currency")
                     or mapping.get("default_currency"),
                     "account": _row_entity(normalized.get("account")),
+                    "counter_account": _row_entity(
+                        normalized.get("counter_account")
+                    ),
                     "category": _row_entity(normalized.get("category")),
+                    "transaction_type": normalized.get("transaction_type"),
+                    "semantic": (
+                        dict(row.relationship) if row.relationship is not None else None
+                    ),
                     "decision": row.decision,
                     "duplicate_status": duplicate_status,
                     "confidence": row.confidence

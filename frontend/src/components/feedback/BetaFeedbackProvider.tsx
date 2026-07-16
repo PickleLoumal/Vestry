@@ -1,0 +1,375 @@
+import { Button } from '@/components/ui/Button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+import { useUserAuth } from '@/contexts/UserAuthContext'
+import {
+  type BetaFeedbackCategory,
+  type BetaFeedbackContext,
+  type BetaFeedbackReason,
+  type BetaFeedbackSource,
+  flushBetaFeedbackQueue,
+  previewFeedbackDiagnostics,
+  pruneExpiredBetaFeedbackQueue,
+  submitBetaFeedback,
+} from '@/lib/betaFeedback'
+import {
+  captureTelemetryEvent,
+  getTelemetryPreferences,
+  hasTelemetryConsent,
+  setTelemetryPreferences,
+} from '@/lib/telemetry'
+import { isLocalAppMode } from '@/shared/api/runtime'
+import { type ReactNode, useEffect, useState } from 'react'
+import { toast } from 'sonner'
+
+const categoryLabels: Record<BetaFeedbackCategory, string> = {
+  bug: 'Bug',
+  idea: 'Product idea',
+  question: 'Question',
+  ai_response: 'AI response',
+  other: 'Other',
+}
+
+const reasonLabels: Record<BetaFeedbackReason, string> = {
+  incorrect: 'Incorrect',
+  unclear: 'Unclear',
+  missing_context: 'Missing context',
+  tool_data_problem: 'Data or tool problem',
+  other: 'Other',
+}
+
+interface FeedbackOpenDetail {
+  source?: BetaFeedbackSource
+  category?: BetaFeedbackCategory
+  context?: BetaFeedbackContext
+}
+
+export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
+  const { status: authStatus, me } = useUserAuth()
+  const [open, setOpen] = useState(false)
+  const [source, setSource] = useState<BetaFeedbackSource>('help_menu')
+  const [category, setCategory] = useState<BetaFeedbackCategory>('bug')
+  const [reason, setReason] = useState<BetaFeedbackReason | undefined>()
+  const [context, setContext] = useState<BetaFeedbackContext | undefined>()
+  const [message, setMessage] = useState('')
+  const [allowContact, setAllowContact] = useState(false)
+  const [includeDiagnostics, setIncludeDiagnostics] = useState(
+    getTelemetryPreferences().includeDiagnosticsByDefault
+  )
+  const [diagnosticPreview, setDiagnosticPreview] = useState<Record<string, unknown> | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [privacyOpen, setPrivacyOpen] = useState(
+    () => (isLocalAppMode() || Boolean(window.vestryDesktop)) && !hasTelemetryConsent()
+  )
+  const [privacyPreferences, setPrivacyPreferences] = useState(getTelemetryPreferences)
+  const [privacySaving, setPrivacySaving] = useState(false)
+
+  useEffect(() => {
+    const prune = () => void pruneExpiredBetaFeedbackQueue().catch(() => undefined)
+    prune()
+    const pruneTimer = window.setInterval(prune, 60 * 60 * 1000)
+    return () => window.clearInterval(pruneTimer)
+  }, [])
+
+  useEffect(() => {
+    const openFeedback = (event: Event) => {
+      const detail = (event as CustomEvent<FeedbackOpenDetail>).detail ?? {}
+      const nextSource = detail.source ?? 'help_menu'
+      setSource(nextSource)
+      setCategory(detail.category ?? (nextSource === 'thumbs_down' ? 'ai_response' : 'bug'))
+      setReason(undefined)
+      setContext(detail.context)
+      setMessage('')
+      setDiagnosticPreview(null)
+      setIncludeDiagnostics(getTelemetryPreferences().includeDiagnosticsByDefault)
+      setOpen(true)
+      captureTelemetryEvent('feedback_opened', { feature_area: nextSource })
+    }
+    window.addEventListener('vestry:open-feedback', openFeedback)
+    const unsubscribe = window.vestryDesktop?.onReportProblem(() => {
+      window.dispatchEvent(
+        new CustomEvent('vestry:open-feedback', { detail: { source: 'help_menu' } })
+      )
+    })
+    return () => {
+      window.removeEventListener('vestry:open-feedback', openFeedback)
+      unsubscribe?.()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (authStatus !== 'authed' || !me?.id) return
+    const flush = () => void flushBetaFeedbackQueue(me.id).catch(() => undefined)
+    window.addEventListener('online', flush)
+    flush()
+    const retryTimer = window.setInterval(flush, 60_000)
+    return () => {
+      window.removeEventListener('online', flush)
+      window.clearInterval(retryTimer)
+    }
+  }, [authStatus, me?.id])
+
+  useEffect(() => {
+    if (!includeDiagnostics) {
+      setDiagnosticPreview(null)
+      return
+    }
+    void previewFeedbackDiagnostics()
+      .then(setDiagnosticPreview)
+      .catch(() =>
+        setDiagnosticPreview({
+          schema_version: 1,
+          status: 'Preview unavailable',
+        })
+      )
+  }, [includeDiagnostics])
+
+  async function submit() {
+    if (!message.trim()) return
+    setSubmitting(true)
+    try {
+      const receipt = await submitBetaFeedback({
+        category,
+        source,
+        reason: category === 'ai_response' ? reason : undefined,
+        message,
+        allowContact,
+        includeDiagnostics,
+        ownerId: me?.id ?? '',
+        context,
+      })
+      setOpen(false)
+      toast.success(receipt.state === 'queued_offline' ? 'Feedback queued' : 'Feedback sent', {
+        description:
+          receipt.state === 'queued_offline'
+            ? 'It will be sent automatically when the connection returns.'
+            : `Reference ${receipt.shortId}`,
+      })
+    } catch (error) {
+      captureTelemetryEvent('feedback_failed', { error_code: 'feedback_submit_failed' })
+      toast.error('Could not save feedback', {
+        description: error instanceof Error ? error.message : 'Please try again.',
+      })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function acceptPrivacyNotice() {
+    setPrivacySaving(true)
+    try {
+      await setTelemetryPreferences(privacyPreferences)
+      setPrivacyOpen(false)
+    } catch (error) {
+      toast.error('Could not save privacy preferences', {
+        description: error instanceof Error ? error.message : 'Please try again.',
+      })
+    } finally {
+      setPrivacySaving(false)
+    }
+  }
+
+  return (
+    <>
+      {children}
+
+      <Dialog open={privacyOpen} onOpenChange={() => undefined}>
+        <DialogContent
+          className="w-[min(520px,calc(100vw-32px))] gap-0 rounded-[16px] p-0"
+          overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
+          aria-describedby="privacy-notice-description"
+        >
+          <div className="p-6">
+            <DialogHeader>
+              <DialogTitle className="text-xl font-medium tracking-[-0.025em]">
+                Privacy and diagnostics
+              </DialogTitle>
+              <DialogDescription id="privacy-notice-description" className="mt-2 leading-6">
+                Optional pseudonymous analytics are processed in the EU and crash reports in
+                Germany. Your financial data, conversations, and local files are never included.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="mt-6">
+              <PreferenceRow
+                title="Share product analytics"
+                description="Share pseudonymous information about which Vestry features you use and whether they work as expected. Vestry never records your screen or what you type."
+                checked={privacyPreferences.productAnalytics}
+                onCheckedChange={(checked) =>
+                  setPrivacyPreferences((current) => ({ ...current, productAnalytics: checked }))
+                }
+              />
+              <PreferenceRow
+                title="Send crash reports"
+                description="Share technical details when Vestry crashes so we can find and fix the problem. Your financial data and conversations are never included."
+                checked={privacyPreferences.crashReports}
+                onCheckedChange={(checked) =>
+                  setPrivacyPreferences((current) => ({ ...current, crashReports: checked }))
+                }
+              />
+            </div>
+          </div>
+          <DialogFooter className="border-t border-zinc-100 px-6 py-4">
+            <Button
+              type="button"
+              disabled={privacySaving}
+              onClick={() => void acceptPrivacyNotice()}
+            >
+              {privacySaving ? 'Saving…' : 'Continue'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={open} onOpenChange={(next) => !submitting && setOpen(next)}>
+        <DialogContent
+          className="w-[min(560px,calc(100vw-32px))] gap-0 rounded-[16px] p-0"
+          overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
+          aria-describedby="beta-feedback-description"
+        >
+          <div className="p-6">
+            <DialogHeader>
+              <DialogTitle className="text-xl font-medium tracking-[-0.025em]">
+                Send feedback
+              </DialogTitle>
+              <DialogDescription id="beta-feedback-description" className="mt-2 leading-6">
+                Feedback is stored in our Singapore beta service. Avoid including account numbers,
+                credentials, or other sensitive information.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="mt-6 space-y-5">
+              <label className="block" htmlFor="beta-feedback-category">
+                <span className="mb-2 block text-sm font-medium text-zinc-800">Type</span>
+                <select
+                  id="beta-feedback-category"
+                  value={category}
+                  disabled={source === 'thumbs_down'}
+                  onChange={(event) => setCategory(event.target.value as BetaFeedbackCategory)}
+                  className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-zinc-400"
+                >
+                  {Object.entries(categoryLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {category === 'ai_response' ? (
+                <fieldset>
+                  <legend className="mb-2 text-sm font-medium text-zinc-800">
+                    What went wrong?
+                  </legend>
+                  <div className="flex flex-wrap gap-2">
+                    {Object.entries(reasonLabels).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={reason === value}
+                        onClick={() => setReason(value as BetaFeedbackReason)}
+                        className={`h-8 rounded-lg px-3 text-sm transition-colors ${
+                          reason === value
+                            ? 'bg-zinc-900 text-white'
+                            : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              ) : null}
+
+              <label className="block" htmlFor="beta-feedback-details">
+                <span className="mb-2 block text-sm font-medium text-zinc-800">Details</span>
+                <Textarea
+                  id="beta-feedback-details"
+                  value={message}
+                  onChange={(event) => setMessage(event.target.value)}
+                  maxLength={5000}
+                  placeholder="Describe the problem, idea, or expected result."
+                  className="min-h-32 resize-none border-zinc-200 focus-visible:ring-zinc-300"
+                />
+              </label>
+
+              <PreferenceRow
+                title="Include diagnostics"
+                description="App version, system details, error codes, and recent allowlisted event names only."
+                checked={includeDiagnostics}
+                onCheckedChange={setIncludeDiagnostics}
+              />
+              {includeDiagnostics && diagnosticPreview ? (
+                <details className="rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-500">
+                  <summary className="cursor-pointer select-none font-medium text-zinc-600">
+                    Preview diagnostics
+                  </summary>
+                  <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono">
+                    {JSON.stringify(diagnosticPreview, null, 2)}
+                  </pre>
+                </details>
+              ) : null}
+              <PreferenceRow
+                title="May we contact you?"
+                description="Allow Vestry to follow up using the email on your account."
+                checked={allowContact}
+                onCheckedChange={setAllowContact}
+              />
+            </div>
+          </div>
+          <DialogFooter className="border-t border-zinc-100 px-6 py-4">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={submitting}
+              onClick={() => setOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={submitting || !message.trim()}
+              onClick={() => void submit()}
+            >
+              {submitting ? 'Sending…' : 'Send feedback'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+function PreferenceRow({
+  title,
+  description,
+  checked,
+  onCheckedChange,
+}: {
+  title: string
+  description: string
+  checked: boolean
+  onCheckedChange: (checked: boolean) => void
+}) {
+  return (
+    <div className="flex min-h-16 items-center justify-between gap-6 py-3">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-zinc-800">{title}</p>
+        <p className="mt-0.5 text-xs leading-5 text-zinc-500">{description}</p>
+      </div>
+      <Switch
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        aria-label={title}
+        className="focus-visible:ring-0 focus-visible:ring-offset-0"
+      />
+    </div>
+  )
+}

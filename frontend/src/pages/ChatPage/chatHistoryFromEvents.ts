@@ -62,6 +62,14 @@ const groupEnvelopesByRun = (envelopes: RuntimeEnvelope[]): RunGroup[] => {
   for (const envelope of envelopes) {
     const { event } = envelope
     if (event.event === 'run_started') {
+      // A detached tool-permission continuation resumes the same logical run
+      // through LangGraph, whose bootstrap emits another run_started. Keep it
+      // on the existing row instead of splitting one interaction in two.
+      if (current?.runId === event.run_id) {
+        current.envelopes.push(envelope)
+        current.started ??= event
+        continue
+      }
       current = { runId: event.run_id, started: event, envelopes: [envelope] }
       groups.push(current)
       continue
@@ -116,7 +124,7 @@ export const buildChatHistoryFromEvents = (
     const loadingMessageId = nextId++
 
     // Reconstruct the original start instant from the latest reasoning elapsed
-    // so an in-flight "Thought for Xs" timer keeps counting from the right base
+    // so an in-flight "Worked for Xs" timer keeps counting from the right base
     // (the wire events carry no wall-clock; reasoning_delta carries elapsed_ms).
     let maxElapsed = 0
     for (const { event } of group.envelopes) {

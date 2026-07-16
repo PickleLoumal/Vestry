@@ -1,0 +1,192 @@
+name: Desktop Beta
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  package-macos:
+    name: Signed macOS beta
+    runs-on: macos-14
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+
+      - name: Validate release secrets
+        shell: bash
+        env:
+          APP_CONFIG: ${{ secrets.DESKTOP_APP_CONFIG_JSON }}
+          SENTRY_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG_VALUE: ${{ secrets.SENTRY_ORG }}
+          SENTRY_RENDERER: ${{ secrets.SENTRY_RENDERER_PROJECT }}
+          SENTRY_DESKTOP: ${{ secrets.SENTRY_DESKTOP_PROJECT }}
+          CERTIFICATE: ${{ secrets.CSC_LINK }}
+          CERTIFICATE_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SUPABASE_URL_VALUE: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY_VALUE: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          POSTHOG_KEY_VALUE: ${{ secrets.VITE_POSTHOG_KEY }}
+          RENDERER_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "arm64" || {
+            echo "Desktop beta packaging requires an arm64 macOS runner" >&2
+            exit 1
+          }
+          for value in \
+            "$APP_CONFIG" "$SENTRY_TOKEN" "$SENTRY_ORG_VALUE" \
+            "$SENTRY_RENDERER" "$SENTRY_DESKTOP" "$CERTIFICATE" \
+            "$CERTIFICATE_PASSWORD" "$APPLE_KEY" "$APPLE_KEY_ID" "$APPLE_ISSUER" \
+            "$SUPABASE_URL_VALUE" "$SUPABASE_PUBLISHABLE_KEY_VALUE" \
+            "$POSTHOG_KEY_VALUE" "$RENDERER_DSN"; do
+            test -n "$value" || { echo "A required desktop release secret is missing" >&2; exit 1; }
+          done
+
+      - name: Install JavaScript dependencies
+        run: |
+          npm ci --legacy-peer-deps --prefix frontend
+          npm ci --prefix desktop
+
+      - name: Prepare public runtime configuration
+        shell: bash
+        env:
+          APP_CONFIG: ${{ secrets.DESKTOP_APP_CONFIG_JSON }}
+          RENDERER_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          RENDERER_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          RENDERER_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
+          RENDERER_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+        run: |
+          set -euo pipefail
+          mkdir -p desktop/config
+          printf '%s' "$APP_CONFIG" > desktop/config/app-config.json
+          node <<'NODE'
+          const fs = require('node:fs')
+          const config = JSON.parse(fs.readFileSync('desktop/config/app-config.json', 'utf8'))
+          const requireHttpsUrl = (value, label) => {
+            let parsed
+            try { parsed = new URL(value) } catch { throw new Error(`${label} must be a valid URL`) }
+            if (parsed.protocol !== 'https:') throw new Error(`${label} must use HTTPS`)
+            return parsed
+          }
+          const requireDeSentryDsn = (value, label) => {
+            const parsed = requireHttpsUrl(value, label)
+            if (!parsed.hostname.endsWith('.ingest.de.sentry.io')) {
+              throw new Error(`${label} must use Sentry's DE ingestion region`)
+            }
+            return parsed
+          }
+          requireHttpsUrl(config.supabaseUrl, 'Desktop Supabase URL')
+          requireHttpsUrl(config.posthog?.host, 'Desktop PostHog host')
+          const desktopSentry = requireDeSentryDsn(config.sentry?.desktopDsn, 'Desktop Sentry DSN')
+          const sidecarSentry = requireDeSentryDsn(config.sentry?.sidecarDsn, 'Sidecar Sentry DSN')
+          const rendererSentry = requireDeSentryDsn(process.env.RENDERER_SENTRY_DSN, 'Renderer Sentry DSN')
+          if (new Set([desktopSentry.hostname, sidecarSentry.hostname, rendererSentry.hostname]).size !== 1) {
+            throw new Error('Sentry DSNs must share one DE ingestion host')
+          }
+          if (config.supabaseUrl !== process.env.RENDERER_SUPABASE_URL) {
+            throw new Error('Desktop app config does not match renderer Supabase URL')
+          }
+          const desktopSupabaseKey = config.supabasePublishableKey ?? config.supabaseAnonKey
+          if (desktopSupabaseKey !== process.env.RENDERER_SUPABASE_KEY) {
+            throw new Error('Desktop app config does not match renderer Supabase key')
+          }
+          if (config.posthog?.enabled !== true || config.posthog.apiKey !== process.env.RENDERER_POSTHOG_KEY) {
+            throw new Error('Desktop app config does not match renderer PostHog key')
+          }
+          if (config.posthog.host !== 'https://eu.i.posthog.com') {
+            throw new Error('Desktop PostHog host must use the EU endpoint')
+          }
+          if (config.sentry?.enabled !== true) throw new Error('Desktop Sentry must be enabled')
+          if (config.feedback?.enabled !== true) throw new Error('Beta feedback must be enabled')
+          if (!Number.isInteger(config.feedback.maxQueuedItems) || config.feedback.maxQueuedItems < 1 || config.feedback.maxQueuedItems > 20) {
+            throw new Error('Feedback queue size must be between 1 and 20')
+          }
+          if (!Number.isInteger(config.feedback.queueTtlDays) || config.feedback.queueTtlDays < 1 || config.feedback.queueTtlDays > 7) {
+            throw new Error('Feedback queue TTL must be between 1 and 7 days')
+          }
+          NODE
+
+      - name: Define Sentry release
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./desktop/package.json").version')"
+          echo "VITE_SENTRY_RELEASE=com.vestry.desktop@${version}" >> "$GITHUB_ENV"
+          echo "VITE_BUILD_SHA=${GITHUB_SHA}" >> "$GITHUB_ENV"
+
+      - name: Assemble sidecar and upload renderer source maps
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_RENDERER_PROJECT: ${{ secrets.SENTRY_RENDERER_PROJECT }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_HOST: https://eu.i.posthog.com
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_SENTRY_ENVIRONMENT: beta
+          VITE_BETA_COHORT: invited-beta
+        run: npm run prepare:resources --prefix desktop
+
+      - name: Prepare Apple signing credentials
+        shell: bash
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          chmod 600 "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Upload Electron source maps, sign, notarize, and package
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_DESKTOP_PROJECT }}
+          SENTRY_DESKTOP_PROJECT: ${{ secrets.SENTRY_DESKTOP_PROJECT }}
+          SENTRY_RELEASE: ${{ env.VITE_SENTRY_RELEASE }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ runner.temp }}/AuthKey.p8
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: npm run dist:sentry --prefix desktop
+
+      - name: Verify release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          if find desktop/release -type f -name '*.map' -print -quit | grep -q .; then
+            echo "Source maps must not ship in release artifacts" >&2
+            exit 1
+          fi
+          codesign --verify --deep --strict "desktop/release/mac-arm64/Vestry.app"
+          xcrun stapler validate "desktop/release/mac-arm64/Vestry.app"
+
+      - name: Upload beta artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vestry-macos-beta-${{ github.sha }}
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.yml
+          if-no-files-found: error
+          retention-days: 14

@@ -5,6 +5,7 @@ vi.mock('@/lib/supabaseClient', () => ({
 }))
 vi.mock('../runtime', () => ({
   getApiBaseUrl: () => 'http://localhost:8000',
+  isLocalAppMode: () => false,
 }))
 
 import { ChatWsClient } from '../ws'
@@ -79,7 +80,11 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     await flush()
     lastSocket()?.open()
 
-    expect(subscribeOps(lastSocket())[0]).toMatchObject({ op: 'subscribe', session_id: 's1', after_seq: 0 })
+    expect(subscribeOps(lastSocket())[0]).toMatchObject({
+      op: 'subscribe',
+      session_id: 's1',
+      after_seq: 0,
+    })
   })
 
   it('resumes a warm session from its remembered cursor', async () => {
@@ -89,7 +94,11 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     lastSocket()?.open()
 
     // Advance the cursor via inbound events.
-    lastSocket()?.receive({ type: 'event', seq: 7, data: { event: 'phase', run_id: 'r', sequence: 0, phase: 'x', status: 'started' } })
+    lastSocket()?.receive({
+      type: 'event',
+      seq: 7,
+      data: { event: 'phase', run_id: 'r', sequence: 0, phase: 'x', status: 'started' },
+    })
 
     // Switch away and back → should resume from seq 7, not replay in full.
     await client.connect('s2', 0)
@@ -108,7 +117,11 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     await client.connect('s1', 0)
     await flush()
     lastSocket()?.open()
-    lastSocket()?.receive({ type: 'event', seq: 12, data: { event: 'phase', run_id: 'r', sequence: 0, phase: 'x', status: 'started' } })
+    lastSocket()?.receive({
+      type: 'event',
+      seq: 12,
+      data: { event: 'phase', run_id: 'r', sequence: 0, phase: 'x', status: 'started' },
+    })
 
     await client.connect('s2', 0)
     await flush()

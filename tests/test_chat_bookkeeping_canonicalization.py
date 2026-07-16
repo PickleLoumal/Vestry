@@ -218,8 +218,7 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
     assert "Budget tags are not categories" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert (
         "never use Fixed Expenses / Daily Expenses / Unexpected Expenses as "
-        "category options"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
+        "category options" in UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert "never set untargeted categories to 0" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "Treat housing/住房 as fixed" in UNIFIED_AGENT_SYSTEM_PROMPT
@@ -250,6 +249,17 @@ def test_unified_prompt_requires_summarized_transaction_descriptions() -> None:
     assert "`早餐麦当劳`" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "`洗衣`" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "`早餐吃了麦当劳`" in UNIFIED_AGENT_SYSTEM_PROMPT
+
+
+def test_unified_prompt_requires_cross_currency_transfer_received_amount() -> None:
+    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
+
+    assert (
+        "actual amount received in the destination account"
+        in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "market_fx_rates" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "ask_user_question" in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
 def test_unified_prompt_instructs_professional_installment_intake() -> None:
@@ -309,8 +319,7 @@ def test_unified_prompt_forbids_fake_installment_recording_claims() -> None:
     )
     assert (
         "Never claim the installment was prepared or recorded unless "
-        "`propose_installment` actually ran"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
+        "`propose_installment` actually ran" in UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert "start_date" in UNIFIED_AGENT_SYSTEM_PROMPT
 

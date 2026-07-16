@@ -8,7 +8,9 @@
 import type { AccountResponseSubtype } from './accountResponseSubtype'
 import type { AccountResponseCurrentBalanceReporting } from './accountResponseCurrentBalanceReporting'
 import type { AccountResponseReportingCurrency } from './accountResponseReportingCurrency'
+import type { AccountResponseOpeningBalanceAsOf } from './accountResponseOpeningBalanceAsOf'
 import type { AccountResponseAccountRole } from './accountResponseAccountRole'
+import type { AccountResponseSystemPurpose } from './accountResponseSystemPurpose'
 import type { AccountResponseNotes } from './accountResponseNotes'
 import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
 import type { AccountResponseCardLast4 } from './accountResponseCardLast4'
@@ -35,10 +37,15 @@ export interface AccountResponse {
   current_balance_reporting?: AccountResponseCurrentBalanceReporting
   /** Ledger reporting currency used for current_balance_reporting. */
   reporting_currency?: AccountResponseReportingCurrency
+  opening_balance_as_of?: AccountResponseOpeningBalanceAsOf
   /** Account role */
   account_role?: AccountResponseAccountRole
   /** Include in net worth */
   include_net_worth: boolean
+  /** Whether this account is managed by a Vestry system workflow */
+  is_system?: boolean
+  /** System workflow that owns this account, when applicable */
+  system_purpose?: AccountResponseSystemPurpose
   /** Account notes */
   notes?: AccountResponseNotes
   /** Payment card brand for UI (visa, mastercard, unionpay, generic) */

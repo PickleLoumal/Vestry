@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -27,7 +30,7 @@ class CsvNormalizationDefaults:
 class CsvTransactionDraft:
     transaction_date: date
     amount: Decimal
-    direction: CsvTransactionDirection
+    direction: CsvTransactionDirection | None
     currency: str
     description: str
     external_id: str | None
@@ -54,13 +57,66 @@ def _mapped_value(
     mapping: dict[str, Any], row: dict[str, Any], field: str
 ) -> str | None:
     rule = mapping.get(field)
-    if not isinstance(rule, dict) or not rule.get("column"):
+    if not isinstance(rule, dict):
         return None
-    value = row.get(str(rule["column"]))
-    if value is None:
+    columns: list[str]
+    strategy = str(rule.get("strategy") or "")
+    if strategy in {"first_non_placeholder", "combine"}:
+        columns = [str(value) for value in rule.get("columns") or ()]
+        if not columns:
+            columns = [str(value) for value in rule.get("source_columns") or ()]
+    elif rule.get("column"):
+        columns = [str(rule["column"])]
+    else:
         return None
-    normalized = unicodedata.normalize("NFKC", str(value)).strip()
-    return normalized or None
+    placeholders = {
+        unicodedata.normalize("NFKC", str(value)).strip().casefold()
+        for value in rule.get("placeholders") or ()
+    }
+    if field in {"account", "category", "external_id", "description"}:
+        placeholders.update({"/", "-", "--", "n/a", "null"})
+    accepted: list[str] = []
+    for column in columns:
+        value = row.get(column)
+        if value is None:
+            continue
+        normalized = unicodedata.normalize("NFKC", str(value)).strip()
+        if normalized and normalized.casefold() not in placeholders:
+            if field == "external_id":
+                normalized = _external_id_from_metadata(normalized)
+            if strategy != "combine":
+                return normalized
+            accepted.append(normalized)
+    if accepted:
+        return " / ".join(accepted)
+    return None
+
+
+def _external_id_from_metadata(value: str) -> str:
+    """Extract an explicit id from base64 JSON, otherwise preserve the source value."""
+
+    payload = decode_base64_json_metadata(value)
+    if payload is None:
+        return value
+    external_id = payload.get("id")
+    if isinstance(external_id, str) and external_id.strip():
+        return external_id.strip()
+    return value
+
+
+def decode_base64_json_metadata(value: str) -> dict[str, Any] | None:
+    """Decode bounded base64 JSON metadata without interpreting its contents."""
+
+    if len(value) > 100_000:
+        return None
+    try:
+        decoded = base64.b64decode(value, validate=True).decode("utf-8")
+        payload = json.loads(decoded)
+    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def _parse_date(value: str | None, format_hint: str | None = None) -> date | None:
@@ -161,11 +217,55 @@ def _mapped_amount(mapping: dict[str, Any], row: dict[str, Any]) -> Decimal | No
     if amount is None:
         return None
     mode = str(rule.get("mode") or "signed")
+    if mode == "absolute_with_direction":
+        return abs(amount)
     if mode == "outflow_positive":
         return -abs(amount)
     if mode == "inflow_positive":
         return abs(amount)
     return amount
+
+
+def _mapped_direction(
+    mapping: dict[str, Any],
+    row: dict[str, Any],
+    signed_amount: Decimal,
+) -> tuple[CsvTransactionDirection | None, CsvNormalizationIssue | None]:
+    rule = mapping.get("direction")
+    if not isinstance(rule, dict):
+        return (
+            CsvTransactionDirection.EXPENSE
+            if signed_amount < 0
+            else CsvTransactionDirection.INCOME,
+            None,
+        )
+    source_value = _mapped_value(mapping, row, "direction")
+    normalized_map = {
+        unicodedata.normalize("NFKC", str(key)).strip().casefold(): str(value)
+        for key, value in dict(rule.get("values") or {}).items()
+    }
+    mapped = normalized_map.get(source_value.casefold()) if source_value else None
+    if mapped == CsvTransactionDirection.EXPENSE.value:
+        return CsvTransactionDirection.EXPENSE, None
+    if mapped == CsvTransactionDirection.INCOME.value:
+        return CsvTransactionDirection.INCOME, None
+    if mapped == "neutral":
+        return None, CsvNormalizationIssue(
+            "neutral_transaction",
+            "Neutral source transactions require an explicit user decision.",
+            "direction",
+        )
+    if mapped == "exclude":
+        return None, CsvNormalizationIssue(
+            "excluded_source_direction",
+            "This source direction is excluded by the validated schema plan.",
+            "direction",
+        )
+    return None, CsvNormalizationIssue(
+        "unknown_transaction_direction",
+        "The source transaction direction is not covered by the schema plan.",
+        "direction",
+    )
 
 
 def normalize_csv_row(
@@ -193,6 +293,11 @@ def normalize_csv_row(
                 "invalid_amount", "Transaction amount is missing or invalid.", "amount"
             )
         )
+    direction = None
+    if signed_amount is not None and signed_amount != 0:
+        direction, direction_issue = _mapped_direction(mapping, raw_row, signed_amount)
+        if direction_issue is not None:
+            issues.append(direction_issue)
     source_currency = _mapped_value(mapping, raw_row, "currency")
     aliases = {
         str(key).strip().casefold(): str(value).upper()
@@ -210,16 +315,12 @@ def normalize_csv_row(
                 "invalid_currency", "A three-letter currency is required.", "currency"
             )
         )
-    if issues:
+    fatal_issue_codes = {"invalid_date", "invalid_amount", "invalid_currency"}
+    if any(issue.code in fatal_issue_codes for issue in issues):
         return CsvNormalizationResult(draft=None, issues=tuple(issues))
 
     assert transaction_date is not None
     assert signed_amount is not None
-    direction = (
-        CsvTransactionDirection.EXPENSE
-        if signed_amount < 0
-        else CsvTransactionDirection.INCOME
-    )
     return CsvNormalizationResult(
         draft=CsvTransactionDraft(
             transaction_date=transaction_date,
@@ -233,5 +334,5 @@ def normalize_csv_row(
             account_id=defaults.account_id or mapping.get("default_account_id"),
             category_id=defaults.category_id or mapping.get("default_category_id"),
         ),
-        issues=(),
+        issues=tuple(issues),
     )

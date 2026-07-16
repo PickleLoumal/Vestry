@@ -12,7 +12,7 @@
 
 import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamProvider'
 import { act, renderHook } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatMention } from '../mentions/types'
 import type { ChatMessage, ToolPermissionState } from '../types'
@@ -81,6 +81,9 @@ const setMentions = vi.fn()
 
 function useHarness(options: HarnessOptions = {}) {
   const stream = useChatStream()
+  useEffect(() => {
+    stream.connect(SESSION_ID)
+  }, [stream.connect])
   const analyze = useAgentAnalyzeStream({
     input: options.input ?? '',
     setInput,
@@ -201,7 +204,7 @@ describe('useAgentAnalyzeStream — send', () => {
       query: 'hello glm thinking',
       provider: 'glm',
       provider_model: 'glm-5.2',
-      provider_options: { thinking: true, reasoning_effort: 'max' },
+      provider_options: { thinking: true, reasoning_effort: 'high' },
     })
   })
 

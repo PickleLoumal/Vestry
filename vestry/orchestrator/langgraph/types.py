@@ -264,6 +264,9 @@ class RetrievalRecord:
 class ToolCallRecord:
     call_id: str
     tool_name: str
+    item_id: str | None = None
+    output_index: int | None = None
+    provider_turn: int | None = None
     arguments: Mapping[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -275,6 +278,9 @@ class ToolResultRecord:
     call_id: str
     tool_name: str
     status: Literal["success", "error"]
+    item_id: str | None = None
+    output_index: int | None = None
+    provider_turn: int | None = None
     summary: str | None = None
     output: JsonValue | None = None
     provenance: tuple[ProvenanceRecord, ...] = ()
@@ -354,6 +360,8 @@ class GraphNodeContext:
     revise_count: int = 0
     critic_feedback: str | None = None
     critic_directive: Mapping[str, JsonValue] | None = None
+    rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
+    final_response_identity: Mapping[str, JsonValue] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "phase_history", _coerce_tuple(self.phase_history))
@@ -375,6 +383,17 @@ class GraphNodeContext:
             _coerce_tuple(self.pending_answer_chunks),
         )
         object.__setattr__(self, "revise_count", int(self.revise_count))
+        object.__setattr__(
+            self,
+            "rollout_response_items",
+            tuple(freeze_json_object(item) for item in self.rollout_response_items),
+        )
+        if self.final_response_identity is not None:
+            object.__setattr__(
+                self,
+                "final_response_identity",
+                freeze_json_object(self.final_response_identity),
+            )
         if self.critic_directive is not None:
             object.__setattr__(
                 self,
@@ -404,6 +423,8 @@ class GraphNodeResult:
     revise_count: int | None = None
     critic_feedback: str | None = None
     critic_directive: Mapping[str, JsonValue] | None = None
+    rollout_response_items: tuple[Mapping[str, JsonValue], ...] | None = None
+    final_response_identity: Mapping[str, JsonValue] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "state_updates", freeze_json_object(self.state_updates))
@@ -431,6 +452,21 @@ class GraphNodeResult:
                 self,
                 "critic_directive",
                 freeze_json_object(self.critic_directive),
+            )
+        if self.rollout_response_items is not None:
+            object.__setattr__(
+                self,
+                "rollout_response_items",
+                tuple(
+                    freeze_json_object(item)
+                    for item in self.rollout_response_items
+                ),
+            )
+        if self.final_response_identity is not None:
+            object.__setattr__(
+                self,
+                "final_response_identity",
+                freeze_json_object(self.final_response_identity),
             )
 
 

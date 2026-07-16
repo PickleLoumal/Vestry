@@ -11,4 +11,8 @@ export type GetBudgetPlanBudgetsPlanGetParams = {
    * Budget month in YYYY-MM format
    */
   month: string
+  /**
+   * User-local date used for pacing and spend cut-off
+   */
+  as_of_date?: string | null
 }

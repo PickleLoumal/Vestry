@@ -14,6 +14,9 @@ import type { CreditCardProfileResponseAutopayMode } from './creditCardProfileRe
 import type { CreditCardProfileResponseMinimumPaymentRule } from './creditCardProfileResponseMinimumPaymentRule'
 import type { CreditCardProfileResponseMinimumPaymentFixedAmount } from './creditCardProfileResponseMinimumPaymentFixedAmount'
 import type { CreditCardProfileResponseDefaultFundingAccountId } from './creditCardProfileResponseDefaultFundingAccountId'
+import type { CreditCardProfileResponseRepaymentBehavior } from './creditCardProfileResponseRepaymentBehavior'
+import type { CreditCardProfileResponseApr } from './creditCardProfileResponseApr'
+import type { CreditCardProfileResponsePlannedMonthlyPayment } from './creditCardProfileResponsePlannedMonthlyPayment'
 import type { CreditCardProfileResponseInstallmentOutstandingAmount } from './creditCardProfileResponseInstallmentOutstandingAmount'
 import type { CreditCardProfileResponseTotalExposureAmount } from './creditCardProfileResponseTotalExposureAmount'
 import type { CreditCardProfileResponseAvailableCredit } from './creditCardProfileResponseAvailableCredit'
@@ -33,6 +36,9 @@ export interface CreditCardProfileResponse {
   minimum_payment_rule?: CreditCardProfileResponseMinimumPaymentRule
   minimum_payment_fixed_amount?: CreditCardProfileResponseMinimumPaymentFixedAmount
   default_funding_account_id?: CreditCardProfileResponseDefaultFundingAccountId
+  repayment_behavior?: CreditCardProfileResponseRepaymentBehavior
+  apr?: CreditCardProfileResponseApr
+  planned_monthly_payment?: CreditCardProfileResponsePlannedMonthlyPayment
   /** Remaining installment commitments not yet posted into the ledger balance */
   installment_outstanding_amount?: CreditCardProfileResponseInstallmentOutstandingAmount
   /** Combined card exposure = current owed + unposted installment commitments */

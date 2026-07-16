@@ -53,7 +53,6 @@ from vestry.presentation.routers import (
     market,
     memory,
     onboarding,
-    piggy_banks,
     quant,
     subscriptions,
     transactions,
@@ -117,7 +116,6 @@ USER_DATA_WRITE_PREFIXES = (
     "/ledgers",
     "/memory",
     "/onboarding",
-    "/piggy-banks",
     "/quant",
     "/subscriptions",
     "/transactions",
@@ -245,7 +243,6 @@ def create_app() -> FastAPI:
     )
     app.include_router(accounts.router, prefix="/accounts", tags=["Accounts"])
     app.include_router(categories.router, prefix="/categories", tags=["Categories"])
-    app.include_router(piggy_banks.router, prefix="/piggy-banks", tags=["Piggy Banks"])
     app.include_router(ledgers.router, prefix="/ledgers", tags=["Ledgers"])
     app.include_router(budgets.router, prefix="/budgets", tags=["Budgets"])
     app.include_router(goals.router, prefix="/goals", tags=["Goals"])

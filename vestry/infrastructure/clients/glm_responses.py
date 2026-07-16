@@ -9,6 +9,7 @@ outputs, reasoning text, usage, and non-streaming structured output.
 
 from __future__ import annotations
 
+import copy
 import json
 import uuid
 from collections.abc import AsyncGenerator, Iterable, Mapping
@@ -18,9 +19,15 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
+from vestry.infrastructure.clients.response_turn_adapter import (
+    responses_input_to_openai_chat,
+)
 from vestry.infrastructure.clients.responses_types import (
+    AssistantMessagePhase,
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseAssistantMessageStart,
     ResponseCompleted,
-    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseStreamEvent,
     ResponseTextDelta,
@@ -30,6 +37,8 @@ from vestry.logging import get_logger
 
 logger = get_logger(__name__)
 _GLM_MAX_TOKENS = 100_000
+_CONTINUATION_SCHEMA_VERSION = 1
+_CONTINUATION_PROVIDER = "glm"
 _GLM_REASONING_EFFORTS = {
     "max",
     "xhigh",
@@ -44,6 +53,30 @@ _GLM_REASONING_EFFORTS = {
 @dataclass
 class _GLMConversationState:
     messages: list[dict[str, Any]]
+
+    def to_continuation_state(self) -> dict[str, Any]:
+        return {
+            "schema_version": _CONTINUATION_SCHEMA_VERSION,
+            "provider": _CONTINUATION_PROVIDER,
+            # Z.AI requires preserved-thinking blocks to be returned complete,
+            # unmodified, and in order for interleaved tool use. This envelope
+            # is stored only in the private continuation table; reasoning is
+            # never projected into public runtime events or chat history.
+            "messages": copy.deepcopy(self.messages),
+        }
+
+    @classmethod
+    def from_continuation_state(cls, raw: dict[str, Any]) -> _GLMConversationState:
+        if raw.get("schema_version") != _CONTINUATION_SCHEMA_VERSION:
+            raise ValueError("Unsupported GLM continuation schema version")
+        if raw.get("provider") != _CONTINUATION_PROVIDER:
+            raise ValueError("Continuation state belongs to a different provider")
+        messages = raw.get("messages")
+        if not isinstance(messages, list) or not all(
+            isinstance(message, dict) for message in messages
+        ):
+            raise ValueError("GLM continuation state is missing messages")
+        return cls(messages=copy.deepcopy(messages))
 
 
 @dataclass
@@ -147,6 +180,127 @@ def _provider_options(extra_body: Mapping[str, Any] | None) -> Mapping[str, Any]
     return raw if isinstance(raw, Mapping) else {}
 
 
+def _native_assistant_phase(
+    data: Mapping[str, Any],
+) -> AssistantMessagePhase | None:
+    """Read phase only from a delta that also carries visible assistant text."""
+    choices = data.get("choices")
+    if not isinstance(choices, list):
+        return None
+    for choice in choices:
+        if not isinstance(choice, Mapping):
+            continue
+        delta = choice.get("delta")
+        if not isinstance(delta, Mapping):
+            continue
+        content = delta.get("content")
+        if not isinstance(content, str) or not content:
+            continue
+        phase = delta.get("phase") or choice.get("phase")
+        if phase in {"commentary", "final_answer"}:
+            return phase
+    return None
+
+
+def _private_reasoning_text(data: Mapping[str, Any]) -> str:
+    """Collect provider-required reasoning without projecting it to runtime."""
+    parts: list[str] = []
+    choices = data.get("choices")
+    if not isinstance(choices, list):
+        return ""
+    for choice in choices:
+        if not isinstance(choice, Mapping):
+            continue
+        delta = choice.get("delta")
+        if not isinstance(delta, Mapping):
+            continue
+        reasoning_text = delta.get("reasoning_content") or delta.get("reasoning")
+        if isinstance(reasoning_text, str) and reasoning_text:
+            parts.append(reasoning_text)
+    return "".join(parts)
+
+
+def _typed_assistant_turn_events(
+    *,
+    response_id: str,
+    buffered_events: list[
+        tuple[ResponseStreamEvent, AssistantMessagePhase | None]
+    ],
+) -> list[ResponseStreamEvent]:
+    """Apply GLM's no-native-phase fallback strictly inside this adapter.
+
+    Visible text in a client-tool turn is commentary; text in a tool-free turn
+    is the final answer. Native phase metadata wins when present. Reasoning
+    deltas are never accepted by this buffer and remain reasoning-only events.
+    """
+    native_phase = next(
+        (
+            phase
+            for event, phase in buffered_events
+            if isinstance(event, ResponseTextDelta) and phase is not None
+        ),
+        None,
+    )
+    fallback_phase: AssistantMessagePhase = (
+        "commentary"
+        if any(isinstance(event, ResponseToolCall) for event, _ in buffered_events)
+        else "final_answer"
+    )
+    phase = native_phase or fallback_phase
+    assistant_item_id = f"glm_message_{response_id}_0"
+    assistant_output_index: int | None = None
+    assistant_text_parts: list[str] = []
+    next_output_index = 0
+    results: list[ResponseStreamEvent] = []
+
+    for event, _ in buffered_events:
+        if isinstance(event, ResponseTextDelta):
+            if assistant_output_index is None:
+                assistant_output_index = next_output_index
+                next_output_index += 1
+                results.append(
+                    ResponseAssistantMessageStart(
+                        item_id=assistant_item_id,
+                        phase=phase,
+                        output_index=assistant_output_index,
+                    )
+                )
+            assistant_text_parts.append(event.text)
+            results.append(
+                ResponseAssistantMessageDelta(
+                    item_id=assistant_item_id,
+                    phase=phase,
+                    text=event.text,
+                    output_index=assistant_output_index,
+                )
+            )
+            continue
+
+        if isinstance(event, ResponseToolCall):
+            output_index = next_output_index
+            next_output_index += 1
+            results.append(
+                ResponseToolCall(
+                    call_id=event.call_id,
+                    tool_name=event.tool_name,
+                    arguments=event.arguments,
+                    item_id=(event.item_id or f"glm_tool_{response_id}_{output_index}"),
+                    output_index=output_index,
+                )
+            )
+
+    if assistant_output_index is not None:
+        results.append(
+            ResponseAssistantMessageDone(
+                item_id=assistant_item_id,
+                phase=phase,
+                text="".join(assistant_text_parts),
+                output_index=assistant_output_index,
+            )
+        )
+    return results
+
+
 class GLMResponsesClient:
     def __init__(
         self,
@@ -190,25 +344,7 @@ class GLMResponsesClient:
 
     @staticmethod
     def _messages_to_openai(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        out: list[dict[str, Any]] = []
-        for msg in messages:
-            role = msg.get("role")
-            if role not in {"system", "user", "assistant", "tool"}:
-                continue
-            item: dict[str, Any] = {"role": role}
-            if "content" in msg:
-                item["content"] = msg.get("content")
-            else:
-                item["content"] = ""
-            if role == "tool" and isinstance(msg.get("tool_call_id"), str):
-                item["tool_call_id"] = msg["tool_call_id"]
-            if role == "assistant" and isinstance(msg.get("tool_calls"), list):
-                item["tool_calls"] = msg["tool_calls"]
-            reasoning_content = msg.get("reasoning_content")
-            if role == "assistant" and isinstance(reasoning_content, str):
-                item["reasoning_content"] = reasoning_content
-            out.append(item)
-        return out
+        return responses_input_to_openai_chat(messages)
 
     @staticmethod
     def _tools_to_openai(
@@ -279,6 +415,9 @@ class GLMResponsesClient:
         if isinstance(raw_clear, bool):
             thinking["clear_thinking"] = raw_clear
         elif enabled:
+            # Agent/tool turns use Z.AI's preserved-thinking contract. Keeping
+            # this false is required for complete interleaved tool behaviour;
+            # the reasoning payload remains private provider continuation state.
             thinking["clear_thinking"] = False
         return thinking
 
@@ -292,7 +431,10 @@ class GLMResponsesClient:
             normalized = raw.strip().lower()
             if normalized in _GLM_REASONING_EFFORTS:
                 return normalized
-        return "max"
+        # ``high`` is the interactive default.  Callers can still opt into
+        # ``max`` explicitly for unusually hard analysis, while routine agent
+        # tool turns avoid paying the maximum reasoning latency by accident.
+        return "high"
 
     @staticmethod
     def _provider_float_option(
@@ -316,12 +458,24 @@ class GLMResponsesClient:
         *,
         input_payload: Any,
         previous_response_id: str | None,
+        continuation_state: dict[str, Any] | None = None,
     ) -> _GLMConversationState:
+        if continuation_state is not None:
+            state = _GLMConversationState.from_continuation_state(
+                continuation_state
+            )
+            if isinstance(input_payload, list):
+                state.messages.extend(self._tool_outputs_to_openai(input_payload))
+            return state
         if previous_response_id and previous_response_id in self._conversations:
             state = self._conversations.pop(previous_response_id)
             if isinstance(input_payload, list):
                 state.messages.extend(self._tool_outputs_to_openai(input_payload))
             return state
+        if previous_response_id is not None:
+            raise RuntimeError(
+                "GLM continuation state is unavailable for the prior response"
+            )
         return self._initial_state(input_payload)
 
     async def create(
@@ -343,6 +497,7 @@ class GLMResponsesClient:
         max_tool_calls: int | None = None,
         metadata: dict[str, str] | None = None,
         extra_body: dict[str, Any] | None = None,
+        continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
         _ = (include, reasoning, instructions, metadata)
@@ -371,6 +526,7 @@ class GLMResponsesClient:
             parallel_tool_calls=parallel_tool_calls,
             max_tool_calls=max_tool_calls,
             extra_body=extra_body,
+            continuation_state=continuation_state,
         )
 
     def _request_body(
@@ -519,10 +675,12 @@ class GLMResponsesClient:
         parallel_tool_calls: bool | None,
         max_tool_calls: int | None,
         extra_body: Mapping[str, Any] | None,
+        continuation_state: dict[str, Any] | None,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         state = self._state_for_turn(
             input_payload=input_payload,
             previous_response_id=previous_response_id,
+            continuation_state=continuation_state,
         )
         body = self._request_body(
             model=model,
@@ -551,6 +709,9 @@ class GLMResponsesClient:
         reasoning_started = False
         tool_buffers = _ToolBuffers()
         usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+        buffered_output_events: list[
+            tuple[ResponseStreamEvent, AssistantMessagePhase | None]
+        ] = []
 
         async with self._get_http().stream(
             "POST",
@@ -586,31 +747,46 @@ class GLMResponsesClient:
                         logger.warning("glm_invalid_sse_chunk", preview=payload[:200])
                         continue
 
+                    private_reasoning = _private_reasoning_text(data)
+                    if private_reasoning:
+                        assistant_reasoning_content += private_reasoning
+                        if not reasoning_started:
+                            yield ResponseReasoningUpdate(reasoning_tokens=0)
+                            reasoning_started = True
+
+                    native_phase = _native_assistant_phase(data)
                     for event in self._process_stream_payload(
                         data,
                         tool_buffers=tool_buffers,
                         usage=usage,
                         max_tool_calls=max_tool_calls,
                     ):
-                        if isinstance(event, ResponseReasoningUpdate):
-                            reasoning_started = True
-                        elif isinstance(event, ResponseReasoningDelta):
-                            if not reasoning_started:
-                                yield ResponseReasoningUpdate(reasoning_tokens=0)
-                                reasoning_started = True
-                            assistant_reasoning_content += event.text
-                        elif isinstance(event, ResponseTextDelta):
+                        if isinstance(event, ResponseTextDelta):
                             assistant_content += event.text
-                        yield event
+                        if isinstance(event, ResponseTextDelta | ResponseToolCall):
+                            buffered_output_events.append((event, native_phase))
+                        else:
+                            yield event
 
         for call_id, name, arguments in tool_buffers.pop_completed(
             max_tool_calls=max_tool_calls
         ):
-            yield ResponseToolCall(
-                call_id=call_id,
-                tool_name=name,
-                arguments=arguments,
+            buffered_output_events.append(
+                (
+                    ResponseToolCall(
+                        call_id=call_id,
+                        tool_name=name,
+                        arguments=arguments,
+                    ),
+                    None,
+                )
             )
+
+        for event in _typed_assistant_turn_events(
+            response_id=response_id,
+            buffered_events=buffered_output_events,
+        ):
+            yield event
 
         assistant_tool_calls = tool_buffers.assistant_tool_calls_openai()
         assistant_msg: dict[str, Any] = {"role": "assistant"}
@@ -630,7 +806,12 @@ class GLMResponsesClient:
             tool_calls=len(assistant_tool_calls),
             usage=usage,
         )
-        yield ResponseCompleted(response_id=response_id, usage=usage, sources=[])
+        yield ResponseCompleted(
+            response_id=response_id,
+            usage=usage,
+            sources=[],
+            continuation_state=state.to_continuation_state(),
+        )
 
     @staticmethod
     def _process_stream_payload(
@@ -654,12 +835,6 @@ class GLMResponsesClient:
             delta = choice.get("delta")
             if not isinstance(delta, Mapping):
                 continue
-
-            reasoning_text = delta.get("reasoning_content") or delta.get(
-                "reasoning"
-            )
-            if isinstance(reasoning_text, str) and reasoning_text:
-                events.append(ResponseReasoningDelta(text=reasoning_text))
 
             content = delta.get("content")
             if isinstance(content, str) and content:

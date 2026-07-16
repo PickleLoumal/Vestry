@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import type { SessionSummary, SessionTitleStatus } from '@/shared/api/generated/model'
-import { ChatSessionSidebar } from '../ChatSessionSidebar'
+import { CHAT_SESSION_TAG_FILTERS, ChatSessionSidebar } from '../ChatSessionSidebar'
 
 function sessionSummary({
   id,
@@ -18,6 +18,8 @@ function sessionSummary({
   automationName = null,
   automationDeleted = false,
   isProcessing = false,
+  isUnread = false,
+  isPinned = false,
 }: {
   id: string
   title?: string | null
@@ -31,6 +33,8 @@ function sessionSummary({
   automationName?: string | null
   automationDeleted?: boolean
   isProcessing?: boolean
+  isUnread?: boolean
+  isPinned?: boolean
 }): SessionSummary {
   return Object.fromEntries([
     ['session_id', id],
@@ -47,6 +51,9 @@ function sessionSummary({
     ['automation_name', automationName],
     ['automation_deleted', automationDeleted],
     ['is_processing', isProcessing],
+    ['is_unread', isUnread],
+    ['is_pinned', isPinned],
+    ['archived_at', null],
   ]) as SessionSummary
 }
 
@@ -73,6 +80,94 @@ describe('ChatSessionSidebar', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    Reflect.deleteProperty(window, 'vestryDesktop')
+  })
+
+  it('renders pinned chats once in a dedicated section above ordinary chats', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({ id: 'ordinary-session', title: 'Ordinary plan' }),
+      sessionSummary({ id: 'pinned-session', title: 'Priority plan', isPinned: true }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+        ordinaryHeader={<div>Chats</div>}
+      />
+    )
+
+    const pinnedHeading = await screen.findByText('Pinned')
+    const pinnedTitle = screen.getByText('Priority plan')
+    const chatsHeading = screen.getByText('Chats')
+    const ordinaryTitle = screen.getByText('Ordinary plan')
+
+    expect(screen.getAllByText('Priority plan')).toHaveLength(1)
+    expect(pinnedHeading.compareDocumentPosition(pinnedTitle)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    expect(pinnedTitle.compareDocumentPosition(chatsHeading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(chatsHeading.compareDocumentPosition(ordinaryTitle)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    expect(pinnedTitle.closest('button')).toHaveClass('px-2.5')
+    expect(pinnedTitle.closest('button')).not.toHaveClass('pl-8')
+  })
+
+  it('shows at most five chats per group until that group is expanded', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-07-14T12:00:00.000Z'))
+    apiMocks.customFetch.mockResolvedValue([
+      ...Array.from({ length: 6 }, (_, index) =>
+        sessionSummary({
+          id: `pinned-${index + 1}`,
+          title: `Pinned chat ${index + 1}`,
+          lastActivityAt: '2026-07-14T10:00:00.000Z',
+          isPinned: true,
+        })
+      ),
+      ...Array.from({ length: 6 }, (_, index) =>
+        sessionSummary({
+          id: `today-${index + 1}`,
+          title: `Today chat ${index + 1}`,
+          lastActivityAt: '2026-07-14T09:00:00.000Z',
+        })
+      ),
+      ...Array.from({ length: 6 }, (_, index) =>
+        sessionSummary({
+          id: `yesterday-${index + 1}`,
+          title: `Yesterday chat ${index + 1}`,
+          lastActivityAt: '2026-07-13T06:00:00.000Z',
+        })
+      ),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    await waitFor(() => expect(screen.getByText('Today chat 5')).toBeInTheDocument())
+    expect(screen.queryByText('Pinned chat 6')).not.toBeInTheDocument()
+    expect(screen.queryByText('Today chat 6')).not.toBeInTheDocument()
+    expect(screen.queryByText('Yesterday chat 6')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Show more')).toHaveLength(3)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more chats in Today' }))
+
+    expect(screen.getByText('Today chat 6')).toBeInTheDocument()
+    expect(screen.queryByText('Pinned chat 6')).not.toBeInTheDocument()
+    expect(screen.queryByText('Yesterday chat 6')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Show more chats in Today' })
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByText('Show more')).toHaveLength(2)
   })
 
   it('shows a progress ring only for running sessions', async () => {
@@ -94,6 +189,31 @@ describe('ChatSessionSidebar', () => {
     expect(screen.getAllByRole('status', { name: 'Session running' })).toHaveLength(1)
   })
 
+  it('shows unread status for inactive sessions and clears it optimistically on open', async () => {
+    const onSessionSelect = vi.fn()
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({ id: 'unread-session', title: 'Unread result', isUnread: true }),
+      sessionSummary({ id: 'active-session', title: 'Open result', isUnread: true }),
+      sessionSummary({ id: 'read-session', title: 'Read result' }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        currentSessionId="active-session"
+        onSessionSelect={onSessionSelect}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    await waitFor(() => expect(screen.getByText('Unread result')).toBeInTheDocument())
+    expect(screen.getAllByRole('status', { name: 'Unread session' })).toHaveLength(1)
+
+    fireEvent.click(screen.getByText('Unread result'))
+
+    expect(onSessionSelect).toHaveBeenCalledWith('unread-session')
+    expect(screen.queryByRole('status', { name: 'Unread session' })).not.toBeInTheDocument()
+  })
+
   it('shows a progress ring from the persisted session processing state', async () => {
     apiMocks.customFetch.mockResolvedValue([
       sessionSummary({
@@ -110,6 +230,320 @@ describe('ChatSessionSidebar', () => {
 
     await waitFor(() => expect(screen.getByText('Automation run')).toBeInTheDocument())
     expect(screen.getAllByRole('status', { name: 'Session running' })).toHaveLength(1)
+  })
+
+  it('renames a session in place without rendering a boxed form input', async () => {
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') {
+        return Promise.resolve([sessionSummary({ id: 'rename-session', title: 'Original title' })])
+      }
+      return Promise.resolve({})
+    })
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    const originalTitle = await screen.findByText('Original title')
+    fireEvent.contextMenu(originalTitle, { clientX: 48, clientY: 72 })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+
+    const input = screen.getByRole('textbox', { name: 'Session name' })
+    expect(input).toHaveValue('Original title')
+    expect(input).toHaveFocus()
+    expect(input).toHaveProperty('selectionStart', 0)
+    expect(input).toHaveProperty('selectionEnd', 'Original title'.length)
+    expect(input).toHaveClass(
+      'border-0',
+      'bg-transparent',
+      'p-0',
+      'text-[13px]',
+      'font-medium',
+      'focus:ring-0'
+    )
+
+    fireEvent.change(input, { target: { value: 'Renamed inline' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => {
+      expect(apiMocks.customFetch).toHaveBeenCalledWith('/agents/sessions/rename-session', {
+        method: 'PATCH',
+        body: { title: 'Renamed inline' },
+      })
+    })
+    expect(await screen.findByText('Renamed inline')).toBeInTheDocument()
+  })
+
+  it('cancels an inline rename when the user clicks outside the input', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({ id: 'cancel-rename-session', title: 'Keep this title' }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    const originalTitle = await screen.findByText('Keep this title')
+    fireEvent.contextMenu(originalTitle, { clientX: 48, clientY: 72 })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Session name' }), {
+      target: { value: 'Discard this draft' },
+    })
+
+    fireEvent.pointerDown(document.body)
+
+    expect(screen.queryByRole('textbox', { name: 'Session name' })).not.toBeInTheDocument()
+    expect(screen.getByText('Keep this title')).toBeInTheDocument()
+    expect(apiMocks.customFetch).not.toHaveBeenCalledWith(
+      '/agents/sessions/cancel-rename-session',
+      expect.objectContaining({ method: 'PATCH' })
+    )
+  })
+
+  it('opens session actions on right click and starts an inline rename', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({ id: 'context-session', title: 'Planning chat' }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    const title = await screen.findByText('Planning chat')
+    fireEvent.contextMenu(title, { clientX: 48, clientY: 72 })
+
+    expect(await screen.findByRole('menu')).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Open chat' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+
+    const input = await screen.findByRole('textbox', { name: 'Session name' })
+    expect(input).toHaveValue('Planning chat')
+    expect(input).toHaveFocus()
+  })
+
+  it('archives a chat without destructive confirmation and removes it from the active list', async () => {
+    const onSessionArchived = vi.fn()
+    const confirmSpy = vi.spyOn(window, 'confirm')
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') {
+        return Promise.resolve([
+          sessionSummary({ id: 'archive-session', title: 'Archive this plan' }),
+        ])
+      }
+      return Promise.resolve({
+        session_id: 'archive-session',
+        is_pinned: false,
+        is_archived: true,
+        archived_at: '2026-07-14T02:00:00Z',
+      })
+    })
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId="archive-session"
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+        onSessionArchived={onSessionArchived}
+      />
+    )
+
+    await screen.findByText('Archive this plan')
+    fireEvent.click(screen.getByRole('button', { name: 'Archive session' }))
+
+    await waitFor(() => {
+      expect(apiMocks.customFetch).toHaveBeenCalledWith(
+        '/agents/sessions/archive-session/organization',
+        {
+          method: 'PUT',
+          body: { is_archived: true },
+        }
+      )
+    })
+    expect(onSessionArchived).toHaveBeenCalledWith('archive-session')
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(screen.queryByText('Archive this plan')).not.toBeInTheDocument()
+  })
+
+  it('pins a chat from the inline session action', async () => {
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') {
+        return Promise.resolve([sessionSummary({ id: 'inline-pin-session', title: 'Pin inline' })])
+      }
+      return Promise.resolve({
+        session_id: 'inline-pin-session',
+        is_pinned: true,
+        is_archived: false,
+        archived_at: null,
+      })
+    })
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    await screen.findByText('Pin inline')
+    fireEvent.click(screen.getByRole('button', { name: 'Pin session' }))
+
+    await waitFor(() => {
+      expect(apiMocks.customFetch).toHaveBeenCalledWith(
+        '/agents/sessions/inline-pin-session/organization',
+        {
+          method: 'PUT',
+          body: { is_pinned: true },
+        }
+      )
+    })
+    expect(screen.getByText('Pinned')).toBeInTheDocument()
+    const unpinButton = screen.getByRole('button', { name: 'Unpin session' })
+    expect(unpinButton).toBeInTheDocument()
+    expect(unpinButton.querySelector('svg')).toHaveAttribute('data-pin-state', 'pinned')
+  })
+
+  it('dismisses hover-only session UI while the context menu is open', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({
+        id: 'hover-context-session',
+        title: 'Scheduled planning',
+        automationId: 'automation-1',
+        automationName: 'Weekly planner',
+      }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    const title = await screen.findByText('Scheduled planning')
+    const row = title.closest('.group')
+    expect(row).not.toBeNull()
+
+    fireEvent.pointerEnter(row as HTMLElement)
+    expect(await screen.findByRole('tooltip')).toBeInTheDocument()
+
+    fireEvent.contextMenu(title, { clientX: 48, clientY: 72 })
+
+    expect(await screen.findByRole('menu')).toBeInTheDocument()
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Pin session' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Archive session' })).not.toBeInTheDocument()
+  })
+
+  it('uses the Electron native session menu when the desktop bridge is available', async () => {
+    let resolveMenu!: (action: 'rename') => void
+    const showSessionContextMenu = vi.fn(
+      () =>
+        new Promise<'rename'>((resolve) => {
+          resolveMenu = resolve
+        })
+    )
+    Object.defineProperty(window, 'vestryDesktop', {
+      configurable: true,
+      value: { showSessionContextMenu },
+    })
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({ id: 'native-context-session', title: 'Native planning' }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    const title = await screen.findByText('Native planning')
+    fireEvent.contextMenu(title)
+
+    expect(showSessionContextMenu).toHaveBeenCalledWith({ canModify: true, isPinned: false })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Pin session' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Archive session' })).not.toBeInTheDocument()
+
+    await act(async () => resolveMenu('rename'))
+
+    const input = await screen.findByRole('textbox', { name: 'Session name' })
+    expect(input).toHaveValue('Native planning')
+    expect(input).toHaveFocus()
+  })
+
+  it('pins a chat from the Electron native session menu', async () => {
+    let resolveMenu!: (action: 'pin') => void
+    const showSessionContextMenu = vi.fn(
+      () =>
+        new Promise<'pin'>((resolve) => {
+          resolveMenu = resolve
+        })
+    )
+    Object.defineProperty(window, 'vestryDesktop', {
+      configurable: true,
+      value: { showSessionContextMenu },
+    })
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') {
+        return Promise.resolve([
+          sessionSummary({ id: 'native-pin-session', title: 'Pin this plan' }),
+        ])
+      }
+      return Promise.resolve({
+        session_id: 'native-pin-session',
+        is_pinned: true,
+        is_archived: false,
+        archived_at: null,
+      })
+    })
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    fireEvent.contextMenu(await screen.findByText('Pin this plan'))
+    await act(async () => resolveMenu('pin'))
+
+    await waitFor(() => {
+      expect(apiMocks.customFetch).toHaveBeenCalledWith(
+        '/agents/sessions/native-pin-session/organization',
+        {
+          method: 'PUT',
+          body: { is_pinned: true },
+        }
+      )
+    })
+    expect(screen.getByText('Pinned')).toBeInTheDocument()
   })
 
   it('loads the session list without fan-out history preview requests', async () => {
@@ -175,7 +609,86 @@ describe('ChatSessionSidebar', () => {
     expect(requestCount).toBe(2)
   })
 
-  it('shows Needs input only for sessions with live pending approval', async () => {
+  it('ignores an older session-list response that resolves after a newer refresh', async () => {
+    let resolveFirst!: (sessions: SessionSummary[]) => void
+    let resolveSecond!: (sessions: SessionSummary[]) => void
+    let requestCount = 0
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url !== '/agents/sessions?limit=2000') return Promise.resolve([])
+      requestCount += 1
+      return new Promise<SessionSummary[]>((resolve) => {
+        if (requestCount === 1) resolveFirst = resolve
+        else resolveSecond = resolve
+      })
+    })
+
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+    await waitFor(() => expect(requestCount).toBe(1))
+
+    invalidateChatSessionList()
+    await waitFor(() => expect(requestCount).toBe(2))
+
+    await act(async () => {
+      resolveSecond([sessionSummary({ id: 'new-session', title: 'Newest state' })])
+    })
+    expect(screen.getByText('Newest state')).toBeInTheDocument()
+
+    await act(async () => {
+      resolveFirst([sessionSummary({ id: 'old-session', title: 'Stale state' })])
+    })
+
+    expect(screen.getByText('Newest state')).toBeInTheDocument()
+    expect(screen.queryByText('Stale state')).not.toBeInTheDocument()
+  })
+
+  it('does not restore an archived session from a list request that was already in flight', async () => {
+    let resolveStaleList!: (sessions: SessionSummary[]) => void
+    let listRequestCount = 0
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') {
+        listRequestCount += 1
+        if (listRequestCount === 1) {
+          return Promise.resolve([
+            sessionSummary({ id: 'archive-race-session', title: 'Archive race' }),
+          ])
+        }
+        return new Promise<SessionSummary[]>((resolve) => {
+          resolveStaleList = resolve
+        })
+      }
+      if (url === '/agents/sessions/archive-race-session/organization') {
+        return Promise.resolve({
+          session_id: 'archive-race-session',
+          is_pinned: false,
+          is_archived: true,
+          archived_at: '2026-07-14T02:00:00Z',
+        })
+      }
+      return Promise.resolve([])
+    })
+
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+    const title = await screen.findByText('Archive race')
+
+    invalidateChatSessionList()
+    await waitFor(() => expect(listRequestCount).toBe(2))
+
+    fireEvent.contextMenu(title, { clientX: 48, clientY: 72 })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+    await waitFor(() => expect(screen.queryByText('Archive race')).not.toBeInTheDocument())
+
+    await act(async () => {
+      resolveStaleList([sessionSummary({ id: 'archive-race-session', title: 'Archive race' })])
+    })
+
+    expect(screen.queryByText('Archive race')).not.toBeInTheDocument()
+  })
+
+  it('shows Needs approve only for sessions with live pending approval', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
         return Promise.resolve([
@@ -200,8 +713,12 @@ describe('ChatSessionSidebar', () => {
     await waitFor(() => {
       expect(screen.getByText('Delete saving feature')).toBeInTheDocument()
     })
-    expect(screen.getByText('Needs input')).toBeInTheDocument()
-    expect(screen.getAllByText('Needs input')).toHaveLength(1)
+    expect(screen.getByText('Needs approve')).toHaveClass(
+      'border-0',
+      'bg-orange-50',
+      'text-orange-700'
+    )
+    expect(screen.getAllByText('Needs approve')).toHaveLength(1)
   })
 
   it('renders session summaries from the sessions endpoint without title lookup', async () => {
@@ -260,6 +777,11 @@ describe('ChatSessionSidebar', () => {
             title: 'Goal setup',
             proposalKinds: ['goal'],
           }),
+          sessionSummary({
+            id: 'goal-funds-session',
+            title: 'Goal contribution',
+            proposalKinds: ['goal_funds'],
+          }),
         ])
       }
       return Promise.resolve([])
@@ -278,7 +800,90 @@ describe('ChatSessionSidebar', () => {
       expect(screen.getByText('Goal setup')).toBeInTheDocument()
     })
 
+    expect(screen.getByText('Goal contribution')).toBeInTheDocument()
     expect(screen.queryByText('Lunch log')).not.toBeInTheDocument()
+    expect(CHAT_SESSION_TAG_FILTERS.some((option) => option.value === 'savings')).toBe(false)
+  })
+
+  it('filters sessions by the Automation tag', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({
+        id: 'automation-session',
+        title: 'Scheduled brief',
+        automationId: 'automation-1',
+        automationName: 'Morning brief',
+      }),
+      sessionSummary({ id: 'regular-session', title: 'General question' }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+        tagFilter="automation"
+      />
+    )
+
+    await waitFor(() => expect(screen.getByText('Scheduled brief')).toBeInTheDocument())
+    expect(screen.queryByText('General question')).not.toBeInTheDocument()
+  })
+
+  it('groups sessions by proposal tag and keeps untagged sessions visible', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({
+        id: 'transaction-session',
+        title: 'Lunch log',
+        proposalKinds: ['transaction_batch', 'budget_plan'],
+      }),
+      sessionSummary({
+        id: 'goal-session',
+        title: 'Goal setup',
+        proposalKinds: ['goal'],
+      }),
+      sessionSummary({
+        id: 'goal-funds-session',
+        title: 'Goal release',
+        proposalKinds: ['goal_funds'],
+      }),
+      sessionSummary({
+        id: 'automation-session',
+        title: 'Scheduled brief',
+        automationId: 'automation-1',
+        automationName: 'Morning brief',
+      }),
+      sessionSummary({ id: 'untagged-session', title: 'General question' }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+        groupMode="tag"
+      />
+    )
+
+    await waitFor(() => expect(screen.getAllByText('Lunch log')).toHaveLength(2))
+    expect(screen.getByText('Transaction')).toBeInTheDocument()
+    expect(screen.getByText('Budget')).toBeInTheDocument()
+    expect(screen.getByText('Goal')).toBeInTheDocument()
+    expect(screen.getByText('Goal release')).toBeInTheDocument()
+    expect(screen.getByText('Automation')).toBeInTheDocument()
+    expect(screen.getByText('Scheduled brief')).toBeInTheDocument()
+    expect(screen.getByText('Untagged')).toBeInTheDocument()
+    expect(screen.queryByText('Today')).not.toBeInTheDocument()
+
+    const goalGroup = screen.getByRole('button', { name: 'Collapse Goal group' })
+    expect(goalGroup).toHaveAttribute('aria-expanded', 'true')
+    expect(goalGroup.querySelector('[data-folder-state="open"]')).not.toBeNull()
+    fireEvent.click(goalGroup)
+    expect(screen.queryByText('Goal setup')).not.toBeInTheDocument()
+    expect(screen.queryByText('Goal release')).not.toBeInTheDocument()
+    const collapsedGoalGroup = screen.getByRole('button', { name: 'Expand Goal group' })
+    expect(collapsedGoalGroup).toHaveAttribute('aria-expanded', 'false')
+    expect(collapsedGoalGroup.querySelector('[data-folder-state="closed"]')).not.toBeNull()
   })
 
   it('links live Automation sources and labels deleted definitions', async () => {
@@ -286,13 +891,13 @@ describe('ChatSessionSidebar', () => {
     apiMocks.customFetch.mockResolvedValue([
       sessionSummary({
         id: 'automation-chat',
-        title: 'Morning brief · Attempt 1',
+        title: 'Morning brief',
         automationId: 'automation-1',
         automationName: 'Morning brief',
       }),
       sessionSummary({
         id: 'deleted-automation-chat',
-        title: 'Archived brief · Attempt 1',
+        title: 'Archived brief',
         automationId: 'automation-2',
         automationName: 'Archived brief',
         automationDeleted: true,
@@ -316,11 +921,30 @@ describe('ChatSessionSidebar', () => {
     expect(onAutomationSelect).toHaveBeenCalledWith('automation-1')
   })
 
+  it('renders the session title returned by the API without parsing Automation suffixes', async () => {
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({
+        id: 'manually-renamed-automation-chat',
+        title: 'Dream profile consolidation · Personal',
+        source: 'manual',
+        automationId: 'automation-1',
+        automationName: 'Dream profile consolidation',
+      }),
+    ])
+
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+
+    expect(await screen.findByText('Dream profile consolidation · Personal')).toBeInTheDocument()
+  })
+
   it('shows Automation source and chat tags when an embedded session is hovered', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     apiMocks.customFetch.mockResolvedValue([
       sessionSummary({
         id: 'automation-chat',
-        title: 'Weekly bookkeeping · 2026-06-06 12:00 HKT · Attempt 1',
+        title: 'Weekly close',
         lastActivityAt: '2026-06-06T12:00:00.000Z',
         proposalKinds: ['transaction_batch', 'budget_plan'],
         automationId: 'automation-1',
@@ -337,19 +961,32 @@ describe('ChatSessionSidebar', () => {
       />
     )
 
-    const title = await screen.findByText('Weekly bookkeeping')
+    const title = await screen.findByText('Weekly close')
     expect(
       screen.queryByText('Weekly bookkeeping · 2026-06-06 12:00 HKT · Attempt 1')
     ).not.toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Automation session' })).toBeInTheDocument()
     const row = title.closest('.group')
     expect(row).not.toBeNull()
 
     fireEvent.pointerEnter(row as HTMLElement)
 
+    const tooltip = await screen.findByRole('tooltip')
+    expect(within(tooltip).getAllByText('Weekly close')).not.toHaveLength(0)
+    expect(within(tooltip).getByText('Transaction')).toBeInTheDocument()
+    expect(within(tooltip).getByText('Budget')).toBeInTheDocument()
+
+    const scrollContainer = row?.closest('.overflow-y-auto')
+    expect(scrollContainer).not.toBeNull()
+    fireEvent.scroll(scrollContainer as HTMLElement)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+    fireEvent.pointerEnter(row as HTMLElement)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+    act(() => vi.advanceTimersByTime(120))
+    fireEvent.pointerMove(row as HTMLElement)
     expect(await screen.findByRole('tooltip')).toBeInTheDocument()
-    expect(screen.getByText('Weekly close')).toBeInTheDocument()
-    expect(screen.getByText('Transaction')).toBeInTheDocument()
-    expect(screen.getByText('Budget')).toBeInTheDocument()
   })
 
   it('shows a shimmer block while title generation is pending', async () => {

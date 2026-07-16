@@ -45,6 +45,32 @@ _DEV_HIDDEN_FIELDS = frozenset({
 })
 
 
+class _UvicornAccessFilter(logging.Filter):
+    """Suppress only known noisy read-only access-log records."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if not isinstance(args, tuple) or len(args) != 5:
+            return True
+
+        _, method, full_path, _, _ = args
+        if method != "GET" or not isinstance(full_path, str):
+            return True
+
+        path = full_path.partition("?")[0]
+        session_path = path.removeprefix("/agents/sessions/")
+        is_session_history = (
+            session_path != path
+            and session_path.count("/") == 1
+            and session_path.endswith("/history")
+        )
+        return not (
+            path == "/health"
+            or path == "/agents/sessions"
+            or is_session_history
+        )
+
+
 def _add_trace_context(logger: Any, method_name: str, event_dict: dict) -> dict:
     """
     Add OpenTelemetry trace context to log events.
@@ -173,25 +199,10 @@ def configure_logging() -> None:
 
     # Silence noisy libraries
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    
-    # Filter noisy uvicorn access logs (session history fetches, etc.)
-    class UvicornAccessFilter(logging.Filter):
-        """Filter out verbose access logs for specific endpoints."""
-        
-        SUPPRESSED_PATTERNS = (
-            "/agents/sessions/",  # Session history fetch requests
-            "/health",            # Health check requests
-        )
-        
-        def filter(self, record: logging.LogRecord) -> bool:
-            message = record.getMessage()
-            for pattern in self.SUPPRESSED_PATTERNS:
-                if pattern in message:
-                    return False  # Suppress this log
-            return True  # Allow this log
-    
+
+    # Filter routine read-only polling while retaining mutations and unrelated URLs.
     uvicorn_access = logging.getLogger("uvicorn.access")
-    uvicorn_access.addFilter(UvicornAccessFilter())
+    uvicorn_access.addFilter(_UvicornAccessFilter())
 
 
 def get_logger(name: str | None = None) -> structlog.stdlib.BoundLogger:

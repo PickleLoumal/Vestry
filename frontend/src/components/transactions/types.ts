@@ -45,6 +45,13 @@ export interface TransactionResponse {
   settled_amount?: number | null
   settled_currency?: string | null
   executed_fx_rate?: number | null
+  fx_fee_amount?: number | null
+  fx_fee_currency?: string | null
+  fx_rate_source?: string | null
+  reference_fx_rate?: number | null
+  reference_fx_rate_source?: string | null
+  fx_gain_loss_amount?: number | null
+  fx_gain_loss_currency?: string | null
   description: string
   date: string // ISO date string
   source_account: string
@@ -136,6 +143,28 @@ export interface TransactionCategoryBreakdownResponse {
 export interface AccountsForTypeResponse {
   source_accounts: AccountOption[]
   destination_accounts: AccountOption[]
+}
+
+export type BookkeepingSuggestionConfidence = 'none' | 'low' | 'medium' | 'high'
+
+export interface BookkeepingSuggestionOption {
+  id: string
+  name: string
+  path?: string | null
+  count: number
+  score?: number | null
+}
+
+export interface BookkeepingSuggestionsResponse {
+  confidence: BookkeepingSuggestionConfidence
+  top_account_confidence: BookkeepingSuggestionConfidence
+  top_category_confidence: BookkeepingSuggestionConfidence
+  tag_confidence: BookkeepingSuggestionConfidence
+  match_count: number
+  match_basis: string
+  top_account: BookkeepingSuggestionOption | null
+  top_category: BookkeepingSuggestionOption | null
+  suggested_tags: string[]
 }
 
 /** A single category x month cell (reporting currency). */

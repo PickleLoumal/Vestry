@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/Button'
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import {
   Table,
   TableBody,
@@ -8,30 +8,30 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
-import { ChevronRight, Pencil, Trash2 } from 'lucide-react'
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { type ReactNode, useState } from 'react'
+import { SubscriptionAmountStack } from './SubscriptionAmountStack'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
-import {
-  FREQUENCY_SHORT,
-  classifyDue,
-  daysUntil,
-  formatDateLabel,
-  getCurrencySymbol,
-  getDueText,
-} from './utils'
+import { classifyDue, daysUntil } from './utils'
+
+function formatNextCharge(days: number): string {
+  if (days < 0) return `${Math.abs(days)} d overdue`
+  if (days === 0) return 'today'
+  return `in ${days} d`
+}
 
 interface SubscriptionsTableProps {
   /** Group label rendered in the collapsible header (e.g. "Monthly"). */
   label: string
-  /** Right-aligned subtotal display in the group header (e.g. "HK$420 /mo equiv."). */
-  subtotal?: string
+  /** Right-aligned subtotal display in the group header. */
+  subtotal?: ReactNode
   subscriptions: SubscriptionResponse[]
-  /** Map of `account_id` → display name. Missing entries render `—`. */
-  accountNameById: Map<string, string>
+  accountsById: Map<string, AccountOption>
+  baseCurrency: string
+  fxRates?: MarketQuote[]
   onEdit: (sub: SubscriptionResponse) => void
-  onDelete: (sub: SubscriptionResponse) => void
   defaultOpen?: boolean
 }
 
@@ -51,12 +51,12 @@ export function SubscriptionsTable({
   label,
   subtotal,
   subscriptions,
-  accountNameById,
+  accountsById,
+  baseCurrency,
+  fxRates,
   onEdit,
-  onDelete,
   defaultOpen = true,
 }: SubscriptionsTableProps) {
-  const navigate = useNavigate()
   const [open, setOpen] = useState(defaultOpen)
 
   if (subscriptions.length === 0) return null
@@ -66,16 +66,18 @@ export function SubscriptionsTable({
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg bg-zinc-100/80 px-4 py-2 text-left transition-colors hover:bg-zinc-100"
+        className="flex min-h-9 w-full items-center justify-between gap-3 rounded-[10px] bg-zinc-50 px-3 py-2 text-left transition-colors hover:bg-zinc-100/80"
         aria-expanded={open}
       >
         <span className="flex items-center gap-2">
-          <ChevronRight
+          <HugeiconsIcon
+            icon={ArrowRight01Icon}
+            size={12}
+            strokeWidth={1.7}
             className={cn(
               'size-3 shrink-0 text-zinc-400 transition-transform',
               open && 'rotate-90'
             )}
-            strokeWidth={2}
             aria-hidden
           />
           <span className="text-[13px] font-normal text-zinc-700">{label}</span>
@@ -100,27 +102,24 @@ export function SubscriptionsTable({
               <TableHead className="h-8 w-36 pr-4 text-right text-[11px] font-normal text-zinc-400">
                 Amount
               </TableHead>
-              <TableHead className="h-8 w-16 pr-2" aria-label="Actions" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {subscriptions.map((sub) => {
               const days = daysUntil(sub.next_due_date)
               const dueState = classifyDue(days)
-              const dueText = getDueText(days, formatDateLabel(sub.next_due_date))
-              const cadence = FREQUENCY_SHORT[sub.frequency] ?? `/${sub.frequency.slice(0, 2)}`
-              const symbol = getCurrencySymbol(sub.currency)
-              const accountName = accountNameById.get(sub.account_id) ?? '—'
+              const dueText = formatNextCharge(days)
+              const account = accountsById.get(sub.account_id)
 
               return (
                 <TableRow
                   key={sub.id}
                   tabIndex={0}
-                  onClick={() => navigate(`/subscriptions/${sub.id}`)}
+                  onClick={() => onEdit(sub)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
-                      navigate(`/subscriptions/${sub.id}`)
+                      onEdit(sub)
                     }
                   }}
                   className={cn(
@@ -162,48 +161,29 @@ export function SubscriptionsTable({
 
                   {/* Account */}
                   <TableCell className="hidden w-[22%] py-3 pl-3 pr-3 align-middle md:table-cell">
-                    <span className="block truncate text-[13px] leading-snug text-zinc-900">
-                      {accountName}
-                    </span>
+                    {account ? (
+                      <AccountCardPill
+                        value={account.name}
+                        accountName={account.name}
+                        cardLast4={account.card_last4}
+                        network={account.card_network}
+                        variant="account"
+                        size="xs"
+                        className="max-w-[11rem] border-transparent bg-zinc-50/80"
+                        textClassName="max-w-[7rem]"
+                      />
+                    ) : (
+                      <span className="text-[11px] text-zinc-400">—</span>
+                    )}
                   </TableCell>
 
                   {/* Amount */}
                   <TableCell className="w-36 py-3 pl-3 pr-4 text-right align-middle">
-                    <span className="text-[14px] font-normal tabular-nums tracking-tight text-zinc-900">
-                      <span className="text-zinc-400">{symbol}</span>
-                      {sub.amount.toLocaleString()}
-                      <span className="ml-1 text-[10px] text-zinc-400">{cadence}</span>
-                    </span>
-                  </TableCell>
-
-                  {/* Actions (hover-revealed) */}
-                  <TableCell className="w-16 py-2 pr-2 align-middle">
-                    <div className="flex items-center justify-end gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Edit ${sub.name}`}
-                        className="text-muted-foreground hover:bg-zinc-200/60 hover:text-foreground"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onEdit(sub)
-                        }}
-                      >
-                        <Pencil className="size-3" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Delete ${sub.name}`}
-                        className="text-muted-foreground hover:bg-rose-50 hover:text-rose-600"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onDelete(sub)
-                        }}
-                      >
-                        <Trash2 className="size-3" />
-                      </Button>
-                    </div>
+                    <SubscriptionAmountStack
+                      subscription={sub}
+                      baseCurrency={baseCurrency}
+                      fxRates={fxRates}
+                    />
                   </TableCell>
                 </TableRow>
               )

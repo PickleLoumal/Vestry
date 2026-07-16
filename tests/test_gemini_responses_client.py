@@ -7,8 +7,11 @@ import pytest
 
 from vestry.infrastructure.clients.gemini_responses import GeminiResponsesClient
 from vestry.infrastructure.clients.responses_types import (
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseAssistantMessageStart,
     ResponseCompleted,
-    ResponseTextDelta,
+    ResponseReasoningUpdate,
     ResponseToolCall,
 )
 from vestry.orchestrator.prompts.memory_extract import EXTRACTOR_OP_SCHEMA
@@ -101,6 +104,101 @@ class _FakeHttpClient:
 
     async def aclose(self) -> None:
         self.is_closed = True
+
+
+@pytest.mark.parametrize(
+    ("native_phase", "expected_phase"),
+    [(None, "commentary"), ("final_answer", "final_answer")],
+)
+@pytest.mark.asyncio
+async def test_gemini_stream_assigns_adapter_phase_after_buffering_tool_turn(
+    native_phase: str | None,
+    expected_phase: str,
+) -> None:
+    visible_part = {"text": "I will inspect the ledger."}
+    if native_phase is not None:
+        visible_part["phase"] = native_phase
+    stream = _FakeStreamResponse(
+        text_body=_sse_payload(
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"thought": True, "text": "private analysis"},
+                                visible_part,
+                                {
+                                    "functionCall": {
+                                        "id": "fn-native-1",
+                                        "name": "quant_deep_scan",
+                                        "args": {"window": "12m"},
+                                    }
+                                },
+                            ]
+                        }
+                    }
+                ]
+            }
+        )
+    )
+    http = _FakeHttpClient(stream_response=stream)
+    client = GeminiResponsesClient(api_key="test-key")
+    client._http = http
+
+    events = [
+        event
+        async for event in await client.create(
+            model="gemini-3.5-flash",
+            input=[{"role": "user", "content": "Analyze my finances."}],
+            tools=[
+                {
+                    "type": "function",
+                    "name": "quant_deep_scan",
+                    "parameters": {"type": "object", "properties": {}},
+                }
+            ],
+            stream=True,
+        )
+    ]
+
+    assert any(isinstance(event, ResponseReasoningUpdate) for event in events)
+    assert all(getattr(event, "text", None) != "private analysis" for event in events)
+    output_events = [
+        event
+        for event in events
+        if isinstance(
+            event,
+            (
+                ResponseAssistantMessageStart,
+                ResponseAssistantMessageDelta,
+                ResponseAssistantMessageDone,
+                ResponseToolCall,
+            ),
+        )
+    ]
+    assert [type(event).__name__ for event in output_events] == [
+        "ResponseAssistantMessageStart",
+        "ResponseAssistantMessageDelta",
+        "ResponseToolCall",
+        "ResponseAssistantMessageDone",
+    ]
+    start, delta, tool_call, done = output_events
+    assert isinstance(start, ResponseAssistantMessageStart)
+    assert isinstance(delta, ResponseAssistantMessageDelta)
+    assert isinstance(tool_call, ResponseToolCall)
+    assert isinstance(done, ResponseAssistantMessageDone)
+    assert start.item_id == delta.item_id == done.item_id
+    assert start.phase == delta.phase == done.phase == expected_phase
+    assert start.output_index == delta.output_index == done.output_index == 0
+    assert delta.text == done.text == "I will inspect the ledger."
+    assert tool_call.call_id == "fn-native-1"
+    assert tool_call.item_id
+    assert tool_call.item_id != tool_call.call_id
+    assert tool_call.output_index == 1
+    assert all(
+        getattr(event, "text", None) != "private analysis"
+        for event in output_events
+    )
 
 
 @pytest.mark.asyncio
@@ -509,12 +607,118 @@ async def test_gemini_stream_preserves_text_part_thought_signature() -> None:
     ]
 
     assert any(
-        isinstance(event, ResponseTextDelta) and event.text == "Final answer."
+        isinstance(event, ResponseAssistantMessageDelta)
+        and event.phase == "final_answer"
+        and event.text == "Final answer."
         for event in events
     )
     completed = next(event for event in events if isinstance(event, ResponseCompleted))
     model_parts = client._conversations[completed.response_id].contents[-1]["parts"]
     assert model_parts == [{"text": "Final answer.", "thoughtSignature": "sig-final"}]
+
+
+@pytest.mark.asyncio
+async def test_gemini_fresh_client_replays_complete_private_thought_part() -> None:
+    private_thought = "raw private Gemini thought"
+    model_parts = [
+        {
+            "thought": True,
+            "text": private_thought,
+            "thoughtSignature": "thought-sig-1",
+        },
+        {
+            "functionCall": {
+                "id": "fn-cold-1",
+                "name": "quant_deep_scan",
+                "args": {"window": "12m"},
+            },
+            "thoughtSignature": "function-call-sig-1",
+        },
+    ]
+    first_http = _FakeHttpClient(
+        stream_response=_FakeStreamResponse(
+            text_body=_sse_payload(
+                {
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": model_parts,
+                            }
+                        }
+                    ]
+                }
+            )
+        )
+    )
+    first_client = GeminiResponsesClient(api_key="test-key")
+    first_client._http = first_http
+
+    first_events = [
+        event
+        async for event in await first_client.create(
+            model="gemini-3.5-flash",
+            input=[{"role": "user", "content": "Inspect my ledger."}],
+            tools=[
+                {
+                    "type": "function",
+                    "name": "quant_deep_scan",
+                    "parameters": {"type": "object", "properties": {}},
+                }
+            ],
+            stream=True,
+        )
+    ]
+    first_completed = next(
+        event for event in first_events if isinstance(event, ResponseCompleted)
+    )
+    assert any(isinstance(event, ResponseReasoningUpdate) for event in first_events)
+    assert all(
+        getattr(event, "text", None) != private_thought for event in first_events
+    )
+    checkpoint = first_completed.continuation_state
+
+    assert checkpoint is not None
+    assert checkpoint["contents"][-1]["parts"] == model_parts
+
+    resumed_http = _FakeHttpClient(
+        stream_response=_FakeStreamResponse(
+            text_body=_sse_payload({"candidates": []})
+        )
+    )
+    resumed_client = GeminiResponsesClient(api_key="test-key")
+    resumed_client._http = resumed_http
+
+    _ = [
+        event
+        async for event in await resumed_client.create(
+            model="gemini-3.5-flash",
+            input=[
+                {
+                    "type": "function_call_output",
+                    "call_id": "fn-cold-1",
+                    "output": json.dumps({"net_worth": 42}),
+                }
+            ],
+            previous_response_id=first_completed.response_id,
+            continuation_state=checkpoint,
+            stream=True,
+        )
+    ]
+
+    resumed_contents = resumed_http.stream_calls[0]["body"]["contents"]
+    assert resumed_contents[-2]["parts"] == model_parts
+    assert resumed_contents[-1] == {
+        "role": "user",
+        "parts": [
+            {
+                "functionResponse": {
+                    "name": "quant_deep_scan",
+                    "response": {"net_worth": 42},
+                    "id": "fn-cold-1",
+                }
+            }
+        ],
+    }
 
 
 @pytest.mark.asyncio
@@ -688,7 +892,9 @@ async def test_gemini_client_extracts_grounding_metadata_sources() -> None:
     ]
 
     assert any(
-        isinstance(event, ResponseTextDelta) and event.text == "Tokyo budget summary."
+        isinstance(event, ResponseAssistantMessageDelta)
+        and event.phase == "final_answer"
+        and event.text == "Tokyo budget summary."
         for event in events
     )
     completed = next(event for event in events if isinstance(event, ResponseCompleted))

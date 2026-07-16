@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { parseSseResponse } from './sse'
+import { ToolDisplayPayloadSchema, normalizeToolDisplay, parseSseResponse } from './sse'
 
 const encoder = new TextEncoder()
 
@@ -28,6 +28,176 @@ const splitEncoded = (input: string, splitAt: number): Uint8Array[] => {
 }
 
 describe('stream parsers', () => {
+  it('preserves strict v2 tool semantics and explicitly adapts legacy v1 displays', () => {
+    const v2 = ToolDisplayPayloadSchema.parse({
+      schema_version: 2,
+      user_facing_name: 'Ledger recent spending',
+      group: 'ledger',
+      capability_kind: 'read',
+      interaction_kind: 'none',
+      activity_surface: 'work',
+      result_surface: 'work',
+      collapse_kind: 'read',
+      result_kind: 'text',
+      state: 'success',
+      future_transport_field: 'preserved',
+    })
+
+    expect(v2).toMatchObject({
+      schema_version: 2,
+      capability_kind: 'read',
+      interaction_kind: 'none',
+      activity_surface: 'work',
+      result_surface: 'work',
+      future_transport_field: 'preserved',
+    })
+    expect(
+      ToolDisplayPayloadSchema.safeParse({
+        ...v2,
+        result_surface: undefined,
+      }).success
+    ).toBe(false)
+
+    const legacy = normalizeToolDisplay({
+      user_facing_name: 'Legacy tool',
+      group: 'legacy',
+      collapse_kind: 'default',
+      result_kind: 'text',
+      state: 'success',
+    })
+    expect(legacy).toMatchObject({
+      schema_version: 1,
+      user_facing_name: 'Legacy tool',
+      group: 'legacy',
+      capability_kind: 'legacy_unknown',
+      interaction_kind: 'none',
+      activity_surface: 'work',
+      result_surface: 'work',
+    })
+    expect(
+      normalizeToolDisplay({
+        user_facing_name: 'Legacy ledger read',
+        group: 'ledger',
+        collapse_kind: 'read',
+        result_kind: 'text',
+        state: 'success',
+      })
+    ).toMatchObject({
+      schema_version: 1,
+      capability_kind: 'read',
+      interaction_kind: 'none',
+      activity_surface: 'work',
+      result_surface: 'work',
+    })
+    expect(
+      normalizeToolDisplay({
+        user_facing_name: 'Legacy proposal',
+        group: 'proposal',
+        collapse_kind: 'default',
+        result_kind: 'approval',
+        state: 'success',
+      })
+    ).toMatchObject({
+      schema_version: 1,
+      capability_kind: 'action',
+      interaction_kind: 'proposal',
+      activity_surface: 'work',
+      result_surface: 'interaction',
+    })
+    expect(normalizeToolDisplay({ schema_version: 2, state: 'success' })).toBeNull()
+  })
+
+  it('parses optional parallel execution metadata on tool calls and results', async () => {
+    const onToolCall = vi.fn()
+    const onToolResult = vi.fn()
+
+    await parseSseResponse(
+      new Response(
+        [
+          'event: tool_call',
+          'data: {"event":"tool_call","run_id":"run_parallel","sequence":1,"node":"tools","call_id":"call_1","tool_name":"ledger_read","arguments":{},"execution_group":{"id":"parallel_1","mode":"parallel","index":0,"size":2}}',
+          '',
+          'event: tool_result',
+          'data: {"event":"tool_result","run_id":"run_parallel","sequence":2,"node":"tools","call_id":"call_1","tool_name":"ledger_read","status":"success","summary":"Ledger loaded.","output":{},"provenance":[],"evidence":[],"artifacts":[],"duration_ms":12,"execution_group":{"id":"parallel_1","mode":"parallel","index":0,"size":2}}',
+          '',
+        ].join('\n'),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }
+      ),
+      { onToolCall, onToolResult }
+    )
+
+    expect(onToolCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        execution_group: { id: 'parallel_1', mode: 'parallel', index: 0, size: 2 },
+      })
+    )
+    expect(onToolResult).toHaveBeenCalledWith(
+      expect.objectContaining({
+        execution_group: { id: 'parallel_1', mode: 'parallel', index: 0, size: 2 },
+      })
+    )
+  })
+
+  it('parses and dispatches the complete assistant commentary lifecycle', async () => {
+    const onAssistantMessageStarted = vi.fn()
+    const onAssistantMessageDelta = vi.fn()
+    const onAssistantMessage = vi.fn()
+    const seenEvents: string[] = []
+
+    await parseSseResponse(
+      new Response(
+        [
+          'event: assistant_message_started',
+          'data: {"event":"assistant_message_started","run_id":"run_123","sequence":1,"node":"synthesis","item_id":"msg_1","phase":"commentary","output_index":2}',
+          '',
+          'event: assistant_message_delta',
+          'data: {"event":"assistant_message_delta","run_id":"run_123","sequence":2,"node":"synthesis","item_id":"msg_1","phase":"commentary","output_index":2,"delta":"I’ll inspect "}',
+          '',
+          'event: assistant_message_delta',
+          'data: {"event":"assistant_message_delta","run_id":"run_123","sequence":3,"node":"synthesis","item_id":"msg_1","phase":"commentary","output_index":2,"delta":" \\n"}',
+          '',
+          'event: assistant_message',
+          'data: {"event":"assistant_message","run_id":"run_123","sequence":4,"node":"synthesis","item_id":"msg_1","phase":"commentary","output_index":2,"text":"I’ll inspect the ledger first."}',
+          '',
+        ].join('\n'),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }
+      ),
+      {
+        onEvent: (event) => seenEvents.push(event.event),
+        onAssistantMessageStarted,
+        onAssistantMessageDelta,
+        onAssistantMessage,
+      }
+    )
+
+    expect(seenEvents).toEqual([
+      'assistant_message_started',
+      'assistant_message_delta',
+      'assistant_message_delta',
+      'assistant_message',
+    ])
+    expect(onAssistantMessageStarted).toHaveBeenCalledWith(
+      expect.objectContaining({ item_id: 'msg_1', output_index: 2 })
+    )
+    expect(onAssistantMessageDelta).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ item_id: 'msg_1', delta: 'I’ll inspect ' })
+    )
+    expect(onAssistantMessageDelta).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ item_id: 'msg_1', delta: ' \n' })
+    )
+    expect(onAssistantMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ item_id: 'msg_1', text: 'I’ll inspect the ledger first.' })
+    )
+  })
+
   it('parses runtime SSE frames and preserves the completed output envelope', async () => {
     const seenEvents: string[] = []
     let completedPayload: Record<string, unknown> | null = null
@@ -45,20 +215,23 @@ describe('stream parsers', () => {
           'event: retrieval',
           'data: {"event":"retrieval","run_id":"run_123","sequence":2,"node":"retrieval","source":"web","query":"runway context","items":[{"provenance":{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}},"score":0.82}],"duration_ms":14}',
           '',
+          'event: assistant_message',
+          'data: {"event":"assistant_message","run_id":"run_123","sequence":3,"node":"synthesis","item_id":"msg_1","phase":"commentary","text":"I’ll check the ledger before calculating runway."}',
+          '',
           'event: tool_call',
-          'data: {"event":"tool_call","run_id":"run_123","sequence":3,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","arguments":{"selected_context_items":1},"display":{"user_facing_name":"Context Preflight","group":"runtime","collapse_kind":"default","result_kind":"text","transparent_wrapper":false,"render_grouped":false,"state":"running","label":"Calling Context Preflight"}}',
+          'data: {"event":"tool_call","run_id":"run_123","sequence":4,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","arguments":{"selected_context_items":1},"display":{"user_facing_name":"Context Preflight","group":"runtime","collapse_kind":"default","result_kind":"text","transparent_wrapper":false,"render_grouped":false,"state":"running","label":"Calling Context Preflight"}}',
           '',
           'event: tool_result',
-          'data: {"event":"tool_result","run_id":"run_123","sequence":4,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","status":"success","summary":"Prepared retrieved context for synthesis.","display":{"user_facing_name":"Context Preflight","group":"runtime","collapse_kind":"default","result_kind":"text","transparent_wrapper":false,"render_grouped":false,"state":"success","label":"Prepared retrieved context for synthesis."},"output":{"selected_context_items":1},"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"artifacts":[],"duration_ms":42}',
+          'data: {"event":"tool_result","run_id":"run_123","sequence":5,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","status":"success","summary":"Prepared retrieved context for synthesis.","display":{"user_facing_name":"Context Preflight","group":"runtime","collapse_kind":"default","result_kind":"text","transparent_wrapper":false,"render_grouped":false,"state":"success","label":"Prepared retrieved context for synthesis."},"output":{"selected_context_items":1},"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"artifacts":[],"duration_ms":42}',
           '',
           'event: answer_delta',
-          'data: {"event":"answer_delta","run_id":"run_123","sequence":5,"node":"synthesis","format":"markdown","delta":"## Runway\\n\\nHealthy."}',
+          'data: {"event":"answer_delta","run_id":"run_123","sequence":6,"node":"synthesis","format":"markdown","delta":"## Runway\\n\\nHealthy."}',
           '',
           'event: verification',
-          'data: {"event":"verification","run_id":"run_123","sequence":6,"node":"verification","verifier":"guardian","status":"flagged","summary":"Deterministic post-answer verification is not yet implemented.","provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}],"issues":[{"severity":"info","message":"Verification remains advisory for now.","evidence_id":"evidence_runway"}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}]}',
+          'data: {"event":"verification","run_id":"run_123","sequence":7,"node":"verification","verifier":"guardian","status":"flagged","summary":"Deterministic post-answer verification is not yet implemented.","provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}],"issues":[{"severity":"info","message":"Verification remains advisory for now.","evidence_id":"evidence_runway"}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}]}',
           '',
           'event: run_completed',
-          'data: {"event":"run_completed","run_id":"run_123","sequence":7,"node":null,"output":{"answer":{"format":"markdown","text":"## Runway\\n\\nHealthy."},"evidence":{"records":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}]},"artifacts":[],"usage":{"input_tokens":12,"output_tokens":8,"reasoning_tokens":3},"duration_ms":250}}',
+          'data: {"event":"run_completed","run_id":"run_123","sequence":8,"node":null,"output":{"answer":{"format":"markdown","text":"## Runway\\n\\nHealthy."},"evidence":{"records":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}]},"artifacts":[],"usage":{"input_tokens":12,"output_tokens":8,"reasoning_tokens":3},"duration_ms":250}}',
           '',
         ].join('\n'),
         {
@@ -85,6 +258,7 @@ describe('stream parsers', () => {
       'run_started',
       'phase',
       'retrieval',
+      'assistant_message',
       'tool_call',
       'tool_result',
       'answer_delta',

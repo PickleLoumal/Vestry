@@ -11,7 +11,11 @@ from pydantic import ValidationError
 
 from vestry.ledger.models import LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
-from vestry.presentation.schemas.budgets import BudgetResponse, BudgetUpsertRequest
+from vestry.presentation.schemas.budgets import (
+    BudgetPlanSaveRequest,
+    BudgetResponse,
+    BudgetUpsertRequest,
+)
 
 
 def test_budget_scope_request_and_response_support_tag_scope() -> None:
@@ -149,6 +153,30 @@ def test_budget_upsert_request_rejects_non_month_period_type() -> None:
         BudgetUpsertRequest(
             period_type="year",
             period_value="2026",
+            amount=3200,
+            currency="HKD",
+        )
+
+
+def test_budget_plan_save_request_rejects_zero_total() -> None:
+    with pytest.raises(ValidationError, match="greater than 0"):
+        BudgetPlanSaveRequest(
+            scope="this_month",
+            month="2026-04",
+            total_amount=0,
+            currency="HKD",
+        )
+
+
+@pytest.mark.parametrize(
+    "period_value",
+    ["2026-13", "2026-00", "2026-2", "not-a-month"],
+)
+def test_budget_upsert_request_rejects_invalid_month(period_value: str) -> None:
+    with pytest.raises(ValidationError):
+        BudgetUpsertRequest(
+            period_type="month",
+            period_value=period_value,
             amount=3200,
             currency="HKD",
         )

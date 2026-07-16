@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type {
   ChatMessage,
   ProposalGroupView,
+  RunTimelineItem,
   ThinkingTimelineEvent,
   ToolPermissionState,
 } from '../types'
@@ -17,6 +18,7 @@ type ReducerModule = {
     removeLoadingMessage: (messageId: number) => unknown
     selectFact: (messageId: number, factId: string | null) => unknown
     appendThinkingChunks: (messageId: number, chunks: ThinkingTimelineEvent[]) => unknown
+    upsertRunTimelineItem: (messageId: number, item: RunTimelineItem) => unknown
     appendReasoningText: (messageId: number, text: string) => unknown
     upsertFact: (messageId: number, fact: FactRow) => unknown
     upsertSource: (messageId: number, source: SourceRow) => unknown
@@ -45,6 +47,7 @@ type ReducerModule = {
       ref: string
     }) => unknown
     commitAssistantError: (messageId: number, errorMessage: string) => unknown
+    settleRunTimelineTools: (messageId: number, summary: string) => unknown
     markSseComplete: (messageId: number) => unknown
     mergeSessionState: (input: {
       feedbackVotes: Record<string, 'up' | 'down' | null>
@@ -122,6 +125,132 @@ const buildUsage = (overrides: Partial<UsageSummary> = {}): UsageSummary => ({
 })
 
 describe('chatPageReducer', () => {
+  it('keeps first-seen run timeline order while a tool result replaces its running call', async () => {
+    const { chatPageReducer, chatPageActions } = await loadReducerModule()
+    const commentary: RunTimelineItem = {
+      kind: 'commentary',
+      itemId: 'message-1',
+      phase: 'commentary',
+      text: 'Checking the ledger.',
+    }
+    const running: RunTimelineItem = {
+      kind: 'tool',
+      callId: 'call-1',
+      toolName: 'ledger_read',
+      step: {
+        type: 'log',
+        agent: 'orchestrator',
+        action: 'Calling Ledger Read',
+        metadata: {
+          arguments: { account_id: 'cash' },
+          display: {
+            user_facing_name: 'Ledger Read',
+            group: 'ledger',
+            collapse_kind: 'read',
+            result_kind: 'text',
+            transparent_wrapper: false,
+            render_grouped: false,
+            hidden: false,
+            state: 'running',
+            label: 'Calling Ledger Read',
+          },
+        },
+      },
+    }
+    const completed: RunTimelineItem = {
+      ...running,
+      step: {
+        ...running.step,
+        action: 'Finished Ledger Read',
+        metadata: { status: 'success', summary: 'Ledger loaded.' },
+      },
+    }
+
+    let state = [buildLoadingMessage()]
+    state = chatPageReducer(state, chatPageActions.upsertRunTimelineItem(2, commentary))
+    state = chatPageReducer(state, chatPageActions.upsertRunTimelineItem(2, running))
+    state = chatPageReducer(state, chatPageActions.upsertRunTimelineItem(2, completed))
+
+    expect(state[0]?.runTimeline).toMatchObject([
+      commentary,
+      {
+        kind: 'tool',
+        callId: 'call-1',
+        display: {
+          schema_version: 1,
+          capability_kind: 'read',
+          interaction_kind: 'none',
+          activity_surface: 'work',
+          result_surface: 'work',
+          state: 'success',
+          label: 'Ledger loaded.',
+        },
+        step: {
+          action: 'Finished Ledger Read',
+          metadata: {
+            arguments: { account_id: 'cash' },
+            status: 'success',
+            summary: 'Ledger loaded.',
+            display: {
+              user_facing_name: 'Ledger Read',
+              state: 'success',
+              label: 'Ledger loaded.',
+            },
+          },
+        },
+      },
+    ])
+  })
+
+  it('keeps an interactive card anchored and preserves its request payload when resolved', async () => {
+    const { chatPageReducer, chatPageActions } = await loadReducerModule()
+    const pending: RunTimelineItem = {
+      kind: 'permission',
+      callId: 'call-permission',
+      permission: buildToolPermission({
+        callId: 'call-permission',
+        toolName: 'remember',
+        arguments: { note: 'Save this.' },
+      }),
+    }
+    const commentary: RunTimelineItem = {
+      kind: 'commentary',
+      itemId: 'message-after-permission',
+      phase: 'commentary',
+      text: 'Continuing after approval.',
+    }
+    const resolved: RunTimelineItem = {
+      kind: 'permission',
+      callId: 'call-permission',
+      permission: buildToolPermission({
+        callId: 'call-permission',
+        toolName: 'remember',
+        arguments: {},
+        decision: 'allow',
+        status: 'allowed',
+        reason: 'Approved.',
+      }),
+    }
+
+    let state = [buildLoadingMessage()]
+    state = chatPageReducer(state, chatPageActions.upsertRunTimelineItem(2, pending))
+    state = chatPageReducer(state, chatPageActions.upsertRunTimelineItem(2, commentary))
+    state = chatPageReducer(state, chatPageActions.upsertRunTimelineItem(2, resolved))
+
+    expect(state[0]?.runTimeline).toMatchObject([
+      {
+        kind: 'permission',
+        callId: 'call-permission',
+        permission: {
+          status: 'allowed',
+          arguments: { note: 'Save this.' },
+          reason: 'Approved.',
+        },
+      },
+      commentary,
+    ])
+  })
+
   it('replaces restored history and clears the conversation', async () => {
     const { chatPageReducer, chatPageActions } = await loadReducerModule()
     const restoredHistory = [buildUserMessage({ id: 11, content: 'restored' })]
@@ -375,6 +504,19 @@ describe('chatPageReducer', () => {
       sources: [buildSource()],
       usage: buildUsage(),
       durationMs: 800,
+      runTimeline: [
+        {
+          kind: 'tool',
+          callId: 'call-running',
+          toolName: 'ledger_read',
+          step: {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Calling Ledger Read',
+            metadata: { display: { state: 'running' } },
+          },
+        },
+      ],
     })
 
     let state = chatPageReducer(
@@ -384,7 +526,7 @@ describe('chatPageReducer', () => {
     state = chatPageReducer(state, chatPageActions.markSseComplete(loadingMessage.id))
 
     expect(state[0]).toMatchObject({
-      role: 'system',
+      role: 'strategist',
       content: 'Error: Boom',
       isLoading: false,
       sseComplete: true,
@@ -395,6 +537,15 @@ describe('chatPageReducer', () => {
       durationMs: null,
     })
     expect(state[0]).not.toHaveProperty('approvals')
+    expect(state[0]?.runTimeline).toMatchObject([
+      {
+        kind: 'tool',
+        step: {
+          action: 'Failed ledger_read: Boom',
+          metadata: { status: 'error', summary: 'Boom', display: { state: 'error' } },
+        },
+      },
+    ])
   })
 
   it('does not expose legacy approval actions', async () => {
@@ -479,7 +630,11 @@ describe('chatPageReducer merge_session_state (VES-168 a-session-state)', () => 
   it('merges a feedback vote onto the strategist row and leaves the matching user row untouched', async () => {
     const { chatPageReducer, chatPageActions } = await loadReducerModule()
     const userMessage = buildUserMessage({ id: 1, interactionId: 'run-1' })
-    const strategistMessage = buildStrategistMessage({ id: 2, interactionId: 'run-1', feedback: null })
+    const strategistMessage = buildStrategistMessage({
+      id: 2,
+      interactionId: 'run-1',
+      feedback: null,
+    })
     const state = [userMessage, strategistMessage]
 
     const next = chatPageReducer(
@@ -524,7 +679,11 @@ describe('chatPageReducer merge_session_state (VES-168 a-session-state)', () => 
   it('upserts proposal groups onto the matching strategist row', async () => {
     const { chatPageReducer, chatPageActions } = await loadReducerModule()
     const group = buildProposalGroup()
-    const strategistMessage = buildStrategistMessage({ interactionId: 'run-1', proposalGroups: [] })
+    const strategistMessage = buildStrategistMessage({
+      interactionId: 'run-1',
+      proposalGroups: [],
+      runTimeline: [{ kind: 'proposal', groupId: group.group_id, proposalGroup: group }],
+    })
     const state = [strategistMessage]
 
     const next = chatPageReducer(
@@ -548,7 +707,18 @@ describe('chatPageReducer merge_session_state (VES-168 a-session-state)', () => 
       })
     )
     expect(upserted[0].proposalGroups).toHaveLength(1)
-    expect(upserted[0].proposalGroups?.[0]).toMatchObject({ group_id: 'pg-1', version: 2, status: 'approved' })
+    expect(upserted[0].proposalGroups?.[0]).toMatchObject({
+      group_id: 'pg-1',
+      version: 2,
+      status: 'approved',
+    })
+    expect(upserted[0].runTimeline).toMatchObject([
+      {
+        kind: 'proposal',
+        groupId: 'pg-1',
+        proposalGroup: { version: 2, status: 'approved' },
+      },
+    ])
   })
 
   it('returns the same state reference when the merge changes nothing, and a new array otherwise', async () => {

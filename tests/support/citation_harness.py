@@ -59,6 +59,7 @@ async def run_citation_scenario(
         RuntimeTextDelta,
         RuntimeToolEnd,
     )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
     from vestry.orchestrator.tools import ResponseToolRegistry
 
     written_events: list[object] = []
@@ -113,6 +114,22 @@ async def run_citation_scenario(
         tool_registry=ResponseToolRegistry(
             tools=[],
             custom_tool_handlers={scenario.tool_name: _scenario_tool_handler},
+            tool_defs=(
+                ToolDef(
+                    name=scenario.tool_name,
+                    input_schema={
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": False,
+                    },
+                    handler=_scenario_tool_handler,
+                    description_builder="Emit citation harness facts.",
+                    display=ToolDisplaySpec(
+                        user_facing_name="Citation Harness",
+                        capability_kind="analysis",
+                    ),
+                ),
+            ),
         ),
         system_prompt_builder=lambda **_: "You are a citation harness.",
     )

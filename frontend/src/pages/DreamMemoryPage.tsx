@@ -190,7 +190,7 @@ export function DreamMemoryPage() {
   const profile = dreamProfile.data ?? null
 
   return (
-    <div className="flex h-full w-full flex-col bg-[#fbfbfa]">
+    <div className="flex h-full w-full flex-col bg-white">
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Memory', to: '/settings/memory' }, { label: 'Dream' }]}
         actions={

@@ -29,6 +29,7 @@ from vestry.runtime import (
     RunOutput,
     ToolCallEvent,
     ToolPermissionRequestEvent,
+    ToolPermissionResolvedEvent,
     ToolResultEvent,
 )
 from vestry.runtime.chat_service import (
@@ -151,6 +152,57 @@ def test_tool_permissions_from_events_thaws_nested_arguments_for_json_storage() 
         }
     ]
     assert json.dumps(result)
+
+
+def test_question_permission_snapshot_persists_stable_answer_ids() -> None:
+    run_id = _make_run_id()
+    question_id = "question_0123456789abcdef"
+    events = [
+        ToolPermissionRequestEvent(
+            run_id=run_id,
+            sequence=0,
+            call_id="call-question-1",
+            tool_name="ask_user_question",
+            arguments={
+                "request_id": "call-question-1",
+                "questions": [
+                    {
+                        "question_id": question_id,
+                        "header": "Account",
+                        "question": "Which account?",
+                        "multiSelect": False,
+                        "options": [
+                            {"label": "A", "description": "First"},
+                            {"label": "B", "description": "Second"},
+                        ],
+                    }
+                ],
+            },
+        ),
+        ToolPermissionResolvedEvent(
+            run_id=run_id,
+            sequence=1,
+            call_id="call-question-1",
+            tool_name="ask_user_question",
+            decision="allow",
+        ),
+        ToolResultEvent(
+            run_id=run_id,
+            sequence=2,
+            call_id="call-question-1",
+            tool_name="ask_user_question",
+            status="success",
+            output={
+                "answers": {"Which account?": "A"},
+                "answers_by_id": {question_id: "A"},
+            },
+        ),
+    ]
+
+    result = _tool_permissions_from_events(events)
+
+    assert result is not None
+    assert result[0]["arguments"]["answers"] == {question_id: "A"}
 
 
 # ---------------------------------------------------------------------------

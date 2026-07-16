@@ -2,7 +2,6 @@ export { InstallmentSettleForm } from './InstallmentSettleForm'
 export { InstallmentConfirmationSheet } from './InstallmentConfirmationSheet'
 export { InstallmentBrandMark } from './InstallmentBrandMark'
 export { InstallmentStatRail } from './InstallmentStatRail'
-export { InstallmentInsights } from './InstallmentInsights'
 export { InstallmentCards } from './InstallmentCards'
 export { InstallmentEditDialog } from './InstallmentEditDialog'
 export {
@@ -33,8 +32,6 @@ export {
   getMonogram,
   getBrandTone,
   collectDueWithin,
-  computePayoffSchedule,
   type DueState,
   type UpcomingInstallment,
-  type PayoffPoint,
 } from './utils'

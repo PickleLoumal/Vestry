@@ -1,0 +1,129 @@
+# Desktop beta observability runbook
+
+The Electron beta keeps ledger, transaction, chat, and RAG content in the local
+PostgreSQL databases. Supabase stores authenticated beta feedback, PostHog
+receives allowlisted product events, and Sentry receives scrubbed errors.
+No vendor SDK is initialized until the user accepts the first-launch privacy
+notice. Product analytics and crash reports are both off by default.
+Electron native minidumps, screenshots, local variables, source context,
+profiling, and persisted offline Sentry envelopes are disabled because those
+payloads cannot be reliably scrubbed. JavaScript exceptions and sanitized
+renderer-process exit metadata remain covered.
+
+## Hosted projects
+
+1. Confirm the current Supabase project region. If it is not Singapore, create
+   a Singapore project and apply `supabase/migrations`.
+2. Preserve the existing Supabase Auth user UUID. The local
+   `local_workspace_owner` row rejects a different identity with HTTP 409. Back
+   up the Electron data directory before changing the packaged project URL.
+3. Create a PostHog EU project with autocapture and session replay disabled.
+4. Create Sentry DE projects named `vestry-renderer`, `vestry-desktop`, and
+   `vestry-sidecar`, with 30-day retention and regression alerts.
+5. Create private Slack channel `#beta-feedback` and an incoming webhook.
+
+## Supabase deployment
+
+```bash
+supabase --version
+supabase link --project-ref <singapore-project-ref>
+supabase db push
+supabase functions deploy submit-beta-feedback
+supabase functions deploy retry-feedback-notifications --no-verify-jwt
+supabase db advisors
+```
+
+Set function secrets without committing them:
+
+```bash
+supabase secrets set \
+  SLACK_BETA_FEEDBACK_WEBHOOK_URL='<webhook>' \
+  FEEDBACK_RETRY_SECRET='<random-secret>'
+```
+
+Schedule `retry-feedback-notifications` every five minutes in Supabase Cron.
+Use `POST` with `x-feedback-retry-secret`. The function sends only metadata to
+Slack; the user-authored body remains in `public.beta_feedback`.
+Schedule a daily service-role call to `purge_expired_beta_feedback()`. Every
+feedback body and its diagnostics receive a hard deletion deadline no later
+than 12 months after receipt; foreign-key cascades also remove notification
+state. Users can delete their own feedback earlier.
+
+Verify with two authenticated test users:
+
+- direct authenticated inserts into `beta_feedback` are denied; submission is
+  accepted only through `submit-beta-feedback`;
+- each user can select and delete only their own feedback;
+- neither user can read another user's diagnostics or the notification outbox;
+- the sixth submission in one hour is rejected.
+
+Only retryable connection failures, relay failures, timeouts, and HTTP 5xx
+responses enter the local IndexedDB outbox. HTTP 4xx responses are shown to the
+user. The outbox retains at most 20 records for at most seven days; a queued
+record that later receives a permanent rejection is marked failed without
+blocking later records. Each queued record is bound to the authenticated owner
+who created it, so signing into a different account can never submit the first
+user's feedback.
+
+## Desktop build
+
+Set these renderer build variables:
+
+```text
+VITE_SUPABASE_URL
+VITE_SUPABASE_PUBLISHABLE_KEY
+VITE_POSTHOG_KEY
+VITE_POSTHOG_HOST=https://eu.i.posthog.com
+VITE_SENTRY_DSN
+VITE_SENTRY_ENVIRONMENT=beta
+VITE_SENTRY_RELEASE=com.vestry.desktop@<version>
+VITE_BUILD_SHA=<git-sha>
+VITE_BETA_COHORT=invited-beta
+```
+
+Copy `app-config.example.json` to the ignored `config/app-config.json` and set
+matching public endpoints. Sentry auth tokens, Supabase secret keys, retry
+secrets, and Slack webhooks must remain CI/function secrets.
+
+The `.github/workflows/desktop-beta.yml` workflow is the release path. Configure
+these GitHub Actions secrets before running it:
+
+```text
+DESKTOP_APP_CONFIG_JSON
+SENTRY_AUTH_TOKEN
+SENTRY_ORG
+SENTRY_RENDERER_PROJECT
+SENTRY_DESKTOP_PROJECT
+VITE_SUPABASE_URL
+VITE_SUPABASE_PUBLISHABLE_KEY
+VITE_POSTHOG_KEY
+VITE_SENTRY_DSN
+CSC_LINK
+CSC_KEY_PASSWORD
+APPLE_API_KEY_P8
+APPLE_API_KEY_ID
+APPLE_API_ISSUER
+```
+
+The secret preflight rejects missing renderer settings, non-HTTPS endpoints,
+PostHog hosts outside the EU endpoint, Sentry DSNs outside the DE ingestion
+region, mismatched desktop/renderer Supabase or PostHog settings, feedback
+queues above 20 items or seven days, and non-ARM64 runners.
+
+The workflow builds and uploads renderer maps while assembling resources, then
+runs `npm run dist:sentry` in `desktop/`. That command performs the final
+Electron build, injects and uploads its maps, and packages the exact injected
+JavaScript without rebuilding it. The workflow rejects any release tree that
+contains a `.map`, verifies the code signature, and validates the notarization
+staple. `electron-builder.yml` permits certificate discovery and enables
+notarization; local builds remain unsigned when signing credentials are absent.
+
+## Release gate
+
+- Configure the updater repository and enable updates.
+- Confirm the CI signature and notarization checks pass for the release artifact.
+- Test main, renderer, and sidecar failures against the matching Sentry release.
+- Block PostHog, Sentry, and Supabase in a network test. Local finance workflows
+  must remain usable and feedback must enter the seven-day outbox.
+- Inspect vendor payloads for amounts, account names, messages, prompts,
+  answers, file paths, tokens, and API bodies; all must be absent.

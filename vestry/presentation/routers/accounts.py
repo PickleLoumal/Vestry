@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.reconciliation import (
     ReconciliationError,
+    ReconciliationIdempotencyConflictError,
     ReconciliationStaleBalanceError,
 )
 from vestry.ledger.repositories.account import _UNSET, LedgerAccountRepository
@@ -59,6 +60,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         subtype=account_data.get("subtype"),
         currency_code=account_data.get("currency_code", "HKD"),
         current_balance=float(account_data.get("current_balance", 0) or 0),
+        opening_balance_as_of=account_data.get("opening_balance_as_of"),
         current_balance_reporting=(
             float(account_data["current_balance_reporting"])
             if account_data.get("current_balance_reporting") is not None
@@ -67,6 +69,8 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         reporting_currency=account_data.get("reporting_currency"),
         account_role=account_data.get("account_role"),
         include_net_worth=account_data.get("include_net_worth", True),
+        is_system=bool(account_data.get("is_system", False)),
+        system_purpose=account_data.get("system_purpose"),
         notes=account_data.get("notes"),
         card_network=account_data.get("card_network") or "generic",
         card_last4=account_data.get("card_last4"),
@@ -99,6 +103,14 @@ async def reconcile_account_target_balance(
             detail={
                 "error": "stale_balance",
                 "current_balance": float(exc.current_balance),
+            },
+        ) from exc
+    except ReconciliationIdempotencyConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "idempotency_conflict",
+                "message": str(exc),
             },
         ) from exc
     except ReconciliationError as exc:
@@ -245,6 +257,7 @@ async def pay_credit_card_statement(
             ),
             funding_account_id=request.funding_account_id,
             decision=request.over_under_decision,
+            idempotency_key=request.idempotency_key,
         )
         return CreditCardStatementPaymentResponse.model_validate(result)
     except ValueError as exc:
@@ -440,7 +453,6 @@ async def list_accounts(
 async def create_account(
     request: AccountCreateRequest,
     repo: AccountRepositoryDep,
-    statement_repo: CreditCardStatementRepositoryDep,
 ) -> AccountCreateResponse:
     """Create a ledger account."""
     try:
@@ -450,6 +462,7 @@ async def create_account(
             subtype=request.subtype,
             currency_code=request.currency_code,
             opening_balance=request.opening_balance,
+            opening_balance_as_of=request.opening_balance_as_of,
             include_net_worth=request.include_net_worth,
             notes=request.notes,
             display_order=request.display_order,
@@ -458,15 +471,10 @@ async def create_account(
             credit_card=request.credit_card.model_dump()
             if request.credit_card is not None
             else None,
+            seed_statement=request.seed_statement.model_dump()
+            if request.seed_statement is not None
+            else None,
         )
-        if request.seed_statement is not None and created.get("id"):
-            await statement_repo.create_confirmed_statement(
-                account_id=created["id"],
-                statement_balance=str(request.seed_statement.statement_balance),
-                closing_date=request.seed_statement.closing_date,
-                due_date=request.seed_statement.due_date,
-                minimum_payment_due=str(request.seed_statement.minimum_due),
-            )
         return AccountCreateResponse(
             success=True,
             account=_account_response_from_dict(created),

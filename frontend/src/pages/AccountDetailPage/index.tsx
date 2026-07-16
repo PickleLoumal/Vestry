@@ -2,17 +2,18 @@ import { ArrowRight01Icon, CreditCardIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDownIcon } from '@radix-ui/react-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 
 import { AccountCardFace } from '@/components/accounts/AccountCardFace'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
-import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
+import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
+import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
+import { AccountTransactionCreateForm } from '@/components/transactions/AccountTransactionCreateForm'
 import { invalidateLedgerDerivedQueries, useTransactionsList } from '@/components/transactions/api'
-import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
-import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transactions/categoryUi'
+import { splitCategoryPath } from '@/components/transactions/categoryUi'
 import {
   type TransactionResponse,
   isBalanceReconciliationTransaction,
@@ -54,13 +55,21 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { cn, formatCurrency } from '@/lib/utils'
+import { useCategories } from '@/features/categories/hooks'
+import { cn } from '@/lib/utils'
 import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
 import {
   useListAccountsAccountsGet,
   useUpdateAccountAccountsAccountIdPut,
 } from '@/shared/api/generated/endpoints/accounts/accounts'
+import {
+  currencyAmountInputToWire,
+  currencyInputStep,
+  currencyMoneyOptions,
+  currencyTolerance,
+  formatCurrencyAmountForWire,
+} from '@/shared/currencyMoney'
 
 type ReconciliationRecord = {
   id: string
@@ -83,13 +92,13 @@ type TargetBalanceReconcileResponse = {
 }
 
 const AUTOPAY_MODE_OPTIONS = [
-  { value: 'off', label: 'Off' },
-  { value: 'minimum_due', label: 'Minimum due' },
-  { value: 'statement_balance', label: 'Statement balance' },
-  { value: 'full_balance', label: 'Full balance' },
+  { value: 'off', label: 'No preference' },
+  { value: 'minimum_due', label: 'Plan minimum due' },
+  { value: 'statement_balance', label: 'Plan statement balance' },
+  { value: 'full_balance', label: 'Plan full balance' },
 ] as const
 const MINIMUM_PAYMENT_RULE_OPTIONS = [
-  { value: 'issuer_default', label: 'Issuer default' },
+  { value: 'issuer_default', label: 'Full statement balance fallback' },
   { value: 'fixed_amount', label: 'Fixed amount' },
 ] as const
 
@@ -106,6 +115,9 @@ type CreditCardStatement = {
   statement_balance: number
   minimum_payment_due: number
   paid_amount: number
+  cash_paid_amount?: number
+  statement_credit_amount?: number
+  remaining_due?: number
   payment_progress_label: string
   payment_progress_kind: PaymentProgressKind
   payment_progress_paid_percent: number
@@ -123,6 +135,7 @@ type CreditCardStatement = {
   manual_close_date?: string | null
   manual_close_note?: string | null
   manual_close_updated_at?: string | null
+  manual_close_actionable?: boolean
   notes?: string | null
 }
 
@@ -155,7 +168,7 @@ type MinimumPaymentRule = 'issuer_default' | 'fixed_amount'
 type PaymentMode = 'minimum' | 'full' | 'custom'
 type OverUnderDecision = 'carry' | 'overpay' | 'reconcile'
 type PaymentProgressKind = 'paid' | 'overpaid'
-type StatementDisplayStatus = 'open' | 'current' | 'paid'
+type StatementDisplayStatus = 'open' | 'paid' | 'overdue' | 'unpaid' | 'partially paid'
 type TimelineState = 'pending' | 'active' | 'inactive'
 type CardNetworkOption = 'generic' | 'visa' | 'mastercard' | 'unionpay'
 
@@ -173,9 +186,13 @@ function normalizeMinimumPaymentRule(value: string | null | undefined): MinimumP
   return value === 'fixed_amount' ? 'fixed_amount' : 'issuer_default'
 }
 
-function resolveOverUnderDecision(diff: number, decision: OverUnderDecision): OverUnderDecision {
-  if (diff > 0.005) return decision === 'reconcile' ? 'reconcile' : 'overpay'
-  if (diff < -0.005) return decision === 'reconcile' ? 'reconcile' : 'carry'
+function resolveOverUnderDecision(
+  diff: number,
+  decision: OverUnderDecision,
+  tolerance: number
+): OverUnderDecision {
+  if (diff > tolerance) return decision === 'reconcile' ? 'reconcile' : 'overpay'
+  if (diff < -tolerance) return decision === 'reconcile' ? 'reconcile' : 'carry'
   return decision
 }
 
@@ -183,31 +200,6 @@ function parseOptionalNumber(value: string): number | undefined {
   if (!value.trim()) return undefined
   const parsed = Number.parseFloat(value)
   return Number.isFinite(parsed) ? parsed : undefined
-}
-
-function formatMoney(amount: number, currencyCode: string): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: currencyCode,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
-}
-
-/** Two-decimal string for stale-check snapshot (API balance is float until accounts return decimals). */
-function toLedgerAmountStringFromNumber(n: number): string {
-  const rounded = Math.round(n * 100) / 100
-  return rounded.toFixed(2)
-}
-
-/** User-typed amount → wire string; server normalizes with Decimal to 2dp. */
-function moneyInputToApiString(raw: string): string | null {
-  const s = raw.trim().replace(/,/g, '').replace(/\s/g, '')
-  if (!s) return null
-  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null
-  const n = Number(s)
-  if (!Number.isFinite(n)) return null
-  return s
 }
 
 function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
@@ -362,21 +354,41 @@ function creditOwningStatement(
   return null
 }
 
+function statementCashPaid(statement: CreditCardStatement): number {
+  return Math.max(statement.cash_paid_amount ?? statement.paid_amount, 0)
+}
+
 function statementRemainingDue(statement: CreditCardStatement): number {
-  return Math.max(statement.statement_balance - statement.paid_amount, 0)
+  if (typeof statement.remaining_due === 'number' && Number.isFinite(statement.remaining_due)) {
+    return Math.max(statement.remaining_due, 0)
+  }
+  return Math.max(statement.statement_balance - statementCashPaid(statement), 0)
+}
+
+function statementMinimumRemaining(statement: CreditCardStatement): number {
+  return Math.min(
+    Math.max(statement.minimum_payment_due - statementCashPaid(statement), 0),
+    statementRemainingDue(statement)
+  )
 }
 
 function resolveStatementDisplayStatus(
   statement: CreditCardStatement,
-  todayIso: string
+  currency: string
 ): StatementDisplayStatus {
-  if (statementRemainingDue(statement) <= 0.005 || statement.status === 'paid') return 'paid'
-  if (statement.is_open || todayIso < statement.closing_date) return 'open'
-  return 'current'
+  if (statement.is_open) return 'open'
+  if (
+    statementRemainingDue(statement) <= currencyTolerance(currency) ||
+    statement.status === 'paid'
+  )
+    return 'paid'
+  if (statement.status === 'overdue') return 'overdue'
+  if (statement.status === 'partially_paid') return 'partially paid'
+  return 'unpaid'
 }
 
 function statementStatusBadgeClassName(status: StatementDisplayStatus): string {
-  if (status === 'current') return 'bg-zinc-900 text-white'
+  if (status === 'overdue') return 'bg-zinc-900 text-white'
   if (status === 'paid') return 'bg-zinc-200 text-zinc-700'
   return 'bg-zinc-100 text-zinc-600'
 }
@@ -520,14 +532,19 @@ function UtilizationProgressRing({ value }: { value: number }) {
  * Signed carry into the next cycle: (previous_balance + this-cycle spend) − paid.
  * Positive => still owing; negative => overpaid credit.
  */
-function statementCarryForward(statement: CreditCardStatement): {
+function statementCarryForward(
+  statement: CreditCardStatement,
+  currency: string
+): {
   signed: number
   magnitude: number
   kind: 'owing' | 'overpaid' | 'settled'
 } {
   const billed = statement.previous_balance + statement.new_charges
   const signed = billed - statement.paid_amount
-  if (Math.abs(signed) < 0.005) return { signed: 0, magnitude: 0, kind: 'settled' }
+  if (Math.abs(signed) < currencyTolerance(currency)) {
+    return { signed: 0, magnitude: 0, kind: 'settled' }
+  }
   return {
     signed,
     magnitude: Math.abs(signed),
@@ -553,9 +570,7 @@ function impliedBalanceAtMonthStart(
   return currentBalance - monthToDateNet
 }
 
-const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
-
-function TransactionTableRow({
+export function TransactionTableRow({
   transaction,
   onEdit,
 }: {
@@ -567,113 +582,142 @@ function TransactionTableRow({
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
   const categoryMeta = splitCategoryPath(categoryDisplay)
-  const CategoryIcon = resolveCategoryIcon({
-    iconKey: transaction.category_icon_key,
-    label: categoryMeta?.parent,
-  })
+  const categoryLabel = categoryMeta
+    ? [categoryMeta.parent, categoryMeta.child].filter(Boolean).join(' · ')
+    : null
+  const accountLabel =
+    transaction.source_account || transaction.destination_account
+      ? [transaction.source_account, transaction.destination_account].filter(Boolean).join(' → ')
+      : '—'
+  const transactionMoneyOptions = currencyMoneyOptions(transaction.currency)
 
   const type = transaction.type as 'expense' | 'income' | 'transfer'
+  const amountSign = type === 'expense' ? '−' : type === 'income' ? '+' : ''
 
-  const displayAmount =
-    type === 'expense'
-      ? `-${formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)}`
-      : type === 'income'
-        ? `+${formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)}`
-        : formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)
+  const isCrossCurrencyTransfer =
+    type === 'transfer' &&
+    transaction.original_amount != null &&
+    transaction.original_currency != null &&
+    transaction.settled_amount != null &&
+    transaction.settled_currency != null &&
+    transaction.original_currency.toUpperCase() !== transaction.settled_currency.toUpperCase()
+
+  const sentAmount = isCrossCurrencyTransfer ? transaction.original_amount : null
+  const sentCurrency = isCrossCurrencyTransfer ? transaction.original_currency : null
+  const receivedAmount = isCrossCurrencyTransfer ? transaction.settled_amount : null
+  const receivedCurrency = isCrossCurrencyTransfer ? transaction.settled_currency : null
+  const fxGainLossAmount = transaction.fx_gain_loss_amount ?? null
+  const fxGainLossCurrency =
+    isCrossCurrencyTransfer &&
+    fxGainLossAmount != null &&
+    fxGainLossAmount !== 0 &&
+    transaction.fx_gain_loss_currency
+      ? transaction.fx_gain_loss_currency
+      : null
 
   const shouldShowOriginalAmount =
     transaction.original_amount != null &&
     transaction.original_currency != null &&
     transaction.original_currency.toUpperCase() !== transaction.currency.toUpperCase()
 
-  const originalAmountDisplay = shouldShowOriginalAmount
-    ? formatCurrency(transaction.original_amount!, transaction.original_currency!, TX_LIST_DECIMALS)
-    : null
-
-  const amountColor = readOnly
-    ? 'text-zinc-500'
-    : type === 'income'
-      ? 'text-emerald-600'
-      : 'text-zinc-900'
+  const originalAmount = shouldShowOriginalAmount ? transaction.original_amount : null
+  const originalCurrency = shouldShowOriginalAmount ? transaction.original_currency : null
 
   return (
     <TableRow
       className={cn(
-        'transition-colors',
-        readOnly ? 'text-zinc-500 hover:bg-zinc-50/30' : 'hover:bg-zinc-50/50',
-        canMutate ? 'cursor-pointer' : 'cursor-default'
+        'border-zinc-100 transition-colors',
+        canMutate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
       )}
       onClick={() => {
         if (canMutate) onEdit?.(transaction)
       }}
     >
-      <TableCell className="w-[120px] text-zinc-500">{transaction.date}</TableCell>
-      <TableCell className="max-w-[300px]">
-        <div className={cn('truncate font-normal', readOnly ? 'text-zinc-500' : 'text-zinc-900')}>
-          {transaction.description}
-        </div>
-      </TableCell>
-      <TableCell>
-        {categoryMeta && (
-          <span
-            className={cn(
-              'inline-flex min-w-0 items-center gap-2',
-              readOnly ? 'opacity-50' : 'opacity-100'
-            )}
-          >
-            <span className="inline-flex max-w-[10rem] items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px] font-normal tracking-tight text-zinc-600">
-              <CategoryIcon
-                {...CATEGORY_ICON_DISPLAY}
-                size={14}
-                className="shrink-0 text-muted-foreground"
-                aria-hidden
-              />
-              <span className="truncate">{categoryMeta.parent}</span>
-            </span>
-            {categoryMeta.child && (
-              <span className="truncate text-[11px] font-normal text-zinc-500">
-                {categoryMeta.child}
-              </span>
-            )}
-          </span>
-        )}
-      </TableCell>
-      <TableCell className="text-zinc-500">
+      <TableCell className="w-[30%] min-w-0 py-3 pl-4 pr-3 align-middle">
         <div
           className={cn(
-            'flex items-center gap-3 text-[11px] font-mono tracking-tight min-w-0',
-            readOnly ? 'opacity-70' : 'opacity-100'
+            'truncate text-[13px] font-normal leading-snug',
+            readOnly ? 'text-zinc-500' : 'text-zinc-900'
           )}
         >
-          {type === 'transfer' &&
-          (transaction.source_account || transaction.destination_account) ? (
-            <span className="flex min-w-0 items-center gap-1.5">
-              {transaction.source_account ? (
-                <span className="truncate">{transaction.source_account}</span>
-              ) : null}
-              <ArrowLeftRight
-                className="size-3 shrink-0 opacity-70"
-                strokeWidth={1.5}
-                aria-hidden
-              />
-              {transaction.destination_account ? (
-                <span className="truncate">{transaction.destination_account}</span>
-              ) : (
-                <span className="truncate text-zinc-500">—</span>
-              )}
-            </span>
-          ) : (
-            transaction.source_account && <span>{transaction.source_account}</span>
-          )}
+          {transaction.description || (readOnly ? 'Balance reconciliation' : '—')}
         </div>
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className="w-24 py-3 pl-3 pr-3 align-middle text-[13px] tabular-nums text-zinc-900">
+        {formatActivityDate(transaction.date)}
+      </TableCell>
+      <TableCell className="w-[24%] py-3 pl-3 pr-3 align-middle">
+        <span className="block truncate text-[13px] leading-snug text-zinc-900">
+          {categoryLabel ?? '—'}
+        </span>
+      </TableCell>
+      <TableCell className="w-[22%] py-3 pl-3 pr-3 align-middle">
+        <span className="block truncate text-[13px] leading-snug text-zinc-900">
+          {accountLabel}
+        </span>
+      </TableCell>
+      <TableCell className="w-36 py-3 pl-3 pr-4 text-right align-middle">
         <div className="flex flex-col items-end whitespace-nowrap tabular-nums">
-          <div className={cn('font-normal tracking-tight', amountColor)}>{displayAmount}</div>
-          {originalAmountDisplay && (
-            <div className="mt-1 text-[11px] font-mono tracking-tight text-zinc-400">
-              Original {originalAmountDisplay}
-            </div>
+          {sentAmount != null && sentCurrency && receivedAmount != null && receivedCurrency ? (
+            <>
+              <div
+                className={cn(
+                  'text-[14px] font-normal tracking-tight',
+                  readOnly ? 'text-zinc-500' : 'text-zinc-900'
+                )}
+              >
+                Sent{' '}
+                <MoneyParts
+                  amount={sentAmount}
+                  currency={sentCurrency}
+                  options={currencyMoneyOptions(sentCurrency)}
+                />
+              </div>
+              <div className="mt-0.5 text-[10px] text-zinc-400">
+                Received{' '}
+                <MoneyParts
+                  amount={receivedAmount}
+                  currency={receivedCurrency}
+                  options={currencyMoneyOptions(receivedCurrency)}
+                />
+              </div>
+              {fxGainLossCurrency && fxGainLossAmount != null ? (
+                <div className="mt-0.5 text-[10px] text-zinc-400">
+                  FX {fxGainLossAmount < 0 ? 'loss' : 'gain'}{' '}
+                  <MoneyParts
+                    amount={Math.abs(fxGainLossAmount)}
+                    currency={fxGainLossCurrency}
+                    options={currencyMoneyOptions(fxGainLossCurrency)}
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <div
+                className={cn(
+                  'text-[14px] font-normal tracking-tight',
+                  readOnly ? 'text-zinc-500' : 'text-zinc-900'
+                )}
+              >
+                <MoneyParts
+                  amount={transaction.amount}
+                  currency={transaction.currency}
+                  sign={amountSign}
+                  options={transactionMoneyOptions}
+                />
+              </div>
+              {originalAmount != null && originalCurrency ? (
+                <div className="mt-0.5 text-[10px] text-zinc-400">
+                  Original{' '}
+                  <MoneyParts
+                    amount={originalAmount}
+                    currency={originalCurrency}
+                    options={currencyMoneyOptions(originalCurrency)}
+                  />
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       </TableCell>
@@ -743,17 +787,14 @@ function StatementActivityRow({
     transaction.source_account || transaction.destination_account
       ? [transaction.source_account, transaction.destination_account].filter(Boolean).join(' → ')
       : '—'
-
-  const magnitude = formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)
-  const displayAmount = `${direction === 'in' ? '+' : '−'}${magnitude}`
+  const transactionMoneyOptions = currencyMoneyOptions(transaction.currency)
 
   const showOriginal =
     transaction.original_amount != null &&
     transaction.original_currency != null &&
     transaction.original_currency.toUpperCase() !== transaction.currency.toUpperCase()
-  const originalDisplay = showOriginal
-    ? formatCurrency(transaction.original_amount!, transaction.original_currency!, TX_LIST_DECIMALS)
-    : null
+  const originalAmount = showOriginal ? transaction.original_amount : null
+  const originalCurrency = showOriginal ? transaction.original_currency : null
 
   return (
     <TableRow
@@ -796,10 +837,22 @@ function StatementActivityRow({
               readOnly ? 'text-zinc-500' : 'text-zinc-900'
             )}
           >
-            {displayAmount}
+            <MoneyParts
+              amount={transaction.amount}
+              currency={transaction.currency}
+              sign={direction === 'in' ? '+' : '−'}
+              options={transactionMoneyOptions}
+            />
           </span>
-          {originalDisplay ? (
-            <span className="mt-0.5 text-[10px] text-zinc-400">Original {originalDisplay}</span>
+          {originalAmount != null && originalCurrency ? (
+            <span className="mt-0.5 text-[10px] text-zinc-400">
+              Original{' '}
+              <MoneyParts
+                amount={originalAmount}
+                currency={originalCurrency}
+                options={currencyMoneyOptions(originalCurrency)}
+              />
+            </span>
           ) : null}
         </div>
       </TableCell>
@@ -834,7 +887,6 @@ function StatementActivityGroup({
     subtotalAmount == null
       ? transactions.reduce((sum, tx) => sum + Math.abs(tx.amount), 0)
       : Math.abs(subtotalAmount)
-  const subtotalDisplay = `${direction === 'in' ? '+' : '−'}${formatMoney(subtotal, currencyCode)}`
 
   return (
     <div className="border-t border-zinc-100 py-2 first:border-t-0">
@@ -856,7 +908,13 @@ function StatementActivityGroup({
           <span className="text-[13px] font-normal text-zinc-700">{label}</span>
           <span className="text-[12px] tabular-nums text-zinc-500">{transactions.length}</span>
         </span>
-        <span className="text-[12px] tabular-nums text-zinc-500">{subtotalDisplay}</span>
+        <MoneyParts
+          amount={subtotal}
+          currency={currencyCode}
+          sign={direction === 'in' ? '+' : '−'}
+          options={currencyMoneyOptions(currencyCode)}
+          className="text-[12px] text-zinc-500"
+        />
       </button>
       {open ? (
         <Table className="mt-1">
@@ -896,6 +954,7 @@ function StatementActivityGroup({
 export function AccountDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const queryClient = useQueryClient()
 
   const [balanceEditOpen, setBalanceEditOpen] = useState(false)
@@ -926,6 +985,7 @@ export function AccountDetailPage() {
   const [metadataMinimumPaymentFixedAmount, setMetadataMinimumPaymentFixedAmount] = useState('')
   const [metadataDefaultFundingAccountId, setMetadataDefaultFundingAccountId] = useState('none')
   const [transactionToEdit, setTransactionToEdit] = useState<TransactionResponse | null>(null)
+  const [transactionEditSubmitting, setTransactionEditSubmitting] = useState(false)
   const [statementToPay, setStatementToPay] = useState<CreditCardStatement | null>(null)
   const [hoveredStatementKey, setHoveredStatementKey] = useState<string | null>(null)
   const [collapsedStatementKeys, setCollapsedStatementKeys] = useState<Set<string>>(() => new Set())
@@ -950,6 +1010,7 @@ export function AccountDetailPage() {
   } | null>(null)
 
   const { data: accountsRes } = useListAccountsAccountsGet()
+  const categoriesQuery = useCategories()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
   const accounts =
     accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
@@ -1091,6 +1152,7 @@ export function AccountDetailPage() {
   const statementCollapseDefaultSignatureRef = useRef<string | null>(null)
   const expectedBalanceSnapshotStrRef = useRef<string | null>(null)
   const targetAmountInputRef = useRef<HTMLInputElement | null>(null)
+  const payIdempotencyKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
     setPage(1)
@@ -1129,7 +1191,10 @@ export function AccountDetailPage() {
     if (!account) return { pct: null as number | null, label: 'MoM' as const }
     const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
     const installmentOutstanding = Math.max(creditCard?.installment_outstanding_amount ?? 0, 0)
-    if (account.subtype === 'credit_card' && installmentOutstanding > 0.005) {
+    if (
+      account.subtype === 'credit_card' &&
+      installmentOutstanding > currencyTolerance(account.currency_code)
+    ) {
       return { pct: null as number | null, label: 'MoM' as const }
     }
     const now = new Date()
@@ -1160,23 +1225,30 @@ export function AccountDetailPage() {
 
   const isCreditCard = account.subtype === 'credit_card'
   const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
+  const accountMoneyTolerance = currencyTolerance(account.currency_code)
+  const accountInputStep = currencyInputStep(account.currency_code)
   const fundingAccounts = accounts.filter(
-    (candidate) => candidate.type === 'asset' && candidate.id !== account.id
+    (candidate) =>
+      candidate.type === 'asset' &&
+      candidate.id !== account.id &&
+      candidate.currency_code === account.currency_code
   )
   const selectedPayAmount =
     statementToPay == null
       ? 0
       : payMode === 'minimum'
-        ? Math.min(statementToPay.minimum_payment_due, statementRemainingDue(statementToPay))
+        ? statementMinimumRemaining(statementToPay)
         : payMode === 'full'
           ? statementRemainingDue(statementToPay)
           : (parseOptionalNumber(payCustomAmount) ?? 0)
   const selectedPayDiff = statementToPay
     ? selectedPayAmount - statementRemainingDue(statementToPay)
     : 0
-  const paymentNeedsDecision = statementToPay ? Math.abs(selectedPayDiff) > 0.005 : false
+  const paymentNeedsDecision = statementToPay
+    ? Math.abs(selectedPayDiff) > accountMoneyTolerance
+    : false
   const resolvedPayDecision = paymentNeedsDecision
-    ? resolveOverUnderDecision(selectedPayDiff, payDecision)
+    ? resolveOverUnderDecision(selectedPayDiff, payDecision, accountMoneyTolerance)
     : payDecision
   const { inflow, outflow } = accountFlowTotals
   const currentCardOwed = isCreditCard ? Math.max(-account.current_balance, 0) : null
@@ -1186,23 +1258,6 @@ export function AccountDetailPage() {
     typeof creditCard?.utilization_pct === 'number'
       ? Math.max(0, Math.min(100, creditCard.utilization_pct))
       : null
-  const todayIso = localIsoDate(new Date())
-
-  const formattedBalanceParts = new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: account.currency_code,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).formatToParts(headlineBalance)
-
-  const integerPart = formattedBalanceParts
-    .filter((p) => p.type !== 'fraction' && p.type !== 'decimal')
-    .map((p) => p.value)
-    .join('')
-  const decimalPart = formattedBalanceParts
-    .filter((p) => p.type === 'fraction' || p.type === 'decimal')
-    .map((p) => p.value)
-    .join('')
   const balanceLabel = isCreditCard
     ? (cardCreditBalance ?? 0) > 0
       ? 'Card credit balance'
@@ -1257,16 +1312,37 @@ export function AccountDetailPage() {
     if (!account) return
     setSettingsError(null)
     setSettingsFlash(null)
+    const creditLimitWire = metadataCreditLimit.trim()
+      ? currencyAmountInputToWire(metadataCreditLimit, account.currency_code)
+      : null
+    const fixedMinimumWire = metadataMinimumPaymentFixedAmount.trim()
+      ? currencyAmountInputToWire(metadataMinimumPaymentFixedAmount, account.currency_code)
+      : null
+    const creditLimitAmount = creditLimitWire == null ? undefined : Number(creditLimitWire)
+    const fixedMinimumAmount = fixedMinimumWire == null ? undefined : Number(fixedMinimumWire)
     if (!metadataAccountName.trim()) {
       setSettingsError('Enter a card name before saving.')
+      return
+    }
+    if (metadataCreditLimit.trim() && creditLimitWire == null) {
+      setSettingsError('Credit limit has invalid precision for this currency.')
       return
     }
     if (
       cardMode === 'credit_card' &&
       metadataMinimumPaymentRule === 'fixed_amount' &&
-      parseOptionalNumber(metadataMinimumPaymentFixedAmount) == null
+      metadataMinimumPaymentFixedAmount.trim() &&
+      fixedMinimumWire == null
     ) {
-      setSettingsError('Enter a fixed minimum payment amount before saving.')
+      setSettingsError('Fixed minimum amount has invalid precision for this currency.')
+      return
+    }
+    if (
+      cardMode === 'credit_card' &&
+      metadataMinimumPaymentRule === 'fixed_amount' &&
+      (fixedMinimumAmount == null || fixedMinimumAmount <= 0)
+    ) {
+      setSettingsError('Fixed minimum amount must be greater than zero.')
       setSettingsBusy(false)
       return
     }
@@ -1282,15 +1358,13 @@ export function AccountDetailPage() {
           cardMode === 'credit_card'
             ? {
                 issuer: metadataIssuer.trim() || undefined,
-                credit_limit: parseOptionalNumber(metadataCreditLimit),
+                credit_limit: creditLimitAmount,
                 statement_day: parseOptionalNumber(metadataStatementDay),
                 payment_due_day: parseOptionalNumber(metadataPaymentDueDay),
                 grace_period_days: parseOptionalNumber(metadataGracePeriodDays),
                 autopay_mode: metadataAutopayMode,
                 minimum_payment_rule: metadataMinimumPaymentRule,
-                minimum_payment_fixed_amount: parseOptionalNumber(
-                  metadataMinimumPaymentFixedAmount
-                ),
+                minimum_payment_fixed_amount: fixedMinimumAmount,
                 default_funding_account_id:
                   metadataDefaultFundingAccountId === 'none'
                     ? undefined
@@ -1316,7 +1390,7 @@ export function AccountDetailPage() {
     if (!account) return
     setReconcileFlash(null)
     setReconcileError(null)
-    const targetWire = moneyInputToApiString(reconcileAmountValue)
+    const targetWire = currencyAmountInputToWire(reconcileAmountValue, account.currency_code)
     if (!targetWire) {
       setReconcileError('Enter a valid amount.')
       return
@@ -1355,7 +1429,11 @@ export function AccountDetailPage() {
         await invalidateLedgerDerivedQueries(queryClient)
         setReconcileError(
           typeof cur === 'number'
-            ? `Balance changed underneath you (now ${formatMoney(cur, account.currency_code)}). Refreshed — adjust and try again.`
+            ? `Balance changed underneath you (now ${moneyDisplayString(
+                cur,
+                account.currency_code,
+                currencyMoneyOptions(account.currency_code)
+              )}). Refreshed — adjust and try again.`
             : 'Balance changed since load. Data refreshed — try again.'
         )
         return
@@ -1378,18 +1456,20 @@ export function AccountDetailPage() {
     setPayFundingAccountId(validDefaultFunding)
     setPayDecision('carry')
     setPayError(null)
+    payIdempotencyKeyRef.current = crypto.randomUUID()
   }
 
   async function submitStatementPayment() {
     if (!account || !statementToPay?.id) return
     const remainingDue = statementRemainingDue(statementToPay)
-    if (remainingDue <= 0.005) {
+    const tolerance = currencyTolerance(account.currency_code)
+    if (remainingDue <= tolerance) {
       setPayError('This statement is already fully paid.')
       return
     }
     const amount =
       payMode === 'minimum'
-        ? Math.min(statementToPay.minimum_payment_due, remainingDue)
+        ? statementMinimumRemaining(statementToPay)
         : payMode === 'full'
           ? remainingDue
           : (parseOptionalNumber(payCustomAmount) ?? Number.NaN)
@@ -1397,12 +1477,27 @@ export function AccountDetailPage() {
       setPayError('Choose a funding account.')
       return
     }
+    if (payMode === 'minimum' && amount <= tolerance) {
+      setPayError('The minimum payment is already satisfied. Choose Remaining balance to pay more.')
+      return
+    }
     if (!Number.isFinite(amount) || amount <= 0) {
       setPayError('Enter a valid payment amount.')
       return
     }
+    if (
+      payMode === 'custom' &&
+      currencyAmountInputToWire(payCustomAmount, account.currency_code) === null
+    ) {
+      setPayError(
+        `Enter an amount with at most ${currencyMoneyOptions(account.currency_code).maximumFractionDigits} decimal places.`
+      )
+      return
+    }
     const diff = amount - remainingDue
-    const needsDecision = Math.abs(diff) > 0.005
+    const needsDecision = Math.abs(diff) > tolerance
+    const paymentIdempotencyKey = payIdempotencyKeyRef.current ?? crypto.randomUUID()
+    payIdempotencyKeyRef.current = paymentIdempotencyKey
     setPayBusy(true)
     setPayError(null)
     try {
@@ -1414,13 +1509,17 @@ export function AccountDetailPage() {
             mode: payMode,
             custom_amount: payMode === 'custom' ? amount : null,
             funding_account_id: payFundingAccountId,
-            over_under_decision: needsDecision ? resolveOverUnderDecision(diff, payDecision) : null,
+            over_under_decision: needsDecision
+              ? resolveOverUnderDecision(diff, payDecision, tolerance)
+              : null,
+            idempotency_key: paymentIdempotencyKey,
           },
         }
       )
       await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
       await queryClient.invalidateQueries({ queryKey: statementsQueryKey })
       await invalidateLedgerDerivedQueries(queryClient)
+      payIdempotencyKeyRef.current = null
       setStatementToPay(null)
     } catch (error) {
       setPayError(error instanceof Error ? error.message : 'Payment failed.')
@@ -1513,8 +1612,13 @@ export function AccountDetailPage() {
           <div className="flex flex-col justify-center xl:px-8 xl:border-r border-zinc-300/50 flex-1">
             <div className="text-zinc-600 text-[15px] mb-1">{balanceLabel}</div>
             <div className="text-[40px] font-normal tracking-tight text-zinc-900 mb-2 leading-none">
-              {integerPart}
-              <span className="text-[24px] text-zinc-600 font-normal">{decimalPart}</span>
+              <MoneyParts
+                amount={headlineBalance}
+                currency={account.currency_code}
+                options={currencyMoneyOptions(account.currency_code)}
+                minorClassName="text-[24px] text-zinc-600"
+                currencyClassName="text-[18px] text-zinc-500"
+              />
             </div>
             {momChange.pct == null ? (
               <div className="mb-8 text-sm font-normal text-zinc-400">MoM —</div>
@@ -1540,13 +1644,21 @@ export function AccountDetailPage() {
               <div>
                 <div className="text-zinc-500 text-xs mb-1.5 font-normal">Income</div>
                 <div className="font-normal text-zinc-900">
-                  {formatMoney(inflow, account.currency_code)}
+                  <MoneyParts
+                    amount={inflow}
+                    currency={account.currency_code}
+                    options={currencyMoneyOptions(account.currency_code)}
+                  />
                 </div>
               </div>
               <div>
                 <div className="text-zinc-500 text-xs mb-1.5 font-normal">Expenses</div>
                 <div className="font-normal text-zinc-900">
-                  {formatMoney(outflow, account.currency_code)}
+                  <MoneyParts
+                    amount={outflow}
+                    currency={account.currency_code}
+                    options={currencyMoneyOptions(account.currency_code)}
+                  />
                 </div>
               </div>
             </div>
@@ -1571,36 +1683,60 @@ export function AccountDetailPage() {
                   <div className="flex items-baseline justify-between gap-6 py-3">
                     <dt className="text-sm text-zinc-500">Current cycle owed</dt>
                     <dd className="text-right text-2xl font-normal tracking-tight text-zinc-900 tabular-nums">
-                      {typeof creditCard?.next_statement_amount === 'number'
-                        ? formatMoney(creditCard.next_statement_amount, account.currency_code)
-                        : '—'}
+                      {typeof creditCard?.next_statement_amount === 'number' ? (
+                        <MoneyParts
+                          amount={creditCard.next_statement_amount}
+                          currency={account.currency_code}
+                          options={currencyMoneyOptions(account.currency_code)}
+                        />
+                      ) : (
+                        '—'
+                      )}
                     </dd>
                   </div>
 
                   <div className="flex items-baseline justify-between gap-6 py-3">
                     <dt className="text-sm text-zinc-500">This cycle new</dt>
                     <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
-                      {typeof creditCard?.next_statement_new_charges === 'number'
-                        ? formatMoney(creditCard.next_statement_new_charges, account.currency_code)
-                        : '—'}
+                      {typeof creditCard?.next_statement_new_charges === 'number' ? (
+                        <MoneyParts
+                          amount={creditCard.next_statement_new_charges}
+                          currency={account.currency_code}
+                          options={currencyMoneyOptions(account.currency_code)}
+                        />
+                      ) : (
+                        '—'
+                      )}
                     </dd>
                   </div>
 
                   <div className="flex items-baseline justify-between gap-6 py-3">
                     <dt className="text-sm text-zinc-500">Credit limit</dt>
                     <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
-                      {typeof creditCard?.credit_limit === 'number'
-                        ? formatMoney(creditCard.credit_limit, account.currency_code)
-                        : '—'}
+                      {typeof creditCard?.credit_limit === 'number' ? (
+                        <MoneyParts
+                          amount={creditCard.credit_limit}
+                          currency={account.currency_code}
+                          options={currencyMoneyOptions(account.currency_code)}
+                        />
+                      ) : (
+                        '—'
+                      )}
                     </dd>
                   </div>
 
                   <div className="flex items-baseline justify-between gap-6 py-3">
                     <dt className="text-sm text-zinc-500">Available credit</dt>
                     <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
-                      {typeof creditCard?.available_credit === 'number'
-                        ? formatMoney(creditCard.available_credit, account.currency_code)
-                        : '—'}
+                      {typeof creditCard?.available_credit === 'number' ? (
+                        <MoneyParts
+                          amount={creditCard.available_credit}
+                          currency={account.currency_code}
+                          options={currencyMoneyOptions(account.currency_code)}
+                        />
+                      ) : (
+                        '—'
+                      )}
                     </dd>
                   </div>
 
@@ -1653,7 +1789,10 @@ export function AccountDetailPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  const snap = toLedgerAmountStringFromNumber(account.current_balance)
+                  const snap = formatCurrencyAmountForWire(
+                    account.current_balance,
+                    account.currency_code
+                  )
                   expectedBalanceSnapshotStrRef.current = snap
                   setReconcileAmountValue(snap)
                   setBalanceEditOpen(true)
@@ -1689,7 +1828,7 @@ export function AccountDetailPage() {
                   {statementGroups.map(({ statement, credits, charges }, index) => {
                     const statementDisplayStatus = resolveStatementDisplayStatus(
                       statement,
-                      todayIso
+                      account.currency_code
                     )
                     const isLastStatement = index >= statementGroups.length - 1
                     const segmentClassName = isLastStatement
@@ -1807,7 +1946,12 @@ export function AccountDetailPage() {
                                   </span>
                                 </span>
                                 <span className="whitespace-nowrap tabular-nums text-zinc-700">
-                                  {formatMoney(statement.paid_amount, account.currency_code)} paid
+                                  <MoneyParts
+                                    amount={statement.paid_amount}
+                                    currency={account.currency_code}
+                                    options={currencyMoneyOptions(account.currency_code)}
+                                  />{' '}
+                                  paid
                                 </span>
                                 <div className="group relative flex justify-end whitespace-nowrap">
                                   <button
@@ -1820,10 +1964,11 @@ export function AccountDetailPage() {
                                         dueAmountUnderlineClassName(statement.timeline_node_state)
                                       )}
                                     >
-                                      {formatMoney(
-                                        statement.statement_balance,
-                                        account.currency_code
-                                      )}
+                                      <MoneyParts
+                                        amount={statement.statement_balance}
+                                        currency={account.currency_code}
+                                        options={currencyMoneyOptions(account.currency_code)}
+                                      />
                                     </span>{' '}
                                     <span className="font-normal">due</span>
                                   </button>
@@ -1831,10 +1976,11 @@ export function AccountDetailPage() {
                                     <div className="flex items-center justify-between gap-4 text-zinc-500">
                                       <dt>Previous balance</dt>
                                       <dd className="text-zinc-700">
-                                        {formatMoney(
-                                          statement.previous_balance,
-                                          account.currency_code
-                                        )}
+                                        <MoneyParts
+                                          amount={statement.previous_balance}
+                                          currency={account.currency_code}
+                                          options={currencyMoneyOptions(account.currency_code)}
+                                        />
                                       </dd>
                                     </div>
                                     <div className="flex items-center justify-between gap-4 text-zinc-500">
@@ -1843,7 +1989,11 @@ export function AccountDetailPage() {
                                         spend
                                       </dt>
                                       <dd className="text-zinc-700">
-                                        {formatMoney(statement.new_charges, account.currency_code)}
+                                        <MoneyParts
+                                          amount={statement.new_charges}
+                                          currency={account.currency_code}
+                                          options={currencyMoneyOptions(account.currency_code)}
+                                        />
                                       </dd>
                                     </div>
                                     <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1 text-zinc-600">
@@ -1851,10 +2001,11 @@ export function AccountDetailPage() {
                                         <span className="mr-1 text-zinc-400">=</span>Statement owed
                                       </dt>
                                       <dd className="font-normal text-zinc-900">
-                                        {formatMoney(
-                                          statement.statement_balance,
-                                          account.currency_code
-                                        )}
+                                        <MoneyParts
+                                          amount={statement.statement_balance}
+                                          currency={account.currency_code}
+                                          options={currencyMoneyOptions(account.currency_code)}
+                                        />
                                       </dd>
                                     </div>
                                     <div className="flex items-center justify-between gap-4 text-zinc-500">
@@ -1862,24 +2013,24 @@ export function AccountDetailPage() {
                                         <span className="mr-1 text-zinc-400">-</span>Paid
                                       </dt>
                                       <dd className="text-zinc-700">
-                                        {formatMoney(statement.paid_amount, account.currency_code)}
+                                        <MoneyParts
+                                          amount={statement.paid_amount}
+                                          currency={account.currency_code}
+                                          options={currencyMoneyOptions(account.currency_code)}
+                                        />
                                       </dd>
                                     </div>
                                     {(() => {
-                                      const carry = statementCarryForward(statement)
+                                      const carry = statementCarryForward(
+                                        statement,
+                                        account.currency_code
+                                      )
                                       const label =
                                         carry.kind === 'overpaid'
                                           ? 'Overpaid credit'
                                           : carry.kind === 'owing'
                                             ? 'Carried debt'
                                             : 'Settled'
-                                      const carryText =
-                                        carry.kind === 'settled'
-                                          ? formatMoney(0, account.currency_code)
-                                          : `${carry.kind === 'overpaid' ? '+' : '−'}${formatMoney(
-                                              carry.magnitude,
-                                              account.currency_code
-                                            )}`
                                       const carryBusy =
                                         carryForwardBusyStatementId === statement.id &&
                                         carryForwardBusy
@@ -1892,7 +2043,20 @@ export function AccountDetailPage() {
                                                 : `Carry forward · ${label}`}
                                             </dt>
                                             <dd className="font-normal text-zinc-900">
-                                              {carryText}
+                                              <MoneyParts
+                                                amount={carry.magnitude}
+                                                currency={account.currency_code}
+                                                sign={
+                                                  carry.kind === 'settled'
+                                                    ? ''
+                                                    : carry.kind === 'overpaid'
+                                                      ? '+'
+                                                      : '−'
+                                                }
+                                                options={currencyMoneyOptions(
+                                                  account.currency_code
+                                                )}
+                                              />
                                             </dd>
                                           </div>
                                           {statement.carry_forward_disabled ? (
@@ -1967,20 +2131,24 @@ export function AccountDetailPage() {
                                                 : 'Manual'}
                                             </dd>
                                           </div>
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
-                                            disabled={manualCloseBusy || !statement.id}
-                                            onClick={() =>
-                                              void updateStatementManualClose(statement, false)
-                                            }
-                                          >
-                                            {manualCloseBusy ? 'Reopening...' : 'Reopen statement'}
-                                          </Button>
+                                          {statement.manual_close_actionable ? (
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="sm"
+                                              className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
+                                              disabled={manualCloseBusy || !statement.id}
+                                              onClick={() =>
+                                                void updateStatementManualClose(statement, false)
+                                              }
+                                            >
+                                              {manualCloseBusy
+                                                ? 'Reopening...'
+                                                : 'Reopen statement'}
+                                            </Button>
+                                          ) : null}
                                         </div>
-                                      ) : (
+                                      ) : statement.manual_close_actionable ? (
                                         <div className="border-t border-zinc-200/70 pt-1">
                                           <Button
                                             type="button"
@@ -1995,7 +2163,7 @@ export function AccountDetailPage() {
                                             {manualCloseBusy ? 'Closing...' : 'Close statement'}
                                           </Button>
                                         </div>
-                                      )
+                                      ) : null
                                     })()}
                                     {manualCloseError?.statementId === statement.id ? (
                                       <div className="border-t border-zinc-200/70 pt-1 text-[11px] leading-4 text-red-600">
@@ -2004,7 +2172,8 @@ export function AccountDetailPage() {
                                     ) : null}
                                   </dl>
                                 </div>
-                                {statement.id && statementRemainingDue(statement) > 0.005 ? (
+                                {statement.id &&
+                                statementRemainingDue(statement) > accountMoneyTolerance ? (
                                   <Button
                                     type="button"
                                     variant="ghost"
@@ -2069,15 +2238,25 @@ export function AccountDetailPage() {
               )}
             </div>
           ) : (
-            <div className="rounded-xl border border-zinc-200/60 bg-white shadow-sm overflow-hidden">
+            <div className="flex flex-col">
               <Table>
-                <TableHeader className="bg-zinc-50/50">
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-[120px]">Date</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead>Category</TableHead>
-                    <TableHead>Account</TableHead>
-                    <TableHead className="text-right pr-4">Amount</TableHead>
+                <TableHeader>
+                  <TableRow className="border-zinc-100 hover:bg-transparent">
+                    <TableHead className="h-8 w-[30%] pl-4 text-[11px] font-normal text-zinc-400">
+                      Description
+                    </TableHead>
+                    <TableHead className="h-8 w-24 text-[11px] font-normal text-zinc-400">
+                      Date
+                    </TableHead>
+                    <TableHead className="h-8 w-[24%] text-[11px] font-normal text-zinc-400">
+                      Category
+                    </TableHead>
+                    <TableHead className="h-8 w-[22%] text-[11px] font-normal text-zinc-400">
+                      Account
+                    </TableHead>
+                    <TableHead className="h-8 w-36 pr-4 text-right text-[11px] font-normal text-zinc-400">
+                      Amount
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -2138,28 +2317,39 @@ export function AccountDetailPage() {
           <Dialog
             open={transactionToEdit !== null}
             onOpenChange={(open) => {
+              if (!open && transactionEditSubmitting) return
               if (!open) setTransactionToEdit(null)
             }}
           >
-            <DialogContent className="flex max-h-[min(90vh,720px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+            <DialogContent
+              onEscapeKeyDown={(event) => {
+                if (transactionEditSubmitting) event.preventDefault()
+              }}
+              onPointerDownOutside={(event) => {
+                if (transactionEditSubmitting) event.preventDefault()
+              }}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault()
+                document.getElementById('new-transaction-amount')?.focus()
+              }}
+              motion="none"
+              overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
+              className="flex h-[min(480px,calc(100vh-2rem))] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden p-0 has-[[data-transaction-type=transfer]]:h-[min(672px,calc(100vh-2rem))] sm:max-w-[760px]"
+            >
               {transactionToEdit ? (
-                <>
-                  <DialogHeader className="border-b border-border px-6 py-4 text-left">
-                    <DialogTitle>Edit transaction</DialogTitle>
-                    <DialogDescription>
-                      Update type, amount, description, date, accounts, or category.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
-                    <AccountTransactionEditForm
-                      key={transactionToEdit.id}
-                      transaction={transactionToEdit}
-                      defaultAccountId={account.id}
-                      onCancel={() => setTransactionToEdit(null)}
-                      onSaved={() => setTransactionToEdit(null)}
-                    />
-                  </div>
-                </>
+                <AccountTransactionCreateForm
+                  key={transactionToEdit.id}
+                  categories={categoriesQuery.data?.items ?? []}
+                  transaction={transactionToEdit}
+                  fxRates={layoutContext?.marketData?.fx_rates}
+                  fxRatesLoading={layoutContext?.marketLoading ?? false}
+                  onCancel={() => setTransactionToEdit(null)}
+                  onCreated={() => {
+                    setTransactionEditSubmitting(false)
+                    setTransactionToEdit(null)
+                  }}
+                  onSubmittingChange={setTransactionEditSubmitting}
+                />
               ) : null}
             </DialogContent>
           </Dialog>
@@ -2171,6 +2361,7 @@ export function AccountDetailPage() {
               if (!next) {
                 setStatementToPay(null)
                 setPayError(null)
+                payIdempotencyKeyRef.current = null
               }
             }}
           >
@@ -2188,11 +2379,24 @@ export function AccountDetailPage() {
                       {statementToPay.cycle_start_date} – {statementToPay.closing_date}
                     </div>
                     <div className="mt-1 text-zinc-500 tabular-nums">
-                      Balance {formatMoney(statementToPay.statement_balance, account.currency_code)}
+                      Balance{' '}
+                      <MoneyParts
+                        amount={statementToPay.statement_balance}
+                        currency={account.currency_code}
+                        options={currencyMoneyOptions(account.currency_code)}
+                      />
                       {' · '}Remaining{' '}
-                      {formatMoney(statementRemainingDue(statementToPay), account.currency_code)}
-                      {' · '}Minimum{' '}
-                      {formatMoney(statementToPay.minimum_payment_due, account.currency_code)}
+                      <MoneyParts
+                        amount={statementRemainingDue(statementToPay)}
+                        currency={account.currency_code}
+                        options={currencyMoneyOptions(account.currency_code)}
+                      />
+                      {' · '}Minimum remaining{' '}
+                      <MoneyParts
+                        amount={statementMinimumRemaining(statementToPay)}
+                        currency={account.currency_code}
+                        options={currencyMoneyOptions(account.currency_code)}
+                      />
                     </div>
                   </div>
 
@@ -2253,6 +2457,7 @@ export function AccountDetailPage() {
                           value={payCustomAmount}
                           onChange={(event) => setPayCustomAmount(event.target.value)}
                           inputMode="decimal"
+                          step={accountInputStep}
                           placeholder="e.g. 1500"
                           autoComplete="off"
                         />
@@ -2287,7 +2492,11 @@ export function AccountDetailPage() {
                       </Select>
                       <FieldDescription>
                         Current payment amount:{' '}
-                        {formatMoney(selectedPayAmount, account.currency_code)}
+                        <MoneyParts
+                          amount={selectedPayAmount}
+                          currency={account.currency_code}
+                          options={currencyMoneyOptions(account.currency_code)}
+                        />
                       </FieldDescription>
                     </div>
                   ) : null}
@@ -2305,6 +2514,7 @@ export function AccountDetailPage() {
                   onClick={() => {
                     setStatementToPay(null)
                     setPayError(null)
+                    payIdempotencyKeyRef.current = null
                   }}
                 >
                   Cancel
@@ -2342,7 +2552,10 @@ export function AccountDetailPage() {
               {carryForwardDialogStatement ? (
                 <div className="flex flex-col gap-4">
                   {(() => {
-                    const carry = statementCarryForward(carryForwardDialogStatement)
+                    const carry = statementCarryForward(
+                      carryForwardDialogStatement,
+                      account.currency_code
+                    )
                     return (
                       <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/70 p-3 text-sm">
                         <div className="font-normal text-zinc-900">
@@ -2351,12 +2564,14 @@ export function AccountDetailPage() {
                         </div>
                         <div className="mt-1 text-zinc-500 tabular-nums">
                           Would carry{' '}
-                          {carry.kind === 'settled'
-                            ? formatMoney(0, account.currency_code)
-                            : `${carry.kind === 'overpaid' ? '+' : '−'}${formatMoney(
-                                carry.magnitude,
-                                account.currency_code
-                              )}`}
+                          <MoneyParts
+                            amount={carry.magnitude}
+                            currency={account.currency_code}
+                            sign={
+                              carry.kind === 'settled' ? '' : carry.kind === 'overpaid' ? '+' : '−'
+                            }
+                            options={currencyMoneyOptions(account.currency_code)}
+                          />
                         </div>
                       </div>
                     )
@@ -2533,7 +2748,7 @@ export function AccountDetailPage() {
                     <Separator className="bg-zinc-100" />
 
                     <div>
-                      <h3 className="text-sm font-semibold text-zinc-950">Billing Profile</h3>
+                      <h3 className="text-sm font-semibold text-zinc-950">Billing profile</h3>
                     </div>
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -2555,6 +2770,8 @@ export function AccountDetailPage() {
                           onChange={(e) => setMetadataCreditLimit(e.target.value)}
                           placeholder="e.g. 50000"
                           inputMode="decimal"
+                          min="0"
+                          step={accountInputStep}
                           autoComplete="off"
                         />
                       </div>
@@ -2570,6 +2787,9 @@ export function AccountDetailPage() {
                           placeholder="1-31"
                           autoComplete="off"
                         />
+                        <FieldDescription>
+                          Changes apply to future cycles; closed statements stay unchanged.
+                        </FieldDescription>
                       </div>
                       <div className="flex flex-col gap-2">
                         <Label htmlFor="account-detail-payment-due-day">Payment due day</Label>
@@ -2583,9 +2803,15 @@ export function AccountDetailPage() {
                           placeholder="1-31"
                           autoComplete="off"
                         />
+                        <FieldDescription>
+                          Uses the next configured calendar day after the statement closes. For
+                          example, a statement closing on June 14 with due day 8 is due July 8.
+                        </FieldDescription>
                       </div>
                       <div className="flex flex-col gap-2">
-                        <Label htmlFor="account-detail-grace-days">Grace period (days)</Label>
+                        <Label htmlFor="account-detail-grace-days">
+                          Issuer grace period reference (days)
+                        </Label>
                         <Input
                           id="account-detail-grace-days"
                           value={metadataGracePeriodDays}
@@ -2596,7 +2822,7 @@ export function AccountDetailPage() {
                         />
                       </div>
                       <div className="flex flex-col gap-2">
-                        <Label htmlFor="account-detail-autopay">Autopay</Label>
+                        <Label htmlFor="account-detail-autopay">Payment plan preference</Label>
                         <Select
                           value={metadataAutopayMode}
                           onValueChange={(value) =>
@@ -2618,6 +2844,9 @@ export function AccountDetailPage() {
                             </SelectGroup>
                           </SelectContent>
                         </Select>
+                        <FieldDescription>
+                          Records a plan only; it does not schedule a bank transfer.
+                        </FieldDescription>
                       </div>
                       <div className="flex flex-col gap-2 sm:col-span-2">
                         <Label htmlFor="account-detail-minimum-rule">Minimum payment rule</Label>
@@ -2642,6 +2871,12 @@ export function AccountDetailPage() {
                             </SelectGroup>
                           </SelectContent>
                         </Select>
+                        {metadataMinimumPaymentRule === 'issuer_default' ? (
+                          <FieldDescription>
+                            Uses the full statement balance when the issuer's exact minimum formula
+                            is not recorded.
+                          </FieldDescription>
+                        ) : null}
                       </div>
                       {metadataMinimumPaymentRule === 'fixed_amount' ? (
                         <div className="flex flex-col gap-2 sm:col-span-2">
@@ -2654,6 +2889,8 @@ export function AccountDetailPage() {
                             onChange={(e) => setMetadataMinimumPaymentFixedAmount(e.target.value)}
                             placeholder="e.g. 500"
                             inputMode="decimal"
+                            min={accountInputStep}
+                            step={accountInputStep}
                             required={metadataMinimumPaymentRule === 'fixed_amount'}
                             autoComplete="off"
                           />
@@ -2728,6 +2965,7 @@ export function AccountDetailPage() {
                     value={reconcileAmountValue}
                     onChange={(ev) => setReconcileAmountValue(ev.target.value)}
                     className="font-mono tabular-nums"
+                    step={accountInputStep}
                     disabled={reconcileBusy}
                     autoComplete="off"
                   />

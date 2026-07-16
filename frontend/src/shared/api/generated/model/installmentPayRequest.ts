@@ -6,12 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { InstallmentPayRequestPaymentDate } from './installmentPayRequestPaymentDate'
-import type { InstallmentPayRequestNextDueDate } from './installmentPayRequestNextDueDate'
 
 /**
  * Request payload for paying an installment.
  */
 export interface InstallmentPayRequest {
   payment_date?: InstallmentPayRequestPaymentDate
-  next_due_date?: InstallmentPayRequestNextDueDate
 }

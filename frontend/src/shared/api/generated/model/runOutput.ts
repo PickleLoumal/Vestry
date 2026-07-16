@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { AnswerPayload } from './answerPayload'
+import type { RunOutputPartsItem } from './runOutputPartsItem'
 import type { EvidencePayload } from './evidencePayload'
 import type { ArtifactPayload } from './artifactPayload'
 import type { RunOutputUsage } from './runOutputUsage'
@@ -17,6 +18,8 @@ import type { RunOutputProviderModel } from './runOutputProviderModel'
  */
 export interface RunOutput {
   answer: AnswerPayload
+  /** Canonical ordered answer parts; references render at their exact position. */
+  parts?: RunOutputPartsItem[]
   evidence?: EvidencePayload
   artifacts?: ArtifactPayload[]
   usage?: RunOutputUsage

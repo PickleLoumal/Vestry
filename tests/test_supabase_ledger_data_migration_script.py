@@ -24,7 +24,7 @@ def test_copy_plan_places_self_referenced_tables_before_dependents() -> None:
     assert plan.index("journal_entries") < plan.index("postings")
     assert plan.index("journal_entries") < plan.index("transactions")
     assert plan.index("transactions") < plan.index("account_reconciliations")
-    assert plan.index("piggy_banks") < plan.index("piggy_bank_linked_accounts")
+    assert not any("piggy" in table for table in plan)
 
 
 def test_toposort_self_fk_emits_parent_rows_before_children() -> None:
@@ -50,4 +50,4 @@ def test_direct_ledger_tables_include_core_and_indirect_children() -> None:
     assert "accounts" in module.DIRECT_LEDGER_TABLES
     assert "transactions" in module.DIRECT_LEDGER_TABLES
     assert "postings" in module.DIRECT_LEDGER_TABLES
-    assert "piggy_bank_linked_accounts" in module.DIRECT_LEDGER_TABLES
+    assert not any("piggy" in table for table in module.DIRECT_LEDGER_TABLES)

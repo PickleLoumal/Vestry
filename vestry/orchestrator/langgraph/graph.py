@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -23,6 +23,10 @@ from vestry.runtime import (
     ToolCallEvent,
     ToolResultEvent,
     VerificationEvent,
+)
+from vestry.runtime.answer_parts import (
+    analysis_parts_from_markdown,
+    validate_proposal_anchor_invariants,
 )
 from vestry.runtime.turn_context import RuntimeTurnContext
 
@@ -213,12 +217,13 @@ class LangGraphApp:
             # depends on it.
             try:
                 turn_context = RuntimeTurnContext.from_graph_request(request)
-                start_skill_discovery(
-                    run_id=request.run_id,
-                    query=request.query,
-                    provider_registry=self._provider_registry,
-                    activation_ctx=turn_context.skill_activation_context(),
-                )
+                if not turn_context.extra_metadata.get("onboarding_active"):
+                    start_skill_discovery(
+                        run_id=request.run_id,
+                        query=request.query,
+                        provider_registry=self._provider_registry,
+                        activation_ctx=turn_context.skill_activation_context(),
+                    )
             except Exception as exc:
                 # Never destabilize bootstrap on a discovery launch failure.
                 logger.warning(
@@ -338,8 +343,32 @@ class LangGraphApp:
                 key=lambda artifact: artifact.artifact_id,
             )
 
+            parts = analysis_parts_from_markdown(answer.text)
+            proposal_group_ids = set(state.get("proposal_group_ids") or ())
+            for event in state["events"]:
+                if not isinstance(event, ToolResultEvent) or event.status != "success":
+                    continue
+                raw_output = (
+                    thaw_json_value(event.output) if event.output is not None else None
+                )
+                if not isinstance(raw_output, Mapping):
+                    continue
+                raw_group = raw_output.get("proposal_group") or raw_output.get(
+                    "proposal"
+                )
+                if not isinstance(raw_group, Mapping):
+                    continue
+                raw_group_id = raw_group.get("group_id")
+                if isinstance(raw_group_id, str) and raw_group_id.strip():
+                    proposal_group_ids.add(raw_group_id.strip())
+            validate_proposal_anchor_invariants(
+                parts,
+                expected_group_ids=proposal_group_ids,
+            )
+
             output = RunOutput(
                 answer=answer,
+                parts=parts,
                 evidence=EvidencePayload(
                     records=evidence,
                     provenance=provenance,
@@ -373,6 +402,15 @@ class LangGraphApp:
                 run_id=request.run_id,
                 sequence=sequence,
                 output=output,
+                rollout_response_items=tuple(
+                    dict(item)
+                    for item in state.get("rollout_response_items", [])
+                ),
+                final_response_identity=(
+                    dict(state["final_response_identity"])
+                    if state.get("final_response_identity") is not None
+                    else None
+                ),
             )
             events.append(completed_event)
 
@@ -501,6 +539,9 @@ class LangGraphApp:
                             node=phase.value,
                             call_id=tool_call.call_id,
                             tool_name=tool_call.tool_name,
+                            item_id=tool_call.item_id,
+                            output_index=tool_call.output_index,
+                            provider_turn=tool_call.provider_turn,
                             arguments=thaw_json_object(tool_call.arguments),
                         )
                     )
@@ -514,6 +555,9 @@ class LangGraphApp:
                             node=phase.value,
                             call_id=tool_result.call_id,
                             tool_name=tool_result.tool_name,
+                            item_id=tool_result.item_id,
+                            output_index=tool_result.output_index,
+                            provider_turn=tool_result.provider_turn,
                             status=tool_result.status,
                             summary=tool_result.summary,
                             output=(
@@ -634,6 +678,25 @@ class LangGraphApp:
                 [*state["verified_claims"], *phase_verified_claims],
                 key=lambda claim: claim.fact_id,
             )
+            phase_proposal_group_ids: list[str] = []
+            for tool_result in result.tool_results:
+                if tool_result.status != "success":
+                    continue
+                raw_output = (
+                    thaw_json_value(tool_result.output)
+                    if tool_result.output is not None
+                    else None
+                )
+                if not isinstance(raw_output, Mapping):
+                    continue
+                raw_group = raw_output.get("proposal_group") or raw_output.get(
+                    "proposal"
+                )
+                if not isinstance(raw_group, Mapping):
+                    continue
+                raw_group_id = raw_group.get("group_id")
+                if isinstance(raw_group_id, str) and raw_group_id.strip():
+                    phase_proposal_group_ids.append(raw_group_id.strip())
 
             phase_state: dict[str, Any] = {
                 "status": GraphRunStatus.RUNNING,
@@ -645,6 +708,7 @@ class LangGraphApp:
                 "provenance": collected_provenance,
                 "evidence": collected_evidence,
                 "artifacts": collected_artifacts,
+                "proposal_group_ids": phase_proposal_group_ids,
                 "answer_chunks": list(result.answer_chunks),
                 "collected_facts": list(merged_collected_facts),
                 "verified_claims": list(merged_verified_claims),
@@ -663,6 +727,15 @@ class LangGraphApp:
             if result.critic_directive is not None:
                 phase_state["critic_directive"] = thaw_json_object(
                     result.critic_directive
+                )
+            if result.rollout_response_items is not None:
+                phase_state["rollout_response_items"] = [
+                    thaw_json_object(item)
+                    for item in result.rollout_response_items
+                ]
+            if result.final_response_identity is not None:
+                phase_state["final_response_identity"] = thaw_json_object(
+                    result.final_response_identity
                 )
             return phase_state
         except Exception as exc:

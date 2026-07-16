@@ -61,6 +61,38 @@ const fact = (id: string, displayValue: string): FactRow => ({
 })
 
 describe('AskQuestionCard', () => {
+  it('submits new question payloads by stable question_id', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    const permission: ToolPermissionState = {
+      ...basePermission(),
+      arguments: {
+        request_id: 'request-1',
+        questions: [
+          {
+            question_id: 'question-account',
+            header: 'Account',
+            question: 'Which account?',
+            multiSelect: false,
+            options: [
+              { label: 'Checking', description: 'Main' },
+              { label: 'Savings', description: 'Reserve' },
+            ],
+          },
+        ],
+      },
+    }
+
+    render(<AskQuestionCard permission={permission} onSubmit={onSubmit} onCancel={vi.fn()} />)
+
+    fireEvent.click(screen.getByRole('radio', { name: /Checking/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith({ 'question-account': 'Checking' })
+    })
+    expect(permission.arguments.request_id).toBe('request-1')
+  })
+
   it('submits selected option as answer keyed by question text', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     const onCancel = vi.fn()
@@ -185,6 +217,30 @@ describe('AskQuestionCard', () => {
     expect(screen.queryByText(/\[ref:q_012\]/)).not.toBeInTheDocument()
   })
 
+  it('shows option descriptions inline and reveals overflowing text on hover', () => {
+    render(<AskQuestionCard permission={basePermission()} onSubmit={vi.fn()} onCancel={vi.fn()} />)
+
+    expect(screen.getByText('Questions')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'questions' })).toHaveClass(
+      'rounded-t-[20px]',
+      'px-4',
+      'py-3'
+    )
+    const description = screen.getByText('Main')
+    Object.defineProperties(description, {
+      clientWidth: { configurable: true, value: 80 },
+      scrollWidth: { configurable: true, value: 160 },
+    })
+
+    fireEvent.mouseEnter(description)
+
+    expect(description).toHaveClass(
+      '[mask-image:linear-gradient(to_right,#000_calc(100%_-_20px),transparent)]'
+    )
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Main')
+    expect(description.closest('label')?.querySelector('svg')).toBeNull()
+  })
+
   it('renders answered questions as a read-only summary after resolution', () => {
     const answeredPermission: ToolPermissionState = {
       ...basePermission(),
@@ -214,5 +270,38 @@ describe('AskQuestionCard', () => {
     expect(screen.getByText('Which account?')).toBeInTheDocument()
     expect(screen.getByText('Checking')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Continue/i })).not.toBeInTheDocument()
+  })
+
+  it('reads history answers by question_id first and falls back to legacy question text', () => {
+    const answeredPermission: ToolPermissionState = {
+      ...basePermission(),
+      decision: 'allow',
+      status: 'allowed',
+      arguments: {
+        request_id: 'request-1',
+        questions: [
+          {
+            question_id: 'question-account',
+            header: 'Account',
+            question: 'Which account?',
+            multiSelect: false,
+            options: [
+              { label: 'Checking', description: 'Main' },
+              { label: 'Savings', description: 'Reserve' },
+            ],
+          },
+        ],
+        answers: {
+          'question-account': 'Savings',
+          'Which account?': 'Checking',
+        },
+      },
+    }
+
+    render(<AskQuestionCard permission={answeredPermission} />)
+
+    expect(screen.getByRole('region', { name: 'Answers' })).toBeInTheDocument()
+    expect(screen.getByText('Savings')).toBeInTheDocument()
+    expect(screen.queryByText('Checking')).not.toBeInTheDocument()
   })
 })

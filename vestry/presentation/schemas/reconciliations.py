@@ -2,14 +2,21 @@
 Schemas for account balance reconciliation API.
 
 Money fields are **decimal strings** on the wire (e.g. "2661.79") so values are not
-lossy IEEE floats at the HTTP boundary. Validation normalizes to two fractional digits.
+lossy IEEE floats at the HTTP boundary. Validation follows each currency's ISO 4217
+minor units without silently rounding the user's amount.
 """
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from vestry.ledger.currencies import (
+    normalize_currency_code,
+    quantize_currency_amount,
+    validate_currency_amount_precision,
+)
 
 
 def _normalize_money_string(raw: str) -> str:
@@ -22,11 +29,10 @@ def _normalize_money_string(raw: str) -> str:
         raise ValueError("amount must be a valid decimal") from exc
     if not d.is_finite():
         raise ValueError("amount must be a finite decimal")
-    try:
-        d = d.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
-    except InvalidOperation as exc:
-        raise ValueError("amount must be a valid decimal") from exc
-    return format(d, "f")
+    # Currency is intentionally unavailable in this field validator. Keep the
+    # finite decimal compact here; the model validator below applies the exact
+    # cross-field ISO 4217 precision contract without rounding.
+    return s
 
 
 class TargetBalanceReconcileRequest(BaseModel):
@@ -51,6 +57,20 @@ class TargetBalanceReconcileRequest(BaseModel):
     @classmethod
     def _validate_money_fields(cls, v: str) -> str:
         return _normalize_money_string(v)
+
+    @model_validator(mode="after")
+    def _validate_currency_minor_units(self) -> TargetBalanceReconcileRequest:
+        currency = normalize_currency_code(self.currency)
+        self.currency = currency
+        for field_name in ("target_balance", "expected_current_balance"):
+            amount = Decimal(getattr(self, field_name))
+            validate_currency_amount_precision(amount, currency)
+            setattr(
+                self,
+                field_name,
+                format(quantize_currency_amount(amount, currency), "f"),
+            )
+        return self
 
 
 class ReconciliationRecordResponse(BaseModel):

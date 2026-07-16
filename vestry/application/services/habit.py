@@ -11,6 +11,10 @@ from decimal import Decimal
 
 from vestry.domain.entities.transaction import Transaction
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.tag_query import (
+    extract_business_tag_from_stored,
+    long_business_tag_label,
+)
 
 
 @dataclass(slots=True)
@@ -72,20 +76,15 @@ def _tag_overlap(tx_tags: list[str], wanted: frozenset[str]) -> bool:
 
 
 def _top_tags_from_matches(matches: list[Transaction], *, limit: int = 8) -> list[str]:
-    """Most frequent tag literals on matched rows (preserve first-seen spelling)."""
+    """Most frequent user-visible ledger tags on matched rows."""
     counter: Counter[str] = Counter()
-    spelling: dict[str, str] = {}
     for tx in matches:
-        for raw in tx.tags or []:
-            s = str(raw).strip()
-            if not s:
-                continue
-            key = s.lower()
-            counter[key] += 1
-            spelling.setdefault(key, s)
+        stored = extract_business_tag_from_stored(tx.tags)
+        if stored is not None:
+            counter[long_business_tag_label(stored)] += 1
     if not counter:
         return []
-    return [spelling[k] for k, _ in counter.most_common(limit)]
+    return [tag for tag, _ in counter.most_common(limit)]
 
 
 def _transaction_matches_description_signal(

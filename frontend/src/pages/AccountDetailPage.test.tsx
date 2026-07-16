@@ -27,6 +27,7 @@ const accountHooks = vi.hoisted(() => {
 
   return {
     account,
+    otherAccounts: [] as Record<string, unknown>[],
     transactions: [] as Record<string, unknown>[],
     updateAccount: { mutateAsync: vi.fn() },
   }
@@ -35,7 +36,7 @@ const accountHooks = vi.hoisted(() => {
 vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
   getListAccountsAccountsGetQueryKey: () => ['/accounts/'],
   useListAccountsAccountsGet: () => ({
-    data: { data: [accountHooks.account] },
+    data: { data: [accountHooks.account, ...accountHooks.otherAccounts] },
   }),
   useUpdateAccountAccountsAccountIdPut: () => accountHooks.updateAccount,
 }))
@@ -90,6 +91,7 @@ describe('AccountDetailPage', () => {
     accountHooks.updateAccount.mutateAsync.mockReset()
     vi.mocked(customFetch).mockReset()
     vi.mocked(customFetch).mockResolvedValue([])
+    accountHooks.otherAccounts = []
     accountHooks.transactions = []
     Object.assign(accountHooks.account, {
       id: 'acct_cash',
@@ -105,6 +107,12 @@ describe('AccountDetailPage', () => {
     })
   })
 
+  it('renders the account balance with shared MoneyParts typography', () => {
+    renderAccountDetailPage()
+
+    expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
+  })
+
   it('opens the reconcile balance dialog without entering an update loop', async () => {
     renderAccountDetailPage()
 
@@ -112,6 +120,19 @@ describe('AccountDetailPage', () => {
 
     expect(screen.getByRole('heading', { name: 'Reconcile current balance' })).toBeInTheDocument()
     expect(screen.getByDisplayValue('1234.56')).toBeInTheDocument()
+  })
+
+  it('preserves the account currency minor units in reconciliation input', async () => {
+    Object.assign(accountHooks.account, {
+      currency_code: 'KWD',
+      current_balance: 1.234,
+    })
+
+    renderAccountDetailPage()
+    await userEvent.click(screen.getByRole('button', { name: 'Reconcile balance' }))
+
+    const input = screen.getByDisplayValue('1.234')
+    expect(input).toHaveAttribute('step', '0.001')
   })
 
   it('disables statement carry forward from the statement detail hover', async () => {
@@ -214,6 +235,98 @@ describe('AccountDetailPage', () => {
     expect(
       screen.queryByRole('heading', { name: 'Disable carry forward?' })
     ).not.toBeInTheDocument()
+  })
+
+  it('shows an empty open cycle as open and preserves overdue history', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'Alipay Huabei',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'CNY',
+      current_balance: -1723.48,
+      account_role: 'liability',
+      credit_card: {
+        credit_limit: 5000,
+        next_statement_amount: 0,
+        next_statement_new_charges: 0,
+        next_statement_cycle_start: '2026-07-01',
+        next_statement_cycle_end: '2026-08-01',
+      },
+    })
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([
+          statementFixture({
+            id: 'stmt-august',
+            cycle_start_date: '2026-07-01',
+            closing_date: '2026-08-01',
+            due_date: '2026-08-08',
+            statement_balance: 0,
+            paid_amount: 0,
+            status: 'open',
+            is_open: true,
+          }),
+          statementFixture({
+            id: 'stmt-april',
+            cycle_start_date: '2026-03-01',
+            closing_date: '2026-04-01',
+            due_date: '2026-04-08',
+            statement_balance: 3075.66,
+            paid_amount: 0,
+            status: 'overdue',
+            is_open: false,
+          }),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    expect(await screen.findByText('open')).toBeInTheDocument()
+    expect(await screen.findByText('overdue')).toBeInTheDocument()
+    expect(screen.queryByText('current')).not.toBeInTheDocument()
+  })
+
+  it('does not offer manual close for an expired historical statement', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'Alipay Huabei',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'CNY',
+      current_balance: -1723.48,
+      account_role: 'liability',
+      credit_card: {
+        credit_limit: 5000,
+        next_statement_amount: 0,
+        next_statement_new_charges: 0,
+        next_statement_cycle_start: '2026-07-01',
+        next_statement_cycle_end: '2026-08-01',
+      },
+    })
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([
+          statementFixture({
+            id: 'stmt-april',
+            cycle_start_date: '2026-03-01',
+            closing_date: '2026-04-01',
+            due_date: '2026-04-08',
+            statement_balance: 3075.66,
+            paid_amount: 0,
+            status: 'overdue',
+            is_open: false,
+            manual_close_actionable: false,
+          }),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    expect(await screen.findByRole('heading', { name: 'Statement April 2026' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Close statement' })).not.toBeInTheDocument()
   })
 
   it('manually closes a statement from statement details', async () => {
@@ -427,6 +540,211 @@ describe('AccountDetailPage', () => {
       }),
     })
   })
+
+  it('rejects a zero fixed minimum before saving card setup', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'HSBC Visa',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'HKD',
+      current_balance: -1500,
+      account_role: 'liability',
+      credit_card: {
+        statement_day: 14,
+        payment_due_day: 8,
+        autopay_mode: 'off',
+        minimum_payment_rule: 'issuer_default',
+        minimum_payment_fixed_amount: null,
+      },
+    })
+
+    renderAccountDetailPage()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    await userEvent.click(screen.getByLabelText('Minimum payment rule'))
+    await userEvent.click(screen.getByRole('option', { name: 'Fixed amount' }))
+    await userEvent.type(screen.getByLabelText('Fixed minimum amount'), '0')
+    await userEvent.click(screen.getByRole('button', { name: 'Save setup' }))
+
+    expect(screen.getByText('Fixed minimum amount must be greater than zero.')).toBeInTheDocument()
+    expect(accountHooks.updateAccount.mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('offers only same-currency asset accounts for statement payment', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'HSBC Visa',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'HKD',
+      current_balance: -1500,
+      account_role: 'liability',
+      credit_card: {
+        statement_day: 14,
+        payment_due_day: 8,
+        minimum_payment_rule: 'issuer_default',
+        default_funding_account_id: null,
+      },
+    })
+    accountHooks.otherAccounts = [
+      {
+        id: 'acct-hkd',
+        name: 'HKD current account',
+        type: 'asset',
+        currency_code: 'HKD',
+      },
+      {
+        id: 'acct-usd',
+        name: 'USD current account',
+        type: 'asset',
+        currency_code: 'USD',
+      },
+    ]
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([statementFixture()])
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Pay statement' }))
+    await userEvent.click(screen.getByLabelText('Funding account'))
+
+    expect(screen.getByText('HKD current account · HKD')).toBeInTheDocument()
+    expect(screen.queryByText('USD current account · USD')).not.toBeInTheDocument()
+  })
+
+  it('shows only the unpaid portion of the minimum after a partial payment', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'HSBC Visa',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'HKD',
+      current_balance: -1800,
+      account_role: 'liability',
+      credit_card: {
+        statement_day: 14,
+        payment_due_day: 8,
+        minimum_payment_rule: 'fixed_amount',
+        minimum_payment_fixed_amount: 500,
+        default_funding_account_id: 'acct-hkd',
+      },
+    })
+    accountHooks.otherAccounts = [
+      {
+        id: 'acct-hkd',
+        name: 'HKD current account',
+        type: 'asset',
+        currency_code: 'HKD',
+      },
+    ]
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([
+          statementFixture({
+            statement_balance: 2000,
+            minimum_payment_due: 500,
+            paid_amount: 200,
+            cash_paid_amount: 200,
+            remaining_due: 1800,
+          }),
+        ])
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Pay statement' }))
+    expect(screen.getByText(/Current payment amount:/)).toHaveTextContent('300.00')
+  })
+
+  it('describes the full-balance minimum fallback truthfully', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'HSBC Visa',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'HKD',
+      current_balance: -1500,
+      account_role: 'liability',
+      credit_card: {
+        statement_day: 14,
+        payment_due_day: 8,
+        autopay_mode: 'off',
+        minimum_payment_rule: 'issuer_default',
+      },
+    })
+
+    renderAccountDetailPage()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    expect(
+      screen.getByText('Changes apply to future cycles; closed statements stay unchanged.')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Uses the next configured calendar day after the statement closes. For example, a statement closing on June 14 with due day 8 is due July 8.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/at least 21 days/i)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Minimum payment rule'))
+
+    expect(screen.getAllByText('Full statement balance fallback').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Issuer default')).not.toBeInTheDocument()
+  })
+
+  it('reuses one idempotency key when a statement payment is retried', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'HSBC Visa',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'HKD',
+      current_balance: -1500,
+      account_role: 'liability',
+      credit_card: {
+        statement_day: 14,
+        payment_due_day: 8,
+        minimum_payment_rule: 'issuer_default',
+        default_funding_account_id: 'acct-hkd',
+      },
+    })
+    accountHooks.otherAccounts = [
+      {
+        id: 'acct-hkd',
+        name: 'HKD current account',
+        type: 'asset',
+        currency_code: 'HKD',
+      },
+    ]
+    let paymentAttempts = 0
+    vi.mocked(customFetch).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
+        return Promise.resolve([statementFixture()])
+      }
+      if (url === '/accounts/acct_cash/statements/stmt-1/pay') {
+        paymentAttempts += 1
+        if (paymentAttempts === 1) return Promise.reject(new Error('Network response lost'))
+        return Promise.resolve({ statement: statementFixture(), transaction: {} })
+      }
+      return Promise.resolve([])
+    })
+
+    renderAccountDetailPage()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Pay statement' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Post payment' }))
+    expect(await screen.findByText('Network response lost')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Post payment' }))
+
+    const paymentCalls = vi
+      .mocked(customFetch)
+      .mock.calls.filter(([url]) => url === '/accounts/acct_cash/statements/stmt-1/pay')
+    const firstBody = paymentCalls[0]?.[1]?.body as Record<string, unknown>
+    const secondBody = paymentCalls[1]?.[1]?.body as Record<string, unknown>
+    expect(firstBody.idempotency_key).toEqual(expect.any(String))
+    expect(secondBody.idempotency_key).toBe(firstBody.idempotency_key)
+  })
 })
 
 function statementFixture(
@@ -462,6 +780,7 @@ function statementFixture(
     manual_close_date: null,
     manual_close_note: null,
     manual_close_updated_at: null,
+    manual_close_actionable: true,
     notes: null,
     ...overrides,
   }

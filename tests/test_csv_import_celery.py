@@ -64,6 +64,13 @@ def test_csv_import_celery_app_uses_json_and_configured_time_limits() -> None:
     assert app.conf.task_time_limit == 47
 
 
+def test_default_csv_import_time_limits_allow_slow_deep_ai_review() -> None:
+    settings = Settings(_env_file=[])
+
+    assert settings.csv_import_task_soft_time_limit_seconds >= 6900
+    assert settings.csv_import_task_time_limit_seconds >= 7200
+
+
 def test_csv_import_time_limits_reject_hard_limit_before_soft_limit() -> None:
     with pytest.raises(ValidationError, match="must be greater"):
         Settings(

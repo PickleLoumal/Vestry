@@ -13,23 +13,17 @@ import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 
 import type { InstallmentSettlePreviewData, InstallmentSettleRequestInput } from './api'
-import { deriveFeeAllocationPreview } from './installmentPolicy'
+import { currencyMinorUnits, deriveFeeAllocationPreview } from './installmentPolicy'
 
 function formatMoney(amount: number, currency: string): string {
-  const symbol =
-    currency === 'HKD'
-      ? 'HK$'
-      : currency === 'USD'
-        ? 'US$'
-        : currency === 'CNY'
-          ? 'CNY'
-          : currency === 'EUR'
-            ? 'EUR'
-            : currency === 'GBP'
-              ? 'GBP'
-              : currency
-
-  return `${symbol} ${amount.toFixed(2)}`
+  const fractionDigits = currencyMinorUnits(currency)
+  return new Intl.NumberFormat('en-HK', {
+    style: 'currency',
+    currency,
+    currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(amount)
 }
 
 function formatDateLabel(value?: string | null): string {
@@ -100,6 +94,7 @@ export function InstallmentConfirmationSheet({
     installmentsTotal: summary.installments_total,
     feeTotal: String(summary.fee_total ?? ''),
     feePerPeriod: String(summary.fee_per_period ?? ''),
+    currency: summary.currency,
   })
   const headlineTone = preview.record_first_payment
     ? 'The first period will be posted immediately at settle.'
@@ -118,11 +113,11 @@ export function InstallmentConfirmationSheet({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="max-w-3xl space-y-3">
                 <CardTitle className="text-3xl font-semibold tracking-tight text-zinc-900">
-                  Confirmation Sheet
+                  Confirmation sheet
                 </CardTitle>
                 <p className="text-sm text-zinc-500">
-                  Review the exact posting decision, fee treatment, and exclusion policy before
-                  persisting the installment setup.
+                  Check the posting decision, fee treatment, and schedule before creating the
+                  installment contract.
                 </p>
               </div>
 
@@ -160,8 +155,8 @@ export function InstallmentConfirmationSheet({
             <Alert className="border-zinc-200 bg-white text-zinc-900">
               <AlertTitle className="text-zinc-900">Analytics policy</AlertTitle>
               <AlertDescription className="text-zinc-600">
-                Original purchases remain counted. The balance-restoring adjustment and future
-                installment charges are excluded from budget and EI.
+                The original purchase remains counted. Balance adjustments and future principal
+                charges are excluded; finance fees remain separately recognized expenses.
               </AlertDescription>
             </Alert>
 
@@ -246,7 +241,7 @@ export function InstallmentConfirmationSheet({
                     value={formatMoney(feePreview.lastPeriodFee, summary.currency)}
                   />
                   <SummaryRow
-                    label="Future charges excluded"
+                    label="Future principal excluded"
                     value={summary.exclude_from_budget || summary.exclude_from_ei ? 'Yes' : 'No'}
                   />
                   <SummaryRow

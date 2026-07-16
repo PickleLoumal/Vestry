@@ -30,6 +30,9 @@ export interface CreditCardStatementResponse {
   statement_balance: number
   minimum_payment_due: number
   paid_amount: number
+  cash_paid_amount?: number
+  statement_credit_amount?: number
+  remaining_due?: number
   payment_progress_label: string
   payment_progress_kind: CreditCardStatementResponsePaymentProgressKind
   /**
@@ -51,5 +54,6 @@ export interface CreditCardStatementResponse {
   manual_close_date?: CreditCardStatementResponseManualCloseDate
   manual_close_note?: CreditCardStatementResponseManualCloseNote
   manual_close_updated_at?: CreditCardStatementResponseManualCloseUpdatedAt
+  manual_close_actionable?: boolean
   notes?: CreditCardStatementResponseNotes
 }

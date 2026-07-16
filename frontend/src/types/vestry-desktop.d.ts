@@ -21,8 +21,28 @@ export interface DesktopLicenseStatus {
   plan: string | null
 }
 
+export type DesktopSessionContextMenuAction =
+  | 'open'
+  | 'rename'
+  | 'pin'
+  | 'unpin'
+  | 'archive'
+  | 'delete'
+
 export interface VestryDesktopApi {
-  getAppInfo(): Promise<{ version: string; platform: string; packaged: boolean }>
+  getAppInfo(): Promise<{
+    version: string
+    platform: string
+    architecture: string
+    packaged: boolean
+    feedback: { enabled: boolean; maxQueuedItems: number; queueTtlDays: number }
+  }>
+  getTelemetryPreferences(): Promise<{ crashReports: boolean; consentGranted: boolean }>
+  setTelemetryPreferences(preferences: {
+    crashReports: boolean
+    consentGranted: boolean
+  }): Promise<void>
+  onReportProblem(callback: () => void): () => void
   getBackendStatus(): Promise<DesktopBackendStatus | null>
   restartBackend(): Promise<DesktopBackendStatus | null>
   onBackendEvent(callback: (status: DesktopBackendStatus) => void): () => void
@@ -31,6 +51,10 @@ export interface VestryDesktopApi {
   clearSecret(name: string): Promise<Record<string, boolean>>
   getLicenseStatus(): Promise<DesktopLicenseStatus>
   validateLicense(accessToken: string | null): Promise<DesktopLicenseStatus>
+  showSessionContextMenu(options: {
+    canModify: boolean
+    isPinned: boolean
+  }): Promise<DesktopSessionContextMenuAction | null>
 }
 
 declare global {

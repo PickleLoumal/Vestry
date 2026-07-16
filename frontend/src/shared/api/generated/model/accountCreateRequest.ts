@@ -5,7 +5,9 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AccountCreateRequestAccountType } from './accountCreateRequestAccountType'
 import type { AccountCreateRequestSubtype } from './accountCreateRequestSubtype'
+import type { AccountCreateRequestOpeningBalanceAsOf } from './accountCreateRequestOpeningBalanceAsOf'
 import type { AccountCreateRequestNotes } from './accountCreateRequestNotes'
 import type { AccountCreateRequestCardNetwork } from './accountCreateRequestCardNetwork'
 import type { AccountCreateRequestCardLast4 } from './accountCreateRequestCardLast4'
@@ -22,7 +24,7 @@ export interface AccountCreateRequest {
    */
   name: string
   /** Account type */
-  account_type?: string
+  account_type?: AccountCreateRequestAccountType
   /** Optional semantic subtype for the account */
   subtype?: AccountCreateRequestSubtype
   /**
@@ -31,6 +33,7 @@ export interface AccountCreateRequest {
    */
   currency_code?: string
   opening_balance?: number
+  opening_balance_as_of?: AccountCreateRequestOpeningBalanceAsOf
   include_net_worth?: boolean
   notes?: AccountCreateRequestNotes
   /** @minimum 0 */

@@ -1,0 +1,973 @@
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+import type { CategoryRecord } from '@/features/categories/types'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ComponentProps } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const transactionApiMocks = vi.hoisted(() => ({
+  useAccountsForType: vi.fn(),
+  useBookkeepingSuggestions: vi.fn(),
+  useCreateTransaction: vi.fn(),
+  useUpdateTransaction: vi.fn(),
+  mutateAsync: vi.fn(),
+  updateMutateAsync: vi.fn(),
+}))
+
+const businessTagsMocks = vi.hoisted(() => ({
+  useTransactionBusinessTags: vi.fn(),
+}))
+
+const toastMocks = vi.hoisted(() => ({
+  success: vi.fn(),
+}))
+
+vi.mock('./api', () => ({
+  useAccountsForType: transactionApiMocks.useAccountsForType,
+  useBookkeepingSuggestions: transactionApiMocks.useBookkeepingSuggestions,
+  useCreateTransaction: transactionApiMocks.useCreateTransaction,
+  useUpdateTransaction: transactionApiMocks.useUpdateTransaction,
+}))
+
+vi.mock('./useTransactionBusinessTags', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./useTransactionBusinessTags')>()
+  return {
+    ...actual,
+    useTransactionBusinessTags: businessTagsMocks.useTransactionBusinessTags,
+  }
+})
+
+vi.mock('sonner', () => ({
+  toast: toastMocks,
+}))
+
+vi.mock('@/components/ai-elements/shimmer', () => ({
+  Shimmer: ({ children, className }: { children: string; className?: string }) => (
+    <span className={`bg-clip-text ${className ?? ''}`}>{children}</span>
+  ),
+}))
+
+import {
+  AccountTransactionCreateForm,
+  parseTransactionDateInput,
+} from './AccountTransactionCreateForm'
+import type { TransactionResponse } from './types'
+
+const ACCOUNTS_DATA = {
+  source_accounts: [
+    {
+      id: 'acc-hkd',
+      name: 'HSBC Checking',
+      type: 'asset',
+      currency_code: 'HKD',
+      current_balance: 12345.67,
+      card_network: 'visa',
+      card_last4: '3197',
+    },
+    {
+      id: 'acc-hkd-savings',
+      name: 'HKD Savings',
+      type: 'asset',
+      currency_code: 'HKD',
+      current_balance: 5000,
+      card_network: 'mastercard',
+      card_last4: '4444',
+    },
+    {
+      id: 'acc-cny-unionpay',
+      name: 'CNY UnionPay',
+      type: 'asset',
+      currency_code: 'CNY',
+      current_balance: 2888,
+      card_network: 'unionpay',
+      card_last4: '1785',
+    },
+    {
+      id: 'acc-usd',
+      name: 'US Wallet',
+      type: 'asset',
+      currency_code: 'USD',
+      current_balance: 800,
+    },
+  ],
+  destination_accounts: [
+    {
+      id: 'acc-hkd',
+      name: 'HSBC Checking',
+      type: 'asset',
+      currency_code: 'HKD',
+      current_balance: 12345.67,
+    },
+    {
+      id: 'acc-hkd-savings',
+      name: 'HKD Savings',
+      type: 'asset',
+      currency_code: 'HKD',
+      current_balance: 5000,
+      card_network: 'mastercard',
+      card_last4: '4444',
+    },
+    {
+      id: 'acc-usd',
+      name: 'US Wallet',
+      type: 'asset',
+      currency_code: 'USD',
+      current_balance: 800,
+    },
+  ],
+}
+
+const CATEGORIES: CategoryRecord[] = [
+  {
+    id: 'cat-dining',
+    name: 'Dining',
+    type: 'expense',
+    parent_id: null,
+    full_path: 'Dining',
+    depth: 0,
+    is_leaf: false,
+    is_budgetable: true,
+    color: '#B45309',
+  },
+  {
+    id: 'cat-coffee',
+    name: 'Coffee',
+    type: 'expense',
+    parent_id: 'cat-dining',
+    full_path: 'Dining / Coffee',
+    depth: 1,
+    is_leaf: true,
+    is_budgetable: true,
+    color: '#D97706',
+  },
+  {
+    id: 'cat-work',
+    name: 'Work',
+    type: 'expense',
+    parent_id: null,
+    full_path: 'Work',
+    depth: 0,
+    is_leaf: false,
+    is_budgetable: true,
+    color: '#52525B',
+  },
+  {
+    id: 'cat-work-coffee',
+    name: 'Coffee',
+    type: 'expense',
+    parent_id: 'cat-work',
+    full_path: 'Work / Coffee',
+    depth: 1,
+    is_leaf: true,
+    is_budgetable: true,
+    color: '#71717A',
+  },
+  {
+    id: 'cat-salary',
+    name: 'Salary',
+    type: 'income',
+    parent_id: null,
+    full_path: 'Income / Salary',
+    depth: 1,
+    is_leaf: true,
+    is_budgetable: true,
+    color: '#166534',
+  },
+]
+
+const EDIT_TRANSACTION: TransactionResponse = {
+  id: 'tx-edit',
+  type: 'expense',
+  amount: 86.51,
+  currency: 'USD',
+  amount_base: 675,
+  reporting_currency: 'HKD',
+  original_amount: 86.51,
+  original_currency: 'USD',
+  settled_amount: 675,
+  settled_currency: 'HKD',
+  description: 'Client coffee',
+  date: '2026-07-06',
+  source_account: 'HSBC Checking',
+  source_account_id: 'acc-hkd',
+  destination_account: '',
+  destination_account_id: null,
+  category: 'Coffee',
+  category_id: 'cat-coffee',
+  category_name: 'Coffee',
+  category_path: 'Dining / Coffee',
+  tags: ['audit', 'Daily Expenses'],
+  exclude_from_ei: true,
+  entry_kind: 'subscription_charge',
+}
+
+const EDIT_TRANSFER_TRANSACTION: TransactionResponse = {
+  ...EDIT_TRANSACTION,
+  id: 'tx-transfer-edit',
+  type: 'transfer',
+  amount: 780,
+  currency: 'HKD',
+  amount_base: 780,
+  reporting_currency: 'HKD',
+  original_amount: 780,
+  original_currency: 'HKD',
+  settled_amount: 100,
+  settled_currency: 'USD',
+  description: 'Move to US wallet',
+  source_account: 'HSBC Checking',
+  source_account_id: 'acc-hkd',
+  destination_account: 'US Wallet',
+  destination_account_id: 'acc-usd',
+  category: null,
+  category_id: null,
+  category_name: null,
+  category_path: null,
+  tags: [],
+  entry_kind: 'transfer',
+}
+
+function renderForm(props: Partial<ComponentProps<typeof AccountTransactionCreateForm>> = {}) {
+  const onCancel = vi.fn()
+  const onCreated = vi.fn()
+  render(
+    <Dialog open>
+      <DialogContent className="flex p-0">
+        <AccountTransactionCreateForm
+          categories={CATEGORIES}
+          fxRates={[{ symbol: 'HKD=X', label: 'USD/HKD', price: 7.8 }]}
+          onCancel={onCancel}
+          onCreated={onCreated}
+          {...props}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+  return { onCancel, onCreated }
+}
+
+async function choosePickerOption(buttonName: RegExp, optionName: string) {
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: buttonName }))
+  await user.click(await screen.findByText(optionName))
+}
+
+describe('AccountTransactionCreateForm', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    transactionApiMocks.useAccountsForType.mockReturnValue({
+      data: ACCOUNTS_DATA,
+      isLoading: false,
+    })
+    transactionApiMocks.mutateAsync.mockResolvedValue({
+      success: true,
+      message: 'Transaction created successfully',
+    })
+    transactionApiMocks.useCreateTransaction.mockReturnValue({
+      mutateAsync: transactionApiMocks.mutateAsync,
+      isPending: false,
+    })
+    transactionApiMocks.updateMutateAsync.mockResolvedValue({
+      success: true,
+      message: 'Transaction updated successfully',
+    })
+    transactionApiMocks.useUpdateTransaction.mockReturnValue({
+      mutateAsync: transactionApiMocks.updateMutateAsync,
+      isPending: false,
+    })
+    transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      data: undefined,
+      isFetching: false,
+    })
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: {
+        tags: [{ tag: 'Daily Expenses', count: 3 }],
+        total_transactions_with_business_tag: 3,
+      },
+    })
+  })
+
+  it('normalizes year-first and day-first custom date input formats', () => {
+    for (const input of [
+      '2026/07/06',
+      '2026.07.06',
+      '2026-07-06',
+      '06/07/2026',
+      '06.07.2026',
+      '06-07-2026',
+      '20260706',
+      '06072026',
+    ]) {
+      const parsedDate = parseTransactionDateInput(input)
+      expect(parsedDate && getLocalDateKey(parsedDate)).toBe('2026-07-06')
+    }
+    expect(parseTransactionDateInput('2026-02-31')).toBeUndefined()
+    expect(parseTransactionDateInput('07-06-26')).toBeUndefined()
+  })
+
+  it('creates an expense with the local date, account currency, leaf category ID, and no implicit tag', async () => {
+    const user = userEvent.setup()
+    const { onCreated } = renderForm({
+      initialCategoryId: 'cat-coffee',
+      initialTag: 'all',
+    })
+
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Amount, description, and account are required.')
+    ).not.toBeInTheDocument()
+    expect(
+      document.querySelector('[data-testid="transaction-create-form"] footer')
+    ).not.toHaveClass('border-t')
+    const transactionForm = screen.getByTestId('transaction-create-form')
+    expect(transactionForm.querySelector('header')).toHaveClass('px-5')
+    expect(transactionForm.querySelector('header + div')).toHaveClass('px-5')
+    expect(transactionForm.querySelector('footer')).toHaveClass('px-5')
+    const typePill = screen.getByRole('button', { name: 'Type: Expense' })
+    expect(typePill).toHaveClass('h-[26px]', 'border-0')
+    expect(typePill.querySelectorAll('svg')).toHaveLength(1)
+    expect(screen.getByText('Transactions').closest('span')).toHaveClass('h-[26px]', 'border-0')
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveClass('h-12')
+    const descriptionEditor = screen.getByRole('textbox', { name: 'Description' })
+    expect(descriptionEditor.tagName).toBe('TEXTAREA')
+    expect(descriptionEditor).toHaveClass('min-h-24', 'flex-1', 'resize-none')
+    expect(descriptionEditor.parentElement).toHaveClass('flex-1', 'flex-col')
+    expect(screen.getByText('Quick suggestions')).toHaveClass('text-[13px]')
+    expect(screen.getByTestId('vestry-intelligence-logo')).toHaveAttribute('data-matching', 'false')
+    expect(screen.getByTestId('vestry-intelligence-logo').querySelector('img')).toHaveClass(
+      'scale-[1.42]',
+      '-translate-x-[3%]'
+    )
+    expect(screen.queryByText('Vestry Intelligence')).not.toBeInTheDocument()
+    expect(screen.queryByText('Details')).not.toBeInTheDocument()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '42.50')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Coffee with client')
+    await choosePickerOption(/^Account:/, 'HSBC Checking')
+
+    expect(document.querySelector('[data-card-network="visa"]')).not.toBeNull()
+    expect(screen.getByText('•••• 3197')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+
+    await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
+    const payload = transactionApiMocks.mutateAsync.mock.calls[0][0]
+    expect(payload).toEqual({
+      type: 'expense',
+      amount: 42.5,
+      currency: 'HKD',
+      description: 'Coffee with client',
+      date: getLocalDateKey(),
+      source_account_id: 'acc-hkd',
+      category_id: 'cat-coffee',
+      tags: [],
+    })
+    expect(payload).not.toHaveProperty('category_name')
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(toastMocks.success).toHaveBeenCalledWith('Transaction added', {
+      description: 'Coffee with client',
+    })
+  })
+
+  it('reuses the add form for editing and updates the prefilled transaction in place', async () => {
+    const user = userEvent.setup()
+    const { onCreated } = renderForm({ transaction: EDIT_TRANSACTION })
+
+    const form = screen.getByTestId('transaction-edit-form')
+    expect(form).toHaveAttribute('data-mode', 'edit')
+    expect(screen.getByText('Edit transaction')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('86.51')
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Client coffee')
+    expect(screen.getByRole('button', { name: 'Type: Expense' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Account: HSBC Checking' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Category: Dining / Coffee' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ledger tag: Daily Expenses' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(transactionApiMocks.updateMutateAsync).toHaveBeenCalledTimes(1))
+    expect(transactionApiMocks.updateMutateAsync).toHaveBeenCalledWith({
+      id: 'tx-edit',
+      type: 'expense',
+      amount: 86.51,
+      currency: 'USD',
+      description: 'Client coffee',
+      date: '2026-07-06',
+      source_account_id: 'acc-hkd',
+      destination_account_id: null,
+      category_id: 'cat-coffee',
+      tags: ['audit', 'Daily Expenses'],
+      exclude_from_ei: true,
+    })
+    expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(toastMocks.success).toHaveBeenCalledWith('Transaction updated', {
+      description: 'Client coffee',
+    })
+  })
+
+  it('edits transfers in the shared send and receive money panel', async () => {
+    const user = userEvent.setup()
+    renderForm({ transaction: EDIT_TRANSFER_TRANSACTION })
+
+    expect(screen.getByTestId('transfer-money-panel')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('780')
+    expect(screen.getByRole('textbox', { name: 'Received amount' })).toHaveValue('100')
+    expect(screen.getByRole('button', { name: 'From account: HSBC Checking' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'To account: US Wallet' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Swap source and destination accounts' }))
+
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('100')
+    expect(screen.getByRole('textbox', { name: 'Received amount' })).toHaveValue('780')
+    expect(screen.getByRole('button', { name: 'From account: US Wallet' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'To account: HSBC Checking' })).toBeInTheDocument()
+  })
+
+  it('preserves a source-linked entry kind while clearing stale FX settlement on edit', async () => {
+    const user = userEvent.setup()
+    renderForm({ transaction: EDIT_TRANSACTION })
+
+    await user.clear(screen.getByRole('textbox', { name: 'Amount' }))
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '90')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(transactionApiMocks.updateMutateAsync).toHaveBeenCalledTimes(1))
+    expect(transactionApiMocks.updateMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'tx-edit',
+        amount: 90,
+        entry_kind: 'subscription_charge',
+        original_amount: 90,
+        original_currency: 'USD',
+        settled_amount: null,
+        settled_currency: null,
+        executed_fx_rate: null,
+        fx_fee_amount: null,
+        fx_fee_currency: null,
+        fx_rate_source: null,
+      })
+    )
+  })
+
+  it('opens category children in a right-hand submenu and writes only the selected leaf path', async () => {
+    const user = userEvent.setup()
+    renderForm({ initialCategoryId: 'cat-dining' })
+
+    expect(screen.getByRole('button', { name: 'Category: Choose category' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Category: Choose category' }))
+
+    const workParent = screen.getByRole('option', { name: 'Work' })
+    expect(screen.getByRole('option', { name: 'Dining' })).toHaveAttribute(
+      'aria-haspopup',
+      'listbox'
+    )
+    expect(screen.queryByRole('option', { name: 'Work / Coffee' })).not.toBeInTheDocument()
+
+    await user.hover(workParent)
+
+    expect(workParent).toHaveAttribute('aria-expanded', 'true')
+    const submenu = screen.getByLabelText('Choose Work subcategory')
+    await user.click(within(submenu).getByRole('option', { name: 'Work / Coffee' }))
+
+    expect(screen.getByRole('button', { name: 'Category: Work / Coffee' })).toBeInTheDocument()
+  })
+
+  it('searches leaf categories by full path without requiring submenu navigation', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: 'Category: Choose category' }))
+    await user.type(screen.getByPlaceholderText('Search categories…'), 'coffee')
+
+    expect(screen.getByRole('option', { name: 'Dining / Coffee' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Work / Coffee' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Dining' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('option', { name: 'Dining / Coffee' }))
+
+    expect(screen.getByRole('button', { name: 'Category: Dining / Coffee' })).toBeInTheDocument()
+  })
+
+  it('offers four date choices and opens custom selection on the previous and current months', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: 'Date: Today' }))
+
+    const customOption = screen.getByRole('option', { name: 'Custom…' })
+    expect(customOption).toBeInTheDocument()
+    expect(customOption.querySelector('svg')?.parentElement).toBe(customOption)
+    expect(screen.getByRole('option', { name: /^Today/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /^Yesterday/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /^Tomorrow/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('option', { name: 'Custom…' }))
+
+    const calendar = screen.getByTestId('transaction-date-calendar')
+    const now = new Date()
+    const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+    const monthFormatter = new Intl.DateTimeFormat('en-US', {
+      month: 'long',
+      year: 'numeric',
+    })
+    expect(within(calendar).getByText(monthFormatter.format(previousMonth))).toBeInTheDocument()
+    expect(within(calendar).getByText(monthFormatter.format(now))).toBeInTheDocument()
+    expect(calendar.querySelector('[data-slot="calendar"]')).toHaveClass('w-full')
+
+    const customDate = new Date(previousMonth.getFullYear(), previousMonth.getMonth(), 15)
+    const customInput = `${String(customDate.getDate()).padStart(2, '0')}.${String(
+      customDate.getMonth() + 1
+    ).padStart(2, '0')}.${customDate.getFullYear()}`
+    const customDateInput = screen.getByLabelText('Transaction date')
+    fireEvent.change(customDateInput, { target: { value: '2026-02-31' } })
+    expect(customDateInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: 'Save date' })).toBeDisabled()
+
+    fireEvent.change(customDateInput, {
+      target: { value: customInput },
+    })
+    expect(screen.getByRole('dialog', { name: 'Set transaction date' })).toHaveClass(
+      '[font-family:var(--font-family-sans)]'
+    )
+    expect(calendar.querySelector('[data-slot="calendar"]')).toHaveClass(
+      '[font-family:var(--font-family-sans)]'
+    )
+    const dayButtons = Array.from(calendar.querySelectorAll<HTMLButtonElement>('button[data-day]'))
+    const selectedDayButton = dayButtons.find(
+      (button) => button.dataset.day === customDate.toLocaleDateString()
+    )
+    const todayButton = dayButtons.find(
+      (button) => button.dataset.day === new Date().toLocaleDateString()
+    )
+    const selectedDayHighlight = selectedDayButton?.querySelector('[data-day-highlight]')
+    const todayHighlight = todayButton?.querySelector('[data-day-highlight]')
+    expect(selectedDayButton).not.toHaveClass('bg-[#504B04]')
+    expect(selectedDayHighlight).toHaveClass('size-7', 'bg-[#504B04]', 'text-white')
+    expect(todayButton).toHaveAttribute('data-today', 'true')
+    expect(todayHighlight).toHaveClass('size-7', 'bg-zinc-100', 'ring-zinc-300')
+    await user.click(screen.getByRole('button', { name: 'Save date' }))
+
+    const customLabel = new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: customDate.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+    }).format(customDate)
+    expect(screen.getByRole('button', { name: `Date: ${customLabel}` })).toBeInTheDocument()
+  })
+
+  it('supports switching transaction type with the keyboard', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: 'Type: Expense' }))
+    const expenseOption = screen.getByText('Money leaving an account').closest('[cmdk-item]')
+    expect(expenseOption?.querySelector('svg')?.parentElement).toBe(expenseOption)
+    expect(screen.getByLabelText('Choose transaction type')).toHaveFocus()
+    await user.keyboard('{ArrowDown}{Enter}')
+
+    expect(screen.getByRole('button', { name: 'Type: Income' })).toBeInTheDocument()
+  })
+
+  it('uses card-network marks, inline last4, and MoneyParts balances in the account picker', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: 'Account: Choose account' }))
+
+    const visaRow = screen.getByText('HSBC Checking').closest('[cmdk-item]')
+    const mastercardRow = screen.getByText('HKD Savings').closest('[cmdk-item]')
+    const unionpayRow = screen.getByText('CNY UnionPay').closest('[cmdk-item]')
+    const genericRow = screen.getByText('US Wallet').closest('[cmdk-item]')
+    if (!visaRow || !mastercardRow || !unionpayRow || !genericRow) {
+      throw new Error('Expected account picker rows')
+    }
+
+    const visaLogo = visaRow.querySelector('[data-card-network="visa"]')
+    const mastercardLogo = mastercardRow.querySelector('[data-card-network="mastercard"]')
+    const unionpayLogo = unionpayRow.querySelector('[data-card-network="unionpay"]')
+    const fallbackIcon = genericRow.querySelector('[data-account-picker-fallback-icon]')
+    expect(visaLogo?.parentElement).toBe(visaRow)
+    expect(mastercardLogo?.parentElement).toBe(mastercardRow)
+    expect(unionpayLogo?.parentElement).toBe(unionpayRow)
+    expect(fallbackIcon?.parentElement).toBe(genericRow)
+    expect(visaLogo).toHaveClass('size-4', 'object-contain')
+    expect(mastercardLogo).toHaveClass('size-4', 'object-contain')
+    expect(unionpayLogo).toHaveClass('size-4', 'object-contain')
+    expect(visaRow).toHaveClass('text-left')
+    expect(visaRow.querySelector('[data-account-picker-identity]')).toHaveClass(
+      'justify-start',
+      'text-left'
+    )
+    expect(within(visaRow).getByText('•••• 3197')).toBeInTheDocument()
+    expect(within(mastercardRow).getByText('•••• 4444')).toBeInTheDocument()
+    expect(within(unionpayRow).getByText('•••• 1785')).toBeInTheDocument()
+    expect(within(visaRow).getByLabelText('12,345.67 HKD')).toBeInTheDocument()
+    expect(within(mastercardRow).getByLabelText('5,000.00 HKD')).toBeInTheDocument()
+  })
+
+  it('keeps wheel and touch scrolling inside a long account picker', async () => {
+    const sourceAccounts = Array.from({ length: 12 }, (_, index) => ({
+      ...ACCOUNTS_DATA.source_accounts[index % ACCOUNTS_DATA.source_accounts.length],
+      id: `account-${index}`,
+      name: `Account ${index + 1}`,
+    }))
+    transactionApiMocks.useAccountsForType.mockReturnValue({
+      data: {
+        // biome-ignore lint/style/useNamingConvention: Mirrors the backend account-picker contract.
+        source_accounts: sourceAccounts,
+        // biome-ignore lint/style/useNamingConvention: Mirrors the backend account-picker contract.
+        destination_accounts: sourceAccounts,
+      },
+      isLoading: false,
+    })
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: 'Account: Choose account' }))
+
+    const commandList = document.querySelector<HTMLElement>('[cmdk-list]')
+    if (!commandList) throw new Error('Expected an account picker command list')
+    expect(commandList).toHaveClass(
+      'max-h-72',
+      'overflow-y-auto',
+      'touch-pan-y',
+      'overscroll-contain'
+    )
+    const documentWheelListener = vi.fn()
+    document.addEventListener('wheel', documentWheelListener)
+    fireEvent.wheel(commandList, { deltaY: 120 })
+    document.removeEventListener('wheel', documentWheelListener)
+    expect(documentWheelListener).not.toHaveBeenCalled()
+  })
+
+  it('preserves an explicitly selected currency when an account is chosen later', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('combobox', { name: 'Currency' }))
+    await user.click(await screen.findByRole('option', { name: 'USD' }))
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '100')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Foreign expense')
+    await choosePickerOption(/^Account:/, 'HSBC Checking')
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+
+    await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
+    expect(transactionApiMocks.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 100,
+        currency: 'USD',
+        source_account_id: 'acc-hkd',
+      })
+    )
+  })
+
+  it('animates Quick suggestions only while a suggestion match is in flight', async () => {
+    const user = userEvent.setup()
+    transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      data: undefined,
+      isFetching: true,
+      isError: false,
+    })
+    renderForm()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '59')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Breakfast')
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('vestry-intelligence-logo')).toHaveAttribute(
+          'data-matching',
+          'true'
+        )
+        expect(
+          screen.getByTestId('vestry-intelligence-logo').querySelector('.vestry-thinking-mark')
+        ).not.toBeNull()
+        expect(screen.getByTestId('vestry-intelligence-logo')).not.toHaveClass('animate-spin')
+        expect(screen.getByText('Quick suggestions')).toHaveClass('bg-clip-text', 'text-[13px]')
+      },
+      { timeout: 1_500 }
+    )
+  })
+
+  it('previews suggestions as candidates and writes them only after explicit selection', async () => {
+    const user = userEvent.setup()
+    transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      data: {
+        confidence: 'high',
+        top_account_confidence: 'high',
+        top_category_confidence: 'medium',
+        tag_confidence: 'high',
+        match_count: 4,
+        match_basis: 'text_similarity',
+        top_account: { id: 'acc-hkd', name: 'HSBC Checking', count: 4, score: 0.94 },
+        top_category: {
+          id: 'cat-coffee',
+          name: 'Coffee',
+          path: 'Dining / Coffee',
+          count: 3,
+          score: 0.88,
+        },
+        suggested_tags: ['Daily Expenses'],
+      },
+      isFetching: false,
+    })
+    renderForm()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '48')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Morning coffee')
+
+    await waitFor(
+      () => {
+        expect(transactionApiMocks.useBookkeepingSuggestions).toHaveBeenCalledWith({
+          query: 'Morning coffee',
+          amount: 48,
+          type: 'expense',
+          enabled: true,
+        })
+        expect(
+          screen.getByRole('button', { name: 'Use suggested account: HSBC Checking' })
+        ).toBeInTheDocument()
+        expect(
+          screen.getByRole('button', { name: 'Use suggested category: Dining / Coffee' })
+        ).toBeInTheDocument()
+        expect(
+          screen.getByRole('button', { name: 'Use suggested ledger tag: Daily Expenses' })
+        ).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Account: Choose account' })).toBeInTheDocument()
+        expect(
+          screen.getByRole('button', { name: 'Category: Choose category' })
+        ).toBeInTheDocument()
+      },
+      { timeout: 1_500 }
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose an account.')
+    expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Use suggested account: HSBC Checking' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Use suggested category: Dining / Coffee' })
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Use suggested ledger tag: Daily Expenses' })
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+    await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
+    expect(transactionApiMocks.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source_account_id: 'acc-hkd',
+        category_id: 'cat-coffee',
+        tags: ['Daily Expenses'],
+      })
+    )
+  })
+
+  it('does not replace a field the user selected before suggestions arrive', async () => {
+    const user = userEvent.setup()
+    transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      data: {
+        confidence: 'medium',
+        top_account_confidence: 'medium',
+        top_category_confidence: 'none',
+        tag_confidence: 'none',
+        match_count: 1,
+        match_basis: 'glm_rerank',
+        top_account: { id: 'acc-hkd', name: 'HSBC Checking', count: 0, score: null },
+        top_category: null,
+        suggested_tags: [],
+      },
+      isFetching: false,
+    })
+    renderForm()
+
+    await choosePickerOption(/^Account:/, 'HKD Savings')
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '48')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Morning coffee')
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Account: HKD Savings' })).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Use suggested account: HSBC Checking' })
+      ).not.toBeInTheDocument()
+    })
+  })
+
+  it('never renders backend workflow markers as ledger-tag suggestions', async () => {
+    const user = userEvent.setup()
+    transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      data: {
+        confidence: 'medium',
+        top_account_confidence: 'none',
+        top_category_confidence: 'none',
+        tag_confidence: 'high',
+        match_count: 1,
+        match_basis: 'text_similarity',
+        top_account: null,
+        top_category: null,
+        suggested_tags: ['subscription', 'credit-card-payment'],
+      },
+      isFetching: false,
+    })
+    renderForm()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '80')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Linear subscription')
+
+    await waitFor(
+      () => {
+        expect(transactionApiMocks.useBookkeepingSuggestions).toHaveBeenCalledWith(
+          expect.objectContaining({ enabled: true })
+        )
+      },
+      { timeout: 1_500 }
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Use suggested ledger tag: subscription' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('credit-card-payment')).not.toBeInTheDocument()
+  })
+
+  it('keeps invalid drafts open and reports the first actionable validation error', async () => {
+    const user = userEvent.setup()
+    const { onCreated } = renderForm()
+
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter an amount greater than zero.')
+    expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '10')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Lunch')
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose an account.')
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Lunch')
+  })
+
+  it('collects the actual received amount for a cross-currency transfer', async () => {
+    const user = userEvent.setup()
+    const { onCreated } = renderForm({ initialTag: 'Daily Expenses' })
+
+    await user.click(screen.getByRole('button', { name: 'Type: Expense' }))
+    await user.click(screen.getByText('Transfer'))
+
+    expect(screen.getByTestId('transaction-create-form')).toHaveAttribute(
+      'data-transaction-type',
+      'transfer'
+    )
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveClass('min-h-24', 'flex-1')
+    expect(screen.getByRole('textbox', { name: 'Description' })).not.toHaveClass('h-24', 'shrink-0')
+    expect(
+      screen.getByRole('button', { name: 'From account: Choose from account' })
+    ).toHaveTextContent('Account')
+    expect(
+      screen.getByRole('button', { name: 'From account: Choose from account' })
+    ).not.toHaveTextContent('From account')
+    expect(screen.getByRole('button', { name: 'To account: Choose to account' })).toHaveTextContent(
+      'Account'
+    )
+    const transferPanel = screen.getByTestId('transfer-money-panel')
+    expect(transferPanel).toHaveClass('border', 'rounded-[18px]')
+    expect(transferPanel.querySelectorAll('section')).toHaveLength(2)
+    for (const section of transferPanel.querySelectorAll('section')) {
+      expect(section).not.toHaveClass('border')
+    }
+    expect(screen.getByTestId('transfer-money-divider')).toBeInTheDocument()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '780')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Move to US wallet')
+    await choosePickerOption(/^From account:/, 'HSBC Checking')
+    await choosePickerOption(/^To account:/, 'US Wallet')
+
+    expect(screen.queryByText(/^Available /)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Actual amount credited to/)).not.toBeInTheDocument()
+    expect(screen.getByText('1 HKD = 0.1282 USD')).toBeInTheDocument()
+    expect(
+      screen
+        .getByTestId('transfer-money-panel')
+        .querySelectorAll('[data-currency-flag-variant="small"]')
+    ).toHaveLength(2)
+    const receivedAmountInput = screen.getByRole('textbox', { name: 'Received amount' })
+    await waitFor(() => expect(receivedAmountInput).toHaveValue('100.00'))
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+
+    await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
+    expect(transactionApiMocks.mutateAsync).toHaveBeenCalledWith({
+      type: 'transfer',
+      amount: 780,
+      currency: 'HKD',
+      original_amount: 780,
+      original_currency: 'HKD',
+      settled_amount: 100,
+      settled_currency: 'USD',
+      description: 'Move to US wallet',
+      date: getLocalDateKey(),
+      source_account_id: 'acc-hkd',
+      destination_account_id: 'acc-usd',
+      category_id: null,
+      tags: [],
+    })
+    expect(onCreated).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a manually edited received amount when the source amount changes', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: 'Type: Expense' }))
+    await user.click(screen.getByText('Transfer'))
+    const amountInput = screen.getByRole('textbox', { name: 'Amount' })
+    await user.type(amountInput, '780')
+    await choosePickerOption(/^From account:/, 'HSBC Checking')
+    await choosePickerOption(/^To account:/, 'US Wallet')
+
+    const receivedAmountInput = screen.getByRole('textbox', { name: 'Received amount' })
+    await waitFor(() => expect(receivedAmountInput).toHaveValue('100.00'))
+    await user.clear(receivedAmountInput)
+    await user.type(receivedAmountInput, '90')
+    await user.clear(amountInput)
+    await user.type(amountInput, '800')
+
+    expect(receivedAmountInput).toHaveValue('90')
+  })
+
+  it('guards against duplicate submits and does not close on an unsuccessful response', async () => {
+    const user = userEvent.setup()
+    let resolveMutation: ((value: { success: boolean; message: string }) => void) | undefined
+    transactionApiMocks.mutateAsync.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveMutation = resolve
+        })
+    )
+    const { onCreated } = renderForm()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '25')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Taxi')
+    await choosePickerOption(/^Account:/, 'HSBC Checking')
+
+    const form = screen.getByTestId('transaction-create-form')
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1)
+
+    resolveMutation?.({ success: false, message: 'Ledger rejected the transaction' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ledger rejected the transaction')
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Taxi')
+  })
+
+  it('disables the primary action while the mutation is pending', () => {
+    transactionApiMocks.useCreateTransaction.mockReturnValue({
+      mutateAsync: transactionApiMocks.mutateAsync,
+      isPending: true,
+    })
+    renderForm()
+
+    expect(screen.getByRole('button', { name: /Adding…/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Adding…/ })).toHaveAttribute('aria-busy', 'true')
+  })
+})

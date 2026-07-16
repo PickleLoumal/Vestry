@@ -330,6 +330,19 @@ describe('BudgetingPage', () => {
     expect(savePlanMutateAsync).not.toHaveBeenCalled()
   })
 
+  it('blocks a zero global budget before opening the save confirmation', async () => {
+    await renderBudgetingPage()
+
+    fireEvent.change(screen.getByLabelText('Global monthly budget'), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save budget' }))
+
+    expect(toastMocks.error).toHaveBeenCalledWith(
+      'Enter a valid positive global monthly budget.'
+    )
+    expect(savePlanMutateAsync).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Only this month' })).not.toBeInTheDocument()
+  })
+
   it('saves the global category plan for only the selected month', async () => {
     savePlanMutateAsync.mockResolvedValue(PLAN_PAYLOAD)
     await renderBudgetingPage()

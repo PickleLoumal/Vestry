@@ -16,6 +16,7 @@ from vestry.application.services.transaction_write import (
 from vestry.ledger.models import (
     AutomationEventOutboxModel,
     CategoryModel,
+    InstallmentModel,
     JournalEntryModel,
     TransactionModel,
 )
@@ -23,14 +24,18 @@ from vestry.presentation.schemas.transactions import TransactionCreateResponse
 
 
 class _DummyTransactionRow:
+    id = "transaction-1"
     ledger_id = "ledger-1"
     journal_entry_id = "journal-1"
 
 
 class _DummySession:
-    async def get(self, model, _key):
+    async def get(self, model, _key, **_kwargs):
         if model is TransactionModel:
             return _DummyTransactionRow()
+        return None
+
+    async def scalar(self, _stmt):
         return None
 
 
@@ -39,6 +44,13 @@ class _FakeFxService:
         assert from_currency == "USD"
         assert to_currency == "HKD"
         return Decimal("7.8")
+
+
+class _FakeTransferFxService:
+    async def get_rate(self, from_currency, to_currency, **_kwargs):
+        assert from_currency == "HKD"
+        assert to_currency == "CNY"
+        return Decimal("0.93")
 
 
 def test_source_identity_uses_explicit_source_fields() -> None:
@@ -96,6 +108,75 @@ async def test_transaction_event_is_staged_in_the_same_write_session() -> None:
 
 
 @pytest.mark.asyncio
+async def test_create_transaction_replays_matching_idempotency_key(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    request_payload = {
+        "type": "expense",
+        "amount": Decimal("10.00"),
+        "date": date(2026, 7, 16),
+        "description": "Lunch",
+        "source_account_id": str(uuid4()),
+        "idempotency_key": "manual-entry-20260716-0001",
+    }
+    service = TransactionWriteService()
+    existing = SimpleNamespace(
+        request_fingerprint=service._request_fingerprint(request_payload),
+    )
+
+    class _Session:
+        async def scalar(self, _stmt):
+            return existing
+
+    expected = {"success": True, "transaction": {"id": str(uuid4())}}
+    monkeypatch.setattr(service, "_build_response", AsyncMock(return_value=expected))
+    monkeypatch.setattr(
+        service,
+        "_create_transaction_in_session",
+        AsyncMock(side_effect=AssertionError("must not create a duplicate")),
+    )
+
+    result = await service.create_transaction(
+        request_payload,
+        session=_Session(),
+        ledger_id=ledger_id,
+    )
+
+    assert result == expected
+    assert result["idempotent_replay"] is True
+
+
+@pytest.mark.asyncio
+async def test_create_transaction_rejects_idempotency_key_payload_conflict() -> None:
+    ledger_id = uuid4()
+    service = TransactionWriteService()
+    first_payload = {
+        "type": "expense",
+        "amount": Decimal("10.00"),
+        "date": date(2026, 7, 16),
+        "description": "Lunch",
+        "source_account_id": str(uuid4()),
+        "idempotency_key": "manual-entry-20260716-0002",
+    }
+    conflicting_payload = {**first_payload, "amount": Decimal("20.00")}
+    existing = SimpleNamespace(
+        request_fingerprint=service._request_fingerprint(first_payload),
+    )
+
+    class _Session:
+        async def scalar(self, _stmt):
+            return existing
+
+    with pytest.raises(ValueError, match="different payload"):
+        await service.create_transaction(
+            conflicting_payload,
+            session=_Session(),
+            ledger_id=ledger_id,
+        )
+
+
+@pytest.mark.asyncio
 async def test_build_response_includes_reporting_currency_for_api_contract(
     monkeypatch,
 ) -> None:
@@ -145,6 +226,8 @@ async def test_build_response_includes_reporting_currency_for_api_contract(
             date=date(2026, 5, 24),
             description="Lunch",
             tags=[],
+            source_type="transaction",
+            source_id=str(tx_id),
             exclude_from_budget=False,
             exclude_from_ei=False,
         ),
@@ -261,6 +344,388 @@ async def test_update_transaction_preserves_explicit_nulls_through_service(
 
 
 @pytest.mark.asyncio
+async def test_update_transaction_supersedes_journal_without_erasing_history(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    transaction_id = uuid4()
+    old_journal_id = uuid4()
+    account_id = uuid4()
+    old_journal = JournalEntryModel(
+        id=old_journal_id,
+        ledger_id=ledger_id,
+        entry_kind="expense",
+        occurred_at=date(2026, 7, 15),
+        description="Original",
+        source_type="transaction",
+        source_id=str(transaction_id),
+        status="posted",
+    )
+    tx_row = SimpleNamespace(
+        id=transaction_id,
+        ledger_id=ledger_id,
+        journal_entry_id=old_journal_id,
+        account_id=account_id,
+        counter_account_id=None,
+        category_id=None,
+        amount=Decimal("10"),
+        currency="HKD",
+        type="expense",
+        date=date(2026, 7, 15),
+        description="Original",
+        tags=[],
+        external_ref=None,
+        exclude_from_budget=False,
+        exclude_from_ei=False,
+    )
+
+    class _Session:
+        def __init__(self) -> None:
+            self.added: list[object] = []
+            self.deleted: list[object] = []
+
+        async def get(self, model, key, **kwargs):
+            if model is TransactionModel and key == transaction_id:
+                assert kwargs.get("with_for_update") is True
+                return tx_row
+            if model is JournalEntryModel and key == old_journal_id:
+                return old_journal
+            return None
+
+        async def scalar(self, _stmt):
+            return None
+
+        def add(self, row):
+            if isinstance(row, JournalEntryModel) and row.id is None:
+                row.id = uuid4()
+            self.added.append(row)
+
+        async def delete(self, row):
+            self.deleted.append(row)
+
+        async def flush(self):
+            return None
+
+    session = _Session()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    service = TransactionWriteService()
+    monkeypatch.setattr(
+        "vestry.application.services.transaction_write.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(
+        service,
+        "_resolve_ledger_id",
+        AsyncMock(return_value=ledger_id),
+    )
+    monkeypatch.setattr(
+        service,
+        "_payload_from_existing_row",
+        AsyncMock(return_value={"type": "expense"}),
+    )
+    monkeypatch.setattr(
+        service,
+        "_normalize_payload",
+        AsyncMock(
+            return_value={
+                "journal_spec": SimpleNamespace(
+                    entry_kind="expense",
+                    occurred_at=date(2026, 7, 15),
+                    description="Corrected",
+                    primary_category_id=None,
+                    source_type="transaction",
+                    source_id=str(transaction_id),
+                    external_ref=None,
+                    status="posted",
+                    postings=[],
+                    fx_execution=None,
+                ),
+                "account_id": str(account_id),
+                "counter_account_id": None,
+                "category_id": None,
+                "projection_amount": Decimal("12"),
+                "projection_currency": "HKD",
+                "transaction_type": "expense",
+                "transaction_date": date(2026, 7, 15),
+                "description": "Corrected",
+                "tags": [],
+                "external_ref": None,
+                "exclude_from_budget": False,
+                "exclude_from_ei": False,
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        service,
+        "_build_response",
+        AsyncMock(
+            return_value={
+                "success": True,
+                "transaction": {"id": str(transaction_id)},
+            }
+        ),
+    )
+    monkeypatch.setattr(service, "_record_automation_event", AsyncMock())
+
+    await service.update_transaction(str(transaction_id), {"amount": Decimal("12")})
+
+    new_journal = next(
+        row
+        for row in session.added
+        if isinstance(row, JournalEntryModel) and row is not old_journal
+    )
+    assert old_journal.status == "superseded"
+    assert old_journal.status_changed_at is not None
+    assert old_journal.status_change_reason == "transaction_updated"
+    assert new_journal.supersedes_journal_entry_id == old_journal_id
+    assert tx_row.journal_entry_id == new_journal.id
+    assert old_journal not in session.deleted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "installment_status",
+    ["active", "completed", "cancelled"],
+)
+async def test_update_transaction_rejects_installment_contract_source(
+    monkeypatch,
+    installment_status: str,
+) -> None:
+    ledger_id = uuid4()
+    transaction_id = uuid4()
+    transaction = SimpleNamespace(
+        id=transaction_id,
+        ledger_id=ledger_id,
+        journal_entry_id=None,
+    )
+    installment = SimpleNamespace(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        source_transaction_id=transaction_id,
+        status=installment_status,
+    )
+
+    class _Session:
+        async def get(self, model, key, **kwargs):
+            if model is TransactionModel and key == transaction_id:
+                assert kwargs.get("with_for_update") is True
+                return transaction
+            return None
+
+        async def scalar(self, stmt):
+            assert stmt.column_descriptions[0]["entity"] is InstallmentModel
+            query_params = set(stmt.compile().params.values())
+            assert ledger_id in query_params
+            assert transaction_id in query_params
+            assert "installments.status" not in str(stmt.whereclause)
+            return installment
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _Session()
+
+    service = TransactionWriteService()
+    monkeypatch.setattr(
+        "vestry.application.services.transaction_write.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(
+        service,
+        "_resolve_ledger_id",
+        AsyncMock(return_value=ledger_id),
+    )
+    load_payload = AsyncMock(
+        side_effect=AssertionError("contract source must be rejected before mutation")
+    )
+    monkeypatch.setattr(service, "_payload_from_existing_row", load_payload)
+
+    with pytest.raises(ValueError, match="immutable source evidence"):
+        await service.update_transaction(
+            str(transaction_id),
+            {"amount": Decimal("12.00")},
+        )
+
+    load_payload.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_delete_transaction_voids_journal_without_erasing_history(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    transaction_id = uuid4()
+    journal_id = uuid4()
+    tx_row = SimpleNamespace(
+        id=transaction_id,
+        ledger_id=ledger_id,
+        journal_entry_id=journal_id,
+    )
+    journal = JournalEntryModel(
+        id=journal_id,
+        ledger_id=ledger_id,
+        entry_kind="expense",
+        occurred_at=date(2026, 7, 15),
+        description="Voided expense",
+        source_type="transaction",
+        source_id=str(transaction_id),
+        status="posted",
+    )
+
+    class _Session:
+        def __init__(self) -> None:
+            self.deleted: list[object] = []
+
+        async def get(self, model, key, **kwargs):
+            if model is TransactionModel and key == transaction_id:
+                assert kwargs.get("with_for_update") is True
+                return tx_row
+            if model is JournalEntryModel and key == journal_id:
+                return journal
+            return None
+
+        async def scalar(self, _stmt):
+            return None
+
+        async def delete(self, row):
+            self.deleted.append(row)
+
+        async def flush(self):
+            return None
+
+    session = _Session()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    service = TransactionWriteService()
+    monkeypatch.setattr(
+        "vestry.application.services.transaction_write.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(
+        service,
+        "_resolve_ledger_id",
+        AsyncMock(return_value=ledger_id),
+    )
+    monkeypatch.setattr(
+        service,
+        "_build_response",
+        AsyncMock(
+            return_value={
+                "success": True,
+                "transaction": {"id": str(transaction_id)},
+            }
+        ),
+    )
+    monkeypatch.setattr(service, "_record_automation_event", AsyncMock())
+
+    assert await service.delete_transaction(str(transaction_id)) is True
+
+    assert journal.status == "voided"
+    assert journal.status_changed_at is not None
+    assert journal.status_change_reason == "transaction_deleted"
+    assert session.deleted == [tx_row]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "installment_status",
+    ["active", "completed", "cancelled"],
+)
+async def test_delete_transaction_rejects_installment_contract_source(
+    monkeypatch,
+    installment_status: str,
+) -> None:
+    ledger_id = uuid4()
+    transaction_id = uuid4()
+    transaction = SimpleNamespace(
+        id=transaction_id,
+        ledger_id=ledger_id,
+        journal_entry_id=None,
+    )
+    installment = SimpleNamespace(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        source_transaction_id=transaction_id,
+        status=installment_status,
+    )
+
+    class _Session:
+        async def get(self, model, key, **kwargs):
+            if model is TransactionModel and key == transaction_id:
+                assert kwargs.get("with_for_update") is True
+                return transaction
+            return None
+
+        async def scalar(self, stmt):
+            assert stmt.column_descriptions[0]["entity"] is InstallmentModel
+            query_params = set(stmt.compile().params.values())
+            assert ledger_id in query_params
+            assert transaction_id in query_params
+            assert "installments.status" not in str(stmt.whereclause)
+            return installment
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _Session()
+
+    service = TransactionWriteService()
+    monkeypatch.setattr(
+        "vestry.application.services.transaction_write.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(
+        service,
+        "_resolve_ledger_id",
+        AsyncMock(return_value=ledger_id),
+    )
+    build_response = AsyncMock(
+        side_effect=AssertionError("contract source must be rejected before mutation")
+    )
+    monkeypatch.setattr(service, "_build_response", build_response)
+
+    with pytest.raises(ValueError, match="immutable source evidence"):
+        await service.delete_transaction(str(transaction_id))
+
+    build_response.assert_not_awaited()
+
+
+def test_domain_managed_transactions_require_domain_workflow() -> None:
+    service = TransactionWriteService()
+
+    with pytest.raises(ValueError, match="domain workflow"):
+        service._assert_transaction_user_mutable(
+            SimpleNamespace(
+                source_type="credit_card_payment",
+                entry_kind="transfer",
+            )
+        )
+    with pytest.raises(ValueError, match="domain workflow"):
+        service._assert_transaction_user_mutable(
+            SimpleNamespace(
+                source_type="installment_fee",
+                entry_kind="installment_charge",
+            )
+        )
+    with pytest.raises(ValueError, match="domain workflow"):
+        service._assert_transaction_user_mutable(
+            SimpleNamespace(
+                source_type="transaction",
+                entry_kind="reconciliation",
+            )
+        )
+
+    service._assert_transaction_user_mutable(
+        SimpleNamespace(source_type="transaction", entry_kind="expense")
+    )
+
+
+@pytest.mark.asyncio
 async def test_payload_from_existing_row_preserves_journal_source_identity() -> None:
     account_id = uuid4()
     journal_id = uuid4()
@@ -276,6 +741,8 @@ async def test_payload_from_existing_row_preserves_journal_source_identity() -> 
         category_id=None,
         tags=["Fixed Expenses"],
         external_ref=None,
+        source_type="transaction",
+        source_id=None,
         exclude_from_budget=False,
         exclude_from_ei=False,
         journal_entry_id=journal_id,
@@ -350,6 +817,240 @@ async def test_normalize_payload_auto_settles_foreign_expense_with_unified_fx(
 
 
 @pytest.mark.asyncio
+async def test_cross_currency_transfer_uses_actual_received_amount_to_calculate_fx_loss(
+    monkeypatch,
+) -> None:
+    service = TransactionWriteService()
+    service._fx_service = _FakeTransferFxService()
+    source_account_id = uuid4()
+    destination_account_id = uuid4()
+
+    async def _fake_load_account_rows(**_kwargs):
+        return {
+            source_account_id: SimpleNamespace(id=source_account_id, currency="HKD"),
+            destination_account_id: SimpleNamespace(
+                id=destination_account_id,
+                currency="CNY",
+            ),
+        }
+
+    async def _fake_resolve_category_id(**_kwargs):
+        return None
+
+    monkeypatch.setattr(service, "_load_account_rows", _fake_load_account_rows)
+    monkeypatch.setattr(service, "_resolve_category_id", _fake_resolve_category_id)
+
+    normalized = await service._normalize_payload(
+        session=object(),
+        ledger_id=uuid4(),
+        payload={
+            "type": "transfer",
+            "amount": 2350,
+            "currency": "HKD",
+            "settled_amount": 2168.42,
+            "settled_currency": "CNY",
+            "description": "Transfer to ICBC",
+            "date": "2026-07-13",
+            "source_account_id": str(source_account_id),
+            "destination_account_id": str(destination_account_id),
+        },
+    )
+
+    spec = normalized["journal_spec"]
+    assert spec.entry_kind == "fx_exchange"
+    assert [(p.posting_role, p.amount_signed, p.currency) for p in spec.postings] == [
+        ("source", Decimal("-2350"), "HKD"),
+        ("destination", Decimal("2168.42"), "CNY"),
+    ]
+    assert spec.fx_execution is not None
+    assert spec.fx_execution.executed_rate == Decimal("0.9227319149")
+    assert spec.fx_execution.reference_rate == Decimal("0.93")
+    assert spec.fx_execution.gain_loss_amount == Decimal("-17.08")
+    assert spec.fx_execution.gain_loss_currency == "CNY"
+
+
+@pytest.mark.asyncio
+async def test_cross_currency_transfer_rejects_missing_actual_received_amount(
+    monkeypatch,
+) -> None:
+    service = TransactionWriteService()
+    service._fx_service = _FakeTransferFxService()
+    source_account_id = uuid4()
+    destination_account_id = uuid4()
+
+    async def _fake_load_account_rows(**_kwargs):
+        return {
+            source_account_id: SimpleNamespace(id=source_account_id, currency="HKD"),
+            destination_account_id: SimpleNamespace(
+                id=destination_account_id,
+                currency="CNY",
+            ),
+        }
+
+    async def _fake_resolve_category_id(**_kwargs):
+        return None
+
+    monkeypatch.setattr(service, "_load_account_rows", _fake_load_account_rows)
+    monkeypatch.setattr(service, "_resolve_category_id", _fake_resolve_category_id)
+
+    with pytest.raises(ValueError, match="actual received amount"):
+        await service._normalize_payload(
+            session=object(),
+            ledger_id=uuid4(),
+            payload={
+                "type": "transfer",
+                "amount": 2350,
+                "currency": "HKD",
+                "description": "Transfer to ICBC",
+                "date": "2026-07-13",
+                "source_account_id": str(source_account_id),
+                "destination_account_id": str(destination_account_id),
+            },
+        )
+
+
+@pytest.mark.asyncio
+async def test_transaction_type_change_realigns_journal_semantics(
+    monkeypatch,
+) -> None:
+    service = TransactionWriteService()
+    account_id = uuid4()
+
+    async def _fake_load_account_rows(**_kwargs):
+        return {
+            account_id: SimpleNamespace(id=account_id, currency="HKD"),
+        }
+
+    async def _fake_resolve_category_id(**_kwargs):
+        return None
+
+    monkeypatch.setattr(service, "_load_account_rows", _fake_load_account_rows)
+    monkeypatch.setattr(service, "_resolve_category_id", _fake_resolve_category_id)
+
+    normalized = await service._normalize_payload(
+        session=object(),
+        ledger_id=uuid4(),
+        payload={
+            "type": "income",
+            "entry_kind": "expense",
+            "amount": 100,
+            "currency": "HKD",
+            "description": "Corrected salary",
+            "date": "2026-07-16",
+            "source_account_id": str(account_id),
+        },
+    )
+
+    assert normalized["transaction_type"] == "income"
+    assert normalized["journal_spec"].entry_kind == "income"
+    assert normalized["journal_spec"].postings[0].amount_signed == Decimal("100")
+
+
+@pytest.mark.asyncio
+async def test_transfer_rejects_same_source_and_destination_account(
+    monkeypatch,
+) -> None:
+    service = TransactionWriteService()
+    account_id = uuid4()
+
+    async def _fake_load_account_rows(**_kwargs):
+        return {
+            account_id: SimpleNamespace(id=account_id, currency="HKD"),
+        }
+
+    async def _fake_resolve_category_id(**_kwargs):
+        return None
+
+    monkeypatch.setattr(service, "_load_account_rows", _fake_load_account_rows)
+    monkeypatch.setattr(service, "_resolve_category_id", _fake_resolve_category_id)
+
+    with pytest.raises(ValueError, match="different accounts"):
+        await service._normalize_payload(
+            session=object(),
+            ledger_id=uuid4(),
+            payload={
+                "type": "transfer",
+                "amount": 100,
+                "currency": "HKD",
+                "description": "Invalid self transfer",
+                "date": "2026-07-16",
+                "source_account_id": str(account_id),
+                "destination_account_id": str(account_id),
+            },
+        )
+
+
+@pytest.mark.asyncio
+async def test_same_currency_transfer_rejects_mismatched_received_amount(
+    monkeypatch,
+) -> None:
+    service = TransactionWriteService()
+    source_account_id = uuid4()
+    destination_account_id = uuid4()
+
+    async def _fake_load_account_rows(**_kwargs):
+        return {
+            source_account_id: SimpleNamespace(id=source_account_id, currency="HKD"),
+            destination_account_id: SimpleNamespace(
+                id=destination_account_id,
+                currency="HKD",
+            ),
+        }
+
+    async def _fake_resolve_category_id(**_kwargs):
+        return None
+
+    monkeypatch.setattr(service, "_load_account_rows", _fake_load_account_rows)
+    monkeypatch.setattr(service, "_resolve_category_id", _fake_resolve_category_id)
+
+    with pytest.raises(ValueError, match="same-currency transfer"):
+        await service._normalize_payload(
+            session=object(),
+            ledger_id=uuid4(),
+            payload={
+                "type": "transfer",
+                "amount": 100,
+                "currency": "HKD",
+                "settled_amount": 90,
+                "settled_currency": "HKD",
+                "description": "Invalid net transfer",
+                "date": "2026-07-16",
+                "source_account_id": str(source_account_id),
+                "destination_account_id": str(destination_account_id),
+            },
+        )
+
+
+def test_cross_currency_transfer_fee_defaults_to_source_account_currency() -> None:
+    service = TransactionWriteService()
+    source_account_id = uuid4()
+    destination_account_id = uuid4()
+
+    command = service._build_command(
+        payload={
+            "type": "transfer",
+            "amount": 100,
+            "currency": "HKD",
+            "settled_amount": 93,
+            "settled_currency": "CNY",
+            "executed_fx_rate": Decimal("0.93"),
+            "fx_fee_amount": 5,
+            "description": "Cross-border transfer",
+            "date": "2026-07-16",
+        },
+        transaction_type="transfer",
+        source_row=SimpleNamespace(id=source_account_id, currency="HKD"),
+        destination_row=SimpleNamespace(id=destination_account_id, currency="CNY"),
+        category_id=None,
+        fx_fee_category_id=str(uuid4()),
+    )
+
+    assert command.fx_fee_money is not None
+    assert command.fx_fee_money.amount == Decimal("5")
+    assert command.fx_fee_money.currency == "HKD"
+
+
+@pytest.mark.asyncio
 async def test_resolve_expense_category_none_skips_resolve(monkeypatch) -> None:
     async def _no_resolve(**_kwargs):
         raise AssertionError("unexpected _resolve_category_id")
@@ -388,3 +1089,27 @@ async def test_resolve_expense_category_uses_expense_type(monkeypatch) -> None:
     assert captured["ledger_id"] == lid
     assert captured["transaction_type"] == "expense"
     assert captured["category_id"] == "550e8400-e29b-41d4-a716-446655440000"
+
+
+@pytest.mark.asyncio
+async def test_resolve_expense_category_rejects_non_leaf_category() -> None:
+    ledger_id = uuid4()
+    category_id = uuid4()
+
+    class _Session:
+        async def get(self, model, key):
+            assert model is CategoryModel
+            assert key == category_id
+            return SimpleNamespace(id=category_id, ledger_id=ledger_id, type="expense")
+
+        async def scalar(self, _stmt):
+            return uuid4()
+
+    service = TransactionWriteService()
+
+    with pytest.raises(ValueError, match="leaf category"):
+        await service.resolve_expense_category_id(
+            session=_Session(),
+            ledger_id=ledger_id,
+            category_id=str(category_id),
+        )

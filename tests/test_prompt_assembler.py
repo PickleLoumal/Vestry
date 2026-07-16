@@ -59,6 +59,14 @@ class TestPromptRegistry:
         with pytest.raises(UnknownPromptError):
             get_prompt("nonexistent/prompt")
 
+    def test_strategist_prompt_separates_visible_progress_from_reasoning(self) -> None:
+        prompt = get_prompt("strategist/unified-system-v1")
+
+        assert "Visible progress, never private reasoning" in prompt
+        assert "single-step and short operational" in prompt
+        assert "Never expose chain-of-thought" in prompt
+        assert "unverified financial conclusion" in prompt
+
     def test_legacy_get_fallback_returns_none_for_unknown(self) -> None:
         assert get_fallback("nonexistent/prompt") is None
 

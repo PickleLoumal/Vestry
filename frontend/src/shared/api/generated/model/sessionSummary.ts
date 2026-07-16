@@ -16,6 +16,7 @@ import type { SessionSummaryAutomationId } from './sessionSummaryAutomationId'
 import type { SessionSummaryAutomationName } from './sessionSummaryAutomationName'
 import type { SessionSummaryAutomationRunId } from './sessionSummaryAutomationRunId'
 import type { SessionSummaryAutomationAttemptId } from './sessionSummaryAutomationAttemptId'
+import type { SessionSummaryArchivedAt } from './sessionSummaryArchivedAt'
 
 /**
  * One row for the chat history session list.
@@ -37,4 +38,7 @@ export interface SessionSummary {
   automation_attempt_id?: SessionSummaryAutomationAttemptId
   is_processing?: boolean
   automation_deleted?: boolean
+  is_unread?: boolean
+  is_pinned?: boolean
+  archived_at?: SessionSummaryArchivedAt
 }

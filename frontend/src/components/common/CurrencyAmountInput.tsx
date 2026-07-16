@@ -1,0 +1,104 @@
+import { cn } from '@/lib/utils'
+import { formatCurrencyAmountForWire } from '@/shared/currencyMoney'
+import type { Ref } from 'react'
+
+import { CurrencyPicker } from './CurrencyPicker'
+
+export interface CurrencyAmountInputProps {
+  id: string
+  currency: string
+  currencyOptions: string[]
+  userCurrencyCodes?: string[]
+  amount: string
+  onCurrencyChange: (currency: string) => void
+  onAmountChange: (amount: string) => void
+  amountInputRef?: Ref<HTMLInputElement>
+  amountAriaLabel?: string
+  amountAriaInvalid?: boolean
+  amountPlaceholder?: string
+  amountInputClassName?: string
+  currencyLabelClassName?: string
+  disabled?: boolean
+  currencyDisabled?: boolean
+  required?: boolean
+  className?: string
+}
+
+/**
+ * Shared money-entry control based on the reporting-currency picker.
+ * Currency identity stays anchored on the left while the editable amount
+ * and its ISO suffix share one visual field.
+ */
+export function CurrencyAmountInput({
+  id,
+  currency,
+  currencyOptions,
+  userCurrencyCodes,
+  amount,
+  onCurrencyChange,
+  onAmountChange,
+  amountInputRef,
+  amountAriaLabel = 'Amount',
+  amountAriaInvalid,
+  amountPlaceholder,
+  amountInputClassName,
+  currencyLabelClassName,
+  disabled = false,
+  currencyDisabled = false,
+  required = false,
+  className,
+}: CurrencyAmountInputProps) {
+  const normalizedCurrency = currency.trim().toUpperCase()
+
+  return (
+    <div
+      data-currency-amount-input
+      className={cn(
+        'flex h-16 min-w-0 items-center rounded-[18px] border border-zinc-100 bg-white px-3 shadow-[0_18px_45px_-34px_rgba(24,24,27,0.45)] transition-colors',
+        'focus-within:border-zinc-200 focus-within:ring-2 focus-within:ring-zinc-950/[0.04]',
+        disabled && 'opacity-50',
+        className
+      )}
+    >
+      <CurrencyPicker
+        id={`${id}-currency`}
+        value={normalizedCurrency}
+        currencyCodes={currencyOptions}
+        userCurrencyCodes={userCurrencyCodes}
+        variant="embedded"
+        onValueChange={onCurrencyChange}
+        disabled={disabled || currencyDisabled}
+      />
+
+      <div className="ml-3 flex min-w-0 flex-1 items-baseline justify-end gap-1 sm:ml-4">
+        <input
+          ref={amountInputRef}
+          id={`${id}-amount`}
+          type="text"
+          inputMode="decimal"
+          aria-label={amountAriaLabel}
+          aria-invalid={amountAriaInvalid}
+          value={amount}
+          onChange={(event) => onAmountChange(event.target.value)}
+          placeholder={amountPlaceholder ?? formatCurrencyAmountForWire(0, normalizedCurrency)}
+          required={required}
+          disabled={disabled}
+          className={cn(
+            'min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[28px] font-light leading-none tracking-[-0.06em] text-zinc-950 outline-none placeholder:text-zinc-300 sm:text-[30px]',
+            amountInputClassName
+          )}
+        />
+        <span
+          aria-hidden="true"
+          className={cn(
+            'shrink-0 text-[19px] font-light leading-none tracking-[-0.04em] sm:text-[21px]',
+            amount ? 'text-zinc-500' : 'text-zinc-300',
+            currencyLabelClassName
+          )}
+        >
+          {normalizedCurrency}
+        </span>
+      </div>
+    </div>
+  )
+}

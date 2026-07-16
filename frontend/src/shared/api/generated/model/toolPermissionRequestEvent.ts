@@ -7,6 +7,9 @@
  */
 import type { ToolPermissionRequestEventEvent } from './toolPermissionRequestEventEvent'
 import type { ToolPermissionRequestEventNode } from './toolPermissionRequestEventNode'
+import type { ToolPermissionRequestEventItemId } from './toolPermissionRequestEventItemId'
+import type { ToolPermissionRequestEventOutputIndex } from './toolPermissionRequestEventOutputIndex'
+import type { ToolPermissionRequestEventProviderTurn } from './toolPermissionRequestEventProviderTurn'
 import type { ToolPermissionRequestEventArguments } from './toolPermissionRequestEventArguments'
 import type { ToolPermissionRequestEventReason } from './toolPermissionRequestEventReason'
 import type { ToolPermissionRequestEventMatchedRule } from './toolPermissionRequestEventMatchedRule'
@@ -27,6 +30,9 @@ export interface ToolPermissionRequestEvent {
   call_id: string
   /** @minLength 1 */
   tool_name: string
+  item_id?: ToolPermissionRequestEventItemId
+  output_index?: ToolPermissionRequestEventOutputIndex
+  provider_turn?: ToolPermissionRequestEventProviderTurn
   arguments?: ToolPermissionRequestEventArguments
   reason?: ToolPermissionRequestEventReason
   matched_rule?: ToolPermissionRequestEventMatchedRule

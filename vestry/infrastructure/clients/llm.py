@@ -6,6 +6,7 @@ Main path:
 
 Compatibility path:
 - Gemini still uses OpenAI-compatible chat completions for non-core callers
+- GLM uses Vestry's Responses-compatible adapter for configured callers
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from functools import lru_cache
 from typing import Any, Literal
 
 from vestry.config import settings
+from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseTextDelta,
@@ -71,7 +73,7 @@ def _get_xai_client():
 class AsyncLLMClient:
     def __init__(
         self,
-        provider: Literal["xai", "gemini"] | None = None,
+        provider: Literal["xai", "gemini", "glm"] | None = None,
         timeout: int = 120,
     ):
         self.timeout = timeout
@@ -89,11 +91,21 @@ class AsyncLLMClient:
             self._model = settings.gemini_model
             self._api_key = settings.gemini_api_key
             self._responses = None
+        elif self._provider == "glm":
+            self._model = settings.glm_model
+            self._api_key = settings.glm_api_key
+            self._responses = GLMResponsesClient(
+                api_key=self._api_key,
+                base_url=settings.glm_base_url,
+                timeout=timeout,
+            )
         else:
             raise ValueError(f"Unknown provider: {self._provider}")
 
         if self._provider == "gemini":
             self._base_url = settings.gemini_openai_compatible_base()
+        elif self._provider == "glm":
+            self._base_url = settings.glm_base_url
         else:
             self._base_url = _PROVIDER_BASE_URLS[self._provider]
 
@@ -121,6 +133,8 @@ class AsyncLLMClient:
             return bool(settings.xai_api_key or settings.grok_api_key)
         if self._provider == "gemini":
             return bool(settings.gemini_api_key)
+        if self._provider == "glm":
+            return bool(settings.glm_api_key)
         return False
 
     @property
@@ -223,7 +237,7 @@ class AsyncLLMClient:
 
         effective_model = model or self._model
 
-        if self._provider == "xai":
+        if self._provider in {"xai", "glm"}:
             try:
                 stream = await self._responses.create(
                     model=effective_model,
@@ -306,7 +320,7 @@ class AsyncLLMClient:
 
         effective_model = model or self._model
 
-        if self._provider == "xai":
+        if self._provider in {"xai", "glm"}:
             try:
                 response_tools = [
                     self._normalize_response_tool(tool)
@@ -436,22 +450,34 @@ class AsyncLLMClient:
         json_mode: bool = False,
         enable_web_search: bool = False,
         model: str | None = None,
+        provider_options: dict[str, Any] | None = None,
     ) -> str:
         self._require_enabled()
 
         effective_model = model or self._model
 
-        if self._provider == "xai":
+        if self._provider in {"xai", "glm"}:
             try:
-                tools = [{"type": "web_search"}] if enable_web_search else None
+                tools = (
+                    [{"type": "web_search"}]
+                    if enable_web_search and self._provider == "xai"
+                    else None
+                )
+                response_kwargs: dict[str, Any] = {
+                    "model": effective_model,
+                    "input": messages,
+                    "tools": tools,
+                    "max_output_tokens": max_tokens,
+                    "temperature": temperature,
+                    "text": self._response_text_config(json_mode),
+                    "stream": False,
+                }
+                if self._provider == "glm" and provider_options is not None:
+                    response_kwargs["extra_body"] = {
+                        "provider_options": provider_options
+                    }
                 response = await self._responses.create(
-                    model=effective_model,
-                    input=messages,
-                    tools=tools,
-                    max_output_tokens=max_tokens,
-                    temperature=temperature,
-                    text=self._response_text_config(json_mode),
-                    stream=False,
+                    **response_kwargs,
                 )
                 final_content = extract_response_text(response)
                 logger.debug(
@@ -463,7 +489,7 @@ class AsyncLLMClient:
                 )
                 return final_content
             except Exception as e:
-                logger.exception(
+                logger.error(
                     "llm_chat_error",
                     provider=self._provider,
                     model=effective_model,
@@ -480,7 +506,7 @@ class AsyncLLMClient:
                 json_mode=json_mode,
             )
         except Exception as e:
-            logger.exception("llm_chat_error", provider=self._provider, error=str(e))
+            logger.error("llm_chat_error", provider=self._provider, error=str(e))
             raise
 
     async def _chat_openai_compat(

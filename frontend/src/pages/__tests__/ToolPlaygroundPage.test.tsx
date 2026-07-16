@@ -163,6 +163,17 @@ describe('ToolPlaygroundPage', () => {
 
     expect((await screen.findAllByText('market_fx_rates')).length).toBeGreaterThan(0)
     expect(screen.getByText('propose_transaction')).toBeInTheDocument()
+    const selectedToolRow = screen.getByRole('button', {
+      name: 'market_fx_rates Market Fx Rates',
+    })
+    const unselectedToolRow = screen.getByRole('button', {
+      name: 'propose_transaction Propose Transaction',
+    })
+    expect(selectedToolRow).toHaveAttribute('aria-current', 'true')
+    expect(selectedToolRow.querySelector('[data-tool-status-marker]')).toHaveClass('bg-emerald-500')
+    expect(unselectedToolRow).toHaveClass('hover:bg-zinc-100/80')
+    expect(unselectedToolRow).not.toHaveClass('hover:bg-[#504B04]/[0.05]')
+    expect(unselectedToolRow.querySelector('[data-tool-status-marker]')).toHaveClass('bg-zinc-300')
 
     fireEvent.change(screen.getByDisplayValue('HKD'), {
       target: { value: 'USD' },
@@ -176,6 +187,40 @@ describe('ToolPlaygroundPage', () => {
       body: {
         [wire.toolName]: 'market_fx_rates',
         arguments: { [wire.baseCurrency]: 'USD' },
+      },
+    })
+  })
+
+  it('runs the selected executable tool with the workspace keyboard shortcut', async () => {
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/tools/catalog') return Promise.resolve(catalogResponse)
+      if (url === '/agents/tools/execute') {
+        return Promise.resolve(
+          JSON.parse(`{
+            "tool_name": "market_fx_rates",
+            "status": "success",
+            "duration_ms": 8,
+            "summary": "Shortcut run complete",
+            "output": { "ok": true },
+            "display": null,
+            "facts": []
+          }`)
+        )
+      }
+      return Promise.reject(new Error(`Unexpected URL ${url}`))
+    })
+
+    renderPage()
+    await screen.findByDisplayValue('HKD')
+
+    fireEvent.keyDown(screen.getByRole('main'), { key: 'Enter', ctrlKey: true })
+
+    await screen.findByText('Shortcut run complete')
+    expect(apiMocks.customFetch).toHaveBeenCalledWith('/agents/tools/execute', {
+      method: 'POST',
+      body: {
+        [wire.toolName]: 'market_fx_rates',
+        arguments: { [wire.baseCurrency]: 'HKD' },
       },
     })
   })

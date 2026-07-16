@@ -4,7 +4,6 @@ Installment repository for bank installment plans (IPP / statement installments)
 
 from __future__ import annotations
 
-import calendar
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -14,13 +13,21 @@ from sqlalchemy import select
 from vestry.application.services.installment_policy import (
     derive_fee_inputs,
     normalize_frequency,
+    resolve_installment_payment,
+    scheduled_due_date,
+    validate_installment_contract,
     validate_installment_tenor,
 )
+from vestry.application.services.reconciliation import (
+    ensure_installment_adjustment_contra_account,
+)
 from vestry.application.services.recurring_journal import (
+    build_installment_adjustment_payload,
     build_installment_charge_payload,
-    build_installment_creation_adjustment_payload,
+    build_installment_fee_payload,
 )
 from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.ledger.currencies import currency_quantum
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
@@ -83,6 +90,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         currency: str,
         frequency: str = "monthly",
         installments_total: int,
+        installments_paid: int = 0,
         installment_amount: Decimal,
         start_date: date,
         next_due_date: date | None,
@@ -97,15 +105,51 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         exclude_from_budget: bool = False,
         exclude_from_ei: bool = False,
         notes: str | None = None,
+        onboarding_idempotency_key: str | None = None,
+        create_adjustment_transaction: bool = True,
     ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            if onboarding_idempotency_key:
+                existing = await session.scalar(
+                    select(InstallmentModel).where(
+                        InstallmentModel.ledger_id == ledger_id,
+                        InstallmentModel.onboarding_idempotency_key
+                        == onboarding_idempotency_key,
+                    )
+                )
+                if existing is not None:
+                    return self._to_dict(existing)
             validated_tenor = validate_installment_tenor(installments_total)
+            validated_paid = int(installments_paid)
+            if validated_paid < 0 or validated_paid >= validated_tenor:
+                raise ValueError(
+                    "installments_paid must be between 0 and installments_total - 1"
+                )
             normalized_frequency = normalize_frequency(frequency)
+            expected_next_due_date = scheduled_due_date(
+                anchor_date=start_date,
+                frequency=normalized_frequency,
+                payment_number=validated_paid + 1,
+            )
+            if next_due_date is not None and next_due_date != expected_next_due_date:
+                raise ValueError(
+                    "next_due_date must match the immutable installment schedule"
+                )
             derived_fee_total, derived_fee_per_period = derive_fee_inputs(
                 installments_total=validated_tenor,
                 fee_total=fee_total,
                 fee_per_period=fee_per_period,
+                currency=currency,
+            )
+            contract = validate_installment_contract(
+                installments_total=validated_tenor,
+                total_amount=total_amount,
+                original_amount=original_amount,
+                installment_amount=installment_amount,
+                fee_total=derived_fee_total,
+                fee_per_period=derived_fee_per_period,
+                currency=currency,
             )
             account_uuid = await self._resolve_account_id_for_ledger(
                 session=session,
@@ -121,21 +165,33 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
                 source_transaction_id=source_transaction_id,
+                account_id=account_uuid,
+                currency=currency,
+                original_amount=contract.original_amount,
             )
+            account = await session.get(AccountModel, account_uuid)
+            if account is None or account.ledger_id != ledger_id:
+                raise ValueError("Account not found in ledger")
+            if account.type != "liability":
+                raise ValueError("Installment account must be a liability account")
+            if account.currency.upper() != currency.upper():
+                raise ValueError(
+                    "Installment currency must match the settlement account currency"
+                )
             row = InstallmentModel(
                 ledger_id=ledger_id,
                 name=name,
-                total_amount=total_amount,
-                original_amount=original_amount,
+                total_amount=contract.total_amount,
+                original_amount=contract.original_amount,
                 currency=currency.upper(),
                 frequency=normalized_frequency,
                 installments_total=validated_tenor,
-                installments_paid=0,
-                installment_amount=installment_amount,
-                fee_total=derived_fee_total,
-                fee_per_period=derived_fee_per_period,
+                installments_paid=validated_paid,
+                installment_amount=contract.installment_amount,
+                fee_total=contract.fee_total,
+                fee_per_period=contract.fee_per_period,
                 start_date=start_date,
-                next_due_date=next_due_date,
+                next_due_date=expected_next_due_date,
                 account_id=account_uuid,
                 category_id=category_uuid,
                 source_transaction_id=source_uuid,
@@ -145,31 +201,39 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 exclude_from_budget=exclude_from_budget,
                 exclude_from_ei=exclude_from_ei,
                 notes=notes,
+                onboarding_idempotency_key=onboarding_idempotency_key,
             )
             session.add(row)
             await session.flush()
-            account = await session.get(AccountModel, account_uuid)
-            if account is None or account.ledger_id != ledger_id:
-                raise ValueError("Account not found in ledger")
-
-            adjustment_payload = build_installment_creation_adjustment_payload(
-                installment_id=self._uuid_str(row.id) or "",
-                name=row.name,
-                total_amount=row.total_amount,
-                currency=row.currency,
-                card_account_id=self._uuid_str(account.id) or account_id,
-                posted_date=row.start_date,
-            )
-            adjustment_result = await self._get_write_service().create_transaction(
-                adjustment_payload,
-                session=session,
-                ledger_id=ledger_id,
-            )
 
             payload = self._to_dict(row)
-            payload["adjustment_transaction_id"] = adjustment_result["transaction"][
-                "id"
-            ]
+            if create_adjustment_transaction:
+                contra_account = await ensure_installment_adjustment_contra_account(
+                    session,
+                    user_account=account,
+                )
+                adjustment_payload = build_installment_adjustment_payload(
+                    installment_id=self._uuid_str(row.id) or "",
+                    name=row.name,
+                    total_amount=(
+                        row.original_amount
+                        or (row.total_amount - (row.fee_total or Decimal("0")))
+                    ),
+                    currency=row.currency,
+                    card_account_id=self._uuid_str(account.id) or account_id,
+                    contra_account_id=self._uuid_str(contra_account.id) or "",
+                    posted_date=row.start_date,
+                )
+                adjustment_result = await self._get_write_service().create_transaction(
+                    adjustment_payload,
+                    session=session,
+                    ledger_id=ledger_id,
+                )
+                payload["adjustment_transaction_id"] = adjustment_result["transaction"][
+                    "id"
+                ]
+            else:
+                payload["adjustment_transaction_id"] = None
             return payload
 
     async def update(
@@ -183,68 +247,26 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             if row is None or row.ledger_id != ledger_id:
                 return None
 
-            allowed_str = {"name", "currency", "frequency", "status", "notes"}
-            allowed_decimal = {
-                "total_amount", "original_amount", "installment_amount",
-                "fee_total", "fee_per_period",
-            }
-            allowed_int = {"installments_total"}
-            allowed_bool = {"auto_post", "exclude_from_budget", "exclude_from_ei"}
-            allowed_date = {"start_date", "next_due_date"}
-            allowed_uuid = {"account_id", "category_id", "source_transaction_id"}
-
-            for key, value in changes.items():
-                if value is None and key not in {"notes", "next_due_date", "category_id", "source_transaction_id"}:
-                    continue
-                if key in allowed_str:
-                    if key == "currency":
-                        setattr(row, key, str(value).upper())
-                    elif key == "frequency":
-                        setattr(row, key, normalize_frequency(value))
-                    else:
-                        setattr(row, key, value)
-                elif key in allowed_decimal and value is not None:
-                    setattr(row, key, Decimal(str(value)))
-                elif key in allowed_int and value is not None:
-                    setattr(row, key, validate_installment_tenor(int(value)))
-                elif key in allowed_bool and value is not None:
-                    setattr(row, key, bool(value))
-                elif key in allowed_date:
-                    setattr(row, key, value)
-                elif key in allowed_uuid:
-                    if key == "account_id":
-                        value = await self._resolve_account_id_for_ledger(
-                            session=session,
-                            ledger_id=ledger_id,
-                            account_id=value,
-                        )
-                    elif key == "category_id":
-                        value = await self._resolve_category_id_for_ledger(
-                            session=session,
-                            ledger_id=ledger_id,
-                            category_id=value,
-                        )
-                    elif key == "source_transaction_id":
-                        value = await self._resolve_source_transaction_id_for_ledger(
-                            session=session,
-                            ledger_id=ledger_id,
-                            source_transaction_id=value,
-                        )
-                    setattr(row, key, value)
-                elif key == "tags":
-                    raw_tags = value if isinstance(value, list) else []
-                    setattr(row, key, normalize_transaction_tags_for_write(raw_tags))
-
-            if "fee_total" in changes or "fee_per_period" in changes or "installments_total" in changes:
-                derived_fee_total, derived_fee_per_period = derive_fee_inputs(
-                    installments_total=row.installments_total,
-                    fee_total=row.fee_total,
-                    fee_per_period=(
-                        None if "fee_total" in changes and changes.get("fee_total") is not None else row.fee_per_period
-                    ),
+            editable_fields = {"name", "notes", "auto_post"}
+            immutable_changes = set(changes) - editable_fields
+            if immutable_changes:
+                raise ValueError(
+                    "Financial installment terms are immutable after contract creation"
                 )
-                row.fee_total = derived_fee_total
-                row.fee_per_period = derived_fee_per_period
+
+            if "name" in changes:
+                name = str(changes["name"] or "").strip()
+                if not name:
+                    raise ValueError("name is required")
+                row.name = name
+            if "notes" in changes:
+                row.notes = (
+                    str(changes["notes"]).strip()
+                    if changes["notes"] is not None
+                    else None
+                )
+            if "auto_post" in changes:
+                row.auto_post = bool(changes["auto_post"])
 
             await session.flush()
             return self._to_dict(row)
@@ -257,10 +279,27 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            row = await session.get(InstallmentModel, self._coerce_uuid(installment_id))
+            locked_rows = (
+                (
+                    await session.execute(
+                        select(InstallmentModel)
+                        .where(
+                            InstallmentModel.id == self._coerce_uuid(installment_id),
+                            InstallmentModel.ledger_id == ledger_id,
+                        )
+                        .with_for_update()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            row = locked_rows[0] if locked_rows else None
             if row is None or row.ledger_id != ledger_id:
                 return None
-            if row.status != "active" or row.installments_paid >= row.installments_total:
+            if (
+                row.status != "active"
+                or row.installments_paid >= row.installments_total
+            ):
                 return None
 
             posted_on = payment_date or date.today()
@@ -270,47 +309,15 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             account = await session.get(AccountModel, row.account_id)
             if account is None or account.ledger_id != ledger_id:
                 return None
-            settled_amount = None
-            executed_fx_rate = None
-            if row.currency.upper() != account.currency.upper():
-                executed_fx_rate = await fx_service.get_rate(
-                    row.currency,
-                    account.currency,
-                    as_of=posted_on,
-                    session=session,
-                    ledger_id=ledger_id,
-                )
-                settled_amount = await fx_service.convert_amount(
-                    row.installment_amount,
-                    row.currency,
-                    account.currency,
-                    as_of=posted_on,
-                    session=session,
-                    ledger_id=ledger_id,
-                )
-
-            payload = build_installment_charge_payload(
-                installment_id=self._uuid_str(row.id) or "",
-                name=row.name,
-                payment_number=next_payment_number,
-                installments_total=row.installments_total,
-                installment_amount=row.installment_amount,
-                contract_currency=row.currency,
-                settlement_account_id=self._uuid_str(account.id) or "",
-                settlement_currency=account.currency,
-                posted_date=posted_on,
-                category_id=self._uuid_str(row.category_id),
-                settled_amount=settled_amount,
-                executed_fx_rate=executed_fx_rate,
-                fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
-                tags=normalize_tags_for_api(row.tags),
-                exclude_from_budget=row.exclude_from_budget,
-                exclude_from_ei=row.exclude_from_ei,
-            )
-            result = await write_service.create_transaction(
-                payload,
+            result, allocation = await self._post_payment(
                 session=session,
                 ledger_id=ledger_id,
+                row=row,
+                account=account,
+                payment_number=next_payment_number,
+                posted_on=posted_on,
+                write_service=write_service,
+                fx_service=fx_service,
             )
 
             row.installments_paid = min(
@@ -320,17 +327,24 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             if row.installments_paid >= row.installments_total:
                 row.status = "completed"
                 row.next_due_date = None
-            elif next_due_date is not None:
-                row.next_due_date = next_due_date
-            elif row.next_due_date is not None:
-                row.next_due_date = self._advance_due_date(row.next_due_date, row.frequency)
             else:
-                row.next_due_date = self._advance_due_date(posted_on, row.frequency)
+                scheduled_next_due = scheduled_due_date(
+                    anchor_date=row.start_date,
+                    frequency=row.frequency,
+                    payment_number=row.installments_paid + 1,
+                )
+                if next_due_date is not None and next_due_date != scheduled_next_due:
+                    raise ValueError(
+                        "next_due_date is derived from the immutable "
+                        "installment schedule"
+                    )
+                row.next_due_date = scheduled_next_due
 
             await session.flush()
             payload = self._to_dict(row)
             payload["transaction_id"] = result["transaction"]["id"]
             payload["payment_date"] = posted_on.isoformat()
+            payload["payment_amount"] = float(allocation.total)
             return payload
 
     async def run_auto_post(self, as_of: date | None = None) -> dict[str, Any]:
@@ -351,9 +365,11 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                             InstallmentModel.status == "active",
                             InstallmentModel.auto_post.is_(True),
                             InstallmentModel.next_due_date <= run_date,
-                            InstallmentModel.installments_paid < InstallmentModel.installments_total,
+                            InstallmentModel.installments_paid
+                            < InstallmentModel.installments_total,
                         )
                         .order_by(InstallmentModel.next_due_date.asc())
+                        .with_for_update(skip_locked=True)
                     )
                 )
                 .scalars()
@@ -361,72 +377,56 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             )
 
             for row in due_rows:
-                posted_on = row.next_due_date or run_date
-                next_payment_number = row.installments_paid + 1
                 account = await session.get(AccountModel, row.account_id)
-                if account is None:
+                if account is None or account.ledger_id != ledger_id:
                     continue
-                settled_amount = None
-                executed_fx_rate = None
-                if row.currency.upper() != account.currency.upper():
-                    executed_fx_rate = await fx_service.get_rate(
-                        row.currency,
-                        account.currency,
-                        as_of=posted_on,
+                while (
+                    row.status == "active"
+                    and row.next_due_date is not None
+                    and row.next_due_date <= run_date
+                    and row.installments_paid < row.installments_total
+                ):
+                    posted_on = row.next_due_date
+                    next_payment_number = row.installments_paid + 1
+                    result, allocation = await self._post_payment(
                         session=session,
                         ledger_id=ledger_id,
-                    )
-                    settled_amount = await fx_service.convert_amount(
-                        row.installment_amount,
-                        row.currency,
-                        account.currency,
-                        as_of=posted_on,
-                        session=session,
-                        ledger_id=ledger_id,
+                        row=row,
+                        account=account,
+                        payment_number=next_payment_number,
+                        posted_on=posted_on,
+                        write_service=write_service,
+                        fx_service=fx_service,
                     )
 
-                payload = build_installment_charge_payload(
-                    installment_id=self._uuid_str(row.id) or "",
-                    name=row.name,
-                    payment_number=next_payment_number,
-                    installments_total=row.installments_total,
-                    installment_amount=row.installment_amount,
-                    contract_currency=row.currency,
-                    settlement_account_id=self._uuid_str(account.id) or "",
-                    settlement_currency=account.currency,
-                    posted_date=posted_on,
-                    category_id=self._uuid_str(row.category_id),
-                    settled_amount=settled_amount,
-                    executed_fx_rate=executed_fx_rate,
-                    fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
-                    tags=normalize_tags_for_api(row.tags),
-                    exclude_from_budget=row.exclude_from_budget,
-                    exclude_from_ei=row.exclude_from_ei,
-                )
-                result = await write_service.create_transaction(
-                    payload,
-                    session=session,
-                    ledger_id=ledger_id,
-                )
+                    row.installments_paid = next_payment_number
+                    if row.installments_paid >= row.installments_total:
+                        row.status = "completed"
+                        row.next_due_date = None
+                    else:
+                        row.next_due_date = scheduled_due_date(
+                            anchor_date=row.start_date,
+                            frequency=row.frequency,
+                            payment_number=row.installments_paid + 1,
+                        )
 
-                row.installments_paid = next_payment_number
-                if row.installments_paid >= row.installments_total:
-                    row.status = "completed"
-                    row.next_due_date = None
-                else:
-                    row.next_due_date = self._advance_due_date(posted_on, row.frequency)
+                    posted.append(
+                        {
+                            "installment_id": self._uuid_str(row.id),
+                            "transaction_id": result["transaction"]["id"],
+                            "name": row.name,
+                            "amount": float(allocation.total),
+                            "currency": row.currency,
+                            "payment_number": next_payment_number,
+                            "posted_date": posted_on.isoformat(),
+                            "next_due_date": row.next_due_date.isoformat()
+                            if row.next_due_date
+                            else None,
+                            "status": row.status,
+                        }
+                    )
 
-                posted.append({
-                    "installment_id": self._uuid_str(row.id),
-                    "transaction_id": result["transaction"]["id"],
-                    "name": row.name,
-                    "amount": float(row.installment_amount),
-                    "currency": row.currency,
-                    "payment_number": next_payment_number,
-                    "posted_date": posted_on.isoformat(),
-                    "next_due_date": row.next_due_date.isoformat() if row.next_due_date else None,
-                    "status": row.status,
-                })
+            await session.flush()
 
         return {
             "as_of": run_date.isoformat(),
@@ -434,14 +434,111 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "posted": posted,
         }
 
+    async def _post_payment(
+        self,
+        *,
+        session,
+        ledger_id,
+        row: InstallmentModel,
+        account: AccountModel,
+        payment_number: int,
+        posted_on: date,
+        write_service: TransactionWriteService,
+        fx_service: LedgerFxService,
+    ):
+        allocation = resolve_installment_payment(
+            total_amount=row.total_amount,
+            regular_amount=row.installment_amount,
+            installments_total=row.installments_total,
+            payment_number=payment_number,
+            fee_total=row.fee_total,
+            fee_per_period=row.fee_per_period,
+            currency=row.currency,
+        )
+        settled_principal = None
+        settled_fee = None
+        executed_fx_rate = None
+        if row.currency.upper() != account.currency.upper():
+            executed_fx_rate = await fx_service.get_rate(
+                row.currency,
+                account.currency,
+                as_of=posted_on,
+                session=session,
+                ledger_id=ledger_id,
+            )
+            settled_principal = await fx_service.convert_amount(
+                allocation.principal,
+                row.currency,
+                account.currency,
+                as_of=posted_on,
+                session=session,
+                ledger_id=ledger_id,
+            )
+            if allocation.fee > 0:
+                settled_fee = await fx_service.convert_amount(
+                    allocation.fee,
+                    row.currency,
+                    account.currency,
+                    as_of=posted_on,
+                    session=session,
+                    ledger_id=ledger_id,
+                )
+
+        payload = build_installment_charge_payload(
+            installment_id=self._uuid_str(row.id) or "",
+            name=row.name,
+            payment_number=payment_number,
+            installments_total=row.installments_total,
+            installment_amount=allocation.principal,
+            contract_currency=row.currency,
+            settlement_account_id=self._uuid_str(account.id) or "",
+            settlement_currency=account.currency,
+            posted_date=posted_on,
+            category_id=self._uuid_str(row.category_id),
+            settled_amount=settled_principal,
+            executed_fx_rate=executed_fx_rate,
+            fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
+            tags=normalize_tags_for_api(row.tags),
+            exclude_from_budget=row.exclude_from_budget,
+            exclude_from_ei=row.exclude_from_ei,
+        )
+        result = await write_service.create_transaction(
+            payload,
+            session=session,
+            ledger_id=ledger_id,
+        )
+        if allocation.fee > 0:
+            fee_payload = build_installment_fee_payload(
+                installment_id=self._uuid_str(row.id) or "",
+                name=row.name,
+                payment_number=payment_number,
+                installments_total=row.installments_total,
+                fee_amount=allocation.fee,
+                contract_currency=row.currency,
+                settlement_account_id=self._uuid_str(account.id) or "",
+                settlement_currency=account.currency,
+                posted_date=posted_on,
+                settled_amount=settled_fee,
+                executed_fx_rate=executed_fx_rate,
+                fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
+            )
+            await write_service.create_transaction(
+                fee_payload,
+                session=session,
+                ledger_id=ledger_id,
+            )
+        return result, allocation
+
     async def delete(self, installment_id: str) -> bool:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             row = await session.get(InstallmentModel, self._coerce_uuid(installment_id))
             if row is None or row.ledger_id != ledger_id:
                 return False
-            await session.delete(row)
-            return True
+            raise ValueError(
+                "Installment contracts cannot be deleted; record payments or an "
+                "issuer-supported payoff instead"
+            )
 
     async def _resolve_account_id_for_ledger(
         self,
@@ -471,6 +568,18 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         category = await session.get(CategoryModel, category_uuid)
         if category is None or category.ledger_id != ledger_id:
             raise ValueError("Category not found in ledger")
+        if category.type != "expense":
+            raise ValueError("Installment category must be an expense category")
+        child_id = await session.scalar(
+            select(CategoryModel.id)
+            .where(
+                CategoryModel.ledger_id == ledger_id,
+                CategoryModel.parent_id == category.id,
+            )
+            .limit(1)
+        )
+        if child_id is not None:
+            raise ValueError("Installments must use a leaf category")
         return category_uuid
 
     async def _resolve_source_transaction_id_for_ledger(
@@ -479,6 +588,9 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         session,
         ledger_id,
         source_transaction_id: str | None,
+        account_id,
+        currency: str,
+        original_amount: Decimal | None,
     ):
         transaction_uuid = self._coerce_uuid(source_transaction_id)
         if transaction_uuid is None:
@@ -486,6 +598,22 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         transaction = await session.get(TransactionModel, transaction_uuid)
         if transaction is None or transaction.ledger_id != ledger_id:
             raise ValueError("Source transaction not found in ledger")
+        if transaction.account_id != account_id:
+            raise ValueError(
+                "Source transaction must belong to the installment account"
+            )
+        if transaction.type != "expense":
+            raise ValueError("Source transaction must be an expense")
+        if transaction.currency.upper() != currency.upper():
+            raise ValueError(
+                "Source transaction currency must match the installment currency"
+            )
+        if original_amount is not None and abs(
+            Decimal(str(transaction.amount)) - original_amount
+        ) > currency_quantum(currency):
+            raise ValueError(
+                "Source transaction amount must equal the installment principal"
+            )
         return transaction_uuid
 
     def _to_dict(self, row: InstallmentModel) -> dict[str, Any]:
@@ -493,7 +621,9 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "id": self._uuid_str(row.id),
             "name": row.name,
             "total_amount": float(row.total_amount),
-            "original_amount": float(row.original_amount) if row.original_amount is not None else None,
+            "original_amount": float(row.original_amount)
+            if row.original_amount is not None
+            else None,
             "currency": row.currency,
             "frequency": row.frequency,
             "installments_total": row.installments_total,
@@ -502,7 +632,9 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "fee_total": float(row.fee_total) if row.fee_total else 0.0,
             "fee_per_period": float(row.fee_per_period) if row.fee_per_period else 0.0,
             "start_date": row.start_date.isoformat(),
-            "next_due_date": row.next_due_date.isoformat() if row.next_due_date else None,
+            "next_due_date": row.next_due_date.isoformat()
+            if row.next_due_date
+            else None,
             "account_id": self._uuid_str(row.account_id),
             "category_id": self._uuid_str(row.category_id),
             "source_transaction_id": self._uuid_str(row.source_transaction_id),
@@ -513,21 +645,3 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "exclude_from_ei": row.exclude_from_ei,
             "notes": row.notes,
         }
-
-    def _advance_due_date(self, current: date, frequency: str) -> date:
-        normalized = self._normalize_frequency(frequency)
-        if normalized == "weekly":
-            return date.fromordinal(current.toordinal() + 7)
-        if normalized == "yearly":
-            return self._add_months(current, 12)
-        return self._add_months(current, 1)
-
-    def _normalize_frequency(self, frequency: str | None) -> str:
-        return normalize_frequency(frequency)
-
-    def _add_months(self, current: date, months: int) -> date:
-        month_index = current.month - 1 + months
-        year = current.year + month_index // 12
-        month = month_index % 12 + 1
-        day = min(current.day, calendar.monthrange(year, month)[1])
-        return date(year, month, day)

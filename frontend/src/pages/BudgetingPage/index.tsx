@@ -198,8 +198,8 @@ export function BudgetingPage() {
 
   function validateDrafts(): boolean {
     const total = parseBudgetDraft(totalDraft)
-    if (total == null || total < 0 || Object.is(total, -0)) {
-      toast.error('Enter a valid non-negative global monthly budget.')
+    if (total == null || total <= 0 || Object.is(total, -0)) {
+      toast.error('Enter a valid positive global monthly budget.')
       return false
     }
     for (const category of plan?.categories ?? []) {
@@ -262,65 +262,72 @@ export function BudgetingPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Budgeting' }]} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-6xl flex-col gap-8 p-6 lg:p-8">
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="budget-month">Budget month</Label>
-              <Input
-                id="budget-month"
-                type="text"
-                placeholder="YYYY-MM"
-                value={selectedMonth}
-                onChange={(event) => setSelectedMonth(event.target.value)}
-                className="w-full max-w-sm"
-              />
-              {plan && (
-                <p className="text-xs text-zinc-400">
-                  {getPlanSourceLabel(plan.source_type, plan.effective_month)}
-                </p>
-              )}
+        <main className="px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
+            <header>
+              <h1 className="text-2xl font-medium tracking-[-0.03em] text-zinc-950">Budgeting</h1>
+              <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
+                Set a monthly plan and track how spending is pacing against it.
+              </p>
+            </header>
+
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="budget-month">Budget month</Label>
+                <Input
+                  id="budget-month"
+                  type="text"
+                  placeholder="YYYY-MM"
+                  value={selectedMonth}
+                  onChange={(event) => setSelectedMonth(event.target.value)}
+                  className="w-full max-w-sm"
+                />
+                {plan && (
+                  <p className="text-xs text-zinc-400">
+                    {getPlanSourceLabel(plan.source_type, plan.effective_month)}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="global-budget">Global monthly budget</Label>
+                <Input
+                  id="global-budget"
+                  inputMode="decimal"
+                  value={totalDraft}
+                  onChange={(event) => setTotalDraft(event.target.value)}
+                  placeholder="0.00"
+                  className="w-full max-w-sm text-right tabular-nums"
+                  aria-label="Global monthly budget"
+                />
+              </div>
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="global-budget">Global monthly budget</Label>
-              <Input
-                id="global-budget"
-                inputMode="decimal"
-                value={totalDraft}
-                onChange={(event) => setTotalDraft(event.target.value)}
-                placeholder="0.00"
-                className="w-full max-w-sm text-right tabular-nums"
-                aria-label="Global monthly budget"
-              />
-            </div>
-          </div>
 
-          {planQuery.isLoading ? (
-            <BudgetPlanSkeleton />
-          ) : planQuery.isError ? (
-            <Alert variant="destructive">
-              <AlertTitle>Budget plan unavailable</AlertTitle>
-              <AlertDescription>{getErrorMessage(planQuery.error)}</AlertDescription>
-            </Alert>
-          ) : plan ? (
-            <>
-              {allocationExceeded ? (
-                <Alert variant="destructive">
-                  <AlertTitle>Allocations exceed the global budget</AlertTitle>
-                  <AlertDescription>
-                    Reduce category or tag allocations, or raise the global monthly budget before
-                    saving.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
+            {planQuery.isLoading ? (
+              <BudgetPlanSkeleton />
+            ) : planQuery.isError ? (
+              <Alert variant="destructive">
+                <AlertTitle>Budget plan unavailable</AlertTitle>
+                <AlertDescription>{getErrorMessage(planQuery.error)}</AlertDescription>
+              </Alert>
+            ) : plan ? (
+              <>
+                {allocationExceeded ? (
+                  <Alert variant="destructive">
+                    <AlertTitle>Allocations exceed the global budget</AlertTitle>
+                    <AlertDescription>
+                      Reduce category or tag allocations, or raise the global monthly budget before
+                      saving.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
 
-              <MonthlyPaceCard plan={plan} />
+                <MonthlyPaceCard plan={plan} />
 
-              <section className="flex flex-col gap-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-3">
-                  <div>
+                <section className="flex flex-col gap-4">
+                  <div className="border-b border-zinc-100 pb-3">
                     <h2 className="text-lg font-semibold tracking-tight text-zinc-950">
                       Category allocations
                     </h2>
@@ -329,97 +336,101 @@ export function BudgetingPage() {
                       spending rolls up automatically.
                     </p>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={requestSave}
-                    disabled={savePlan.isPending || !plan}
-                  >
-                    Save budget
-                  </Button>
-                </div>
 
-                <div className="min-w-0 overflow-x-auto">
-                  {categoryRows.length > 0 ? (
-                    <BudgetScopeTable
-                      rows={categoryRows}
-                      bufferAmount={categoryBuffer}
-                      mixLabel="Category mix"
-                    />
-                  ) : (
-                    <div className="py-8 text-center text-sm text-zinc-500">
-                      No budgetable root expense categories found.
-                    </div>
-                  )}
-                </div>
-              </section>
+                  <div className="min-w-0 overflow-x-auto">
+                    {categoryRows.length > 0 ? (
+                      <BudgetScopeTable
+                        rows={categoryRows}
+                        bufferAmount={categoryBuffer}
+                        mixLabel="Category mix"
+                      />
+                    ) : (
+                      <div className="py-8 text-center text-sm text-zinc-500">
+                        No budgetable root expense categories found.
+                      </div>
+                    )}
+                  </div>
+                </section>
 
-              <section className="flex flex-col gap-4">
-                <div className="border-b border-zinc-100 pb-3">
-                  <h2 className="text-lg font-semibold tracking-tight text-zinc-950">
-                    Business tag allocations
-                  </h2>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    Required proposal tags use the same global monthly budget cap. This is an
-                    allocation view, not a separate tag budget.
-                  </p>
-                </div>
+                <section className="flex flex-col gap-4">
+                  <div className="border-b border-zinc-100 pb-3">
+                    <h2 className="text-lg font-semibold tracking-tight text-zinc-950">
+                      Business tag allocations
+                    </h2>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      Required proposal tags use the same global monthly budget cap. This is an
+                      allocation view, not a separate tag budget.
+                    </p>
+                  </div>
 
-                <div className="min-w-0 overflow-x-auto">
-                  {tagRows.length > 0 ? (
-                    <BudgetScopeTable rows={tagRows} bufferAmount={tagBuffer} mixLabel="Tag mix" />
-                  ) : (
-                    <div className="py-8 text-center text-sm text-zinc-500">
-                      No business tags found for this plan.
-                    </div>
-                  )}
-                </div>
-              </section>
+                  <div className="min-w-0 overflow-x-auto">
+                    {tagRows.length > 0 ? (
+                      <BudgetScopeTable
+                        rows={tagRows}
+                        bufferAmount={tagBuffer}
+                        mixLabel="Tag mix"
+                      />
+                    ) : (
+                      <div className="py-8 text-center text-sm text-zinc-500">
+                        No business tags found for this plan.
+                      </div>
+                    )}
+                  </div>
+                </section>
 
-              <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
-                <DialogContent className="sm:rounded-[18px] rounded-[18px]">
-                  <DialogHeader>
-                    <DialogTitle>Save budget changes</DialogTitle>
-                    <DialogDescription>
-                      Save this as a one-month exception or make it the default template from{' '}
-                      {formatMonthLabel(selectedMonth)} onward.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <DialogFooter className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 sm:space-x-0">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setSaveDialogOpen(false)}
-                      disabled={savePlan.isPending}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => {
-                        void commitSave('this_month')
-                      }}
-                      disabled={savePlan.isPending}
-                    >
-                      Only this month
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={() => {
-                        void commitSave('from_month')
-                      }}
-                      disabled={savePlan.isPending}
-                    >
-                      From this month onward
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
-            </>
-          ) : null}
-        </div>
+                <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
+                  <DialogContent className="sm:rounded-[18px] rounded-[18px]">
+                    <DialogHeader>
+                      <DialogTitle>Save budget changes</DialogTitle>
+                      <DialogDescription>
+                        Save this as a one-month exception or make it the default template from{' '}
+                        {formatMonthLabel(selectedMonth)} onward.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 sm:space-x-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setSaveDialogOpen(false)}
+                        disabled={savePlan.isPending}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => {
+                          void commitSave('this_month')
+                        }}
+                        disabled={savePlan.isPending}
+                      >
+                        Only this month
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          void commitSave('from_month')
+                        }}
+                        disabled={savePlan.isPending}
+                      >
+                        From this month onward
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+              </>
+            ) : null}
+          </div>
+        </main>
       </div>
+
+      <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-end">
+          <Button type="button" onClick={requestSave} disabled={savePlan.isPending || !plan}>
+            Save budget
+          </Button>
+        </div>
+      </footer>
     </div>
   )
 }

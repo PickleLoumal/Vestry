@@ -194,9 +194,10 @@ const ShimmerComponent = ({
     {
       ref: nodeRef as Ref<HTMLElement>,
       className: cn(
-        "t-text-swap relative inline-block bg-[length:250%_100%,auto] bg-clip-text text-transparent",
+        "t-text-swap relative inline-block bg-[length:250%_100%,auto] bg-clip-text",
         "[--bg:linear-gradient(90deg,#0000_calc(50%-var(--spread)),var(--color-background),#0000_calc(50%+var(--spread)))] [background-repeat:no-repeat,padding-box]",
-        className
+        className,
+        "text-transparent"
       ),
       style:
         {

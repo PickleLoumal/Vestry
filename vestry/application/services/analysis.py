@@ -9,35 +9,16 @@ from __future__ import annotations
 from typing import Any
 
 from vestry.application.services.session_history import SessionHistoryBackend
+from vestry.application.services.session_read_state import SessionReadStateService
 from vestry.logging import get_logger
+from vestry.runtime.answer_parts import normalize_analysis_parts_json
 
 _LEGACY_PLACEHOLDER_RUNWAY_TOOLS = {"quant_get_cashflow", "quant_get_balance"}
 logger = get_logger(__name__)
 
 
 def _normalize_parts_list(value: Any) -> list[dict[str, Any]] | None:
-    if not isinstance(value, list):
-        return None
-
-    parts: list[dict[str, Any]] = []
-    for item in value:
-        if not isinstance(item, dict):
-            continue
-
-        if item.get("type") == "text" and isinstance(item.get("text"), str):
-            text = item["text"]
-            if parts and parts[-1].get("type") == "text":
-                parts[-1]["text"] += text
-            else:
-                parts.append({"type": "text", "text": text})
-            continue
-
-        if item.get("type") == "ref" and isinstance(item.get("fact_id"), str):
-            fact_id = item["fact_id"].strip()
-            if fact_id:
-                parts.append({"type": "ref", "fact_id": fact_id})
-
-    return parts
+    return normalize_analysis_parts_json(value)
 
 
 def _legacy_document_to_parts(document: Any) -> list[dict[str, Any]] | None:
@@ -280,12 +261,11 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         raw_artifacts = meta.get("artifacts")
         if isinstance(raw_artifacts, list):
             artifacts = raw_artifacts
-    return {
+    normalized = {
         "id": item.get("id"),
         "query": item.get("query"),
         "response_summary": item.get("response_summary"),
         "markdown": item.get("markdown"),
-        "markdown_compat": item.get("markdown_compat"),
         "tools_used": item.get("tools_used") or [],
         "output_schema": item.get("output_schema"),
         "source_urls": item.get("source_urls") or [],
@@ -310,6 +290,14 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "feedback_vote": item.get("feedback_vote"),
         "created_at": item.get("created_at"),
     }
+    stream_version = item.get("stream_version")
+    if isinstance(stream_version, str) and stream_version.strip():
+        # The renderer uses this contract version to decide whether an
+        # unanchored proposal is genuine legacy history. Never erase it from a
+        # canonical response or a v2 row could silently enter the legacy
+        # after-body compatibility path.
+        normalized["stream_version"] = stream_version.strip()
+    return normalized
 
 
 class AnalysisService:
@@ -326,6 +314,7 @@ class AnalysisService:
         self,
         history_service: SessionHistoryBackend,
         proposal_service: object | None = None,
+        session_read_service: SessionReadStateService | None = None,
     ) -> None:
         """
         Initialize with injected dependencies.
@@ -334,9 +323,11 @@ class AnalysisService:
             history_service: Backend for session/history reads and writes.
             proposal_service: Optional ledger proposal store that hydrates
                 approval cards on read.
+            session_read_service: Optional durable read-cursor service.
         """
         self._history = history_service
         self._proposal_service = proposal_service
+        self._session_read_service = session_read_service
 
     async def get_sessions(
         self, limit: int = 100, *, user_id: str | None = None
@@ -353,12 +344,23 @@ class AnalysisService:
         return await self._history.get_sessions(limit=limit, user_id=user_id)
 
     async def get_session_summaries(
-        self, limit: int = 100, *, user_id: str | None = None
+        self,
+        limit: int = 100,
+        *,
+        user_id: str | None = None,
+        archived: bool = False,
     ) -> list[dict[str, Any]]:
         """Get chat history rows from a single backend-owned summary contract."""
         lookup = getattr(self._history, "get_session_summaries", None)
         if callable(lookup):
-            raw_rows = await lookup(limit=limit, user_id=user_id)
+            if archived:
+                raw_rows = await lookup(
+                    limit=limit,
+                    user_id=user_id,
+                    archived=True,
+                )
+            else:
+                raw_rows = await lookup(limit=limit, user_id=user_id)
         else:
             session_ids = await self.get_sessions(limit=limit, user_id=user_id)
             titles, statuses = await self.get_session_title_lookup(
@@ -388,6 +390,22 @@ class AnalysisService:
         rows = [dict(row) for row in raw_rows]
         for row in rows:
             row["needs_input"] = bool(row.get("needs_input", False))
+            row["is_unread"] = False
+
+        session_ids = [str(row.get("session_id") or "") for row in rows]
+        if self._session_read_service is not None and user_id:
+            try:
+                read_states = await self._session_read_service.get_states(
+                    session_ids,
+                    user_id=user_id,
+                )
+            except Exception as exc:
+                logger.warning("session_read_state_lookup_failed", error=str(exc))
+            else:
+                for row in rows:
+                    state = read_states.get(str(row.get("session_id") or ""))
+                    if state is not None:
+                        row["is_unread"] = state.is_unread
 
         pending_lookup = getattr(
             self._proposal_service,
@@ -396,7 +414,6 @@ class AnalysisService:
         )
         if not callable(pending_lookup) or not user_id:
             return rows
-        session_ids = [str(row.get("session_id") or "") for row in rows]
         try:
             pending_session_ids = await pending_lookup(session_ids, actor=user_id)
         except Exception as exc:
@@ -462,6 +479,21 @@ class AnalysisService:
         user_id: str | None = None,
     ) -> None:
         await self._history.set_session_title(session_id, title, user_id=user_id)
+
+    async def update_session_organization(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+        is_pinned: bool | None = None,
+        is_archived: bool | None = None,
+    ) -> dict[str, Any] | None:
+        return await self._history.update_session_organization(
+            session_id,
+            user_id=user_id,
+            is_pinned=is_pinned,
+            is_archived=is_archived,
+        )
 
     async def get_session_titles(
         self,

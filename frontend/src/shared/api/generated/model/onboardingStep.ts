@@ -10,8 +10,11 @@ export type OnboardingStep = (typeof OnboardingStep)[keyof typeof OnboardingStep
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const OnboardingStep = {
+  baseline: 'baseline',
+  profile: 'profile',
   profile_goals: 'profile_goals',
   accounts: 'accounts',
   categories: 'categories',
   budget: 'budget',
+  review: 'review',
 } as const

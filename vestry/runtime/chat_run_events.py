@@ -7,7 +7,7 @@ the ``item_kind`` column discriminates the record kinds that make up a
 rollout (see :data:`CODEX_ROLLOUT_ITEM_KINDS`):
 
 * ``emitted_event``     → Codex ``EventMsg``    — already-emitted UI runtime
-  events (the only kind this module *writes* today).
+  events.
 * ``response_item``     → Codex ``ResponseItem`` — model-visible transcript
   items written after completed SessionActor turns.
 * ``context_checkpoint`` → Codex ``Compacted``  — token-budget compaction
@@ -38,11 +38,13 @@ from typing import TYPE_CHECKING, Any, Final
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
+    import asyncpg
+
     from vestry.infrastructure.rag.memory import MemoryService
-    from vestry.runtime.contracts import RuntimeStreamEvent
+    from vestry.runtime.contracts import RunCompletedEvent, RuntimeStreamEvent
     from vestry.runtime.transcript_items import (
         ContextCheckpointItem,
-        ModelResponseItem,
+        ModelRolloutItem,
     )
 
 logger = get_logger(__name__)
@@ -74,6 +76,13 @@ TRANSCRIPT_ITEM_KINDS: Final[tuple[str, ...]] = (
 # Terminal runtime event names used by cold-recovery to detect whether a run
 # reached a terminal state (otherwise it is marked aborted on restart).
 TERMINAL_RUNTIME_EVENTS = frozenset({"run_completed", "run_failed"})
+
+# Persisted events that represent new user-visible work or a decision waiting
+# on the user. Consumers use this shared contract for lifecycle projection and
+# durable session read cursors; streaming deltas never make a session unread.
+ATTENTION_RUNTIME_EVENTS = frozenset(
+    {*TERMINAL_RUNTIME_EVENTS, "tool_permission_request"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +146,7 @@ class ChatRunEventStore:
         *,
         run_id: str,
         session_id: str,
-        items: Sequence[ModelResponseItem],
+        items: Sequence[ModelRolloutItem],
         user_id: str | None = None,
     ) -> list[ChatRunEventRecord]:
         """Persist model-visible response items in a kind-scoped seq namespace."""
@@ -157,6 +166,92 @@ class ChatRunEventStore:
             payloads=[self._event_payload(item) for item in items],
             seqs=seqs,
         )
+
+    async def append_completed_rollout(
+        self,
+        *,
+        run_id: str,
+        session_id: str,
+        items: Sequence[ModelRolloutItem],
+        terminal: RunCompletedEvent,
+        user_id: str | None = None,
+    ) -> list[ChatRunEventRecord]:
+        """Atomically persist a typed rollout and its public terminal event.
+
+        Response items are inserted first so their ``global_seq`` values
+        precede ``run_completed`` during full-rollout reconstruction.  The
+        transaction-scoped advisory lock makes a repeated/concurrent commit
+        for the same run idempotent: once a terminal exists, no additional
+        response items are appended and no event is re-delivered.
+        """
+
+        if terminal.run_id != run_id:
+            raise ValueError(
+                "terminal.run_id must match append_completed_rollout.run_id"
+            )
+        if terminal.event != "run_completed":
+            raise ValueError("append_completed_rollout requires run_completed")
+
+        async with self._memory._connection() as conn, conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                f"chat-run-rollout:{run_id}",
+            )
+            terminal_exists = await conn.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM chat_run_events
+                    WHERE run_id = $1
+                      AND session_id = $2
+                      AND item_kind = $3
+                      AND event->>'event' = 'run_completed'
+                )
+                """,
+                run_id,
+                session_id,
+                ITEM_KIND_EMITTED_EVENT,
+            )
+            if bool(terminal_exists):
+                return []
+
+            records: list[ChatRunEventRecord] = []
+            if items:
+                response_start = await self._next_item_kind_seq_on_connection(
+                    conn,
+                    run_id=run_id,
+                    item_kind=ITEM_KIND_RESPONSE_ITEM,
+                )
+                response_records = await self._append_payloads_on_connection(
+                    conn,
+                    run_id=run_id,
+                    session_id=session_id,
+                    user_id=user_id,
+                    item_kind=ITEM_KIND_RESPONSE_ITEM,
+                    payloads=[self._event_payload(item) for item in items],
+                    seqs=list(
+                        range(response_start, response_start + len(items))
+                    ),
+                )
+                if len(response_records) != len(items):
+                    raise RuntimeError(
+                        "completed rollout response-item insert was incomplete"
+                    )
+                records.extend(response_records)
+
+            terminal_records = await self._append_payloads_on_connection(
+                conn,
+                run_id=run_id,
+                session_id=session_id,
+                user_id=user_id,
+                item_kind=ITEM_KIND_EMITTED_EVENT,
+                payloads=[self._event_payload(terminal)],
+                seqs=[int(terminal.sequence)],
+            )
+            if len(terminal_records) != 1:
+                raise RuntimeError("completed rollout terminal insert was incomplete")
+            records.extend(terminal_records)
+        return sorted(records, key=lambda record: record.global_seq)
 
     async def append_context_checkpoint(
         self,
@@ -183,12 +278,25 @@ class ChatRunEventStore:
 
     async def _next_item_kind_seq(self, *, run_id: str, item_kind: str) -> int:
         async with self._memory._connection() as conn:
-            value = await conn.fetchval(
-                "SELECT COALESCE(MAX(seq), -1) FROM chat_run_events "
-                "WHERE run_id = $1 AND item_kind = $2",
-                run_id,
-                item_kind,
+            return await self._next_item_kind_seq_on_connection(
+                conn,
+                run_id=run_id,
+                item_kind=item_kind,
             )
+
+    @staticmethod
+    async def _next_item_kind_seq_on_connection(
+        conn: asyncpg.Connection,
+        *,
+        run_id: str,
+        item_kind: str,
+    ) -> int:
+        value = await conn.fetchval(
+            "SELECT COALESCE(MAX(seq), -1) FROM chat_run_events "
+            "WHERE run_id = $1 AND item_kind = $2",
+            run_id,
+            item_kind,
+        )
         return int(value or 0) + 1
 
     async def _append_payloads(
@@ -202,25 +310,46 @@ class ChatRunEventStore:
         seqs: Sequence[int],
     ) -> list[ChatRunEventRecord]:
         async with self._memory._connection() as conn:
-            rows = await conn.fetch(
-                """
-                INSERT INTO chat_run_events (
-                    run_id, session_id, user_id, seq, item_kind, event
-                )
-                SELECT $1, $2, $3, batch.seq, $4, batch.event::jsonb
-                FROM UNNEST($5::int[], $6::text[]) AS batch(seq, event)
-                ON CONFLICT (run_id, item_kind, seq) DO NOTHING
-                RETURNING
-                    global_seq, run_id, session_id, user_id, seq, item_kind,
-                    event, created_at
-                """,
-                run_id,
-                session_id,
-                user_id,
-                item_kind,
-                seqs,
-                [json.dumps(payload) for payload in payloads],
+            return await self._append_payloads_on_connection(
+                conn,
+                run_id=run_id,
+                session_id=session_id,
+                user_id=user_id,
+                item_kind=item_kind,
+                payloads=payloads,
+                seqs=seqs,
             )
+
+    async def _append_payloads_on_connection(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        run_id: str,
+        session_id: str,
+        user_id: str | None,
+        item_kind: str,
+        payloads: Sequence[dict[str, Any]],
+        seqs: Sequence[int],
+    ) -> list[ChatRunEventRecord]:
+        rows = await conn.fetch(
+            """
+            INSERT INTO chat_run_events (
+                run_id, session_id, user_id, seq, item_kind, event
+            )
+            SELECT $1, $2, $3, batch.seq, $4, batch.event::jsonb
+            FROM UNNEST($5::int[], $6::text[]) AS batch(seq, event)
+            ON CONFLICT (run_id, item_kind, seq) DO NOTHING
+            RETURNING
+                global_seq, run_id, session_id, user_id, seq, item_kind,
+                event, created_at
+            """,
+            run_id,
+            session_id,
+            user_id,
+            item_kind,
+            seqs,
+            [json.dumps(payload) for payload in payloads],
+        )
         return [self._record_from_row(row) for row in rows]
 
     async def list_events(

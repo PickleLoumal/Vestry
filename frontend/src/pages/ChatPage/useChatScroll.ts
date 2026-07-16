@@ -53,6 +53,41 @@ const objectKeyCount = (value: unknown): number =>
 
 const stringValue = (value: unknown): string => (typeof value === 'string' ? value : '')
 
+const objectValue = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+
+const runTimelineLayoutSignature = (value: unknown): string => {
+  if (!Array.isArray(value)) {
+    return '0'
+  }
+
+  return [
+    value.length,
+    ...value.map((rawItem) => {
+      const item = objectValue(rawItem)
+      const kind = stringValue(item?.kind)
+      if (kind === 'commentary') {
+        return [kind, stringValue(item?.itemId), stringValue(item?.text).length].join(':')
+      }
+      if (kind === 'tool' || kind === 'activity') {
+        const step = objectValue(item?.step)
+        const metadata = objectValue(step?.metadata)
+        const display = objectValue(metadata?.display)
+        return [
+          kind,
+          kind === 'tool' ? stringValue(item?.callId) : stringValue(item?.itemId),
+          stringValue(step?.action),
+          stringValue(display?.state),
+          stringValue(metadata?.summary).length,
+        ].join(':')
+      }
+      return kind
+    }),
+  ].join(',')
+}
+
 const maxScrollTopFor = (container: HTMLElement) =>
   Math.max(0, container.scrollHeight - container.clientHeight)
 
@@ -159,7 +194,7 @@ const latestUserTurnFor = (chatHistory: readonly unknown[]): LatestUserTurn | nu
   return null
 }
 
-const messageLayoutSignature = (message: unknown): string => {
+export const messageLayoutSignature = (message: unknown): string => {
   if (!message || typeof message !== 'object' || Array.isArray(message)) {
     return String(message)
   }
@@ -173,6 +208,7 @@ const messageLayoutSignature = (message: unknown): string => {
     stringValue(m.content),
     stringValue(m.reasoningText),
     arrayLength(m.thinkingSteps),
+    runTimelineLayoutSignature(m.runTimeline),
     arrayLength(m.parts),
     arrayLength(m.facts),
     arrayLength(m.sourceUrls),
@@ -642,7 +678,13 @@ export function useChatScroll({
     }
 
     scheduleFollow('auto', FOLLOW_RETRY_FRAMES)
-  }, [transcriptLayoutSignature, chatHistory, scheduleFollow, setAnchorActive, syncTailSpacerToAnchor])
+  }, [
+    transcriptLayoutSignature,
+    chatHistory,
+    scheduleFollow,
+    setAnchorActive,
+    syncTailSpacerToAnchor,
+  ])
   // NOTE: `isProcessing` omitted from deps — it only caused extra layout passes when the stream
   // flipped to idle while the transcript signature also updated a moment later (duplicate follow).
 

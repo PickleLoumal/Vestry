@@ -67,6 +67,18 @@ export async function deleteCategory(categoryId: string): Promise<void> {
   })
 }
 
+export async function bulkDeleteCategories(categoryIds: string[]): Promise<number> {
+  const raw = await customFetch<unknown>(`${CATEGORIES_BASE}/bulk-delete`, {
+    method: 'POST',
+    body: { category_ids: categoryIds },
+  })
+  const payload = raw as { deleted_count?: unknown }
+  if (typeof payload.deleted_count !== 'number') {
+    throw new Error('Invalid bulk delete category response')
+  }
+  return payload.deleted_count
+}
+
 export async function reorderCategories(items: CategoryReorderItem[]): Promise<CategoryListResult> {
   const raw = await customFetch<unknown>(`${CATEGORIES_BASE}/reorder`, {
     method: 'PATCH',

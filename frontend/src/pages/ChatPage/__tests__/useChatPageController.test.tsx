@@ -192,6 +192,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -277,7 +278,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith('old-session', expect.anything())
     })
-    const callsBefore = client()?.connect.mock.calls.length ?? 0
+    const previousClient = client()
 
     // Sidebar "New session" navigates to ?new=1 on the still-mounted page.
     act(() => {
@@ -285,7 +286,8 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     })
 
     await waitFor(() => {
-      expect(client()?.connect.mock.calls.length ?? 0).toBeGreaterThan(callsBefore)
+      expect(client()).not.toBe(previousClient)
+      expect(client()?.connect).toHaveBeenCalled()
     })
     const newBoundId = client()?.connect.mock.calls.at(-1)?.[0] as string
     expect(newBoundId).not.toBe('old-session')
@@ -367,6 +369,78 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       expect.stringContaining('/history'),
       expect.anything()
     )
+  })
+
+  it('advances the durable read cursor through the attention event rendered by replay', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'read-session'
+    mocks.customFetch.mockResolvedValue({
+      session_id: 'read-session',
+      last_read_global_seq: 2,
+      latest_attention_global_seq: 2,
+      is_unread: false,
+    })
+
+    const { useChatPageController } = await import('../useChatPageController')
+    renderHook(() => useChatPageController(), { wrapper })
+
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('read-run', 'stored question')))
+      client()?.emitEnvelope(env(runCompleted('read-run', 'Stored answer')))
+      client()?.replayComplete(2, 'events')
+    })
+
+    await waitFor(() => {
+      expect(mocks.customFetch).toHaveBeenCalledWith('/agents/sessions/read-session/read-state', {
+        method: 'PUT',
+        body: { through_global_seq: 2 },
+      })
+    })
+  })
+
+  it('retries a rendered read cursor after a transient persistence failure', async () => {
+    vi.useFakeTimers()
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'retry-read-session'
+    mocks.customFetch
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValue({ is_unread: false })
+
+    const { useChatPageController } = await import('../useChatPageController')
+    renderHook(() => useChatPageController(), { wrapper })
+
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('retry-read-run', 'stored question')))
+      client()?.emitEnvelope(env(runCompleted('retry-read-run', 'Stored answer')))
+      client()?.replayComplete(2, 'events')
+    })
+    await act(async () => {})
+
+    expect(mocks.customFetch).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+    expect(mocks.customFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry a rendered read cursor after a terminal client error', async () => {
+    vi.useFakeTimers()
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'missing-read-session'
+    mocks.customFetch.mockRejectedValue(new FakeApiError(404, { detail: 'Session not found' }))
+
+    const { useChatPageController } = await import('../useChatPageController')
+    renderHook(() => useChatPageController(), { wrapper })
+
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('missing-read-run', 'stored question')))
+      client()?.emitEnvelope(env(runCompleted('missing-read-run', 'Stored answer')))
+      client()?.replayComplete(2, 'events')
+    })
+    await act(async () => {})
+
+    expect(mocks.customFetch).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000)
+    })
+    expect(mocks.customFetch).toHaveBeenCalledTimes(1)
   })
 
   it('falls back to REST /history when replay reports a legacy transcript', async () => {

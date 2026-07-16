@@ -196,8 +196,10 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
 ) -> None:
     import vestry.infrastructure.clients.xai_responses as responses_module
     from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseAssistantMessageDone,
+        ResponseAssistantMessageStart,
         ResponseCompleted,
-        ResponseTextDelta,
         ResponseToolCall,
     )
 
@@ -209,13 +211,26 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
             sequence_number=1,
         ),
         _event(
+            "response.output_item.added",
+            item=SimpleNamespace(
+                id="msg_1",
+                type="message",
+                role="assistant",
+                status="in_progress",
+                phase="commentary",
+                content=[],
+            ),
+            output_index=1,
+            sequence_number=2,
+        ),
+        _event(
             "response.output_text.delta",
             item_id="msg_1",
             output_index=1,
             content_index=0,
             delta="Runway is healthy.",
             logprobs=[],
-            sequence_number=2,
+            sequence_number=3,
         ),
         _event(
             "response.function_call_arguments.done",
@@ -223,13 +238,31 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
             output_index=0,
             name="quant_deep_scan",
             arguments='{"window":"12m"}',
-            sequence_number=3,
+            sequence_number=4,
+        ),
+        _event(
+            "response.output_item.done",
+            item=SimpleNamespace(
+                id="msg_1",
+                type="message",
+                role="assistant",
+                status="completed",
+                phase="commentary",
+                content=[
+                    SimpleNamespace(
+                        type="output_text",
+                        text="Runway is healthy and fully funded.",
+                    )
+                ],
+            ),
+            output_index=1,
+            sequence_number=5,
         ),
         _event(
             "response.output_item.done",
             item=_web_search_item("https://example.com/a", "https://example.com/b"),
             output_index=2,
-            sequence_number=4,
+            sequence_number=6,
         ),
         _event(
             "response.completed",
@@ -238,7 +271,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
                 output=[_message_item("Runway is healthy.")],
                 usage=_usage(input_tokens=9, output_tokens=21, reasoning_tokens=7),
             ),
-            sequence_number=5,
+            sequence_number=7,
         ),
     ]
 
@@ -257,23 +290,42 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
             tools=[{"type": "function", "function": {"name": "quant_deep_scan"}}],
             include=["reasoning.encrypted_content"],
             reasoning={"effort": "high"},
-            previous_response_id="resp_prev",
             stream=True,
         )
     ]
 
     assert [type(item).__name__ for item in stream_items] == [
-        "ResponseTextDelta",
+        "ResponseAssistantMessageStart",
+        "ResponseAssistantMessageDelta",
         "ResponseToolCall",
+        "ResponseAssistantMessageDone",
         "ResponseCompleted",
     ]
-    assert stream_items[0] == ResponseTextDelta(text="Runway is healthy.")
-    assert stream_items[1] == ResponseToolCall(
+    assert stream_items[0] == ResponseAssistantMessageStart(
+        item_id="msg_1",
+        phase="commentary",
+        output_index=1,
+    )
+    assert stream_items[1] == ResponseAssistantMessageDelta(
+        item_id="msg_1",
+        phase="commentary",
+        text="Runway is healthy.",
+        output_index=1,
+    )
+    assert stream_items[2] == ResponseToolCall(
         call_id="call_1",
         tool_name="quant_deep_scan",
         arguments='{"window":"12m"}',
+        item_id="fc_1",
+        output_index=0,
     )
-    completed = stream_items[2]
+    assert stream_items[3] == ResponseAssistantMessageDone(
+        item_id="msg_1",
+        phase="commentary",
+        text="Runway is healthy and fully funded.",
+        output_index=1,
+    )
+    completed = stream_items[4]
     assert isinstance(completed, ResponseCompleted)
     assert completed.response_id == "resp_123"
     assert completed.usage == {
@@ -285,14 +337,244 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
         "https://example.com/a",
         "https://example.com/b",
     ]
+    assert completed.continuation_state == {
+        "schema_version": 1,
+        "provider": "xai_responses",
+        "input": [
+            {"role": "user", "content": "How much runway remains?"},
+            {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "status": "completed",
+                "content": [
+                    {"type": "output_text", "text": "Runway is healthy."}
+                ],
+            },
+        ],
+        "instructions": None,
+    }
 
     assert fake_http.stream_calls[0]["body"]["model"] == "grok-4.3-latest"
     assert fake_http.stream_calls[0]["body"]["input"] == [
         {"role": "user", "content": "How much runway remains?"}
     ]
     assert fake_http.stream_calls[0]["body"]["stream"] is True
+    assert fake_http.stream_calls[0]["body"]["store"] is False
     assert fake_http.stream_calls[0]["body"]["include"] == ["reasoning.encrypted_content"]
-    assert fake_http.stream_calls[0]["body"]["previous_response_id"] == "resp_prev"
+    assert "previous_response_id" not in fake_http.stream_calls[0]["body"]
+
+
+@pytest.mark.asyncio
+async def test_xai_responses_client_defaults_missing_message_phase_to_final_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.infrastructure.clients.xai_responses as responses_module
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseAssistantMessageDone,
+        ResponseAssistantMessageStart,
+    )
+
+    stream_events = [
+        _event(
+            "response.output_item.added",
+            item=SimpleNamespace(
+                id="msg_without_phase",
+                type="message",
+                role="assistant",
+                status="in_progress",
+                content=[],
+            ),
+            output_index=2,
+            sequence_number=1,
+        ),
+        _event(
+            "response.output_text.delta",
+            item_id="msg_without_phase",
+            output_index=2,
+            content_index=0,
+            delta="Final",
+            logprobs=[],
+            sequence_number=2,
+        ),
+        _event(
+            "response.output_item.done",
+            item=SimpleNamespace(
+                id="msg_without_phase",
+                type="message",
+                role="assistant",
+                status="completed",
+                content=[SimpleNamespace(type="output_text", text="Final answer.")],
+            ),
+            output_index=2,
+            sequence_number=3,
+        ),
+        _event(
+            "response.completed",
+            response=_response(response_id="resp_without_phase"),
+            sequence_number=4,
+        ),
+    ]
+
+    monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
+    monkeypatch.setattr(settings, "grok_api_key", "grok-test-key")
+    fake_http = _FakeHttpClient(
+        stream_response=_FakeStreamResponse(text_body=_sse_payload(*stream_events))
+    )
+
+    client = responses_module.XAIResponsesClient()
+    monkeypatch.setattr(client, "_get_http", lambda: fake_http)
+    result_stream = await client.create(model="grok-4", input="test", stream=True)
+    events = [event async for event in result_stream]
+
+    assert events[:3] == [
+        ResponseAssistantMessageStart(
+            item_id="msg_without_phase",
+            phase="final_answer",
+            output_index=2,
+        ),
+        ResponseAssistantMessageDelta(
+            item_id="msg_without_phase",
+            phase="final_answer",
+            text="Final",
+            output_index=2,
+        ),
+        ResponseAssistantMessageDone(
+            item_id="msg_without_phase",
+            phase="final_answer",
+            text="Final answer.",
+            output_index=2,
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("native_phase", "expected_phase"),
+    [(None, "commentary"), ("final_answer", "final_answer")],
+)
+async def test_xai_responses_tool_turn_uses_native_phase_or_commentary_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+    native_phase: str | None,
+    expected_phase: str,
+) -> None:
+    import vestry.infrastructure.clients.xai_responses as responses_module
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseAssistantMessageDone,
+        ResponseAssistantMessageStart,
+        ResponseToolCall,
+    )
+
+    stream_events = [
+        _event(
+            "response.output_item.added",
+            item=SimpleNamespace(
+                id="msg_without_phase_tool_turn",
+                type="message",
+                role="assistant",
+                status="in_progress",
+                content=[],
+                phase=native_phase,
+            ),
+            output_index=0,
+            sequence_number=1,
+        ),
+        _event(
+            "response.output_text.delta",
+            item_id="msg_without_phase_tool_turn",
+            output_index=0,
+            content_index=0,
+            delta="I will inspect the ledger.",
+            sequence_number=2,
+        ),
+        _event(
+            "response.output_item.added",
+            item=_tool_call_item(
+                item_id="fc_without_phase",
+                call_id="call_without_phase",
+                name="quant_deep_scan",
+                arguments="{}",
+            ),
+            output_index=1,
+            sequence_number=3,
+        ),
+        _event(
+            "response.function_call_arguments.done",
+            item_id="fc_without_phase",
+            output_index=1,
+            name="quant_deep_scan",
+            arguments="{}",
+            sequence_number=4,
+        ),
+        _event(
+            "response.output_item.done",
+            item=SimpleNamespace(
+                id="msg_without_phase_tool_turn",
+                type="message",
+                role="assistant",
+                status="completed",
+                phase=native_phase,
+                content=[
+                    SimpleNamespace(
+                        type="output_text",
+                        text="I will inspect the ledger.",
+                    )
+                ],
+            ),
+            output_index=0,
+            sequence_number=5,
+        ),
+        _event(
+            "response.completed",
+            response=_response(response_id="resp_without_phase_tool_turn"),
+            sequence_number=6,
+        ),
+    ]
+    monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
+    monkeypatch.setattr(settings, "grok_api_key", "grok-test-key")
+    fake_http = _FakeHttpClient(
+        stream_response=_FakeStreamResponse(text_body=_sse_payload(*stream_events))
+    )
+    client = responses_module.XAIResponsesClient()
+    monkeypatch.setattr(client, "_get_http", lambda: fake_http)
+
+    events = [
+        event
+        async for event in await client.create(
+            model="grok-4.3-latest",
+            input="Inspect my ledger.",
+            stream=True,
+        )
+    ]
+
+    assert events[:4] == [
+        ResponseAssistantMessageStart(
+            item_id="msg_without_phase_tool_turn",
+            phase=expected_phase,
+            output_index=0,
+        ),
+        ResponseAssistantMessageDelta(
+            item_id="msg_without_phase_tool_turn",
+            phase=expected_phase,
+            text="I will inspect the ledger.",
+            output_index=0,
+        ),
+        ResponseToolCall(
+            call_id="call_without_phase",
+            tool_name="quant_deep_scan",
+            arguments="{}",
+            item_id="fc_without_phase",
+            output_index=1,
+        ),
+        ResponseAssistantMessageDone(
+            item_id="msg_without_phase_tool_turn",
+            phase=expected_phase,
+            text="I will inspect the ledger.",
+            output_index=0,
+        ),
+    ]
 
 
 @pytest.mark.asyncio
@@ -300,15 +582,19 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseAssistantMessageDone,
+        ResponseAssistantMessageStart,
         ResponseCompleted,
+        ResponseReasoningUpdate,
         ResponseSource,
-        ResponseTextDelta,
         ResponseToolCall,
     )
     from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
 
     final_response = SimpleNamespace(
         id="sdk_resp_1",
+        content="SDK text done authoritatively.",
         citations=(
             SimpleNamespace(
                 url="https://example.com/source",
@@ -324,6 +610,7 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
     )
     first_chunk = SimpleNamespace(
         content="SDK text ",
+        reasoning_content="private sdk reasoning",
         tool_calls=[],
         inline_citations=[],
     )
@@ -406,13 +693,37 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
         ]
 
     assert events == [
-        ResponseTextDelta(text="SDK text "),
+        ResponseReasoningUpdate(reasoning_tokens=0),
+        ResponseAssistantMessageStart(
+            item_id="xai_sdk_message_sdk_resp_1_0",
+            phase="commentary",
+            output_index=0,
+        ),
+        ResponseAssistantMessageDelta(
+            item_id="xai_sdk_message_sdk_resp_1_0",
+            phase="commentary",
+            text="SDK text ",
+            output_index=0,
+        ),
         ResponseToolCall(
             call_id="call_1",
             tool_name="summarize_finance",
             arguments='{"query":"runway"}',
+            item_id="xai_sdk_tool_sdk_resp_1_1",
+            output_index=1,
         ),
-        ResponseTextDelta(text="done."),
+        ResponseAssistantMessageDelta(
+            item_id="xai_sdk_message_sdk_resp_1_0",
+            phase="commentary",
+            text="done.",
+            output_index=0,
+        ),
+        ResponseAssistantMessageDone(
+            item_id="xai_sdk_message_sdk_resp_1_0",
+            phase="commentary",
+            text="SDK text done authoritatively.",
+            output_index=0,
+        ),
         ResponseCompleted(
             response_id="sdk_resp_1",
             usage={
@@ -434,6 +745,9 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
             ],
         ),
     ]
+    assert all(
+        getattr(event, "text", None) != "private sdk reasoning" for event in events
+    )
     fake_client.chat.create.assert_called_once_with(
         model="grok-4.3-latest",
         messages=[("system", "You are a finance analyst.")],
@@ -447,10 +761,168 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
             ),
         ],
         include=["inline_citations"],
+        store_messages=False,
+        use_encrypted_content=True,
         max_turns=3,
     )
     fake_chat.append.assert_any_call(("user", "Research current rates."))
     fake_chat.append.assert_any_call(final_response)
+
+
+@pytest.mark.asyncio
+async def test_xai_sdk_proto_roundtrip_keeps_only_encrypted_reasoning() -> None:
+    from xai_sdk.chat import BaseChat, assistant, user
+    from xai_sdk.proto import chat_pb2
+
+    from vestry.infrastructure.clients.xai_sdk_responses import (
+        XAISDKResponsesClient,
+        _restore_xai_messages,
+        _serialize_xai_chat,
+    )
+
+    raw_reasoning = "raw private xAI SDK reasoning"
+    encrypted_reasoning = "opaque-encrypted-reasoning"
+    assistant_message = assistant("I will inspect the ledger.")
+    assistant_message.reasoning_content = raw_reasoning
+    if hasattr(assistant_message, "encrypted_content"):
+        assistant_message.encrypted_content = encrypted_reasoning
+    chat = BaseChat(
+        stub=MagicMock(),
+        conversation_id=None,
+        batch_request_id=None,
+        model="grok-4.3-latest",
+        messages=[user("Inspect my ledger."), assistant_message],
+    )
+
+    checkpoint = _serialize_xai_chat(chat)
+    assert checkpoint is not None
+    restored_messages = _restore_xai_messages(checkpoint)
+
+    assert all(isinstance(message, chat_pb2.Message) for message in restored_messages)
+    restored_assistant = restored_messages[-1]
+    assert restored_assistant.reasoning_content == ""
+    assert restored_assistant.content == assistant_message.content
+    if "encrypted_content" in restored_assistant.DESCRIPTOR.fields_by_name:
+        assert restored_assistant.encrypted_content == encrypted_reasoning
+
+    resumed_chat = MagicMock()
+    resumed_sdk_client = MagicMock()
+    resumed_sdk_client.chat.create.return_value = resumed_chat
+    client = XAISDKResponsesClient(sdk_client=resumed_sdk_client)
+
+    _ = await client.create(
+        model="grok-4.3-latest",
+        input=[
+            {
+                "type": "function_call_output",
+                "call_id": "call-resume-1",
+                "output": '{"result":"ok"}',
+            }
+        ],
+        previous_response_id="response-before-restart",
+        continuation_state=checkpoint,
+        stream=True,
+    )
+
+    resumed_sdk_client.chat.create.assert_called_once_with(
+        model="grok-4.3-latest",
+        messages=restored_messages,
+        store_messages=False,
+        use_encrypted_content=True,
+    )
+    restored_tool_result = resumed_chat.append.call_args.args[0]
+    assert isinstance(restored_tool_result, chat_pb2.Message)
+    assert restored_tool_result.tool_call_id == "call-resume-1"
+
+
+@pytest.mark.asyncio
+async def test_xai_sdk_fails_closed_when_privacy_options_are_unsupported() -> None:
+    from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
+
+    class LegacyChatAPI:
+        def create(
+            self,
+            model: str,
+            *,
+            messages: list[object] | None = None,
+            tools: list[object] | None = None,
+        ) -> object:
+            raise AssertionError((model, messages, tools))
+
+    client = XAISDKResponsesClient(
+        sdk_client=SimpleNamespace(chat=LegacyChatAPI())
+    )
+
+    with pytest.raises(RuntimeError, match="store_messages"):
+        await client.create(
+            model="grok-4.3-latest",
+            input=[{"role": "user", "content": "Inspect my ledger."}],
+            tools=[{"type": "web_search"}],
+            stream=True,
+        )
+
+
+@pytest.mark.asyncio
+async def test_xai_responses_client_restores_stateless_continuation_without_remote_store(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.infrastructure.clients.xai_responses as responses_module
+
+    completed_event = _event(
+        "response.completed",
+        response=_response(response_id="resp_after_resume", output=[]),
+        sequence_number=1,
+    )
+    fake_http = _FakeHttpClient(
+        stream_response=_FakeStreamResponse(
+            text_body=_sse_payload(completed_event)
+        )
+    )
+    monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
+    client = responses_module.XAIResponsesClient()
+    monkeypatch.setattr(client, "_get_http", lambda: fake_http)
+    checkpoint = {
+        "schema_version": 1,
+        "provider": "xai_responses",
+        "input": [
+            {"role": "user", "content": "Inspect the ledger."},
+            {
+                "type": "function_call",
+                "id": "fc_1",
+                "call_id": "call_1",
+                "name": "quant_deep_scan",
+                "arguments": "{}",
+            },
+        ],
+        "instructions": "You are the strategist.",
+    }
+
+    _ = [
+        event
+        async for event in await client.create(
+            model="grok-test",
+            input=[
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_1",
+                    "output": "{}",
+                }
+            ],
+            previous_response_id="resp_before_restart",
+            continuation_state=checkpoint,
+            stream=True,
+        )
+    ]
+
+    body = fake_http.stream_calls[0]["body"]
+    assert body["store"] is False
+    assert "previous_response_id" not in body
+    assert body["instructions"] == "You are the strategist."
+    assert [item.get("type") for item in body["input"] if isinstance(item, dict)] == [
+        None,
+        "function_call",
+        "function_call_output",
+    ]
 
 
 @pytest.mark.asyncio
@@ -550,6 +1022,8 @@ async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sd
             call_id="client_call",
             tool_name="quant_deep_scan",
             arguments='{"window":"12m"}',
+            item_id="xai_sdk_tool_sdk_resp_2_0",
+            output_index=0,
         ),
         ResponseCompleted(
             response_id="sdk_resp_2",
@@ -573,6 +1047,7 @@ async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sd
             ),
         ],
         include=["inline_citations"],
+        store_messages=False,
         use_encrypted_content=True,
     )
     fake_chat.append.assert_any_call(("assistant", "Earlier answer."))
@@ -811,7 +1286,10 @@ async def test_xai_responses_client_keeps_reasoning_usage_on_completed_without_l
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import vestry.infrastructure.clients.xai_responses as responses_module
-    from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseTextDelta
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseCompleted,
+    )
 
     stream_events = [
         _event(
@@ -859,23 +1337,28 @@ async def test_xai_responses_client_keeps_reasoning_usage_on_completed_without_l
     events = [event async for event in result_stream]
 
     assert [type(event).__name__ for event in events] == [
-        "ResponseTextDelta",
+        "ResponseAssistantMessageDelta",
         "ResponseCompleted",
     ]
-    assert events[0] == ResponseTextDelta(text="The answer is 42.")
+    assert events[0] == ResponseAssistantMessageDelta(
+        item_id="msg_1",
+        phase="final_answer",
+        text="The answer is 42.",
+        output_index=1,
+    )
     completed = events[1]
     assert isinstance(completed, ResponseCompleted)
     assert completed.usage["reasoning_tokens"] == 150
 
 
 @pytest.mark.asyncio
-async def test_xai_responses_client_yields_reasoning_summary_text_delta_events(
+async def test_xai_responses_client_hides_reasoning_summary_text_delta_events(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import vestry.infrastructure.clients.xai_responses as responses_module
     from vestry.infrastructure.clients.responses_types import (
         ResponseCompleted,
-        ResponseReasoningDelta,
+        ResponseReasoningUpdate,
     )
 
     stream_events = [
@@ -910,8 +1393,8 @@ async def test_xai_responses_client_yields_reasoning_summary_text_delta_events(
     events = [event async for event in result_stream]
 
     assert len(events) == 2
-    assert isinstance(events[0], ResponseReasoningDelta)
-    assert events[0].text == "Let me think"
+    assert events[0] == ResponseReasoningUpdate(reasoning_tokens=0)
+    assert all(getattr(event, "text", None) != "Let me think" for event in events)
     assert isinstance(events[1], ResponseCompleted)
 
 
@@ -946,7 +1429,12 @@ async def test_xai_responses_client_yields_reasoning_update_for_generic_reasonin
                         "id": "rs_1",
                         "type": "reasoning",
                         "status": "completed",
-                        "summary": [],
+                        "summary": [
+                            {
+                                "type": "summary_text",
+                                "text": "raw private xAI reasoning summary",
+                            }
+                        ],
                         "encrypted_content": "ciphertext",
                     }
                 ],
@@ -978,4 +1466,10 @@ async def test_xai_responses_client_yields_reasoning_update_for_generic_reasonin
 
     assert len(events) == 2
     assert events[0] == ResponseReasoningUpdate(reasoning_tokens=0)
-    assert isinstance(events[1], ResponseCompleted)
+    completed = events[1]
+    assert isinstance(completed, ResponseCompleted)
+    assert completed.usage["reasoning_tokens"] == 3
+    assert completed.continuation_state is not None
+    serialized_checkpoint = json.dumps(completed.continuation_state)
+    assert "raw private xAI reasoning summary" not in serialized_checkpoint
+    assert "ciphertext" in serialized_checkpoint

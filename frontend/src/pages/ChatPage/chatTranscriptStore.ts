@@ -12,6 +12,7 @@
  * {@link ChatTranscriptStore.subscribe} / {@link ChatTranscriptStore.getSnapshot}.
  */
 
+import { isChatSessionAttentionEvent } from '@/features/chat/sessionListLifecycle'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import { buildChatHistoryFromEvents, mentionsFromRunStarted } from './chatHistoryFromEvents'
 import { type ChatPageAction, chatPageActions, chatPageReducer } from './chatPageReducer'
@@ -45,6 +46,10 @@ export interface ChatSessionSnapshot {
   hydrationSource: TranscriptHydrationSource
   /** run_id of the in-flight turn (bound on `run_started`), else null. */
   activeRunId: string | null
+  /** Terminal outcome of the most recently settled local observation. */
+  lastRunOutcome: 'completed' | 'failed' | 'cancelled' | null
+  /** Highest persisted attention event this client has actually rendered. */
+  latestAttentionGlobalSeq: number
 }
 
 export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
@@ -53,6 +58,18 @@ export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
   historyReady: false,
   hydrationSource: 'pending',
   activeRunId: null,
+  lastRunOutcome: null,
+  latestAttentionGlobalSeq: 0,
+}
+
+function latestAttentionSeq(envelopes: RuntimeEnvelope[]): number {
+  let latest = 0
+  for (const envelope of envelopes) {
+    if (isChatSessionAttentionEvent(envelope.event.event)) {
+      latest = Math.max(latest, envelope.globalSeq)
+    }
+  }
+  return latest
 }
 
 interface ActiveTurn {
@@ -272,7 +289,7 @@ export class ChatTranscriptStore {
       submittedMentions: input.mentions,
       thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
     }
-    this.patch(sessionId, { isProcessing: true })
+    this.patch(sessionId, { isProcessing: true, lastRunOutcome: null })
     this.emit()
     return { loadingMessageId, userMessageId }
   }
@@ -303,7 +320,7 @@ export class ChatTranscriptStore {
       commitErrorToMessage: input.commitErrorToMessage ?? true,
       thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
     }
-    this.patch(sessionId, { isProcessing: true })
+    this.patch(sessionId, { isProcessing: true, lastRunOutcome: null })
     this.emit()
     return { loadingMessageId }
   }
@@ -340,9 +357,17 @@ export class ChatTranscriptStore {
         this.dispatchSilent(sessionId, chatPageActions.removeMessage(run.userMessageId))
       }
     } else {
+      this.dispatchSilent(
+        sessionId,
+        chatPageActions.settleRunTimelineTools(run.loadingMessageId, 'Stopped by user')
+      )
       this.dispatchSilent(sessionId, chatPageActions.markSseComplete(run.loadingMessageId))
     }
-    this.patch(sessionId, { isProcessing: false, activeRunId: null })
+    this.patch(sessionId, {
+      isProcessing: false,
+      activeRunId: null,
+      lastRunOutcome: 'cancelled',
+    })
     this.emit()
   }
 
@@ -374,6 +399,7 @@ export class ChatTranscriptStore {
     runtime.replaying = false
     const buffer = runtime.replayBuffer
     runtime.replayBuffer = []
+    const replayAttentionSeq = latestAttentionSeq(buffer)
 
     if (buffer.length === 0) {
       if (transcriptSource === 'legacy') {
@@ -389,6 +415,8 @@ export class ChatTranscriptStore {
         hydrationSource: 'events',
         isProcessing: false,
         activeRunId: null,
+        lastRunOutcome: null,
+        latestAttentionGlobalSeq: replayAttentionSeq,
       })
       this.emit()
       return { needsLegacyHistory: false }
@@ -424,6 +452,8 @@ export class ChatTranscriptStore {
         hydrationSource: 'events',
         isProcessing: false,
         activeRunId: null,
+        lastRunOutcome: null,
+        latestAttentionGlobalSeq: replayAttentionSeq,
       })
       this.applyPendingSessionState(sessionId)
       this.emit()
@@ -435,6 +465,7 @@ export class ChatTranscriptStore {
       messages: result.messages,
       historyReady: true,
       hydrationSource: 'events',
+      latestAttentionGlobalSeq: replayAttentionSeq,
     })
 
     if (result.inflightRun) {
@@ -451,9 +482,17 @@ export class ChatTranscriptStore {
         commitErrorToMessage: true,
         thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
       }
-      this.patch(sessionId, { isProcessing: true, activeRunId: runId })
+      this.patch(sessionId, {
+        isProcessing: true,
+        activeRunId: runId,
+        lastRunOutcome: null,
+      })
     } else {
-      this.patch(sessionId, { isProcessing: false, activeRunId: null })
+      this.patch(sessionId, {
+        isProcessing: false,
+        activeRunId: null,
+        lastRunOutcome: null,
+      })
     }
 
     this.applyPendingSessionState(sessionId)
@@ -489,6 +528,8 @@ export class ChatTranscriptStore {
       historyReady: true,
       hydrationSource: 'events',
       activeRunId: null,
+      lastRunOutcome: null,
+      latestAttentionGlobalSeq: 0,
     })
     this.emit()
   }
@@ -560,6 +601,14 @@ export class ChatTranscriptStore {
 
     const { globalSeq, event } = envelope
 
+    if (isChatSessionAttentionEvent(event.event)) {
+      const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
+      if (globalSeq > current.latestAttentionGlobalSeq) {
+        this.patch(sessionId, { latestAttentionGlobalSeq: globalSeq })
+        this.emit()
+      }
+    }
+
     if (event.event === 'run_started') {
       if (runtime.activeRun && runtime.activeRun.runId === null) {
         // Bind the locally-sent optimistic turn to its server run.
@@ -599,7 +648,7 @@ export class ChatTranscriptStore {
     })
 
     if (projection.terminal !== null) {
-      this.finalizeTurn(sessionId)
+      this.finalizeTurn(sessionId, projection.terminal)
     }
   }
 
@@ -658,11 +707,15 @@ export class ChatTranscriptStore {
       commitErrorToMessage: true,
       thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
     }
-    this.patch(sessionId, { isProcessing: true, activeRunId: event.run_id })
+    this.patch(sessionId, {
+      isProcessing: true,
+      activeRunId: event.run_id,
+      lastRunOutcome: null,
+    })
     this.emit()
   }
 
-  private finalizeTurn(sessionId: string): void {
+  private finalizeTurn(sessionId: string, outcome: 'completed' | 'failed'): void {
     const runtime = this.runtimes.get(sessionId)
     const run = runtime?.activeRun
     if (!runtime || !run) {
@@ -671,7 +724,7 @@ export class ChatTranscriptStore {
     run.thinkingThrottle.flush()
     this.dispatch(sessionId, chatPageActions.markSseComplete(run.loadingMessageId))
     runtime.activeRun = null
-    this.patch(sessionId, { isProcessing: false, activeRunId: null })
+    this.patch(sessionId, { isProcessing: false, activeRunId: null, lastRunOutcome: outcome })
     this.emit()
   }
 }

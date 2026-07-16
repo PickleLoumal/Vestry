@@ -6,6 +6,8 @@ Week/month/year budget targets and spending comparison.
 
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, HTTPException, Path, Query
 
 from vestry.presentation.dependencies.ledger import BudgetRepositoryDep
@@ -68,9 +70,13 @@ async def upsert_budget(
 async def get_budget_plan(
     repo: BudgetRepositoryDep,
     month: str = Query(..., description="Budget month in YYYY-MM format"),
+    as_of_date: date | None = Query(
+        default=None,
+        description="User-local date used for pacing and spend cut-off",
+    ),
 ) -> BudgetPlanResponse:
     try:
-        payload = await repo.get_plan(month=month)
+        payload = await repo.get_plan(month=month, as_of_date=as_of_date)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return BudgetPlanResponse.model_validate(payload)

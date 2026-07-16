@@ -13,19 +13,59 @@ from rich.table import Table
 from sqlalchemy import func, select
 
 from vestry.ledger.db import initialize_ledger_engine, session_scope
+from vestry.ledger.integrity import audit_ledger_integrity
 from vestry.ledger.models import LedgerModel, TransactionModel
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 
 app = typer.Typer(help="Diagnostic queries.")
 console = Console()
 
+
+async def _ledger_integrity(
+    ledger_id: str,
+    *,
+    sample_limit: int,
+    show_samples: bool,
+) -> bool:
+    await initialize_ledger_engine()
+    report = await audit_ledger_integrity(
+        ledger_id,
+        sample_limit=sample_limit,
+    )
+
+    table = Table(title=f"Ledger accounting integrity: {report.ledger_id}")
+    table.add_column("Severity")
+    table.add_column("Check")
+    table.add_column("Count", justify="right")
+    table.add_column("Meaning")
+    for finding in report.findings:
+        if finding.count == 0:
+            continue
+        style = "bold red" if finding.severity == "critical" else "yellow"
+        table.add_row(
+            finding.severity.upper(),
+            finding.code,
+            str(finding.count),
+            finding.description,
+            style=style,
+        )
+    console.print(table)
+
+    if report.issue_count == 0:
+        console.print("[green]No accounting integrity issues found.[/green]")
+    elif show_samples:
+        for finding in report.findings:
+            if not finding.samples:
+                continue
+            console.print(f"\n[bold]{finding.code} samples[/bold]")
+            for sample in finding.samples:
+                console.print(sample)
+    return report.has_critical
+
 async def _month_summary(year: int, month: int) -> None:
     await initialize_ledger_engine()
     start = date(year, month, 1)
-    if month == 12:
-        end = date(year + 1, 1, 1)
-    else:
-        end = date(year, month + 1, 1)
+    end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
 
     async with session_scope() as session:
         # ── 1. Per-type totals ──
@@ -125,7 +165,12 @@ async def _month_summary(year: int, month: int) -> None:
         )
         qi, qe = float(quant_summary["income"]), float(quant_summary["expense"])
         base = str(quant_summary["currency"])
-        t3 = Table(title=f"Quant SSOT (FX→{base}, same SQL as get_monthly_cashflow): {year}-{month:02d}")
+        t3 = Table(
+            title=(
+                f"Quant SSOT (FX→{base}, same SQL as get_monthly_cashflow): "
+                f"{year}-{month:02d}"
+            )
+        )
         t3.add_column("Metric", style="cyan")
         t3.add_column(f"Value ({base})", justify="right", style="bold")
         t3.add_row("Income", f"{qi:,.2f}")
@@ -141,3 +186,41 @@ def month_summary(
 ) -> None:
     """Show DB transaction summary for a given month."""
     asyncio.run(_month_summary(year, month))
+
+
+@app.command("ledger-integrity")
+def ledger_integrity(
+    ledger_id: str = typer.Option(
+        ...,
+        "--ledger-id",
+        help="Ledger UUID; an explicit tenant scope is required.",
+    ),
+    sample_limit: int = typer.Option(
+        20,
+        "--sample-limit",
+        min=1,
+        max=100,
+        help="Maximum sample rows per failed check.",
+    ),
+    show_samples: bool = typer.Option(
+        False,
+        "--show-samples",
+        help="Print entity IDs and structured details for failed checks.",
+    ),
+    fail_on_critical: bool = typer.Option(
+        False,
+        "--fail-on-critical",
+        help="Exit non-zero when a critical issue is found.",
+    ),
+) -> None:
+    """Run read-only professional accounting invariants for one ledger."""
+
+    has_critical = asyncio.run(
+        _ledger_integrity(
+            ledger_id,
+            sample_limit=sample_limit,
+            show_samples=show_samples,
+        )
+    )
+    if fail_on_critical and has_critical:
+        raise typer.Exit(code=2)

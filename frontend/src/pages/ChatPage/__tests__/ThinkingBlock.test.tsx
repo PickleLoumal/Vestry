@@ -32,18 +32,113 @@ vi.mock('framer-motion', () => {
 vi.mock('@/components/ai-elements/shimmer', async () => {
   const React = await import('react')
   return {
-    Shimmer: ({ children }: { children: string }) => {
+    Shimmer: ({ children, className }: { children: string; className?: string }) => {
       React.useEffect(() => {
         shimmerMountCount += 1
       }, [])
-      return <span>{children}</span>
+      return (
+        <span className={className} data-testid="thinking-shimmer">
+          {children}
+        </span>
+      )
     },
   }
 })
 
-import { ThinkingBlock } from '../ThinkingBlock'
+import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
 
 describe('ThinkingBlock', () => {
+  it('expands a resolved question row into read-only question and stable-id answer details', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Asked 1 question',
+          metadata: {
+            tool: 'ask_user_question',
+            call_id: 'call-question-1',
+            arguments: {
+              questions: [
+                {
+                  question_id: 'question-account',
+                  header: 'Account',
+                  question: 'Which account?',
+                  multiSelect: false,
+                  options: [
+                    { label: 'Checking', description: 'Daily spending' },
+                    { label: 'Savings', description: 'Cash reserve' },
+                  ],
+                },
+              ],
+              answers: {
+                'question-account': 'Savings',
+                'Which account?': 'Checking',
+              },
+            },
+          },
+        }}
+      />
+    )
+
+    const disclosure = screen.getByRole('button', { name: /Asked 1 question/ })
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Which account?')).not.toBeInTheDocument()
+
+    await user.click(disclosure)
+
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Which account?')).toBeVisible()
+    expect(screen.getByText('Savings')).toBeVisible()
+    expect(screen.queryByText('Checking')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button')).toEqual([disclosure])
+  })
+
+  it('expands a legacy resolved question whose answer is keyed only by question text', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Asked 1 question',
+          metadata: {
+            tool: 'ask_user_question',
+            call_id: 'call-question-legacy',
+            arguments: {
+              questions: [
+                {
+                  header: 'Account',
+                  question: 'Which legacy account?',
+                  multiSelect: false,
+                  options: [
+                    { label: 'Checking', description: 'Daily spending' },
+                    { label: 'Savings', description: 'Cash reserve' },
+                  ],
+                },
+              ],
+              answers: {
+                'Which legacy account?': 'Checking',
+              },
+            },
+          },
+        }}
+      />
+    )
+
+    const disclosure = screen.getByRole('button', { name: /Asked 1 question/ })
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(disclosure)
+
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Which legacy account?')).toBeVisible()
+    expect(screen.getByText('Checking')).toBeVisible()
+  })
+
   it('collapses completed thinking by default and toggles the preview from the summary button', async () => {
     const user = userEvent.setup()
 
@@ -65,16 +160,99 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.queryByRole('region', { name: 'Thinking timeline' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /Thought for 1\.0s/ }))
+    await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
 
-    expect(screen.getByRole('region', { name: 'Thinking timeline' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
     expect(screen.queryByText(/\[ref:q_001\]/)).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /Thought for 1\.0s/ }))
+    await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
 
-    expect(screen.queryByRole('region', { name: 'Thinking timeline' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
+  })
+
+  it('formats completed work duration as integer hours, minutes, and seconds', () => {
+    render(
+      <ThinkingBlock
+        steps={[]}
+        startTime={0}
+        isComplete
+        completedDurationMs={3_748_500}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: /Worked for 1h 2m 29s/ })).toBeInTheDocument()
+    expect(screen.queryByText(/\d+\.\d+s/)).not.toBeInTheDocument()
+  })
+
+  it('collapses commentary and ordered tool activity with the existing thinking preview', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ThinkingBlock
+        steps={[]}
+        runTimeline={[
+          {
+            kind: 'commentary',
+            itemId: 'message-1',
+            phase: 'commentary',
+            text: 'I’ll inspect the ledger first.',
+          },
+          {
+            kind: 'tool',
+            callId: 'call-1',
+            toolName: 'quant_scan',
+            step: {
+              type: 'log',
+              agent: 'orchestrator',
+              action: 'Completed quant_scan',
+            },
+          },
+          {
+            kind: 'commentary',
+            itemId: 'message-2',
+            phase: 'commentary',
+            text: 'The ledger is consistent.',
+          },
+          {
+            kind: 'activity',
+            itemId: 'run-1:4:0',
+            step: {
+              type: 'log',
+              agent: 'guardian',
+              action: 'Verification passed',
+            },
+          },
+        ]}
+        messageScopeId="message-42"
+        startTime={0}
+        isComplete
+        completedDurationMs={2500}
+      />
+    )
+
+    expect(screen.queryByText('I’ll inspect the ledger first.')).not.toBeInTheDocument()
+    expect(screen.queryByText('quant_scan')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
+
+    const timelineRegion = screen.getByRole('region', { name: 'Work timeline' })
+    const timeline = within(timelineRegion)
+    const text = timelineRegion.textContent ?? ''
+    expect(text.indexOf('I’ll inspect the ledger first.')).toBeLessThan(text.indexOf('quant_scan'))
+    expect(text.indexOf('quant_scan')).toBeLessThan(text.indexOf('The ledger is consistent.'))
+    expect(text.indexOf('The ledger is consistent.')).toBeLessThan(
+      text.indexOf('Verification passed')
+    )
+    expect(timeline.getByText('quant_scan')).toBeInTheDocument()
+    expect(timeline.getByText('The ledger is consistent.')).toBeInTheDocument()
+    expect(timeline.getByText('Verification passed')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
+
+    expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
+    expect(screen.queryByText('I’ll inspect the ledger first.')).not.toBeInTheDocument()
   })
 
   it('does not lock to 0s when reasoning_delta elapsed_ms is persisted as 0 (missing on wire)', async () => {
@@ -97,7 +275,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Thought for 2\.5s/ }))
+    await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
   })
 
   it('hides inline ref markers from stored reasoning text', () => {
@@ -111,6 +289,38 @@ describe('ThinkingBlock', () => {
     )
 
     expect(screen.queryByText(/\[ref:q_001\]/)).not.toBeInTheDocument()
+  })
+
+  it('uses Working as the empty live status', () => {
+    render(<ThinkingBlock steps={[]} startTime={0} isComplete={false} />)
+
+    expect(screen.getByText('Working')).toBeInTheDocument()
+    expect(screen.queryByText('Thinking')).not.toBeInTheDocument()
+  })
+
+  it('keeps a completed block expanded when it still contains a pending interaction', () => {
+    render(
+      <ThinkingBlock
+        steps={[]}
+        runTimeline={[
+          {
+            kind: 'commentary',
+            itemId: 'pending-context',
+            phase: 'commentary',
+            text: 'Choose an account to continue.',
+          },
+        ]}
+        startTime={0}
+        isComplete
+        collapseOnComplete={false}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: /Worked for 0s/ })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    expect(screen.getByText('Choose an account to continue.')).toBeInTheDocument()
   })
 
   it('ignores reasoning text and retained reasoning deltas while keeping tool rows', () => {
@@ -146,13 +356,13 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
+    const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
     expect(screen.queryByText(/first chunk middle chunk last chunk/)).not.toBeInTheDocument()
     expect(screen.queryByText(/^last chunk$/)).not.toBeInTheDocument()
     expect(timeline.getByText('pf finance manager')).toBeInTheDocument()
   })
 
-  it('prefers structured display labels for the live stage header', () => {
+  it('keeps Working in the live header and structured labels in the timeline', () => {
     render(
       <ThinkingBlock
         steps={[
@@ -165,14 +375,20 @@ describe('ThinkingBlock', () => {
             metadata: {
               tool: 'tool_search',
               display: {
+                schema_version: 2,
                 user_facing_name: 'Tool Search',
                 group: 'runtime',
                 collapse_kind: 'search',
                 result_kind: 'text',
                 transparent_wrapper: false,
                 render_grouped: false,
+                hidden: false,
                 state: 'running',
                 label: 'Searching the tool catalog',
+                capability_kind: 'search',
+                interaction_kind: 'none',
+                activity_surface: 'work',
+                result_surface: 'work',
               },
             },
           },
@@ -182,12 +398,70 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getByRole('region', { name: 'Thinking timeline' })).toBeInTheDocument()
-    expect(screen.getAllByText('Searching the tool catalog').length).toBeGreaterThan(0)
+    const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
+    expect(screen.getByRole('button', { name: /Working/ })).toBeInTheDocument()
+    expect(timeline.getByText('Searching')).toBeInTheDocument()
+    expect(timeline.getByText('Tool Search')).toBeInTheDocument()
+    expect(timeline.getByText('the tool catalog')).toBeInTheDocument()
     expect(screen.queryByText('Calling tool_search')).not.toBeInTheDocument()
   })
 
-  it('does not remount shimmer when the live stage label changes', () => {
+  it('moves the shimmer to the latest tool and uses in-progress copy while the run is live', () => {
+    render(
+      <ThinkingBlock
+        steps={[
+          {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Matched 1 skill',
+            timestamp: 1,
+            elapsed_ms: 4,
+            metadata: { skills: ['goal-builder'] },
+          },
+          {
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Loaded 2 tools, read 1 book',
+            timestamp: 2,
+            elapsed_ms: 8,
+            metadata: { status: 'running' },
+          },
+        ]}
+        startTime={0}
+        isComplete={false}
+      />
+    )
+
+    expect(screen.getByText('Working')).not.toHaveAttribute('data-testid', 'thinking-shimmer')
+    expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Loading')
+    expect(screen.getByTestId('thinking-shimmer')).toHaveClass('w-14')
+    expect(screen.getByText('2 tools, reading 1 book')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Work timeline' })).toHaveTextContent(
+      'Matched 1 skill'
+    )
+  })
+
+  it('aligns a running question count with the completed question columns', () => {
+    render(
+      <ToolActivityRow
+        isActive
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Asking 2 questions',
+          metadata: { tool: 'ask_user_question', status: 'pending' },
+        }}
+      />
+    )
+
+    const asking = screen.getByText('Asking')
+    const count = screen.getByText('2')
+    expect(asking).toHaveClass('w-14')
+    expect(asking.parentElement).toHaveClass('gap-3')
+    expect(count.parentElement).toBe(asking.parentElement?.children[1])
+  })
+
+  it('keeps one shimmer mounted on the active tool when its stage changes', () => {
     shimmerMountCount = 0
     const { rerender } = render(
       <ThinkingBlock
@@ -239,6 +513,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
+    expect(screen.getByRole('button', { name: /Working/ })).toBeInTheDocument()
     expect(shimmerMountCount).toBe(1)
   })
 
@@ -329,7 +604,9 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getAllByText('Matched 2 skills').length).toBeGreaterThan(0)
+    expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Matching')
+    expect(screen.getByTestId('thinking-shimmer')).toHaveClass('w-14')
+    expect(screen.getByText('2').parentElement).toHaveTextContent('2 skills')
     await user.click(screen.getAllByRole('button')[1])
 
     expect(screen.getByText('Skills')).toBeInTheDocument()
@@ -409,8 +686,8 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
-    await user.click(timeline.getByRole('button', { name: /Executedquant_get_expenses/ }))
+    const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
+    await user.click(timeline.getByRole('button', { name: /Executing quant_get_expenses/ }))
 
     const tableElement = timeline.getByRole('table', { name: 'Expense breakdown' })
     expect(tableElement.parentElement).toHaveClass('w-full')
@@ -452,15 +729,22 @@ describe('ThinkingBlock', () => {
         tool: 'Skill',
         call_id: callId,
         display: {
+          schema_version: 2,
           user_facing_name: friendlyName,
           group: 'runtime',
-          collapse_kind: 'default',
+          collapse_kind: 'skill',
           result_kind: 'text',
           transparent_wrapper: false,
           render_grouped: false,
-          hidden: friendlyName === 'hidden internal skill',
+          hidden:
+            friendlyName === 'fact citation & ref markers' ||
+            friendlyName === 'hidden internal skill',
           state: 'success',
           label: null,
+          capability_kind: 'skill',
+          interaction_kind: 'none',
+          activity_surface: 'work',
+          result_surface: 'work',
         },
       },
     })
@@ -477,13 +761,63 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
+    const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
     expect(timeline.queryByText('fact citation & ref markers')).not.toBeInTheDocument()
     expect(timeline.queryByText('hidden internal skill')).not.toBeInTheDocument()
     expect(timeline.getAllByText('pf finance manager').length).toBeGreaterThan(0)
   })
 
-  it('keeps run cost in the collapsed thinking title without showing it inline', () => {
+  it('chooses row verbs from capability metadata instead of the internal tool name', () => {
+    const completedStep = (
+      callId: string,
+      toolName: string,
+      friendlyName: string,
+      capability: 'skill' | 'read'
+    ) => ({
+      type: 'log' as const,
+      agent: 'orchestrator',
+      action: `Completed ${toolName}`,
+      metadata: {
+        tool: toolName,
+        call_id: callId,
+        display: {
+          schema_version: 2,
+          user_facing_name: friendlyName,
+          group: 'runtime',
+          collapse_kind: 'default',
+          result_kind: 'text',
+          transparent_wrapper: false,
+          render_grouped: false,
+          hidden: false,
+          state: 'success',
+          label: null,
+          capability_kind: capability,
+          interaction_kind: 'none',
+          activity_surface: 'work',
+          result_surface: 'work',
+        },
+      },
+    })
+
+    render(
+      <ThinkingBlock
+        steps={[
+          completedStep('read-call', 'Skill', 'Ledger book', 'read'),
+          completedStep('skill-call', 'ledger_recent_spending_read', 'finance-manager', 'skill'),
+        ]}
+        startTime={0}
+        isComplete={false}
+      />
+    )
+
+    const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
+    const readRow = timeline.getByText('Ledger book').parentElement?.parentElement
+    const skillRow = timeline.getByText('finance-manager').parentElement?.parentElement
+    expect(readRow?.firstElementChild).toHaveTextContent('Read')
+    expect(skillRow?.firstElementChild).toHaveTextContent('Learning')
+  })
+
+  it('keeps run cost in the collapsed work title without showing it inline', () => {
     render(
       <ThinkingBlock
         steps={[
@@ -505,7 +839,7 @@ describe('ThinkingBlock', () => {
     )
 
     const header = screen.getByTitle(/Estimated synthesis cost \(gemini-3.5-flash\)/)
-    expect(header).toHaveTextContent('Thought for 0.1s')
+    expect(header).toHaveTextContent('Worked for 1s')
     expect(header).not.toHaveTextContent(/~\$0\.03/)
     expect(header).toHaveAttribute('title', expect.stringMatching(/17,530 input/))
   })
@@ -535,7 +869,7 @@ describe('ThinkingBlock', () => {
 
     render(<ThinkingBlock steps={[step(1), step(2)]} startTime={0} isComplete={false} />)
 
-    const timeline = within(screen.getByRole('region', { name: 'Thinking timeline' }))
+    const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
     expect(timeline.getAllByText('pf finance manager')).toHaveLength(1)
   })
 })

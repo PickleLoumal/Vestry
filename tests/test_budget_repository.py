@@ -12,7 +12,11 @@ import pytest
 
 from vestry.ledger.models import BudgetModel, CategoryModel, LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
-from vestry.presentation.routers.budgets import budget_comparison, upsert_budget
+from vestry.presentation.routers.budgets import (
+    budget_comparison,
+    get_budget_plan,
+    upsert_budget,
+)
 from vestry.presentation.schemas.budgets import BudgetPlanResponse, BudgetUpsertRequest
 
 
@@ -117,6 +121,17 @@ def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
     assert response.pace.status == "reserve"
     assert response.pace.historical_unavailable_reason == "insufficient_history"
     assert response.categories[0].daily_budget_amount == 322.22
+
+
+@pytest.mark.asyncio
+async def test_save_plan_rejects_zero_before_opening_a_database_session() -> None:
+    with pytest.raises(ValueError, match="must be positive"):
+        await LedgerBudgetRepository().save_plan(
+            scope="this_month",
+            month="2026-04",
+            total_amount=Decimal("0"),
+            currency="HKD",
+        )
 
 
 def test_budget_plan_pace_reports_reserve_deficit_and_on_pace() -> None:
@@ -395,6 +410,19 @@ async def test_budget_upsert_rejects_non_month_period_type(monkeypatch) -> None:
         await repo.upsert(
             period_type="year",
             period_value="2026",
+            amount=Decimal("100"),
+            currency="HKD",
+        )
+
+
+@pytest.mark.asyncio
+async def test_budget_upsert_rejects_invalid_month_value() -> None:
+    repo = LedgerBudgetRepository()
+
+    with pytest.raises(ValueError, match="month period_value"):
+        await repo.upsert(
+            period_type="month",
+            period_value="2026-13",
             amount=Decimal("100"),
             currency="HKD",
         )
@@ -707,6 +735,81 @@ async def test_budget_router_passes_scope_fields_to_repo() -> None:
 
 
 @pytest.mark.asyncio
+async def test_budget_plan_router_forwards_user_as_of_date() -> None:
+    requested_date = date(2026, 7, 4)
+    repo = SimpleNamespace(
+        get_plan=AsyncMock(
+            return_value={
+                "month": "2026-07",
+                "source_type": "empty",
+                "effective_month": None,
+                "total_amount": 0.0,
+                "currency": "HKD",
+                "allocated_amount": 0.0,
+                "tag_allocated_amount": 0.0,
+                "unallocated_amount": 0.0,
+                "spent": 0.0,
+                "remaining": 0.0,
+                "utilization_pct": 0.0,
+                "period_start": "2026-07-01",
+                "period_end": "2026-07-31",
+                "as_of_date": "2026-07-04",
+                "period_day_count": 31,
+                "elapsed_day_count": 3,
+                "remaining_day_count": 28,
+                "period_daily_budget_amount": 0.0,
+                "daily_budget_amount": 0.0,
+                "pace": {
+                    "status": "no_budget",
+                    "expected_amount": 0.0,
+                    "expected_pct": 0.0,
+                    "actual_pct": 0.0,
+                    "delta_pct": 0.0,
+                    "reserve_amount": 0.0,
+                    "deficit_amount": 0.0,
+                    "expected_basis": "planned",
+                    "historical_blend_weight": 0.0,
+                    "projected_month_end_amount": None,
+                    "projected_remaining_spend": 0.0,
+                    "headroom_ratio": None,
+                    "eta_date": None,
+                    "eta_status": "no_budget",
+                    "eta_basis": "none",
+                    "projection_method": "current_rate",
+                    "historical_risk_pct": None,
+                    "historical_risk_band": None,
+                    "historical_sample_count": 0,
+                    "historical_expected_sample_count": 0,
+                    "historical_expected_required_sample_count": 3,
+                    "historical_required_sample_count": 5,
+                    "historical_effective_sample_count": 0.0,
+                    "historical_window_months": 6,
+                    "historical_projected_p25_amount": None,
+                    "historical_projected_p50_amount": None,
+                    "historical_projected_p75_amount": None,
+                    "historical_eta_date": None,
+                    "historical_unavailable_reason": "insufficient_history",
+                },
+                "categories": [],
+                "tags": [],
+            }
+        )
+    )
+
+    response = await get_budget_plan(
+        repo=repo,
+        month="2026-07",
+        as_of_date=requested_date,
+    )
+
+    assert response.as_of_date == "2026-07-04"
+    repo.get_plan.assert_awaited_once_with(
+        month="2026-07",
+        as_of_date=requested_date,
+    )
+
+
+@pytest.mark.asyncio
 async def test_budget_comparison_typed_response_preserves_scope_identity() -> None:
     repo = SimpleNamespace(
         get_budget_vs_spending=AsyncMock(
@@ -803,6 +906,246 @@ async def test_budget_upsert_matches_and_persists_scope_identity(monkeypatch) ->
     assert "scope_type" in stmt_sql
     assert "scope_value" in stmt_sql
     assert "scope_ref_id" in stmt_sql
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("category_kwargs", "message"),
+    [
+        ({"ledger_id": uuid4()}, "Category not found in ledger"),
+        ({"parent_id": uuid4()}, "root expense category"),
+        ({"type": "income"}, "root expense category"),
+        ({"is_budgetable": False}, "budgetable"),
+    ],
+)
+async def test_budget_upsert_rejects_invalid_category_scope(
+    monkeypatch, category_kwargs: dict[str, Any], message: str
+) -> None:
+    ledger_id = uuid4()
+    category_id = uuid4()
+    defaults: dict[str, Any] = {
+        "id": category_id,
+        "ledger_id": ledger_id,
+        "name": "Food",
+        "type": "expense",
+        "is_budgetable": True,
+        "parent_id": None,
+    }
+    defaults.update(category_kwargs)
+    category = CategoryModel(**defaults)
+
+    class _CategoryScopeSession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(
+                    id=ledger_id, name="Primary", reporting_currency="HKD"
+                )
+            if model is CategoryModel:
+                return category
+            return None
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _CategoryScopeSession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    with pytest.raises(ValueError, match=message):
+        await repo.upsert(
+            period_type="month",
+            period_value="2026-03",
+            amount=Decimal("300"),
+            currency="HKD",
+            scope_type="category",
+            scope_ref_id=str(category_id),
+        )
+
+
+@pytest.mark.asyncio
+async def test_budget_plan_reports_saved_comparison_amount_in_reporting_currency(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    total_row = BudgetModel(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        period_type="month",
+        period_value="2026-03",
+        scope_type="total",
+        amount=Decimal("100"),
+        currency="USD",
+        budget_amount_original=Decimal("100"),
+        budget_currency_original="USD",
+        comparison_amount_base=Decimal("780"),
+        comparison_currency="HKD",
+        comparison_policy="fixed_at_create",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    class _Result:
+        def scalars(self):
+            return self
+
+        def all(self):
+            return []
+
+    class _PlanSession:
+        async def execute(self, _stmt):
+            return _Result()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        repo,
+        "_plan_spending_by_root",
+        AsyncMock(return_value=({}, Decimal("0"))),
+    )
+    monkeypatch.setattr(repo, "_plan_spending_by_tag", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        repo,
+        "_fixed_category_suggestions",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value={}))
+
+    payload = await repo._build_plan_payload(
+        session=_PlanSession(),
+        ledger_id=ledger_id,
+        month="2026-03",
+        currency="HKD",
+        root_categories=[],
+        plan_rows=[total_row],
+        source_type="override",
+        effective_month="2026-03",
+    )
+
+    assert payload["total_amount"] == 780.0
+    assert payload["currency"] == "HKD"
+
+
+@pytest.mark.asyncio
+async def test_category_budget_totals_include_unbudgeted_spending() -> None:
+    ledger_id = uuid4()
+    category = CategoryModel(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        name="Food",
+        type="expense",
+        is_budgetable=True,
+        parent_id=None,
+    )
+
+    class _Result:
+        def scalars(self):
+            return self
+
+        def all(self):
+            return [category]
+
+    class _CategorySession:
+        async def execute(self, _stmt):
+            return _Result()
+
+    repo = LedgerBudgetRepository()
+    payload = await repo._budget_vs_spending_category_family(
+        session=_CategorySession(),
+        ledger_id=ledger_id,
+        period_type="month",
+        period_value="2026-03",
+        base_currency="HKD",
+        budgets=[
+            {
+                "id": "budget-food",
+                "category_id": str(category.id),
+                "scope_type": "category",
+                "scope_value": None,
+                "scope_ref_id": str(category.id),
+                "amount": 1000.0,
+                "currency": "HKD",
+            }
+        ],
+        flow_rows=[
+            {
+                "amount_base": 100.0,
+                "category_id": str(category.id),
+                "description": "Groceries",
+            },
+            {
+                "amount_base": 50.0,
+                "category_id": None,
+                "description": "Unknown merchant",
+            },
+        ],
+    )
+
+    assert payload["total_spent"] == 150.0
+    assert payload["total_remaining"] == 850.0
+    assert payload["total_utilization_pct"] == 15.0
+
+
+@pytest.mark.asyncio
+async def test_combined_budget_view_attributes_leaf_spend_to_root_category() -> None:
+    ledger_id = uuid4()
+    root = CategoryModel(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        name="Food",
+        type="expense",
+        is_budgetable=True,
+        parent_id=None,
+    )
+    leaf = CategoryModel(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        name="Groceries",
+        type="expense",
+        is_budgetable=True,
+        parent_id=root.id,
+    )
+
+    class _CategoryRows:
+        def all(self):
+            return [
+                (root.id, None, root.name),
+                (leaf.id, root.id, leaf.name),
+            ]
+
+    class _CombinedSession:
+        async def execute(self, _stmt):
+            return _CategoryRows()
+
+    repo = LedgerBudgetRepository()
+    payload = await repo._budget_vs_spending_all_family(
+        session=_CombinedSession(),
+        ledger_id=ledger_id,
+        period_type="month",
+        period_value="2026-03",
+        base_currency="HKD",
+        budgets=[
+            {
+                "id": "budget-food",
+                "category_id": str(root.id),
+                "scope_type": "category",
+                "scope_value": None,
+                "scope_ref_id": str(root.id),
+                "amount": 500.0,
+                "currency": "HKD",
+            }
+        ],
+        flow_rows=[
+            {
+                "amount_base": 100.0,
+                "category_id": str(leaf.id),
+                "tags": [],
+            }
+        ],
+    )
+
+    assert payload["items"][0]["spent"] == 100.0
 
 
 @pytest.mark.asyncio
@@ -1543,8 +1886,8 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
 
         async def execute(self, stmt):
             stmt_sql = str(stmt)
-            if "categories.id, categories.name" in stmt_sql:
-                return _Result([])
+            if "FROM categories" in stmt_sql:
+                return _Result([(category_id, None, "Category")])
             return _Result(
                 [
                     BudgetModel(
@@ -1612,7 +1955,9 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
         period_type="month", period_value="2026-03"
     )
 
-    assert result["total_budget"] == 300.0
+    # Category and tag scopes are parallel views of the same money. The summary
+    # uses the primary category envelope instead of adding overlapping scopes.
+    assert result["total_budget"] == 100.0
     assert result["total_spent"] == 50.0
-    assert result["total_remaining"] == 250.0
-    assert result["total_utilization_pct"] == 16.67
+    assert result["total_remaining"] == 50.0
+    assert result["total_utilization_pct"] == 50.0

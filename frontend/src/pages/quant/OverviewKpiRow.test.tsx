@@ -1,7 +1,9 @@
+import type { Goal } from '@/components/goals/api'
+import { aggregateSavingsGoalKpi } from '@/components/goals/savingsTotals'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from './OverviewKpiRow'
+import { ExpenseKpiToolbarPanel, OverviewKpiRow, buildExpenseKpiBlock } from './OverviewKpiRow'
 
 const BUDGET_PLAN: BudgetPlanResponse = {
   month: '2026-01',
@@ -116,5 +118,195 @@ describe('buildExpenseKpiBlock', () => {
     )
 
     expect(container.querySelectorAll('rect[fill="#dc2626"]')).toHaveLength(3)
+  })
+})
+
+describe('aggregateSavingsGoalKpi', () => {
+  it('derives total savings from active and completed savings goals', () => {
+    const goals = [
+      {
+        id: 'active-savings',
+        kind: 'savings',
+        title: 'Emergency fund',
+        status: 'active',
+        priority: 'critical',
+        savings: {
+          funding_mode: 'virtual',
+          funding_account: {
+            id: 'goal-account-1',
+            name: 'Emergency fund account',
+            currency_code: 'HKD',
+            is_virtual: true,
+            current_balance: 20_000,
+          },
+          target_amount: 60_000,
+          current_amount: 20_000,
+          percentage: 33.33,
+          funded: false,
+          source_breakdown: [],
+        },
+        created_at: '2026-07-16T00:00:00Z',
+        updated_at: '2026-07-16T00:00:00Z',
+      },
+      {
+        id: 'completed-savings',
+        kind: 'savings',
+        title: 'Laptop',
+        status: 'completed',
+        priority: 'standard',
+        savings: {
+          funding_mode: 'existing',
+          funding_account: {
+            id: 'account-2',
+            name: 'Laptop account',
+            currency_code: 'HKD',
+            is_virtual: false,
+            current_balance: 15_000,
+          },
+          target_amount: 15_000,
+          current_amount: 15_000,
+          percentage: 100,
+          funded: true,
+          source_breakdown: [],
+        },
+        created_at: '2026-07-16T00:00:00Z',
+        updated_at: '2026-07-16T00:00:00Z',
+      },
+      {
+        id: 'draft-savings',
+        kind: 'savings',
+        title: 'Later',
+        status: 'draft',
+        priority: 'standard',
+        savings: {
+          funding_mode: 'virtual',
+          funding_account: {
+            id: 'goal-account-3',
+            name: 'Later account',
+            currency_code: 'HKD',
+            is_virtual: true,
+            current_balance: 5_000,
+          },
+          target_amount: 10_000,
+          current_amount: 5_000,
+          percentage: 50,
+          funded: false,
+          source_breakdown: [],
+        },
+        created_at: '2026-07-16T00:00:00Z',
+        updated_at: '2026-07-16T00:00:00Z',
+      },
+    ] as Goal[]
+
+    expect(aggregateSavingsGoalKpi(goals, 'HKD')).toEqual({
+      savingsTotal: 35_000,
+      savingsTargetTotal: 75_000,
+      unavailableReason: null,
+    })
+  })
+
+  it('never labels a native mixed-currency sum as the reporting currency', () => {
+    const hkdGoal = {
+      id: 'hkd-savings',
+      kind: 'savings',
+      title: 'Emergency fund',
+      status: 'active',
+      priority: 'critical',
+      savings: {
+        funding_mode: 'virtual',
+        funding_account: {
+          id: 'goal-account-hkd',
+          name: 'Emergency fund account',
+          currency_code: 'HKD',
+          is_virtual: true,
+          current_balance: 20_000,
+        },
+        target_amount: 60_000,
+        current_amount: 20_000,
+        percentage: 33.33,
+        funded: false,
+        source_breakdown: [],
+      },
+      created_at: '2026-07-16T00:00:00Z',
+      updated_at: '2026-07-16T00:00:00Z',
+    } as Goal
+    const usdGoal = {
+      ...hkdGoal,
+      id: 'usd-savings',
+      savings: {
+        ...hkdGoal.savings,
+        funding_account: {
+          ...hkdGoal.savings?.funding_account,
+          id: 'goal-account-usd',
+          currency_code: 'USD',
+        },
+        current_amount: 1_000,
+        target_amount: 5_000,
+      },
+    } as Goal
+
+    expect(aggregateSavingsGoalKpi([hkdGoal, usdGoal], 'HKD')).toEqual({
+      savingsTotal: null,
+      savingsTargetTotal: null,
+      unavailableReason: 'mixed-currencies',
+    })
+
+    render(
+      <OverviewKpiRow
+        report={
+          {
+            metrics: {
+              net_worth: { net_worth: 100_000, reporting_currency: 'HKD' },
+              cash_flow: [],
+              monthly_snapshots: [],
+            },
+          } as never
+        }
+        isLoading={false}
+        savingsGoals={[hkdGoal, usdGoal]}
+        kpiWindow="month"
+        onKpiWindowChange={() => {}}
+        periodAnchorDate={new Date('2026-07-16T00:00:00Z')}
+        onPeriodAnchorDateChange={() => {}}
+      />
+    )
+
+    expect(
+      screen.getByLabelText('Mixed currencies · reporting total unavailable')
+    ).toHaveTextContent('—')
+    expect(screen.getByText('Mixed currencies · reporting total unavailable')).toBeInTheDocument()
+  })
+
+  it('does not relabel a single foreign-currency Goal without an FX reporting amount', () => {
+    const usdGoal = {
+      id: 'usd-savings',
+      kind: 'savings',
+      title: 'USD reserve',
+      status: 'active',
+      priority: 'standard',
+      savings: {
+        funding_mode: 'virtual',
+        funding_account: {
+          id: 'goal-account-usd',
+          name: 'USD reserve account',
+          currency_code: 'USD',
+          is_virtual: true,
+          current_balance: 1_000,
+        },
+        target_amount: 5_000,
+        current_amount: 1_000,
+        percentage: 20,
+        funded: false,
+        source_breakdown: [],
+      },
+      created_at: '2026-07-16T00:00:00Z',
+      updated_at: '2026-07-16T00:00:00Z',
+    } as Goal
+
+    expect(aggregateSavingsGoalKpi([usdGoal], 'HKD')).toEqual({
+      savingsTotal: null,
+      savingsTargetTotal: null,
+      unavailableReason: 'reporting-conversion-required',
+    })
   })
 })

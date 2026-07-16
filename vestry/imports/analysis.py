@@ -5,9 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PurePath
 from uuid import UUID
 
@@ -26,8 +27,17 @@ from vestry.imports.matching import (
     resolve_category,
     transaction_fingerprint,
 )
-from vestry.imports.normalization import CsvNormalizationDefaults, normalize_csv_row
+from vestry.imports.normalization import (
+    CsvNormalizationDefaults,
+    decode_base64_json_metadata,
+    normalize_csv_row,
+)
 from vestry.imports.parser import CsvColumnKind, CsvProfile, parse_csv
+from vestry.imports.semantic_analysis import (
+    CsvSemanticBatchResult,
+    CsvSemanticClassification,
+    select_semantic_review_rows,
+)
 from vestry.imports.store import CsvImportStore
 
 _HEADER_SYNONYMS: dict[str, frozenset[str]] = {
@@ -138,6 +148,35 @@ def infer_column_mapping(profile: CsvProfile) -> dict:
         mapping[field] = {"column": match.header, "confidence": 1.0}
         unmatched.remove(match)
 
+    normalized_headers = {
+        _normalize_header(column.header): column.header for column in profile.columns
+    }
+    primary_category = next(
+        (
+            normalized_headers[name]
+            for name in ("category", "一级分类", "一級分類", "主分类", "主分類")
+            if name in normalized_headers
+        ),
+        None,
+    )
+    secondary_category = next(
+        (
+            normalized_headers[name]
+            for name in ("subcategory", "二级分类", "二級分類", "子分类", "子分類")
+            if name in normalized_headers
+        ),
+        None,
+    )
+    if primary_category and secondary_category:
+        mapping["category"] = {
+            "column": primary_category,
+            "columns": [primary_category, secondary_category],
+            "source_columns": [primary_category, secondary_category],
+            "strategy": "combine",
+            "confidence": 1.0,
+            "deterministic": True,
+        }
+
     if "date" not in mapping:
         date_columns = [
             column
@@ -212,6 +251,10 @@ AnalysisContextProvider = Callable[
     Awaitable[CsvImportAnalysisContext],
 ]
 AiMappingAnalyzer = Callable[[CsvProfile, dict], Awaitable[CsvMappingResult | None]]
+SemanticAnalyzer = Callable[
+    [tuple[CsvImportRow, ...], dict, CsvImportAnalysisContext],
+    Awaitable[CsvSemanticBatchResult | None],
+]
 
 
 async def _empty_context(
@@ -227,10 +270,12 @@ class CsvImportAnalysisService:
         store: CsvImportStore,
         context_provider: AnalysisContextProvider = _empty_context,
         ai_mapping_analyzer: AiMappingAnalyzer | None = None,
+        semantic_analyzer: SemanticAnalyzer | None = None,
     ) -> None:
         self._store = store
         self._context_provider = context_provider
         self._ai_mapping_analyzer = ai_mapping_analyzer
+        self._semantic_analyzer = semantic_analyzer
 
     async def analyze_import(
         self,
@@ -250,46 +295,66 @@ class CsvImportAnalysisService:
         if session is None or raw_bytes is None or session.version != version:
             raise KeyError(session_id)
 
-        profile = parse_csv(raw_bytes, filename=session.filename)
-        schema_fingerprint = _schema_fingerprint(profile)
-        mapping = infer_column_mapping(profile)
-        learned_mapping = await self._store.get_learned_mapping(
-            owner_user_id=owner_user_id,
-            ledger_id=session.ledger_id,
-            schema_fingerprint=schema_fingerprint,
-        )
-        if learned_mapping:
-            _merge_confirmed_mapping(mapping, learned_mapping)
-        for field, value in session.mapping.items():
-            if field == "questions" or not isinstance(value, dict):
-                continue
-            if value.get("confirmed") is True:
-                mapping[field] = dict(value)
-        for field in (
-            "date_format",
-            "decimal_separator",
-            "default_currency",
-            "default_account_id",
-            "default_category_id",
-            "currency_aliases",
-        ):
-            if session.mapping.get(field) is not None:
-                mapping[field] = session.mapping[field]
-        if isinstance(session.mapping.get("clarification_answers"), dict):
-            mapping["clarification_answers"] = dict(
-                session.mapping["clarification_answers"]
+        async def initialize_mapping(profile: CsvProfile) -> tuple[str, dict]:
+            schema_fingerprint = _schema_fingerprint(profile)
+            mapping = infer_column_mapping(profile)
+            learned_mapping = await self._store.get_learned_mapping(
+                owner_user_id=owner_user_id,
+                ledger_id=session.ledger_id,
+                schema_fingerprint=schema_fingerprint,
             )
-        mapping["questions"] = []
+            if learned_mapping:
+                _merge_confirmed_mapping(mapping, learned_mapping)
+            _merge_session_mapping(mapping, session.mapping)
+            mapping["questions"] = []
+            return schema_fingerprint, mapping
+
+        profile = parse_csv(raw_bytes, filename=session.filename)
+        schema_fingerprint, mapping = await initialize_mapping(profile)
         if self._ai_mapping_analyzer is not None:
             try:
                 ai_result = await self._ai_mapping_analyzer(profile, mapping)
             except Exception:
                 mapping["ai_warnings"] = [
-                    "AI mapping was unavailable; deterministic analysis continued."
+                    "AI file-schema analysis was unavailable."
                 ]
+                _block_schema_execution(
+                    mapping,
+                    "AI file-schema analysis failed; review the mapping before import.",
+                )
             else:
                 if ai_result is not None:
+                    header_selection = ai_result.plan.header_selection
+                    if header_selection is None:
+                        _block_schema_execution(
+                            mapping,
+                            "AI did not identify the CSV header and data boundary.",
+                        )
+                    elif (
+                        header_selection.header_row_index is not None
+                        and header_selection.header_row_index
+                        >= len(profile.source_prefix_rows)
+                    ):
+                        _block_schema_execution(
+                            mapping,
+                            (
+                                "AI selected a header row outside the inspected "
+                                "source prefix."
+                            ),
+                        )
+                    elif header_selection.header_row_index != profile.header_row_index:
+                        profile = parse_csv(
+                            raw_bytes,
+                            filename=session.filename,
+                            header_row_index=header_selection.header_row_index,
+                        )
+                        schema_fingerprint, mapping = await initialize_mapping(profile)
                     _merge_ai_mapping(mapping, ai_result, profile)
+                    _validate_schema_plan(
+                        mapping=mapping,
+                        result=ai_result,
+                        profile=profile,
+                    )
         missing = [field for field in ("date", "amount") if field not in mapping]
         mapping["questions"] = [
             {
@@ -299,6 +364,7 @@ class CsvImportAnalysisService:
             for field in missing
         ] + list(mapping.get("questions", []))
         context = await self._context_provider(owner_user_id, session.ledger_id)
+        _detect_structured_external_id_mapping(profile=profile, mapping=mapping)
         if mapping.get("default_account_id") and not any(
             account.account_id == str(mapping["default_account_id"])
             for account in context.accounts
@@ -314,6 +380,79 @@ class CsvImportAnalysisService:
             mapping=mapping,
             context=context,
         )
+        semantic_rows = select_semantic_review_rows(staged_rows, mapping=mapping)
+        if semantic_rows and self._semantic_analyzer is not None:
+            try:
+                semantic_result = await self._semantic_analyzer(
+                    semantic_rows,
+                    mapping,
+                    context,
+                )
+            except Exception:
+                semantic_result = None
+            staged_rows = _apply_semantic_result(
+                staged_rows,
+                selected_rows=semantic_rows,
+                result=semantic_result,
+                context=context,
+                analysis_layer=2,
+            )
+            deep_review_rows = tuple(
+                row
+                for row in staged_rows
+                if row.relationship is not None and row.decision == "pending"
+            )
+            deep_review_triggered = (
+                len(deep_review_rows)
+                > settings.csv_import_semantic_escalation_threshold
+            )
+            if deep_review_triggered:
+                review_mapping = {
+                    **mapping,
+                    "semantic_review_round": 3,
+                }
+                try:
+                    deep_review_result = await self._semantic_analyzer(
+                        deep_review_rows,
+                        review_mapping,
+                        context,
+                    )
+                except Exception:
+                    deep_review_result = None
+                staged_rows = _apply_semantic_result(
+                    staged_rows,
+                    selected_rows=deep_review_rows,
+                    result=deep_review_result,
+                    context=context,
+                    analysis_layer=3,
+                )
+            mapping["semantic_analysis"] = {
+                "layer": 2,
+                "selected": len(semantic_rows),
+                "resolved": sum(
+                    row.relationship is not None
+                    and row.relationship.get("status") == "auto_resolved"
+                    for row in staged_rows
+                ),
+                "needs_confirmation": sum(
+                    row.relationship is not None
+                    and row.relationship.get("status") == "needs_confirmation"
+                    for row in staged_rows
+                ),
+                "mirrored_rows_excluded": sum(
+                    row.relationship is not None
+                    and row.relationship.get("status") == "mirrored_row_excluded"
+                    for row in staged_rows
+                ),
+                "deep_review_triggered": deep_review_triggered,
+                "deep_review_selected": (
+                    len(deep_review_rows) if deep_review_triggered else 0
+                ),
+                "manual_confirmation": sum(
+                    row.relationship is not None and row.decision == "pending"
+                    for row in staged_rows
+                ),
+            }
         normalized_dates = [
             str(row.normalized_data["date"])
             for row in staged_rows
@@ -331,12 +470,12 @@ class CsvImportAnalysisService:
                 if row.normalized_data.get("currency")
             }
         )
-        if any(row.issues for row in staged_rows):
+        if any(row.decision == "pending" for row in staged_rows):
             mapping["questions"].append(
                 {
                     "field": "rows",
                     "question": (
-                        "Resolve the account or category issues on pending rows."
+                        "Resolve the issues on pending rows before import."
                     ),
                 }
             )
@@ -359,6 +498,464 @@ class CsvImportAnalysisService:
         )
 
 
+def _detect_structured_external_id_mapping(
+    *,
+    profile: CsvProfile,
+    mapping: dict,
+) -> None:
+    """Detect a column whose non-empty values are base64 JSON objects with ids."""
+
+    if mapping.get("external_id"):
+        return
+    for column_index, header in enumerate(profile.headers):
+        non_empty_count = 0
+        all_values_have_ids = True
+        for row in profile.rows:
+            if column_index >= len(row.values):
+                continue
+            value = row.values[column_index].strip()
+            if not value:
+                continue
+            non_empty_count += 1
+            payload = decode_base64_json_metadata(value)
+            if (
+                not isinstance(payload, dict)
+                or not isinstance(payload.get("id"), str)
+                or not payload["id"].strip()
+            ):
+                all_values_have_ids = False
+                break
+        if non_empty_count and all_values_have_ids:
+            mapping["external_id"] = {
+                "column": header,
+                "source_columns": [header],
+                "strategy": "base64_json_id",
+                "confidence": 1.0,
+                "deterministic": True,
+            }
+            return
+
+
+_DIRECTION_ISSUE_CODES = {
+    "neutral_transaction",
+    "unknown_transaction_direction",
+    "excluded_source_direction",
+}
+
+
+def _semantic_relationship(decision, *, status: str, layer: int) -> dict:
+    return {
+        "layer": layer,
+        "status": status,
+        "classification": decision.classification.value,
+        "confidence": decision.confidence,
+        "reason": decision.reason,
+        "related_row_numbers": list(decision.related_row_numbers),
+        "source_account": decision.source_account,
+        "destination_account": decision.destination_account,
+    }
+
+
+def _manual_semantic_row(
+    row: CsvImportRow,
+    *,
+    message: str,
+    layer: int,
+) -> CsvImportRow:
+    issues = (
+        *(
+            issue
+            for issue in row.issues
+            if not isinstance(issue, dict)
+            or issue.get("code")
+            not in {
+                "semantic_analysis_unresolved",
+                "semantic_confirmation_required",
+            }
+        ),
+        {
+            "code": "semantic_analysis_unresolved",
+            "message": message,
+            "field": "relationship",
+        },
+    )
+    return replace(
+        row,
+        decision="pending",
+        issues=issues,
+        relationship={
+            "layer": layer,
+            "status": "needs_confirmation",
+            "classification": "unknown",
+            "confidence": 0.0,
+            "reason": message,
+            "related_row_numbers": [],
+            "source_account": None,
+            "destination_account": None,
+        },
+    )
+
+
+def _apply_semantic_result(
+    rows: tuple[CsvImportRow, ...],
+    *,
+    selected_rows: tuple[CsvImportRow, ...],
+    result: CsvSemanticBatchResult | None,
+    context: CsvImportAnalysisContext,
+    analysis_layer: int,
+) -> tuple[CsvImportRow, ...]:
+    selected_numbers = {row.row_number for row in selected_rows}
+    decisions = (
+        {decision.row_number: decision for decision in result.decisions}
+        if result is not None
+        else {}
+    )
+    unresolved = set(result.unresolved_row_numbers if result is not None else ())
+    output: list[CsvImportRow] = []
+    for row in rows:
+        if row.row_number not in selected_numbers:
+            output.append(row)
+            continue
+        decision = decisions.get(row.row_number)
+        if decision is None or row.row_number in unresolved:
+            output.append(
+                _manual_semantic_row(
+                    row,
+                    message=(
+                        "AI semantic analysis could not resolve this row; "
+                        "confirm it manually."
+                    ),
+                    layer=analysis_layer + 1,
+                )
+            )
+            continue
+
+        normalized_data = dict(row.normalized_data)
+        is_transfer = decision.classification in {
+            CsvSemanticClassification.TRANSFER,
+            CsvSemanticClassification.CREDIT_CARD_PAYMENT,
+        }
+        source_account = None
+        destination_account = None
+        if is_transfer:
+            normalized_data.pop("category", None)
+            source_account = _resolve_semantic_account_shape(
+                decision.source_account,
+                rows=rows,
+                context=context,
+            )
+            destination_account = _resolve_semantic_account_shape(
+                decision.destination_account,
+                rows=rows,
+                context=context,
+            )
+            if source_account is not None:
+                normalized_data["account"] = source_account
+            if destination_account is not None:
+                normalized_data["counter_account"] = destination_account
+        else:
+            posting_account_name = (
+                decision.source_account
+                if decision.classification is CsvSemanticClassification.EXPENSE
+                else decision.destination_account
+            )
+            posting_account = _resolve_semantic_account_shape(
+                posting_account_name,
+                rows=rows,
+                context=context,
+            )
+            if posting_account is not None:
+                normalized_data["account"] = posting_account
+
+        transfer_is_complete = (
+            not is_transfer
+            or (
+                source_account is not None
+                and destination_account is not None
+                and (
+                    source_account.get("id") or source_account.get("proposal_key")
+                )
+                != (
+                    destination_account.get("id")
+                    or destination_account.get("proposal_key")
+                )
+            )
+        )
+        auto_resolved = (
+            decision.confidence >= 0.9
+            and not decision.requires_user_confirmation
+            and decision.classification is not CsvSemanticClassification.UNKNOWN
+            and transfer_is_complete
+        )
+        relationship = _semantic_relationship(
+            decision,
+            status="auto_resolved" if auto_resolved else "needs_confirmation",
+            layer=analysis_layer,
+        )
+        if decision.classification in {
+            CsvSemanticClassification.EXPENSE,
+            CsvSemanticClassification.INCOME,
+            CsvSemanticClassification.REFUND,
+        }:
+            normalized_data["transaction_type"] = (
+                "income"
+                if decision.classification
+                in {CsvSemanticClassification.INCOME, CsvSemanticClassification.REFUND}
+                else "expense"
+            )
+        elif decision.classification in {
+            CsvSemanticClassification.TRANSFER,
+            CsvSemanticClassification.CREDIT_CARD_PAYMENT,
+        }:
+            normalized_data["transaction_type"] = "transfer"
+
+        account_shape = normalized_data.get("account")
+        account_is_resolved = isinstance(account_shape, dict) and bool(
+            account_shape.get("id") or account_shape.get("proposal_key")
+        )
+        superseded_issue_codes = {
+            *_DIRECTION_ISSUE_CODES,
+            "semantic_analysis_unresolved",
+            "semantic_confirmation_required",
+        }
+        if account_is_resolved:
+            superseded_issue_codes.add("unresolved_account")
+        remaining_issues = tuple(
+            issue
+            for issue in row.issues
+            if not isinstance(issue, dict)
+            or issue.get("code") not in superseded_issue_codes
+        )
+        if (
+            decision.classification is CsvSemanticClassification.EXCLUDE
+            and auto_resolved
+        ):
+            next_decision = "exclude"
+        elif auto_resolved and not remaining_issues:
+            next_decision = "include"
+        else:
+            next_decision = "pending"
+            remaining_issues = (
+                *remaining_issues,
+                {
+                    "code": "semantic_confirmation_required",
+                    "message": (
+                        f"AI suggests {decision.classification.value}: "
+                        f"{decision.reason}"
+                    ),
+                    "field": "relationship",
+                },
+            )
+        output.append(
+            replace(
+                row,
+                normalized_data=normalized_data,
+                confidence=min(float(row.confidence or 1.0), decision.confidence),
+                decision=next_decision,
+                issues=remaining_issues,
+                relationship=relationship,
+            )
+        )
+    return _collapse_linked_transfer_rows(
+        original_rows=rows,
+        analyzed_rows=tuple(output),
+        decisions=decisions,
+    )
+
+
+def _source_transfer_ids(row: CsvImportRow) -> tuple[str, ...]:
+    linked: list[str] = []
+    for value in row.raw_data.values():
+        metadata = decode_base64_json_metadata(str(value or "").strip())
+        if metadata is None:
+            continue
+        for related_id in metadata.get("transferBillsId") or ():
+            normalized = str(related_id).strip()
+            if normalized:
+                linked.append(normalized)
+    return tuple(linked)
+
+
+def _collapse_linked_transfer_rows(
+    *,
+    original_rows: tuple[CsvImportRow, ...],
+    analyzed_rows: tuple[CsvImportRow, ...],
+    decisions: dict,
+) -> tuple[CsvImportRow, ...]:
+    """Collapse mutually linked two-sided rows into one deterministic transfer."""
+
+    analyzed_by_number = {row.row_number: row for row in analyzed_rows}
+    by_external_id = {
+        str(row.normalized_data.get("external_id")): row
+        for row in original_rows
+        if row.normalized_data.get("external_id")
+    }
+    transfer_classes = {
+        CsvSemanticClassification.TRANSFER,
+        CsvSemanticClassification.CREDIT_CARD_PAYMENT,
+    }
+    handled: set[int] = set()
+    for row in original_rows:
+        if row.row_number in handled:
+            continue
+        linked_rows = [
+            by_external_id[external_id]
+            for external_id in _source_transfer_ids(row)
+            if external_id in by_external_id
+        ]
+        for related in linked_rows:
+            if row.row_number == related.row_number:
+                continue
+            row_external_id = str(row.normalized_data.get("external_id") or "")
+            if row_external_id not in _source_transfer_ids(related):
+                continue
+            row_decision = decisions.get(row.row_number)
+            related_decision = decisions.get(related.row_number)
+            if (
+                row_decision is None
+                or related_decision is None
+                or row_decision.classification not in transfer_classes
+                or related_decision.classification not in transfer_classes
+                or min(row_decision.confidence, related_decision.confidence) < 0.9
+            ):
+                continue
+            pair = (row, related)
+            source = next(
+                (
+                    candidate
+                    for candidate in pair
+                    if candidate.normalized_data.get("transaction_type") == "expense"
+                ),
+                None,
+            )
+            destination = next(
+                (
+                    candidate
+                    for candidate in pair
+                    if candidate.normalized_data.get("transaction_type") == "income"
+                ),
+                None,
+            )
+            if source is None or destination is None:
+                continue
+            if (
+                source.normalized_data.get("amount")
+                != destination.normalized_data.get("amount")
+                or source.normalized_data.get("currency")
+                != destination.normalized_data.get("currency")
+            ):
+                continue
+            source_account = source.normalized_data.get("account")
+            destination_account = destination.normalized_data.get("account")
+            if not isinstance(source_account, dict) or not isinstance(
+                destination_account, dict
+            ):
+                continue
+            source_identity = source_account.get("id") or source_account.get(
+                "proposal_key"
+            )
+            destination_identity = destination_account.get(
+                "id"
+            ) or destination_account.get("proposal_key")
+            if not source_identity or not destination_identity:
+                continue
+            if source_identity == destination_identity:
+                continue
+
+            analyzed_source = analyzed_by_number[source.row_number]
+            source_data = dict(analyzed_source.normalized_data)
+            source_data.pop("category", None)
+            source_data.update(
+                {
+                    "transaction_type": "transfer",
+                    "account": dict(source_account),
+                    "counter_account": dict(destination_account),
+                }
+            )
+            source_issues = tuple(
+                issue
+                for issue in analyzed_source.issues
+                if not isinstance(issue, dict)
+                or issue.get("code") != "semantic_confirmation_required"
+            )
+            confidence = min(row_decision.confidence, related_decision.confidence)
+            analyzed_by_number[source.row_number] = replace(
+                analyzed_source,
+                normalized_data=source_data,
+                confidence=confidence,
+                decision="pending" if source_issues else "include",
+                issues=source_issues,
+                relationship={
+                    "layer": 2,
+                    "status": "auto_resolved",
+                    "classification": row_decision.classification.value,
+                    "confidence": confidence,
+                    "reason": (
+                        "Mutual source metadata links both sides of one transfer."
+                    ),
+                    "related_row_numbers": [destination.row_number],
+                    "source_account": source_account.get("name"),
+                    "destination_account": destination_account.get("name"),
+                },
+            )
+            analyzed_destination = analyzed_by_number[destination.row_number]
+            analyzed_by_number[destination.row_number] = replace(
+                analyzed_destination,
+                decision="exclude",
+                issues=tuple(
+                    issue
+                    for issue in analyzed_destination.issues
+                    if not isinstance(issue, dict)
+                    or issue.get("code") != "semantic_confirmation_required"
+                ),
+                relationship={
+                    "layer": 2,
+                    "status": "mirrored_row_excluded",
+                    "classification": "exclude",
+                    "confidence": confidence,
+                    "reason": "The linked source row represents this transfer once.",
+                    "related_row_numbers": [source.row_number],
+                    "source_account": source_account.get("name"),
+                    "destination_account": destination_account.get("name"),
+                },
+            )
+            handled.update({source.row_number, destination.row_number})
+            break
+    return tuple(analyzed_by_number[row.row_number] for row in original_rows)
+
+
+def _resolve_semantic_account_shape(
+    name: str | None,
+    *,
+    rows: tuple[CsvImportRow, ...],
+    context: CsvImportAnalysisContext,
+) -> dict | None:
+    normalized_name = str(name or "").strip().casefold()
+    if not normalized_name:
+        return None
+    account = next(
+        (
+            account
+            for account in context.accounts
+            if account.name.strip().casefold() == normalized_name
+        ),
+        None,
+    )
+    if account is not None:
+        return {"id": account.account_id, "name": account.name}
+    for row in rows:
+        shape = row.normalized_data.get("account")
+        if not isinstance(shape, dict):
+            continue
+        candidates = (shape.get("name"), shape.get("source_value"))
+        if any(
+            str(value or "").strip().casefold() == normalized_name
+            for value in candidates
+        ):
+            return dict(shape)
+    return None
+
+
 def _merge_confirmed_mapping(target: dict, learned: dict) -> None:
     field_names = {
         "date",
@@ -369,6 +966,7 @@ def _merge_confirmed_mapping(target: dict, learned: dict) -> None:
         "category",
         "external_id",
         "balance",
+        "direction",
     }
     for field in field_names:
         value = learned.get(field)
@@ -385,12 +983,148 @@ def _merge_confirmed_mapping(target: dict, learned: dict) -> None:
             target[field] = learned[field]
 
 
+def _merge_session_mapping(target: dict, session_mapping: dict) -> None:
+    for field, value in session_mapping.items():
+        if field == "questions" or not isinstance(value, dict):
+            continue
+        if value.get("confirmed") is True:
+            target[field] = dict(value)
+    for field in (
+        "date_format",
+        "decimal_separator",
+        "default_currency",
+        "default_account_id",
+        "default_category_id",
+        "currency_aliases",
+    ):
+        if session_mapping.get(field) is not None:
+            target[field] = session_mapping[field]
+    if isinstance(session_mapping.get("clarification_answers"), dict):
+        target["clarification_answers"] = dict(
+            session_mapping["clarification_answers"]
+        )
+
+
+def _block_schema_execution(mapping: dict, message: str) -> None:
+    mapping["execution_blocked"] = True
+    mapping["execution_block_issue"] = {
+        "code": "incomplete_schema_plan",
+        "message": message,
+        "field": "mapping",
+    }
+    questions = mapping.setdefault("questions", [])
+    if not any(item.get("id") == "review-schema-plan" for item in questions):
+        questions.append(
+            {
+                "id": "review-schema-plan",
+                "field": "mapping",
+                "question": message,
+            }
+        )
+
+
+def _validate_schema_plan(
+    *,
+    mapping: dict,
+    result: CsvMappingResult,
+    profile: CsvProfile,
+) -> None:
+    if result.status != "ready":
+        _block_schema_execution(
+            mapping,
+            "AI file-schema analysis needs review before deterministic import.",
+        )
+    header_selection = result.plan.header_selection
+    if (
+        header_selection is None
+        or header_selection.header_row_index != profile.header_row_index
+    ):
+        _block_schema_execution(
+            mapping,
+            "The selected header boundary could not be validated against the file.",
+        )
+
+    target_fields = {item.target_field.value for item in result.plan.field_mappings}
+    has_date = bool({"transaction_date", "posted_date"} & target_fields)
+    has_amount = "amount" in target_fields or {
+        "debit_amount",
+        "credit_amount",
+    } <= target_fields
+    if not has_date or not has_amount:
+        _block_schema_execution(
+            mapping,
+            "AI did not provide complete date and amount column mappings.",
+        )
+
+    direction_rule = result.plan.direction_rule
+    if direction_rule is not None:
+        if direction_rule.source_header not in profile.headers:
+            _block_schema_execution(
+                mapping,
+                "The direction rule references a column outside the selected header.",
+            )
+            return
+        column_index = profile.headers.index(direction_rule.source_header)
+        observed = {
+            unicodedata.normalize("NFKC", row.values[column_index]).strip().casefold()
+            for row in profile.rows
+            if column_index < len(row.values) and row.values[column_index].strip()
+        }
+        covered = {
+            unicodedata.normalize("NFKC", value).strip().casefold()
+            for value in direction_rule.value_map
+        }
+        if observed - covered:
+            _block_schema_execution(
+                mapping,
+                (
+                    "The direction rule does not cover every value found in its "
+                    "source column."
+                ),
+            )
+
+    amount_mapping = next(
+        (
+            item
+            for item in result.plan.field_mappings
+            if item.target_field.value == "amount"
+        ),
+        None,
+    )
+    if amount_mapping is None or amount_mapping.strategy.value != "decimal_parse":
+        return
+    amount_headers = [
+        header for header in amount_mapping.source_headers if header in profile.headers
+    ]
+    if not amount_headers:
+        return
+    amount_index = profile.headers.index(amount_headers[0])
+    amount_values = [
+        unicodedata.normalize("NFKC", row.values[amount_index]).strip()
+        for row in profile.rows
+        if amount_index < len(row.values) and row.values[amount_index].strip()
+    ]
+    has_explicit_negative = any(
+        value.startswith(("-", "\N{MINUS SIGN}", "(")) for value in amount_values
+    )
+    if amount_values and not has_explicit_negative and direction_rule is None:
+        _block_schema_execution(
+            mapping,
+            "Unsigned amounts require a complete source-direction relationship.",
+        )
+
+
 def _merge_ai_mapping(
     mapping: dict,
     result: CsvMappingResult,
     profile: CsvProfile,
 ) -> None:
     known_headers = set(profile.headers)
+    mapping["ai_schema_status"] = result.status
+    if result.plan.header_selection is not None:
+        mapping["header_selection"] = result.plan.header_selection.model_dump(
+            mode="json"
+        )
     target_names = {
         "transaction_date": "date",
         "posted_date": "date",
@@ -474,6 +1208,47 @@ def _merge_ai_mapping(
                 "credit_column": credit_headers[0],
                 "source_columns": [debit_headers[0], credit_headers[0]],
                 "confidence": confidence,
+                "ai_suggested": True,
+            }
+
+    direction_rule = result.plan.direction_rule
+    if direction_rule is not None and direction_rule.source_header in known_headers:
+        mapping["direction"] = {
+            "column": direction_rule.source_header,
+            "values": {
+                source_value: target.value
+                for source_value, target in direction_rule.value_map.items()
+            },
+            "amount_sign": direction_rule.amount_sign.value,
+            "confidence": direction_rule.confidence,
+            "ai_suggested": True,
+        }
+        amount_rule = mapping.get("amount")
+        if (
+            isinstance(amount_rule, dict)
+            and not amount_rule.get("confirmed")
+            and direction_rule.amount_sign.value == "absolute"
+        ):
+            amount_rule["mode"] = "absolute_with_direction"
+
+    description_rule = result.plan.description_rule
+    if description_rule is not None:
+        source_headers = [
+            header
+            for header in description_rule.source_headers
+            if header in known_headers
+        ]
+        current_description = mapping.get("description")
+        if source_headers and not (
+            isinstance(current_description, dict)
+            and current_description.get("confirmed")
+        ):
+            mapping["description"] = {
+                "columns": source_headers,
+                "source_columns": source_headers,
+                "strategy": description_rule.strategy,
+                "placeholders": list(description_rule.placeholders),
+                "confidence": description_rule.confidence,
                 "ai_suggested": True,
             }
 
@@ -791,6 +1566,37 @@ def _analyze_rows(
         account_match_by_source[str(default_account_match["source_value"])] = dict(
             default_account_match
         )
+    if mapping.get("execution_blocked"):
+        issue = dict(
+            mapping.get("execution_block_issue")
+            or {
+                "code": "incomplete_schema_plan",
+                "message": "Review the file-schema plan before import.",
+                "field": "mapping",
+            }
+        )
+        return (
+            tuple(
+                CsvImportRow(
+                    id=uuid.uuid4(),
+                    row_number=row_number,
+                    raw_data=dict(
+                        zip(profile.headers, parsed.values, strict=False)
+                    ),
+                    normalized_data={},
+                    confidence=0.0,
+                    decision="pending",
+                    issues=(issue,),
+                    duplicate=None,
+                    relationship=None,
+                    fingerprint=None,
+                    transaction_id=None,
+                )
+                for row_number, parsed in enumerate(profile.rows, start=1)
+            ),
+            (),
+            (),
+        )
     duplicate_candidates = list(context.transactions)
 
     for row_number, parsed in enumerate(profile.rows, start=1):
@@ -823,12 +1629,15 @@ def _analyze_rows(
 
         if normalized.draft is not None:
             draft = normalized.draft
+            direction_value = (
+                draft.direction.value if draft.direction is not None else "unknown"
+            )
             normalized_data = {
                 "date": draft.transaction_date.isoformat(),
                 "description": draft.description or "Imported transaction",
                 "amount": float(draft.amount),
                 "currency": draft.currency,
-                "transaction_type": draft.direction.value,
+                "transaction_type": direction_value,
                 "external_id": draft.external_id,
             }
             account_id = draft.account_id
@@ -956,7 +1765,10 @@ def _analyze_rows(
                 normalized_data["account"] = account_shape
 
             category_id = draft.category_id
-            if draft.category_source_value:
+            if draft.category_source_value and direction_value in {
+                "expense",
+                "income",
+            }:
                 source_path = tuple(
                     part.strip()
                     for part in re.split(r"\s*(?:/|>)\s*", draft.category_source_value)
@@ -965,7 +1777,7 @@ def _analyze_rows(
                 resolution = resolve_category(
                     SourceCategoryPath(
                         path=source_path,
-                        category_type=draft.direction.value,
+                        category_type=direction_value,
                     ),
                     context.categories,
                 )
@@ -993,7 +1805,7 @@ def _analyze_rows(
                     proposal = _category_proposal(
                         source_value=draft.category_source_value,
                         source_path=source_path,
-                        category_type=draft.direction.value,
+                        category_type=direction_value,
                         mapping=mapping,
                     )
                     reuse = _reuse_ai_suggested_category(

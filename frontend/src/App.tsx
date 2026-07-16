@@ -1,6 +1,7 @@
 import { RequireUser } from '@/components/auth/RequireUser'
 import { UserDataCacheBoundary } from '@/components/auth/UserDataCacheBoundary'
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
+import { BetaFeedbackProvider } from '@/components/feedback/BetaFeedbackProvider'
 import { Toaster } from '@/components/ui/sonner'
 import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
@@ -17,6 +18,8 @@ import { useMarketData } from './hooks'
 import {
   AccountDetailPage,
   AccountsPage,
+  AiProviderKeysPage,
+  ArchivedChatsPage,
   ArticlesPage,
   AutomationDetailPage,
   AutomationsPage,
@@ -33,10 +36,10 @@ import {
   LandingPage,
   LoginPage,
   MemoryManagerPage,
+  PrivacyDiagnosticsPage,
   ProfilePage,
   QuantPage,
   ResearchPage,
-  SavingsPage,
   SkillsPage,
   SubscriptionDetailPage,
   SubscriptionsPage,
@@ -93,7 +96,8 @@ function AppContent() {
           <Route path="/settings" element={<SettingsLayout />}>
             <Route index element={<Navigate to="profile" replace />} />
             <Route path="profile" element={<ProfilePage />} />
-            <Route path="savings" element={<SavingsPage />} />
+            <Route path="privacy" element={<PrivacyDiagnosticsPage />} />
+            <Route path="ai-providers" element={<AiProviderKeysPage />} />
             <Route path="categories" element={<CategoriesPage />} />
             <Route path="budgeting" element={<BudgetingPage />} />
             <Route path="imports/csv" element={<CsvImportPage />} />
@@ -101,6 +105,7 @@ function AppContent() {
             <Route path="memory" element={<MemoryManagerPage />} />
             <Route path="memory/dream" element={<DreamMemoryPage />} />
             <Route path="tools" element={<ToolPlaygroundPage />} />
+            <Route path="archived-chats" element={<ArchivedChatsPage />} />
           </Route>
         </Route>
       </Route>
@@ -114,12 +119,14 @@ function App() {
       <BrowserRouter>
         <AdminAuthProvider>
           <UserAuthProvider>
-            <UserDataCacheBoundary>
-              <ChatStreamProvider>
-                <AppContent />
-              </ChatStreamProvider>
-            </UserDataCacheBoundary>
-            <Toaster />
+            <BetaFeedbackProvider>
+              <UserDataCacheBoundary>
+                <ChatStreamProvider>
+                  <AppContent />
+                </ChatStreamProvider>
+              </UserDataCacheBoundary>
+              <Toaster />
+            </BetaFeedbackProvider>
           </UserAuthProvider>
         </AdminAuthProvider>
       </BrowserRouter>

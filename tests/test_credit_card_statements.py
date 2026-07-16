@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from vestry.ledger.services.credit_card_statements import (
     CardCycle,
     DraftStatement,
@@ -23,12 +25,15 @@ def test_compute_due_date_rolls_to_next_month_when_due_day_before_closing() -> N
     assert compute_due_date(date(2026, 5, 16), 8) == date(2026, 6, 8)
 
 
-def test_compute_due_date_same_month_when_due_day_after_closing() -> None:
+def test_compute_due_date_uses_the_next_configured_day_after_closing() -> None:
     assert compute_due_date(date(2026, 5, 12), 28) == date(2026, 5, 28)
+    assert compute_due_date(date(2026, 6, 14), 8) == date(2026, 7, 8)
+    assert compute_due_date(date(2026, 6, 14), 14) == date(2026, 7, 14)
 
 
 def test_compute_due_date_clamps_to_month_length() -> None:
     assert compute_due_date(date(2026, 2, 12), 31) == date(2026, 2, 28)
+    assert compute_due_date(date(2026, 2, 28), 31) == date(2026, 3, 31)
 
 
 def test_current_open_cycle_matches_existing_window_semantics() -> None:
@@ -52,6 +57,24 @@ def test_current_open_cycle_advances_on_exact_closing_date() -> None:
     assert cyc.cycle_start == date(2026, 5, 16)
     assert cyc.closing_date == date(2026, 6, 16)
     assert cyc.due_date == date(2026, 7, 8)
+
+
+def test_build_statement_drafts_starts_new_schedule_after_preserved_closing() -> None:
+    drafts = build_statement_drafts(
+        statement_day=28,
+        payment_due_day=25,
+        opening_owed=Decimal("400.00"),
+        minimum_payment_fixed_amount=Decimal("100.00"),
+        minimum_payment_rule="fixed_amount",
+        as_of=date(2026, 7, 20),
+        flows=[],
+        account_id="card",
+        first_cycle_start=date(2026, 7, 16),
+    )
+
+    assert len(drafts) == 1
+    assert drafts[0].cycle.cycle_start == date(2026, 7, 16)
+    assert drafts[0].cycle.closing_date == date(2026, 7, 28)
 
 
 def test_enumerate_closed_cycles_returns_only_cycles_closed_on_or_before_as_of() -> (
@@ -134,6 +157,67 @@ def test_resolve_payment_amount_modes() -> None:
     ) == Decimal("1234.50")
 
 
+@pytest.mark.parametrize(
+    ("currency", "amount"),
+    [
+        ("JPY", Decimal("1234")),
+        ("KWD", Decimal("1.234")),
+        ("CLF", Decimal("1.2345")),
+    ],
+)
+def test_custom_card_payment_preserves_iso_minor_units(
+    currency: str,
+    amount: Decimal,
+) -> None:
+    assert resolve_payment_amount(
+        mode="custom",
+        custom_amount=amount,
+        minimum_due=Decimal("0"),
+        statement_balance=amount,
+        currency=currency,
+    ) == amount
+
+
+def test_custom_card_payment_rejects_invalid_jpy_fraction() -> None:
+    with pytest.raises(ValueError, match="JPY supports 0 minor units"):
+        resolve_payment_amount(
+            mode="custom",
+            custom_amount=Decimal("1234.5"),
+            minimum_due=Decimal("0"),
+            statement_balance=Decimal("2000"),
+            currency="JPY",
+        )
+
+
+def test_statement_draft_preserves_kwd_three_decimal_amounts() -> None:
+    drafts = build_statement_drafts(
+        statement_day=14,
+        payment_due_day=8,
+        opening_owed=Decimal("0"),
+        minimum_payment_fixed_amount=Decimal("0.500"),
+        minimum_payment_rule="fixed_amount",
+        as_of=date(2026, 5, 31),
+        flows=[
+            {
+                "date": date(2026, 4, 20),
+                "type": "expense",
+                "amount": Decimal("1.234"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            }
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 4, 14),
+        currency="KWD",
+    )
+
+    statement = next(d for d in drafts if d.cycle.closing_date == date(2026, 5, 14))
+    assert statement.new_charges == Decimal("1.234")
+    assert statement.statement_balance == Decimal("1.234")
+    assert statement.minimum_payment_due == Decimal("0.500")
+
+
 def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> None:
     assert remaining_statement_due(
         statement_balance=Decimal("2000"),
@@ -152,7 +236,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
         minimum_due=Decimal("500"),
         statement_balance=Decimal("2000"),
         paid_amount=Decimal("1700"),
-    ) == Decimal("300.00")
+    ) == Decimal("0.00")
     assert resolve_payment_amount(
         mode="custom",
         custom_amount=Decimal("250"),
@@ -311,7 +395,7 @@ def test_build_statement_drafts_can_disable_positive_debt_carry_forward() -> Non
     assert open_draft.statement_balance == Decimal("500.00")
 
 
-def test_build_statement_drafts_counts_all_positive_inflows_as_paid() -> None:
+def test_build_statement_drafts_separates_cash_payments_and_statement_credits() -> None:
     drafts = build_statement_drafts(
         statement_day=14,
         payment_due_day=8,
@@ -358,12 +442,43 @@ def test_build_statement_drafts_counts_all_positive_inflows_as_paid() -> None:
 
     statement = next(d for d in drafts if d.cycle.closing_date == date(2026, 5, 14))
     assert statement.new_charges == Decimal("1500.00")
-    assert statement.statement_balance == Decimal("1500.00")
+    assert statement.statement_balance == Decimal("1475.00")
     assert statement.payments_credits == Decimal("1225.00")
-    assert statement.paid_amount == Decimal("1225.00")
+    assert statement.paid_amount == Decimal("1200.00")
+    assert statement.cash_payments == Decimal("1200.00")
+    assert statement.statement_credits == Decimal("25.00")
 
     open_draft = next(d for d in drafts if d.is_open)
     assert open_draft.previous_balance == Decimal("275.00")
+
+
+def test_installment_reclassification_is_not_reported_as_cash_payment() -> None:
+    drafts = build_statement_drafts(
+        statement_day=14,
+        payment_due_day=8,
+        opening_owed=Decimal("3000.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        as_of=date(2026, 5, 31),
+        flows=[
+            {
+                "date": date(2026, 4, 20),
+                "type": "transfer",
+                "amount": Decimal("3000.00"),
+                "source_account_id": "installment-contra",
+                "destination_account_id": "card",
+                "entry_kind": "transfer",
+                "source_type": "installment",
+            }
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 4, 14),
+    )
+
+    statement = next(d for d in drafts if d.cycle.closing_date == date(2026, 5, 14))
+    assert statement.statement_balance == Decimal("0.00")
+    assert statement.cash_payments == Decimal("0.00")
+    assert statement.paid_amount == Decimal("0.00")
+    assert statement.statement_credits == Decimal("3000.00")
 
 
 def test_build_statement_drafts_carries_overpayment_credit_forward() -> None:
@@ -501,6 +616,70 @@ def test_build_statement_drafts_applies_post_closing_payment_to_previous() -> No
     assert open_draft.statement_balance == Decimal("600.00")
 
 
+def test_build_statement_drafts_late_payment_settles_carried_prior_statement() -> None:
+    drafts = build_statement_drafts(
+        statement_day=1,
+        payment_due_day=25,
+        opening_owed=Decimal("0.00"),
+        minimum_payment_fixed_amount=Decimal("400.00"),
+        as_of=date(2026, 5, 2),
+        flows=[
+            {
+                "date": date(2026, 3, 21),
+                "type": "expense",
+                "amount": Decimal("2820.00"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "expense",
+            },
+            {
+                "date": date(2026, 3, 22),
+                "type": "expense",
+                "amount": Decimal("255.66"),
+                "source_account_id": "card",
+                "destination_account_id": None,
+                "entry_kind": "installment_charge",
+            },
+            {
+                "date": date(2026, 4, 28),
+                "type": "transfer",
+                "amount": Decimal("294.93"),
+                "source_account_id": "checking",
+                "destination_account_id": "card",
+                "entry_kind": "transfer",
+            },
+            {
+                "date": date(2026, 4, 29),
+                "type": "transfer",
+                "amount": Decimal("2993.72"),
+                "source_account_id": "reconciliation",
+                "destination_account_id": "card",
+                "entry_kind": "reconciliation",
+            },
+        ],
+        account_id="card",
+        first_cycle_start=date(2026, 2, 1),
+    )
+
+    april_statement = next(
+        draft for draft in drafts if draft.cycle.closing_date == date(2026, 4, 1)
+    )
+    assert april_statement.statement_balance == Decimal("3075.66")
+    assert april_statement.payments_credits == Decimal("0.00")
+    # Only the real funding-account transfer is cash paid. Reconciliation is a
+    # bookkeeping adjustment, not issuer activity, so it is absent from the
+    # statement's payment and credit figures.
+    assert april_statement.paid_amount == Decimal("294.93")
+
+    may_statement = next(
+        draft for draft in drafts if draft.cycle.closing_date == date(2026, 5, 1)
+    )
+    assert may_statement.previous_balance == Decimal("3075.66")
+    assert may_statement.payments_credits == Decimal("294.93")
+    assert may_statement.paid_amount == Decimal("294.93")
+    assert may_statement.statement_credits == Decimal("0.00")
+
+
 def test_build_statement_drafts_manual_close_moves_payment_to_next_cycle() -> None:
     base_kwargs = {
         "statement_day": 14,
@@ -548,7 +727,10 @@ def test_build_statement_drafts_manual_close_moves_payment_to_next_cycle() -> No
     open_draft = next(
         d for d in manual_close_drafts if d.cycle.closing_date == date(2026, 7, 14)
     )
-    assert june_statement.paid_amount == Decimal("0.00")
+    # The transfer is date-owned by the next cycle, while still settling debt
+    # carried from the manually closed statement.
+    assert june_statement.payments_credits == Decimal("0.00")
+    assert june_statement.paid_amount == Decimal("1000.00")
     assert open_draft.payments_credits == Decimal("1000.00")
 
 
@@ -666,7 +848,7 @@ def test_build_statement_drafts_charge_in_grace_window_belongs_to_next_cycle() -
     assert open_draft.statement_balance == Decimal("300.00")
 
 
-def test_build_statement_drafts_applies_income_credit_to_due_statement() -> None:
+def test_merchant_credit_is_not_called_cash_paid() -> None:
     drafts = build_statement_drafts(
         statement_day=16,
         payment_due_day=8,
@@ -697,10 +879,8 @@ def test_build_statement_drafts_applies_income_credit_to_due_statement() -> None
 
     may_statement = next(d for d in drafts if d.cycle.closing_date == date(2026, 5, 16))
     assert may_statement.payments_credits == Decimal("600.00")
-    # income booked on the card during the grace window pays the closed cycle
-    # down (gross billed stays 1000; 400 remaining carries forward)
-    assert may_statement.statement_balance == Decimal("1000.00")
-    assert may_statement.paid_amount == Decimal("600.00")
+    assert may_statement.statement_balance == Decimal("400.00")
+    assert may_statement.paid_amount == Decimal("0.00")
 
     open_draft = next(d for d in drafts if d.is_open)
     assert open_draft.previous_balance == Decimal("400.00")

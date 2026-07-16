@@ -13,13 +13,20 @@ import {
   appendThinkingSteps,
   deriveMarkdownFromParts,
   ensureAnalysisParts,
+  mergeRunTimelineItems,
+  settleRunningRunTimelineTools,
   upsertFactRows,
   upsertProposalGroups,
   upsertSourceRows,
   upsertToolPermissions,
 } from './chatStreamUtils'
 import type { ProposalGroupView } from './proposals/types'
-import type { ChatMessage, ThinkingTimelineEvent, ToolPermissionState } from './types'
+import type {
+  ChatMessage,
+  RunTimelineItem,
+  ThinkingTimelineEvent,
+  ToolPermissionState,
+} from './types'
 
 export type ChatHistoryState = ChatMessage[]
 
@@ -57,6 +64,7 @@ export type ChatPageAction =
     }
   | { type: 'select_fact'; messageId: number; factId: string | null }
   | { type: 'append_thinking_chunks'; messageId: number; chunks: ThinkingTimelineEvent[] }
+  | { type: 'upsert_run_timeline_item'; messageId: number; item: RunTimelineItem }
   | { type: 'append_reasoning_text'; messageId: number; text: string }
   | { type: 'upsert_fact'; messageId: number; fact: FactRow }
   | { type: 'upsert_source'; messageId: number; source: SourceRow }
@@ -73,6 +81,7 @@ export type ChatPageAction =
   | { type: 'append_ref_part'; messageId: number; factId: string }
   | { type: 'commit_assistant_done'; payload: CommitAssistantDonePayload }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
+  | { type: 'settle_run_timeline_tools'; messageId: number; summary: string }
   | { type: 'mark_sse_complete'; messageId: number }
   | {
       /**
@@ -98,7 +107,8 @@ const tokenizedMarkdownFromParts = (parts: AnalysisPart[] | null | undefined): s
     .map((part) => {
       if (part.type === 'text') return part.text
       if (part.type === 'ref') return `{{FACT:${part.fact_id}}}`
-      return `{{ARTIFACT:${part.artifact_id}}}`
+      if (part.type === 'artifact_ref') return `{{ARTIFACT:${part.artifact_id}}}`
+      return `{{PROPOSAL:${part.group_id}}}`
     })
     .join('')
 
@@ -244,6 +254,11 @@ export const chatPageActions = {
     messageId,
     chunks,
   }),
+  upsertRunTimelineItem: (messageId: number, item: RunTimelineItem): ChatPageAction => ({
+    type: 'upsert_run_timeline_item',
+    messageId,
+    item,
+  }),
   appendReasoningText: (messageId: number, text: string): ChatPageAction => ({
     type: 'append_reasoning_text',
     messageId,
@@ -303,6 +318,11 @@ export const chatPageActions = {
     messageId,
     errorMessage,
   }),
+  settleRunTimelineTools: (messageId: number, summary: string): ChatPageAction => ({
+    type: 'settle_run_timeline_tools',
+    messageId,
+    summary,
+  }),
   markSseComplete: (messageId: number): ChatPageAction => ({
     type: 'mark_sse_complete',
     messageId,
@@ -361,6 +381,12 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         thinkingSteps: appendThinkingSteps(message.thinkingSteps, action.chunks),
+      }))
+
+    case 'upsert_run_timeline_item':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        runTimeline: mergeRunTimelineItems(message.runTimeline, [action.item]),
       }))
 
     case 'append_reasoning_text':
@@ -437,7 +463,7 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         isLoading: false,
-        role: 'system',
+        role: 'strategist',
         content: `Error: ${action.errorMessage}`,
         parts: EMPTY_PARTS,
         facts: [],
@@ -446,6 +472,13 @@ export const chatPageReducer = (
         proposalGroups: [],
         usage: null,
         durationMs: null,
+        runTimeline: settleRunningRunTimelineTools(message.runTimeline, action.errorMessage),
+      }))
+
+    case 'settle_run_timeline_tools':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        runTimeline: settleRunningRunTimelineTools(message.runTimeline, action.summary),
       }))
 
     case 'mark_sse_complete':
@@ -479,11 +512,29 @@ export const chatPageReducer = (
         }
         if (groups && groups.length > 0) {
           let mergedGroups = nextMessage.proposalGroups ?? []
+          let mergedTimeline = nextMessage.runTimeline
           for (const group of groups) {
             mergedGroups = upsertProposalGroups(mergedGroups, group)
+            if (
+              mergedTimeline?.some(
+                (item) => item.kind === 'proposal' && item.groupId === group.group_id
+              )
+            ) {
+              mergedTimeline = mergeRunTimelineItems(mergedTimeline, [
+                {
+                  kind: 'proposal',
+                  groupId: group.group_id,
+                  proposalGroup: group,
+                },
+              ])
+            }
           }
           if (mergedGroups !== (nextMessage.proposalGroups ?? [])) {
-            nextMessage = { ...nextMessage, proposalGroups: mergedGroups }
+            nextMessage = {
+              ...nextMessage,
+              proposalGroups: mergedGroups,
+              runTimeline: mergedTimeline,
+            }
           }
         }
         if (nextMessage !== message) {

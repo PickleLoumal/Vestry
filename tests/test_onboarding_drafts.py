@@ -2,9 +2,46 @@ from __future__ import annotations
 
 import pytest
 
-from vestry.onboarding.drafts import validate_stage_draft
+from vestry.onboarding.drafts import InstallmentDraft, validate_stage_draft
 from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.onboarding.models import OnboardingStep
+
+
+def test_installment_draft_separates_principal_fees_and_due_anchor() -> None:
+    draft = InstallmentDraft(
+        draft_id="installment-1",
+        credit_card_draft_id="card-1",
+        name="Camera plan",
+        original_total_repayment_amount=3099,
+        original_purchase_amount=3000,
+        fee_total=99,
+        installments_total=3,
+        installments_paid=1,
+        first_due_date="2026-01-31",
+        next_due_date="2026-02-28",
+    )
+
+    payload = draft.to_application_payload()
+
+    assert payload["original_purchase_amount"] == 3000
+    assert payload["fee_total"] == 99
+    assert payload["installment_amount"] == 1033
+
+
+def test_installment_draft_rejects_inconsistent_contract_total() -> None:
+    with pytest.raises(ValueError, match="principal plus fee"):
+        InstallmentDraft(
+            draft_id="installment-1",
+            credit_card_draft_id="card-1",
+            name="Camera plan",
+            original_total_repayment_amount=3000,
+            original_purchase_amount=3000,
+            fee_total=99,
+            installments_total=3,
+            installments_paid=0,
+            first_due_date="2026-01-31",
+            next_due_date="2026-01-31",
+        )
 
 
 def test_profile_confirm_tolerates_forward_compatible_draft_fields() -> None:
@@ -37,6 +74,38 @@ def test_profile_confirm_tolerates_forward_compatible_draft_fields() -> None:
     )
 
     assert validated["goals"][0]["title"] == "Emergency fund"
+
+
+def test_profile_recommendation_inputs_are_required_only_for_versioned_drafts() -> None:
+    legacy_profile = {
+        "age_band": "25_34",
+        "employment_status": "employed",
+        "risk_posture": "balanced",
+        "primary_financial_goal": "Build an emergency fund",
+    }
+
+    legacy = validate_stage_draft(OnboardingStep.PROFILE, legacy_profile)
+
+    assert legacy["household_responsibilities"] == []
+    assert legacy["housing_status"] == "other_shared"
+    assert legacy["off_ledger_assets"] == []
+    with pytest.raises(InvalidStageDraftError):
+        validate_stage_draft(
+            OnboardingStep.PROFILE,
+            {**legacy_profile, "recommendation_inputs_version": 1},
+        )
+
+    current = validate_stage_draft(
+        OnboardingStep.PROFILE,
+        {
+            **legacy_profile,
+            "recommendation_inputs_version": 1,
+            "household_responsibilities": [],
+            "housing_status": "rent",
+            "off_ledger_assets": [],
+        },
+    )
+    assert current["recommendation_inputs_version"] == 1
 
 
 def test_budget_confirm_rejects_duplicate_category_allocations() -> None:

@@ -17,7 +17,6 @@ if TYPE_CHECKING:
         LedgerInstallmentConfirmationRepository,
     )
     from vestry.ledger.repositories.ledger import LedgerRepository
-    from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
     from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
     from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
@@ -29,7 +28,6 @@ __all__ = [
     "LedgerInstallmentConfirmationRepository",
     "LedgerInstallmentRepository",
     "LedgerRepository",
-    "LedgerPiggyBankRepository",
     "LedgerSubscriptionRepository",
     "LedgerTransactionRepository",
 ]
@@ -42,7 +40,6 @@ _EXPORTS = {
     "LedgerInstallmentConfirmationRepository": "vestry.ledger.repositories.installment_confirmation",
     "LedgerInstallmentRepository": "vestry.ledger.repositories.installment",
     "LedgerRepository": "vestry.ledger.repositories.ledger",
-    "LedgerPiggyBankRepository": "vestry.ledger.repositories.piggy_bank",
     "LedgerSubscriptionRepository": "vestry.ledger.repositories.subscription",
     "LedgerTransactionRepository": "vestry.ledger.repositories.transaction",
 }

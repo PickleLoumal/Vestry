@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { EDITABLE_FIELDS_BY_ACTION } from '@/components/tool-permission/ToolPermissionCard/shared/fieldConfig'
 import {
   budgetPlanAllocationRows,
   buildBudgetPlanScenarioMeta,
@@ -120,6 +121,35 @@ describe('ToolPermissionCard.helpers', () => {
         target_value: 6,
       },
     })
+  })
+
+  it('uses Goal-owned savings and funds edit contracts without Piggy Bank fields', () => {
+    const fieldsFor = (action: string) => EDITABLE_FIELDS_BY_ACTION[action] ?? []
+
+    expect(fieldsFor('savings_transfer')).toEqual([])
+    expect(fieldsFor('create_goal').map((field) => field.key)).toEqual(
+      expect.arrayContaining(['kind', 'savings'])
+    )
+    expect(
+      fieldsFor('create_goal')
+        .find((field) => field.key === 'scope_type')
+        ?.options?.includes('piggy_bank')
+    ).toBe(false)
+    expect(fieldsFor('contribute_goal_funds').map((field) => field.key)).toContain(
+      'source_account_id'
+    )
+    expect(fieldsFor('release_goal_funds').map((field) => field.key)).toContain(
+      'destination_account_id'
+    )
+    expect(fieldsFor('update_goal').map((field) => field.key)).not.toContain('goal_id')
+    expect(fieldsFor('contribute_goal_funds').map((field) => field.key)).not.toContain('goal_id')
+    expect(fieldsFor('release_goal_funds').map((field) => field.key)).not.toContain('goal_id')
+    expect(fieldsFor('contribute_goal_funds').map((field) => field.key)).not.toContain(
+      'fx_fee_currency'
+    )
+    expect(fieldsFor('release_goal_funds').map((field) => field.key)).not.toContain(
+      'fx_fee_currency'
+    )
   })
 
   it('calculates installment due dates with month-end clamping', () => {

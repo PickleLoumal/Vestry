@@ -4,12 +4,13 @@ Installment exposure helpers for credit utilization and balance-sheet analytics.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
 import uuid
+from dataclasses import dataclass
+from decimal import Decimal
 
 from sqlalchemy import select
 
+from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.models import InstallmentModel
 
 
@@ -26,6 +27,7 @@ def compute_credit_card_current_balance(
     *,
     ledger_balance: Decimal,
     installment_outstanding_amount: Decimal,
+    currency: str = "HKD",
 ) -> Decimal:
     """
     Credit-card current balance semantics shown to users.
@@ -38,7 +40,7 @@ def compute_credit_card_current_balance(
         Decimal(str(installment_outstanding_amount)),
         Decimal("0.00"),
     )
-    return effective.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return quantize_currency_amount(effective, currency)
 
 
 def compute_contractual_remaining_amount(row: InstallmentModel) -> Decimal:
@@ -53,12 +55,12 @@ def compute_contractual_remaining_amount(row: InstallmentModel) -> Decimal:
         0, min(int(row.installments_paid or 0), int(row.installments_total or 0))
     )
     if paid_count >= int(row.installments_total or 0):
-        return Decimal("0.00")
+        return quantize_currency_amount(Decimal("0"), row.currency)
     paid_amount = Decimal(str(row.installment_amount or 0)) * Decimal(paid_count)
     remaining = Decimal(str(row.total_amount or 0)) - paid_amount
     return max(
-        remaining.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-        Decimal("0.00"),
+        quantize_currency_amount(remaining, row.currency),
+        quantize_currency_amount(Decimal("0"), row.currency),
     )
 
 

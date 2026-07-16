@@ -17,6 +17,63 @@ def test_reconcile_request_accepts_decimal_strings() -> None:
     assert m.expected_current_balance == "2787.26"
 
 
+@pytest.mark.parametrize(
+    ("currency", "amount", "expected"),
+    [
+        ("JPY", "2662", "2662"),
+        ("KWD", "2661.793", "2661.793"),
+        ("CLF", "2661.7934", "2661.7934"),
+    ],
+)
+def test_reconcile_request_preserves_supported_currency_precision(
+    currency: str,
+    amount: str,
+    expected: str,
+) -> None:
+    request = TargetBalanceReconcileRequest(
+        target_balance=amount,
+        currency=currency.lower(),
+        expected_current_balance=amount,
+        idempotency_key="abcd1234ef",
+    )
+
+    assert request.currency == currency
+    assert request.target_balance == expected
+    assert request.expected_current_balance == expected
+
+
+@pytest.mark.parametrize(
+    ("currency", "amount"),
+    [
+        ("JPY", "2661.1"),
+        ("CNY", "2661.791"),
+        ("KWD", "2661.7934"),
+        ("CLF", "2661.79345"),
+    ],
+)
+def test_reconcile_request_rejects_precision_the_currency_cannot_represent(
+    currency: str,
+    amount: str,
+) -> None:
+    with pytest.raises(ValidationError, match="minor units"):
+        TargetBalanceReconcileRequest(
+            target_balance=amount,
+            currency=currency,
+            expected_current_balance="1",
+            idempotency_key="abcd1234ef",
+        )
+
+
+def test_reconcile_request_rejects_unsupported_currency() -> None:
+    with pytest.raises(ValidationError, match="Unsupported currency code"):
+        TargetBalanceReconcileRequest(
+            target_balance="1",
+            currency="ZZZ",
+            expected_current_balance="1",
+            idempotency_key="abcd1234ef",
+        )
+
+
 def test_reconcile_request_rejects_float_json_shape() -> None:
     with pytest.raises(ValidationError):
         TargetBalanceReconcileRequest(

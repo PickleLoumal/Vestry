@@ -43,6 +43,7 @@ class GoalPromptService:
 
     @classmethod
     def _summary_from_row(cls, row: dict[str, Any]) -> ActiveGoalSummary:
+        savings = row.get("savings") if row.get("kind") == "savings" else None
         guardrails = tuple(
             cls._metric_target_text(item)
             for item in row.get("guardrails") or []
@@ -52,13 +53,22 @@ class GoalPromptService:
             title=str(row.get("title") or "Untitled goal"),
             priority=str(row.get("priority") or "standard"),
             scope=cls._scope_text(row),
-            primary_metric=cls._metric_target_text(row.get("primary_metric") or {}),
+            primary_metric=(
+                cls._savings_target_text(savings)
+                if isinstance(savings, dict)
+                else cls._metric_target_text(row.get("primary_metric") or {})
+            ),
             current_status=cls._current_status(row),
             guardrails=guardrails,
         )
 
     @staticmethod
     def _scope_text(row: dict[str, Any]) -> str:
+        savings = row.get("savings")
+        if isinstance(savings, dict):
+            account = savings.get("funding_account")
+            if isinstance(account, dict) and account.get("id"):
+                return f"account:{account['id']}"
         scope_type = str(row.get("scope_type") or "ledger")
         scope_ref_id = row.get("scope_ref_id")
         scope_value = row.get("scope_value")
@@ -81,9 +91,24 @@ class GoalPromptService:
 
     @staticmethod
     def _current_status(row: dict[str, Any]) -> str:
+        savings = row.get("savings")
+        if isinstance(savings, dict):
+            if savings.get("funded") is True:
+                return "funded"
+            return "in_progress"
         latest = row.get("latest_snapshot")
         if isinstance(latest, dict):
             status = str(latest.get("status") or "").strip()
             if status:
                 return status
         return "not_evaluated"
+
+    @staticmethod
+    def _savings_target_text(savings: dict[str, Any]) -> str:
+        target = savings.get("target_amount")
+        currency = str(
+            (savings.get("funding_account") or {}).get("currency_code") or ""
+        )
+        if target is None:
+            return f"savings_balance ({currency or 'account currency'})"
+        return f"savings_balance >= {target} {currency}".strip()

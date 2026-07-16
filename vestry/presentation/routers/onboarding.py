@@ -11,10 +11,15 @@ from vestry.onboarding.models import OnboardingStep
 from vestry.onboarding.service import OnboardingService, build_onboarding_service
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
 from vestry.presentation.schemas.onboarding import (
+    OnboardingCompleteRequest,
+    OnboardingCompleteResponse,
     OnboardingConfirmRequest,
     OnboardingConfirmResponse,
     OnboardingDraftReplaceRequest,
+    OnboardingReviewProjectionResponse,
+    OnboardingStageReviewResponse,
     OnboardingStateResponse,
+    OnboardingWelcomeRequest,
 )
 
 router = APIRouter()
@@ -48,6 +53,19 @@ async def start_onboarding(
     return _state_response(await service.start(current_user.actor))
 
 
+@router.put("/welcome", response_model=OnboardingStateResponse)
+async def save_onboarding_welcome(
+    request: OnboardingWelcomeRequest,
+    current_user: CurrentUserDep,
+    service: OnboardingServiceDep,
+) -> OnboardingStateResponse:
+    try:
+        state = await service.save_welcome(current_user.actor, request.locale)
+    except OnboardingError as exc:
+        raise HTTPException(status_code=409, detail=exc.to_detail()) from exc
+    return _state_response(state)
+
+
 @router.put(
     "/stages/{step}/draft",
     response_model=OnboardingStateResponse,
@@ -68,6 +86,75 @@ async def replace_onboarding_stage_draft(
     except OnboardingError as exc:
         raise HTTPException(status_code=409, detail=exc.to_detail()) from exc
     return _state_response(state)
+
+
+@router.post(
+    "/stages/{step}/review",
+    response_model=OnboardingStageReviewResponse,
+)
+async def review_onboarding_stage(
+    step: OnboardingStep,
+    request: OnboardingConfirmRequest,
+    current_user: CurrentUserDep,
+    service: OnboardingServiceDep,
+) -> OnboardingStageReviewResponse:
+    try:
+        result = await service.review_stage(
+            current_user.actor,
+            step,
+            request.expected_version,
+        )
+    except OnboardingError as exc:
+        status_code = 422 if exc.code == "invalid_stage_draft" else 409
+        raise HTTPException(status_code=status_code, detail=exc.to_detail()) from exc
+    return OnboardingStageReviewResponse(
+        state=_state_response(result.state),
+        reviewed_step=result.reviewed_step,
+        idempotent_retry=result.idempotent_retry,
+    )
+
+
+@router.get("/review", response_model=OnboardingReviewProjectionResponse)
+async def get_onboarding_review_projection(
+    current_user: CurrentUserDep,
+    service: OnboardingServiceDep,
+) -> OnboardingReviewProjectionResponse:
+    try:
+        result = await service.get_review_projection(current_user.actor)
+    except OnboardingError as exc:
+        raise HTTPException(status_code=409, detail=exc.to_detail()) from exc
+    return OnboardingReviewProjectionResponse(
+        state=_state_response(result.state),
+        stage_versions=result.stage_versions,
+        drafts=result.drafts,
+        health_preview=result.health_preview,
+        warnings=result.warnings,
+    )
+
+
+@router.post("/complete", response_model=OnboardingCompleteResponse)
+async def complete_onboarding(
+    request: OnboardingCompleteRequest,
+    current_user: CurrentUserDep,
+    service: OnboardingServiceDep,
+) -> OnboardingCompleteResponse:
+    try:
+        result = await service.complete(
+            current_user.actor,
+            request.stage_versions,
+        )
+    except OnboardingError as exc:
+        status_code = {
+            "invalid_stage_draft": 422,
+            "stage_application_failed": 503,
+        }.get(exc.code, 409)
+        raise HTTPException(status_code=status_code, detail=exc.to_detail()) from exc
+    return OnboardingCompleteResponse(
+        state=_state_response(result.state),
+        entity_ids_by_type=result.entity_ids_by_type,
+        health_snapshot=result.health_snapshot,
+        idempotent_retry=result.idempotent_retry,
+    )
 
 
 @router.post(

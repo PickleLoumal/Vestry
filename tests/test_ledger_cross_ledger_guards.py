@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -10,12 +9,9 @@ from vestry.application.services.transaction_write import TransactionWriteServic
 from vestry.ledger.models import (
     AccountModel,
     CategoryModel,
-    PiggyBankModel,
     TransactionModel,
 )
-from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
-from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 
 
@@ -63,6 +59,7 @@ async def test_transaction_account_lookup_is_scoped_to_current_ledger() -> None:
         await service._load_account_rows(
             session=session,
             ledger_id=ledger_id,
+            transaction_type="transfer",
             account_ids=[foreign_account_id],
         )
 
@@ -138,59 +135,3 @@ async def test_installment_rejects_foreign_related_object_ids() -> None:
             ledger_id=ledger_id,
             source_transaction_id=str(transaction_id),
         )
-
-
-@pytest.mark.asyncio
-async def test_goal_rejects_foreign_linked_piggy_bank() -> None:
-    ledger_id = uuid4()
-    foreign_ledger_id = uuid4()
-    piggy_bank_id = uuid4()
-    session = _GetSession(
-        {
-            (
-                PiggyBankModel,
-                piggy_bank_id,
-            ): SimpleNamespace(id=piggy_bank_id, ledger_id=foreign_ledger_id)
-        }
-    )
-
-    with pytest.raises(ValueError, match="Piggy bank not found in ledger"):
-        await LedgerGoalRepository()._resolve_linked_piggy_bank_id(
-            session=session,
-            ledger_id=ledger_id,
-            piggy_bank_id=str(piggy_bank_id),
-        )
-
-
-@pytest.mark.asyncio
-async def test_piggy_bank_events_stop_before_history_query_for_foreign_ledger(
-    monkeypatch,
-) -> None:
-    ledger_id = uuid4()
-    foreign_ledger_id = uuid4()
-    piggy_bank_id = uuid4()
-    session = _GetSession(
-        {
-            (
-                PiggyBankModel,
-                piggy_bank_id,
-            ): SimpleNamespace(id=piggy_bank_id, ledger_id=foreign_ledger_id)
-        }
-    )
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
-    repo = LedgerPiggyBankRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.piggy_bank.session_scope",
-        _fake_session_scope,
-    )
-    async def _resolve_ledger_id(_session):
-        return ledger_id
-
-    monkeypatch.setattr(repo, "_resolve_ledger_id", _resolve_ledger_id)
-
-    assert await repo.get_events(str(piggy_bank_id)) == []
-    assert session.execute_called is False

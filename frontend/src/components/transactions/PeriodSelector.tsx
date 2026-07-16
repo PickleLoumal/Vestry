@@ -1,110 +1,54 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { type CompactTabOption, CompactTabs } from '@/components/ui/compact-tabs'
+import { cn } from '@/lib/utils'
+import { Calendar03Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 
-import { cn } from '../../lib/utils'
+export type Period = '1d' | '5d' | '1m' | '6m' | 'ytd' | '1y' | '5y' | 'max' | 'custom'
 
-export type Period = 'month' | 'this_year' | 'all' | 'custom'
-
-/** Calendar month for `period === 'month'` (monthIndex 0–11). */
-export type MonthCursor = { year: number; monthIndex: number }
-
-export function shiftMonthCursor(cursor: MonthCursor, deltaMonths: number): MonthCursor {
-  const d = new Date(cursor.year, cursor.monthIndex + deltaMonths, 1)
-  return { year: d.getFullYear(), monthIndex: d.getMonth() }
-}
+const PERIOD_OPTIONS: readonly CompactTabOption[] = [
+  { value: '1d', label: '1D' },
+  { value: '5d', label: '5D' },
+  { value: '1m', label: '1M' },
+  { value: '6m', label: '6M' },
+  { value: 'ytd', label: 'YTD' },
+  { value: '1y', label: '1Y' },
+  { value: '5y', label: '5Y' },
+  { value: 'max', label: 'MAX' },
+  {
+    value: 'custom',
+    label: <HugeiconsIcon icon={Calendar03Icon} size={15} strokeWidth={1.7} aria-hidden />,
+    ariaLabel: 'Custom date range',
+  },
+]
 
 interface PeriodSelectorProps {
   value: Period
   onChange: (period: Period) => void
-  monthCursor: MonthCursor
-  onMonthCursorChange: (next: MonthCursor) => void
+  onCustomRequest: () => void
   className?: string
 }
 
 export function PeriodSelector({
   value,
   onChange,
-  monthCursor,
-  onMonthCursorChange,
+  onCustomRequest,
   className,
 }: PeriodSelectorProps) {
-  const monthLabel = new Date(monthCursor.year, monthCursor.monthIndex, 1).toLocaleDateString(
-    'en-US',
-    { month: 'short' }
-  )
-
-  const goMonth = (delta: number) => {
-    onChange('month')
-    onMonthCursorChange(shiftMonthCursor(monthCursor, delta))
-  }
-
-  const tabs: { value: Period; label: string }[] = [
-    { value: 'this_year', label: 'this year' },
-    { value: 'all', label: 'all time' },
-    { value: 'custom', label: 'custom' },
-  ]
-
-  const controlText = 'text-[13px] font-medium tabular-nums'
-
   return (
-    <div className={cn('flex flex-wrap select-none items-center gap-7 sm:gap-9', className)}>
-      <div
-        className={cn(
-          'flex items-center gap-1',
-          controlText,
-          value === 'month' ? 'text-zinc-900' : 'text-zinc-400'
-        )}
-      >
-        <button
-          type="button"
-          aria-label="Next month"
-          onClick={() => goMonth(1)}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
-        >
-          <ChevronLeft className="size-5" aria-hidden />
-        </button>
-        <button
-          type="button"
-          onClick={() => onChange('month')}
-          className={cn(
-            'px-1 text-left transition-colors hover:text-zinc-900',
-            value === 'month' ? 'text-zinc-900' : 'text-zinc-500'
-          )}
-        >
-          {monthLabel}
-        </button>
-        <button
-          type="button"
-          aria-label="Previous month"
-          onClick={() => goMonth(-1)}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
-        >
-          <ChevronRight className="size-5" aria-hidden />
-        </button>
-        <button
-          type="button"
-          onClick={() => onChange('month')}
-          className={cn(
-            'transition-colors hover:text-zinc-900',
-            value === 'month' ? 'text-zinc-900' : 'text-zinc-500'
-          )}
-        >
-          {monthCursor.year}
-        </button>
-      </div>
-
-      {tabs.map((tab) => (
-        <button
-          key={tab.value}
-          type="button"
-          onClick={() => onChange(tab.value)}
-          className={cn(
-            'text-[13px] font-medium capitalize transition-colors duration-300',
-            value === tab.value ? 'text-zinc-900' : 'text-zinc-400 hover:text-zinc-600'
-          )}
-        >
-          {tab.label}
-        </button>
-      ))}
+    <div className={cn('max-w-full overflow-x-auto pb-1', className)}>
+      <CompactTabs
+        value={value}
+        onValueChange={(nextValue) => {
+          if (nextValue === 'custom') {
+            onCustomRequest()
+            return
+          }
+          onChange(nextValue as Period)
+        }}
+        options={PERIOD_OPTIONS}
+        ariaLabel="Transaction date range"
+        className="w-max"
+      />
     </div>
   )
 }

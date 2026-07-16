@@ -17,9 +17,38 @@ export interface BackendStatus {
   lastError: string | null
 }
 
+export type SessionContextMenuAction =
+  | 'open'
+  | 'rename'
+  | 'pin'
+  | 'unpin'
+  | 'archive'
+  | 'delete'
+
 const api = {
-  getAppInfo: (): Promise<{ version: string; platform: string; packaged: boolean }> =>
+  getAppInfo: (): Promise<{
+    version: string
+    platform: string
+    architecture: string
+    packaged: boolean
+    feedback: { enabled: boolean; maxQueuedItems: number; queueTtlDays: number }
+  }> =>
     ipcRenderer.invoke('app:info'),
+
+  getTelemetryPreferences: (): Promise<{ crashReports: boolean; consentGranted: boolean }> =>
+    ipcRenderer.invoke('telemetry:preferences:get'),
+
+  setTelemetryPreferences: (preferences: {
+    crashReports: boolean
+    consentGranted: boolean
+  }): Promise<void> =>
+    ipcRenderer.invoke('telemetry:preferences:set', preferences),
+
+  onReportProblem: (callback: () => void): (() => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('feedback:open', handler)
+    return () => ipcRenderer.removeListener('feedback:open', handler)
+  },
 
   getBackendStatus: (): Promise<BackendStatus | null> =>
     ipcRenderer.invoke('backend:status'),
@@ -48,6 +77,12 @@ const api = {
 
   validateLicense: (accessToken: string | null): Promise<unknown> =>
     ipcRenderer.invoke('license:validate', accessToken),
+
+  showSessionContextMenu: (options: {
+    canModify: boolean
+    isPinned: boolean
+  }): Promise<SessionContextMenuAction | null> =>
+    ipcRenderer.invoke('session-context-menu:show', options),
 }
 
 export type VestryDesktopApi = typeof api

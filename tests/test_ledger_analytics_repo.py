@@ -25,6 +25,95 @@ def test_repo_interface():
     assert hasattr(repo, "close")
 
 
+@pytest.mark.parametrize(
+    ("entry_kind", "posting_role", "amount_signed", "expected"),
+    [
+        ("transfer", "source", Decimal("-100"), None),
+        ("transfer", "destination", Decimal("100"), None),
+        ("fx_exchange", "source", Decimal("-100"), None),
+        ("fx_exchange", "destination", Decimal("780"), None),
+        ("transfer", "transfer_fee", Decimal("-3"), "expense"),
+        ("fx_exchange", "transfer_fee", Decimal("-3"), "expense"),
+        ("fx_exchange", "transfer_fee", Decimal("3"), None),
+    ],
+)
+def test_journal_flow_type_counts_only_transfer_fee_as_transfer_expense(
+    entry_kind: str,
+    posting_role: str,
+    amount_signed: Decimal,
+    expected: str | None,
+) -> None:
+    repo = LedgerAnalyticsRepository()
+
+    assert (
+        repo._journal_flow_type(
+            entry_kind=entry_kind,
+            posting_role=posting_role,
+            amount_signed=amount_signed,
+        )
+        == expected
+    )
+
+
+@pytest.mark.asyncio
+async def test_net_worth_includes_only_active_goal_savings_system_accounts(
+    monkeypatch,
+) -> None:
+    repo = LedgerAnalyticsRepository()
+    statements: list[str] = []
+
+    class _Scalars:
+        @staticmethod
+        def all():
+            return []
+
+    class _Result:
+        @staticmethod
+        def scalars():
+            return _Scalars()
+
+    class _Session:
+        async def execute(self, statement):
+            statements.append(str(statement))
+            return _Result()
+
+    @asynccontextmanager
+    async def _session_scope():
+        yield _Session()
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope",
+        _session_scope,
+    )
+    monkeypatch.setattr(
+        repo,
+        "_analytics_ledger_id",
+        AsyncMock(return_value=uuid4()),
+    )
+    monkeypatch.setattr(
+        repo,
+        "_reporting_currency",
+        AsyncMock(return_value="HKD"),
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.compute_account_balances",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.load_active_installment_exposures",
+        AsyncMock(return_value=[]),
+    )
+
+    result = await repo.get_net_worth()
+
+    assert result["net_worth"] == 0
+    assert len(statements) == 1
+    sql = statements[0]
+    assert "accounts.is_system IS false" in sql
+    assert "accounts.system_purpose =" in sql
+    assert "goal_savings_profiles.active_binding IS true" in sql
+
+
 def test_resolve_last_complete_months_excludes_current_month() -> None:
     repo = LedgerAnalyticsRepository()
 
@@ -347,10 +436,14 @@ async def test_flow_rows_can_exclude_budget_and_ei_flagged_rows(monkeypatch):
         def all(self):
             return self._rows
 
+        def scalars(self):
+            return self
+
     class _DummySession:
         def __init__(self):
             self._results = iter(
                 [
+                    _Result([]),
                     _Result(
                         [
                             SimpleNamespace(
@@ -397,6 +490,7 @@ async def test_flow_rows_can_exclude_budget_and_ei_flagged_rows(monkeypatch):
                                 exclude_from_budget=False,
                                 exclude_from_ei=False,
                                 entry_kind="expense",
+                                posting_role="settlement",
                             )
                         ]
                     ),
@@ -444,10 +538,14 @@ async def test_flow_rows_merge_legacy_and_journal_rows_with_category_fallback(mo
         def all(self):
             return self._rows
 
+        def scalars(self):
+            return self
+
     class _DummySession:
         def __init__(self):
             self._results = iter(
                 [
+                    _Result([]),
                     _Result(
                         [
                             SimpleNamespace(
@@ -477,6 +575,7 @@ async def test_flow_rows_merge_legacy_and_journal_rows_with_category_fallback(mo
                                 primary_category_name="Travel",
                                 projection_tags=["travel"],
                                 entry_kind="foreign_purchase",
+                                posting_role="settlement",
                             )
                         ]
                     ),
@@ -504,6 +603,206 @@ async def test_flow_rows_merge_legacy_and_journal_rows_with_category_fallback(mo
     assert rows[0]["category_id"] == str(legacy_category_id)
     assert rows[1]["category"] == "Travel"
     assert rows[1]["category_id"] == str(journal_category_id)
+
+
+@pytest.mark.asyncio
+async def test_flow_rows_counts_cross_currency_transfer_fee_but_not_principal(
+    monkeypatch,
+) -> None:
+    repo = LedgerAnalyticsRepository()
+    fee_category_id = uuid4()
+    journal_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+        def scalars(self):
+            return self
+
+    class _DummySession:
+        def __init__(self):
+            common = {
+                "journal_id": journal_id,
+                "occurred_at": None,
+                "description": "USD to HKD",
+                "entry_kind": "fx_exchange",
+                "primary_category_id": None,
+                "primary_category_name": None,
+                "projection_tags": [],
+                "exclude_from_budget": False,
+                "exclude_from_ei": False,
+            }
+            self._results = iter(
+                [
+                    _Result(
+                        [
+                            SimpleNamespace(
+                                id=fee_category_id,
+                                name="fx_fee",
+                                parent_id=None,
+                                icon_key="Receipt",
+                            )
+                        ]
+                    ),
+                    _Result([]),
+                    _Result(
+                        [
+                            SimpleNamespace(
+                                **common,
+                                amount_signed=Decimal("-100"),
+                                currency="USD",
+                                category_id=None,
+                                posting_category_name=None,
+                                posting_role="source",
+                            ),
+                            SimpleNamespace(
+                                **common,
+                                amount_signed=Decimal("780"),
+                                currency="HKD",
+                                category_id=None,
+                                posting_category_name=None,
+                                posting_role="destination",
+                            ),
+                            SimpleNamespace(
+                                **common,
+                                amount_signed=Decimal("-3"),
+                                currency="USD",
+                                category_id=fee_category_id,
+                                posting_category_name="fx_fee",
+                                posting_role="transfer_fee",
+                            ),
+                        ]
+                    ),
+                ]
+            )
+
+        async def execute(self, _stmt):
+            return next(self._results)
+
+    converter = AsyncMock(
+        side_effect=lambda **kwargs: (
+            Decimal(str(kwargs["amount"])) * Decimal("7.8")
+            if kwargs["currency"] == "USD"
+            else Decimal(str(kwargs["amount"]))
+        )
+    )
+    monkeypatch.setattr(repo, "_convert_to_base", converter)
+
+    rows = await repo._flow_rows(
+        session=_DummySession(),
+        ledger_id="ledger-1",
+        base_currency="HKD",
+        tx_type=None,
+        respect_ei_exclusion=True,
+    )
+    budget_rows = await repo._flow_rows(
+        session=_DummySession(),
+        ledger_id="ledger-1",
+        base_currency="HKD",
+        tx_type="expense",
+        respect_budget_exclusion=True,
+    )
+
+    assert rows == [
+        {
+            "id": str(journal_id),
+            "transaction_date": None,
+            "description": "USD to HKD",
+            "category_id": str(fee_category_id),
+            "category_name": "fx_fee",
+            "category_path": "fx_fee",
+            "category": "fx_fee",
+            "category_icon_key": "Receipt",
+            "type": "expense",
+            "amount_base": 23.4,
+            "exclude_from_budget": False,
+            "exclude_from_ei": False,
+        }
+    ]
+    assert budget_rows == rows
+    assert converter.await_count == 2
+    assert converter.await_args.kwargs["amount"] == Decimal("3")
+    assert converter.await_args.kwargs["currency"] == "USD"
+
+
+@pytest.mark.asyncio
+async def test_transfer_fee_respects_budget_exclusion_without_leaking_principal(
+    monkeypatch,
+) -> None:
+    repo = LedgerAnalyticsRepository()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+        def scalars(self):
+            return self
+
+    class _DummySession:
+        def __init__(self):
+            common = {
+                "journal_id": uuid4(),
+                "occurred_at": None,
+                "description": "Internal transfer",
+                "entry_kind": "transfer",
+                "currency": "HKD",
+                "category_id": None,
+                "primary_category_id": None,
+                "posting_category_name": None,
+                "primary_category_name": None,
+                "projection_tags": [],
+                "exclude_from_budget": True,
+                "exclude_from_ei": False,
+            }
+            self._results = iter(
+                [
+                    _Result([]),
+                    _Result([]),
+                    _Result(
+                        [
+                            SimpleNamespace(
+                                **common,
+                                amount_signed=Decimal("-100"),
+                                posting_role="source",
+                            ),
+                            SimpleNamespace(
+                                **common,
+                                amount_signed=Decimal("100"),
+                                posting_role="destination",
+                            ),
+                            SimpleNamespace(
+                                **common,
+                                amount_signed=Decimal("-2"),
+                                posting_role="transfer_fee",
+                            ),
+                        ]
+                    ),
+                ]
+            )
+
+        async def execute(self, _stmt):
+            return next(self._results)
+
+    converter = AsyncMock(return_value=Decimal("2"))
+    monkeypatch.setattr(repo, "_convert_to_base", converter)
+
+    rows = await repo._flow_rows(
+        session=_DummySession(),
+        ledger_id="ledger-1",
+        base_currency="HKD",
+        tx_type="expense",
+        respect_budget_exclusion=True,
+    )
+
+    assert rows == []
+    converter.assert_not_awaited()
 
 
 @pytest.mark.asyncio

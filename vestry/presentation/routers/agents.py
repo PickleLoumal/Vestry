@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.proposal_models import document_to_proposal_group_api
 from vestry.application.services.proposals import ProposalVersionConflictError
+from vestry.application.services.session_read_state import SessionReadStateService
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.tenancy import ledger_owner_scope
@@ -38,6 +39,7 @@ from vestry.presentation.dependencies import (
     get_proposal_service,
     get_rag_store,
     get_session_manager,
+    get_session_read_state_service,
     get_tool_definition_registry,
 )
 from vestry.presentation.dependencies.auth import USER_SESSION_COOKIE_NAME
@@ -52,6 +54,10 @@ from vestry.presentation.schemas.agents import (
     ProviderSelectionRequest,
     ProviderSelectionResponse,
     SessionDeleteResponse,
+    SessionOrganizationResponse,
+    SessionOrganizationUpdate,
+    SessionReadStateResponse,
+    SessionReadStateUpdate,
     SessionSummary,
     SessionTitleLookupRequest,
     SessionTitleLookupResponse,
@@ -156,7 +162,7 @@ def _tool_disabled_reason(tool_def: ToolDef) -> str | None:
         return "This tool is marked destructive."
     if tool_def.semantics.requires_user_interaction:
         return "This tool requires an interactive chat resume flow."
-    if tool_def.display.result_kind == "approval":
+    if tool_def.display.interaction_kind in {"permission", "proposal", "question"}:
         return "Approval/proposal tools must run through the proposal UI."
     return None
 
@@ -194,6 +200,9 @@ def _require_tool_playground_admin(current_user: CurrentUser) -> None:
 
 def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
     disabled_reason = _tool_disabled_reason(tool_def)
+    capability_kind = tool_def.display.capability_kind
+    if capability_kind is None:
+        raise ValueError(f"tool {tool_def.name!r} is missing capability metadata")
     return ToolCatalogItem(
         name=tool_def.name,
         aliases=list(tool_def.semantics.aliases),
@@ -203,6 +212,10 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
         ),
         group=tool_def.display.group,
         user_facing_name=tool_def.display.user_facing_name or tool_def.name,
+        capability_kind=capability_kind,
+        interaction_kind=tool_def.display.interaction_kind,
+        activity_surface=tool_def.display.activity_surface,
+        result_surface=tool_def.display.result_surface,
         collapse_kind=tool_def.display.collapse_kind,
         result_kind=tool_def.display.result_kind,
         is_native=tool_def.is_native,
@@ -898,6 +911,7 @@ async def get_sessions(
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     limit: int = 100,
+    archived: bool = False,
 ) -> list[SessionSummary]:
     """
     Get active chat history session rows.
@@ -905,8 +919,77 @@ async def get_sessions(
     Returns:
         Session rows ordered by most recent activity.
     """
-    rows = await service.get_session_summaries(limit=limit, user_id=current_user.actor)
+    if archived:
+        rows = await service.get_session_summaries(
+            limit=limit,
+            user_id=current_user.actor,
+            archived=True,
+        )
+    else:
+        rows = await service.get_session_summaries(
+            limit=limit,
+            user_id=current_user.actor,
+        )
     return [SessionSummary.model_validate(row) for row in rows]
+
+
+@router.put(
+    "/sessions/{session_id}/read-state",
+    response_model=SessionReadStateResponse,
+)
+async def update_session_read_state(
+    session_id: str,
+    body: SessionReadStateUpdate,
+    service: Annotated[
+        SessionReadStateService | None,
+        Depends(get_session_read_state_service),
+    ],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SessionReadStateResponse:
+    """Advance the authenticated user's cursor through rendered session activity."""
+    if service is None:
+        raise HTTPException(status_code=503, detail="Session read state unavailable")
+    state = await service.mark_read(
+        session_id=session_id,
+        user_id=current_user.actor,
+        through_global_seq=body.through_global_seq,
+    )
+    if state is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return SessionReadStateResponse(
+        session_id=state.session_id,
+        last_read_global_seq=state.last_read_global_seq,
+        latest_attention_global_seq=state.latest_attention_global_seq,
+        is_unread=state.is_unread,
+    )
+
+
+@router.put(
+    "/sessions/{session_id}/organization",
+    response_model=SessionOrganizationResponse,
+)
+async def update_session_organization(
+    session_id: str,
+    body: SessionOrganizationUpdate,
+    service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SessionOrganizationResponse:
+    """Update pinned/archive state for an owner-scoped chat session."""
+    state = await service.update_session_organization(
+        session_id,
+        user_id=current_user.actor,
+        is_pinned=body.is_pinned,
+        is_archived=body.is_archived,
+    )
+    if state is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    archived_at = state.get("archived_at")
+    return SessionOrganizationResponse(
+        session_id=str(state["session_id"]),
+        is_pinned=bool(state["is_pinned"]),
+        is_archived=archived_at is not None,
+        archived_at=archived_at,
+    )
 
 
 @router.post(

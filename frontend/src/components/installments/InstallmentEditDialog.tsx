@@ -25,29 +25,14 @@ type InstallmentEditDialogProps = {
 
 type EditFormState = {
   name: string
-  installmentAmount: string
-  nextDueDate: string
   autoPost: boolean
-  excludeFromBudget: boolean
-  excludeFromEi: boolean
   notes: string
-}
-
-function toOptionalPositiveNumber(value: string): number | undefined {
-  const normalized = value.trim()
-  if (!normalized) return undefined
-  const parsed = Number.parseFloat(normalized)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
 }
 
 function formFromInstallment(installment: InstallmentResponse | null): EditFormState {
   return {
     name: installment?.name ?? '',
-    installmentAmount: installment ? String(installment.installment_amount) : '',
-    nextDueDate: installment?.next_due_date ?? '',
     autoPost: Boolean(installment?.auto_post),
-    excludeFromBudget: Boolean(installment?.exclude_from_budget),
-    excludeFromEi: Boolean(installment?.exclude_from_ei),
     notes: installment?.notes ?? '',
   }
 }
@@ -73,11 +58,7 @@ export function InstallmentEditDialog({
 
     const update: InstallmentUpdateRequest = {
       name: form.name.trim(),
-      installment_amount: toOptionalPositiveNumber(form.installmentAmount),
-      next_due_date: form.nextDueDate || null,
       auto_post: form.autoPost,
-      exclude_from_budget: form.excludeFromBudget,
-      exclude_from_ei: form.excludeFromEi,
       notes: form.notes.trim() || null,
     }
 
@@ -88,9 +69,9 @@ export function InstallmentEditDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Edit Installment</DialogTitle>
+          <DialogTitle>Edit installment</DialogTitle>
           <DialogDescription>
-            Update the plan metadata, next due date, and automation settings.
+            Update the plan name, reference notes, and future auto-post setting.
           </DialogDescription>
         </DialogHeader>
 
@@ -108,36 +89,6 @@ export function InstallmentEditDialog({
               />
             </Field>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="installment-edit-amount">Per-period amount</FieldLabel>
-                <Input
-                  id="installment-edit-amount"
-                  inputMode="decimal"
-                  value={form.installmentAmount}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      installmentAmount: event.target.value.replace(/[^0-9.]/g, ''),
-                    }))
-                  }
-                  required
-                />
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor="installment-edit-next-due">Next due date</FieldLabel>
-                <Input
-                  id="installment-edit-next-due"
-                  type="date"
-                  value={form.nextDueDate}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, nextDueDate: event.target.value }))
-                  }
-                />
-              </Field>
-            </div>
-
             <Field>
               <FieldLabel htmlFor="installment-edit-notes">Notes</FieldLabel>
               <Textarea
@@ -151,26 +102,15 @@ export function InstallmentEditDialog({
             </Field>
           </FieldGroup>
 
-          <div className="grid gap-3 rounded-lg border border-zinc-200/70 bg-zinc-50/60 p-4">
-            {[
-              { key: 'autoPost', label: 'Auto post future charges' },
-              { key: 'excludeFromBudget', label: 'Exclude from budget analytics' },
-              { key: 'excludeFromEi', label: 'Exclude from expense/income analytics' },
-            ].map(({ key, label }) => {
-              const labelId = `installment-edit-${key}`
-              return (
-                <div key={key} className="flex items-center justify-between gap-4 text-sm">
-                  <span id={labelId}>{label}</span>
-                  <Switch
-                    checked={Boolean(form[key as keyof EditFormState])}
-                    aria-labelledby={labelId}
-                    onCheckedChange={(checked) =>
-                      setForm((current) => ({ ...current, [key]: checked }))
-                    }
-                  />
-                </div>
-              )
-            })}
+          <div className="flex items-center justify-between gap-4 rounded-lg border border-zinc-200/70 bg-zinc-50/60 p-4 text-sm">
+            <span id="installment-edit-auto-post">Auto post future charges</span>
+            <Switch
+              checked={form.autoPost}
+              aria-labelledby="installment-edit-auto-post"
+              onCheckedChange={(checked) =>
+                setForm((current) => ({ ...current, autoPost: checked }))
+              }
+            />
           </div>
 
           <DialogFooter>

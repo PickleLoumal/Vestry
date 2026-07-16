@@ -14,6 +14,9 @@ import type { CreditCardProfileInputAutopayMode } from './creditCardProfileInput
 import type { CreditCardProfileInputMinimumPaymentRule } from './creditCardProfileInputMinimumPaymentRule'
 import type { CreditCardProfileInputMinimumPaymentFixedAmount } from './creditCardProfileInputMinimumPaymentFixedAmount'
 import type { CreditCardProfileInputDefaultFundingAccountId } from './creditCardProfileInputDefaultFundingAccountId'
+import type { CreditCardProfileInputRepaymentBehavior } from './creditCardProfileInputRepaymentBehavior'
+import type { CreditCardProfileInputApr } from './creditCardProfileInputApr'
+import type { CreditCardProfileInputPlannedMonthlyPayment } from './creditCardProfileInputPlannedMonthlyPayment'
 
 export interface CreditCardProfileInput {
   issuer?: CreditCardProfileInputIssuer
@@ -25,4 +28,7 @@ export interface CreditCardProfileInput {
   minimum_payment_rule?: CreditCardProfileInputMinimumPaymentRule
   minimum_payment_fixed_amount?: CreditCardProfileInputMinimumPaymentFixedAmount
   default_funding_account_id?: CreditCardProfileInputDefaultFundingAccountId
+  repayment_behavior?: CreditCardProfileInputRepaymentBehavior
+  apr?: CreditCardProfileInputApr
+  planned_monthly_payment?: CreditCardProfileInputPlannedMonthlyPayment
 }

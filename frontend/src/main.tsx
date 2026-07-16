@@ -13,6 +13,12 @@ async function loadApp(): Promise<ComponentType> {
 }
 
 async function bootstrap() {
+  const telemetry =
+    import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site'
+      ? null
+      : await import('./lib/telemetry')
+  await telemetry?.initializeTelemetry()
+  telemetry?.captureTelemetryEvent('app_started')
   const App = await loadApp()
   const root = document.getElementById('root')
 
@@ -27,6 +33,14 @@ async function bootstrap() {
       </ThemeProvider>
     </StrictMode>
   )
+  telemetry?.captureTelemetryEvent('app_ready')
 }
 
-void bootstrap()
+void bootstrap().catch(async (error) => {
+  if (import.meta.env.VITE_VESTRY_DEPLOY_TARGET !== 'public_site') {
+    const telemetry = await import('./lib/telemetry')
+    telemetry.captureTelemetryEvent('app_start_failed', { error_code: 'renderer_bootstrap_failed' })
+    telemetry.captureTelemetryError(error, 'renderer_bootstrap_failed')
+  }
+  throw error
+})

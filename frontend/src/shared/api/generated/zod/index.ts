@@ -452,6 +452,49 @@ export const adminReconcileOpeningAdminAccountsReconcileOpeningPostHeader = zod.
   'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyOwnerUserIdMax = 64
+
+export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemAmountRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemCurrencyMin = 3
+export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemCurrencyMax = 3
+
+export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsMax = 500
+
+export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBody = zod
+  .object({
+    owner_user_id: zod
+      .string()
+      .min(1)
+      .max(adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyOwnerUserIdMax),
+    ledger_id: zod.string().uuid(),
+    targets: zod
+      .array(
+        zod
+          .object({
+            account_id: zod.string().uuid(),
+            amount: zod.union([
+              zod.number(),
+              zod
+                .string()
+                .regex(
+                  adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemAmountRegExpTwo
+                ),
+            ]),
+            currency: zod
+              .string()
+              .min(adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemCurrencyMin)
+              .max(
+                adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemCurrencyMax
+              ),
+          })
+          .describe('One explicit account target for opening-balance reconciliation.')
+      )
+      .min(1)
+      .max(adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsMax),
+  })
+  .describe('Tenant-scoped request for changing account opening balances.')
+
 export const adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse = zod
   .object({
     updated: zod.array(zod.record(zod.string(), zod.unknown())),
@@ -496,16 +539,26 @@ export const adminResetRunAdminResetRunPostHeader = zod.object({
   'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const adminResetRunAdminResetRunPostBodyOwnerUserIdMax = 64
+
 export const adminResetRunAdminResetRunPostBodyApplyDefault = false
 
 export const adminResetRunAdminResetRunPostBody = zod.object({
   file: zod.instanceof(File).describe('Cookie CSV file'),
+  owner_user_id: zod
+    .string()
+    .min(1)
+    .max(adminResetRunAdminResetRunPostBodyOwnerUserIdMax)
+    .describe('Owner user ID for the exact ledger being reset'),
+  ledger_id: zod.string().uuid().describe('Exact owned ledger ID to reset'),
   apply: zod.boolean().optional().describe('Set true to execute destructive reset'),
 })
 
 export const adminResetRunAdminResetRunPostResponse = zod
   .object({
     dry_run: zod.boolean(),
+    owner_user_id: zod.union([zod.string(), zod.null()]).optional(),
+    ledger_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
     rows_total: zod.number(),
     month_counts: zod.record(zod.string(), zod.number()),
     normal_transactions: zod.number(),
@@ -1054,6 +1107,10 @@ export const listTransactionsTransactionsListGetResponse = zod
           fx_fee_amount: zod.union([zod.number(), zod.null()]).optional(),
           fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
           fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+          reference_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+          reference_fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+          fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
+          fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
           description: zod.string(),
           date: zod.string().date(),
           source_account: zod.string(),
@@ -1202,6 +1259,294 @@ export const parseTransactionTransactionsParsePostResponse = zod
   .describe('Parsed transaction, ready for the create API.')
 
 /**
+ * Suggest validated defaults with GLM 5.2 and thinking disabled.
+ * @summary Suggest Transaction Defaults
+ */
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostBodyQueryMax = 500
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostBodyAmountRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostBody = zod
+  .object({
+    query: zod
+      .string()
+      .min(1)
+      .max(suggestTransactionDefaultsTransactionsSuggestDefaultsPostBodyQueryMax),
+    amount: zod
+      .union([
+        zod.number(),
+        zod
+          .string()
+          .regex(suggestTransactionDefaultsTransactionsSuggestDefaultsPostBodyAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    transaction_type: zod.enum(['expense', 'income', 'transfer']),
+  })
+  .describe('Sensitive manual-entry text sent to the GLM-backed suggestion service.')
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseMatchCountMin = 0
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountCountMin = 0
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinOne = 0
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxOne = 1
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryCountMin = 0
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinOne = 0
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxOne = 1
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemCountMin = 0
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMinOne = 0
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMaxOne = 1
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemCountMin = 0
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMinOne = 0
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMaxOne = 1
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMinOne = 0
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMaxOne = 1
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMinOne = 0
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMaxOne = 1
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinFour = 0
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxFour = 1
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinFour = 0
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxFour = 1
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse = zod
+  .object({
+    summary: zod.string(),
+    confidence: zod.enum(['none', 'low', 'medium', 'high']),
+    top_account_confidence: zod.enum(['none', 'low', 'medium', 'high']),
+    top_category_confidence: zod.enum(['none', 'low', 'medium', 'high']),
+    match_count: zod
+      .number()
+      .min(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseMatchCountMin),
+    match_basis: zod.enum([
+      'none',
+      'text_similarity',
+      'tag_similarity',
+      'amount_only_fallback',
+      'amount_only',
+      'category_profile',
+      'glm_rerank',
+    ]),
+    top_account: zod
+      .union([
+        zod
+          .object({
+            id: zod.string(),
+            name: zod.string(),
+            count: zod
+              .number()
+              .min(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountCountMin
+              ),
+            score: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinOne
+                  )
+                  .max(
+                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('Canonical account candidate selected from safe ledger choices.'),
+        zod.null(),
+      ])
+      .optional(),
+    top_category: zod
+      .union([
+        zod
+          .object({
+            id: zod.string(),
+            name: zod.string(),
+            path: zod.string(),
+            count: zod
+              .number()
+              .min(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryCountMin
+              ),
+            score: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinOne
+                  )
+                  .max(
+                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('Canonical leaf-category candidate selected from safe ledger choices.'),
+        zod.null(),
+      ])
+      .optional(),
+    top_accounts: zod
+      .array(
+        zod
+          .object({
+            id: zod.string(),
+            name: zod.string(),
+            count: zod
+              .number()
+              .min(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemCountMin
+              ),
+            score: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMinOne
+                  )
+                  .max(
+                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('Canonical account candidate selected from safe ledger choices.')
+      )
+      .optional(),
+    top_categories: zod
+      .array(
+        zod
+          .object({
+            id: zod.string(),
+            name: zod.string(),
+            path: zod.string(),
+            count: zod
+              .number()
+              .min(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemCountMin
+              ),
+            score: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMinOne
+                  )
+                  .max(
+                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('Canonical leaf-category candidate selected from safe ledger choices.')
+      )
+      .optional(),
+    suggested_tags: zod.array(zod.string()).optional(),
+    recent_matches: zod
+      .array(
+        zod
+          .object({
+            description: zod.string(),
+            amount: zod.string(),
+            currency: zod.string(),
+            date: zod.string(),
+            source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            source_account: zod.union([zod.string(), zod.null()]).optional(),
+            category_id: zod.union([zod.string(), zod.null()]).optional(),
+            category_path: zod.union([zod.string(), zod.null()]).optional(),
+            score: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMinOne
+                  )
+                  .max(
+                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            matched_terms: zod.array(zod.string()).optional(),
+          })
+          .describe('Compact evidence row supporting a deterministic bookkeeping suggestion.')
+      )
+      .optional(),
+    description_signal: zod.string(),
+    match_strategy: zod.enum([
+      'none',
+      'text_similarity',
+      'tag_similarity',
+      'amount_only_fallback',
+      'amount_only',
+      'category_profile',
+      'glm_rerank',
+    ]),
+    overall_score: zod
+      .union([
+        zod
+          .number()
+          .min(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMinOne)
+          .max(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    top_account_score: zod
+      .union([
+        zod
+          .number()
+          .min(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinFour
+          )
+          .max(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxFour
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    top_category_score: zod
+      .union([
+        zod
+          .number()
+          .min(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinFour
+          )
+          .max(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxFour
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    matched_terms: zod.array(zod.string()).optional(),
+    candidate_source: zod.enum([
+      'none',
+      'recent_rows',
+      'expanded_history',
+      'category_profile',
+      'glm_canonical',
+    ]),
+    tag_confidence: zod.enum(['none', 'low', 'medium', 'high']),
+  })
+  .describe('Validated GLM defaults with deterministic ledger-history fallback.')
+
+/**
  * Create a new transaction.
 
 Uses self-hosted ledger transaction semantics:
@@ -1256,6 +1601,9 @@ export const createTransactionTransactionsPostBodyDescriptionMax = 500
 export const createTransactionTransactionsPostBodyExcludeFromBudgetDefault = false
 export const createTransactionTransactionsPostBodyExcludeFromEiDefault = false
 export const createTransactionTransactionsPostBodyNotesMaxOne = 1000
+
+export const createTransactionTransactionsPostBodyIdempotencyKeyMinOne = 8
+export const createTransactionTransactionsPostBodyIdempotencyKeyMaxOne = 255
 
 export const createTransactionTransactionsPostBody = zod
   .object({
@@ -1372,6 +1720,18 @@ export const createTransactionTransactionsPostBody = zod
       .union([zod.string().max(createTransactionTransactionsPostBodyNotesMaxOne), zod.null()])
       .optional()
       .describe('Optional notes'),
+    idempotency_key: zod
+      .union([
+        zod
+          .string()
+          .min(createTransactionTransactionsPostBodyIdempotencyKeyMinOne)
+          .max(createTransactionTransactionsPostBodyIdempotencyKeyMaxOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        'Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected.'
+      ),
   })
   .describe('Request schema for creating a transaction.')
 
@@ -1415,6 +1775,10 @@ export const createTransactionTransactionsPostResponse = zod
             fx_fee_amount: zod.union([zod.number(), zod.null()]).optional(),
             fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
             fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+            reference_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+            reference_fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+            fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
+            fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
             description: zod.string(),
             date: zod.string().date(),
             source_account: zod.string(),
@@ -1631,6 +1995,10 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
             fx_fee_amount: zod.union([zod.number(), zod.null()]).optional(),
             fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
             fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+            reference_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+            reference_fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+            fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
+            fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
             description: zod.string(),
             date: zod.string().date(),
             source_account: zod.string(),
@@ -1936,6 +2304,7 @@ export const getAccountPreviewAccountsAccountIdPreviewGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountIsSystemDefault = false
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardIssuerMaxOne = 255
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitMinOne = 0
@@ -1948,6 +2317,9 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCa
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardGracePeriodDaysMaxOne = 90
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMinOne = 0
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMaxOne = 100
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemSourceAccountDefault =
   ''
@@ -1963,7 +2335,16 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
         type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
         subtype: zod
           .union([
-            zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+            zod.enum([
+              'checking',
+              'savings',
+              'cash',
+              'e_wallet',
+              'goal_savings',
+              'credit_card',
+              'loan',
+              'line_of_credit',
+            ]),
             zod.null(),
           ])
           .optional()
@@ -1982,8 +2363,17 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .union([zod.string(), zod.null()])
           .optional()
           .describe('Ledger reporting currency used for current_balance_reporting.'),
+        opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
         include_net_worth: zod.boolean().describe('Include in net worth'),
+        is_system: zod
+          .boolean()
+          .optional()
+          .describe('Whether this account is managed by a Vestry system workflow'),
+        system_purpose: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('System workflow that owns this account, when applicable'),
         notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
         card_network: zod
           .enum(['generic', 'visa', 'mastercard', 'unionpay'])
@@ -2070,6 +2460,23 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                 ])
                 .optional(),
               default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+              repayment_behavior: zod
+                .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+                .optional(),
+              apr: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMinOne
+                    )
+                    .max(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -2266,6 +2673,9 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetHeader = zod.
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCashPaidAmountDefault = 0
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseStatementCreditAmountDefault = 0
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseRemainingDueDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMax = 100
 
@@ -2273,6 +2683,7 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePayme
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCarryForwardDisabledDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManuallyClosedDefault = false
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManualCloseActionableDefault = false
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem = zod.object({
   id: zod.union([zod.string(), zod.null()]).optional(),
@@ -2287,6 +2698,9 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   statement_balance: zod.number(),
   minimum_payment_due: zod.number(),
   paid_amount: zod.number(),
+  cash_paid_amount: zod.number().optional(),
+  statement_credit_amount: zod.number().optional(),
+  remaining_due: zod.number().optional(),
   payment_progress_label: zod.string(),
   payment_progress_kind: zod.enum(['paid', 'overpaid']),
   payment_progress_paid_percent: zod
@@ -2324,6 +2738,7 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
   manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
   manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+  manual_close_actionable: zod.boolean().optional(),
   notes: zod.union([zod.string(), zod.null()]).optional(),
 })
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponse = zod.array(
@@ -2348,6 +2763,9 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyCustomAmountMinOne = 0
 
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMin = 8
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMax = 255
+
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBody = zod.object({
   mode: zod.enum(['minimum', 'full', 'custom']),
   custom_amount: zod
@@ -2364,8 +2782,15 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
   over_under_decision: zod
     .union([zod.enum(['carry', 'overpay', 'reconcile']), zod.null()])
     .optional(),
+  idempotency_key: zod
+    .string()
+    .min(payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMin)
+    .max(payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMax),
 })
 
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCashPaidAmountDefault = 0
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementStatementCreditAmountDefault = 0
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementRemainingDueDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMax = 100
 
@@ -2373,6 +2798,7 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCarryForwardDisabledDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManuallyClosedDefault = false
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManualCloseActionableDefault = false
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse =
   zod.object({
@@ -2389,6 +2815,9 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       statement_balance: zod.number(),
       minimum_payment_due: zod.number(),
       paid_amount: zod.number(),
+      cash_paid_amount: zod.number().optional(),
+      statement_credit_amount: zod.number().optional(),
+      remaining_due: zod.number().optional(),
       payment_progress_label: zod.string(),
       payment_progress_kind: zod.enum(['paid', 'overpaid']),
       payment_progress_paid_percent: zod
@@ -2426,6 +2855,7 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
       manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
       manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+      manual_close_actionable: zod.boolean().optional(),
       notes: zod.union([zod.string(), zod.null()]).optional(),
     }),
     transaction: zod.record(zod.string(), zod.unknown()),
@@ -2462,6 +2892,9 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       .optional(),
   })
 
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCashPaidAmountDefault = 0
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseStatementCreditAmountDefault = 0
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseRemainingDueDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMin = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMax = 100
 
@@ -2469,6 +2902,7 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
 
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManuallyClosedDefault = false
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManualCloseActionableDefault = false
 
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse =
   zod.object({
@@ -2484,6 +2918,9 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
     paid_amount: zod.number(),
+    cash_paid_amount: zod.number().optional(),
+    statement_credit_amount: zod.number().optional(),
+    remaining_due: zod.number().optional(),
     payment_progress_label: zod.string(),
     payment_progress_kind: zod.enum(['paid', 'overpaid']),
     payment_progress_paid_percent: zod
@@ -2521,6 +2958,7 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
     manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
     manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    manual_close_actionable: zod.boolean().optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
 
@@ -2556,6 +2994,9 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       .optional(),
   })
 
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCashPaidAmountDefault = 0
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseStatementCreditAmountDefault = 0
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseRemainingDueDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMin = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMax = 100
 
@@ -2563,6 +3004,7 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
 
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManuallyClosedDefault = false
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManualCloseActionableDefault = false
 
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse =
   zod.object({
@@ -2578,6 +3020,9 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
     paid_amount: zod.number(),
+    cash_paid_amount: zod.number().optional(),
+    statement_credit_amount: zod.number().optional(),
+    remaining_due: zod.number().optional(),
     payment_progress_label: zod.string(),
     payment_progress_kind: zod.enum(['paid', 'overpaid']),
     payment_progress_paid_percent: zod
@@ -2615,6 +3060,7 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
     manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
     manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    manual_close_actionable: zod.boolean().optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
 
@@ -2636,6 +3082,7 @@ export const getAccountAccountsAccountIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getAccountAccountsAccountIdGetResponseIsSystemDefault = false
 export const getAccountAccountsAccountIdGetResponseCreditCardIssuerMaxOne = 255
 
 export const getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne = 0
@@ -2649,6 +3096,9 @@ export const getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMaxO
 
 export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountMinOne = 0
 
+export const getAccountAccountsAccountIdGetResponseCreditCardAprMinOne = 0
+export const getAccountAccountsAccountIdGetResponseCreditCardAprMaxOne = 100
+
 export const getAccountAccountsAccountIdGetResponse = zod
   .object({
     id: zod.string().describe('Ledger account ID'),
@@ -2656,7 +3106,16 @@ export const getAccountAccountsAccountIdGetResponse = zod
     type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
     subtype: zod
       .union([
-        zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+        zod.enum([
+          'checking',
+          'savings',
+          'cash',
+          'e_wallet',
+          'goal_savings',
+          'credit_card',
+          'loan',
+          'line_of_credit',
+        ]),
         zod.null(),
       ])
       .optional()
@@ -2675,8 +3134,17 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe('Ledger reporting currency used for current_balance_reporting.'),
+    opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
     account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
     include_net_worth: zod.boolean().describe('Include in net worth'),
+    is_system: zod
+      .boolean()
+      .optional()
+      .describe('Whether this account is managed by a Vestry system workflow'),
+    system_purpose: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('System workflow that owns this account, when applicable'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
     card_network: zod
       .enum(['generic', 'visa', 'mastercard', 'unionpay'])
@@ -2747,6 +3215,19 @@ export const getAccountAccountsAccountIdGetResponse = zod
             ])
             .optional(),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+          repayment_behavior: zod
+            .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+            .optional(),
+          apr: zod
+            .union([
+              zod
+                .number()
+                .min(getAccountAccountsAccountIdGetResponseCreditCardAprMinOne)
+                .max(getAccountAccountsAccountIdGetResponseCreditCardAprMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
           installment_outstanding_amount: zod
             .union([zod.number(), zod.null()])
             .optional()
@@ -2827,6 +3308,9 @@ export const updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMaxOn
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardMinimumPaymentFixedAmountMinOne = 0
 
+export const updateAccountAccountsAccountIdPutBodyCreditCardAprMinOne = 0
+export const updateAccountAccountsAccountIdPutBodyCreditCardAprMaxOne = 100
+
 export const updateAccountAccountsAccountIdPutBody = zod
   .object({
     name: zod.union([zod.string(), zod.null()]).optional().describe('New account name'),
@@ -2835,7 +3319,7 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .optional()
       .describe('Currency code (e.g., HKD, USD)'),
     account_role: zod
-      .union([zod.string(), zod.null()])
+      .union([zod.enum(['asset', 'liability']), zod.null()])
       .optional()
       .describe('Account role (for example: asset, savings, wallet, card)'),
     include_net_worth: zod
@@ -2853,7 +3337,15 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .describe('Safe display-only last four digits of the payment card'),
     subtype: zod
       .union([
-        zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+        zod.enum([
+          'checking',
+          'savings',
+          'cash',
+          'e_wallet',
+          'credit_card',
+          'loan',
+          'line_of_credit',
+        ]),
         zod.null(),
       ])
       .optional()
@@ -2920,6 +3412,19 @@ export const updateAccountAccountsAccountIdPutBody = zod
             ])
             .optional(),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+          repayment_behavior: zod
+            .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+            .optional(),
+          apr: zod
+            .union([
+              zod
+                .number()
+                .min(updateAccountAccountsAccountIdPutBodyCreditCardAprMinOne)
+                .max(updateAccountAccountsAccountIdPutBodyCreditCardAprMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
         }),
         zod.null(),
       ])
@@ -2928,6 +3433,7 @@ export const updateAccountAccountsAccountIdPutBody = zod
   })
   .describe('Request schema for updating an account.')
 
+export const updateAccountAccountsAccountIdPutResponseAccountIsSystemDefault = false
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardIssuerMaxOne = 255
 
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitMinOne = 0
@@ -2941,6 +3447,9 @@ export const updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeri
 
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
 
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMinOne = 0
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMaxOne = 100
+
 export const updateAccountAccountsAccountIdPutResponse = zod
   .object({
     success: zod.boolean().describe('Whether the update was successful'),
@@ -2953,7 +3462,16 @@ export const updateAccountAccountsAccountIdPutResponse = zod
             type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
             subtype: zod
               .union([
-                zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+                zod.enum([
+                  'checking',
+                  'savings',
+                  'cash',
+                  'e_wallet',
+                  'goal_savings',
+                  'credit_card',
+                  'loan',
+                  'line_of_credit',
+                ]),
                 zod.null(),
               ])
               .optional()
@@ -2972,8 +3490,17 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .union([zod.string(), zod.null()])
               .optional()
               .describe('Ledger reporting currency used for current_balance_reporting.'),
+            opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
+            is_system: zod
+              .boolean()
+              .optional()
+              .describe('Whether this account is managed by a Vestry system workflow'),
+            system_purpose: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('System workflow that owns this account, when applicable'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
             card_network: zod
               .enum(['generic', 'visa', 'mastercard', 'unionpay'])
@@ -3060,6 +3587,19 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                     ])
                     .optional(),
                   default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+                  repayment_behavior: zod
+                    .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+                    .optional(),
+                  apr: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMinOne)
+                        .max(updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -3192,6 +3732,9 @@ export const createAccountAccountsPostBodyCreditCardGracePeriodDaysMaxOne = 90
 
 export const createAccountAccountsPostBodyCreditCardMinimumPaymentFixedAmountMinOne = 0
 
+export const createAccountAccountsPostBodyCreditCardAprMinOne = 0
+export const createAccountAccountsPostBodyCreditCardAprMaxOne = 100
+
 export const createAccountAccountsPostBodySeedStatementStatementBalanceMin = 0
 
 export const createAccountAccountsPostBodySeedStatementMinimumDueMin = 0
@@ -3200,12 +3743,20 @@ export const createAccountAccountsPostBody = zod
   .object({
     name: zod.string().min(1).max(createAccountAccountsPostBodyNameMax),
     account_type: zod
-      .string()
+      .enum(['asset', 'liability'])
       .default(createAccountAccountsPostBodyAccountTypeDefault)
       .describe('Account type'),
     subtype: zod
       .union([
-        zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+        zod.enum([
+          'checking',
+          'savings',
+          'cash',
+          'e_wallet',
+          'credit_card',
+          'loan',
+          'line_of_credit',
+        ]),
         zod.null(),
       ])
       .optional()
@@ -3216,6 +3767,7 @@ export const createAccountAccountsPostBody = zod
       .max(createAccountAccountsPostBodyCurrencyCodeMax)
       .default(createAccountAccountsPostBodyCurrencyCodeDefault),
     opening_balance: zod.number().optional(),
+    opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
     include_net_worth: zod.boolean().default(createAccountAccountsPostBodyIncludeNetWorthDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
     display_order: zod.number().min(createAccountAccountsPostBodyDisplayOrderMin).optional(),
@@ -3281,6 +3833,19 @@ export const createAccountAccountsPostBody = zod
             ])
             .optional(),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+          repayment_behavior: zod
+            .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+            .optional(),
+          apr: zod
+            .union([
+              zod
+                .number()
+                .min(createAccountAccountsPostBodyCreditCardAprMinOne)
+                .max(createAccountAccountsPostBodyCreditCardAprMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
         }),
         zod.null(),
       ])
@@ -3303,6 +3868,7 @@ export const createAccountAccountsPostBody = zod
   })
   .describe('Request schema for creating an account.')
 
+export const createAccountAccountsPostResponseAccountIsSystemDefault = false
 export const createAccountAccountsPostResponseAccountCreditCardIssuerMaxOne = 255
 
 export const createAccountAccountsPostResponseAccountCreditCardCreditLimitMinOne = 0
@@ -3316,6 +3882,9 @@ export const createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMa
 
 export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
 
+export const createAccountAccountsPostResponseAccountCreditCardAprMinOne = 0
+export const createAccountAccountsPostResponseAccountCreditCardAprMaxOne = 100
+
 export const createAccountAccountsPostResponse = zod
   .object({
     success: zod.boolean().describe('Whether the create was successful'),
@@ -3328,7 +3897,16 @@ export const createAccountAccountsPostResponse = zod
             type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
             subtype: zod
               .union([
-                zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+                zod.enum([
+                  'checking',
+                  'savings',
+                  'cash',
+                  'e_wallet',
+                  'goal_savings',
+                  'credit_card',
+                  'loan',
+                  'line_of_credit',
+                ]),
                 zod.null(),
               ])
               .optional()
@@ -3347,8 +3925,17 @@ export const createAccountAccountsPostResponse = zod
               .union([zod.string(), zod.null()])
               .optional()
               .describe('Ledger reporting currency used for current_balance_reporting.'),
+            opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
+            is_system: zod
+              .boolean()
+              .optional()
+              .describe('Whether this account is managed by a Vestry system workflow'),
+            system_purpose: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('System workflow that owns this account, when applicable'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
             card_network: zod
               .enum(['generic', 'visa', 'mastercard', 'unionpay'])
@@ -3427,6 +4014,19 @@ export const createAccountAccountsPostResponse = zod
                     ])
                     .optional(),
                   default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+                  repayment_behavior: zod
+                    .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+                    .optional(),
+                  apr: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(createAccountAccountsPostResponseAccountCreditCardAprMinOne)
+                        .max(createAccountAccountsPostResponseAccountCreditCardAprMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -3653,6 +4253,33 @@ export const reorderCategoriesCategoriesReorderPatchResponse = zod
   .describe('List response for categories.')
 
 /**
+ * Delete a category selection only when the full operation is valid.
+ * @summary Bulk Delete Categories
+ */
+export const bulkDeleteCategoriesCategoriesBulkDeletePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const bulkDeleteCategoriesCategoriesBulkDeletePostBodyCategoryIdsMax = 500
+
+export const bulkDeleteCategoriesCategoriesBulkDeletePostBody = zod
+  .object({
+    category_ids: zod
+      .array(zod.string())
+      .min(1)
+      .max(bulkDeleteCategoriesCategoriesBulkDeletePostBodyCategoryIdsMax),
+  })
+  .describe('Delete a validated category selection atomically.')
+
+export const bulkDeleteCategoriesCategoriesBulkDeletePostResponse = zod
+  .object({
+    success: zod.boolean(),
+    deleted_count: zod.number(),
+    message: zod.string(),
+  })
+  .describe('Result of an atomic category selection deletion.')
+
+/**
  * Get one category by ID.
  * @summary Get Category
  */
@@ -3783,711 +4410,6 @@ export const deleteCategoryCategoriesCategoryIdDeleteResponse = zod
     message: zod.string(),
   })
   .describe('Deletion response for categories.')
-
-/**
- * List all piggy banks.
-
-Returns all virtual savings goals with their current progress.
- * @summary List Piggy Banks
- */
-export const listPiggyBanksPiggyBanksListGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
-export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemActiveDefault = true
-export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemOrderDefault = 0
-export const listPiggyBanksPiggyBanksListGetResponseReportingCurrencyDefault = 'HKD'
-export const listPiggyBanksPiggyBanksListGetResponseTotalCurrentReportingDefault = 0
-export const listPiggyBanksPiggyBanksListGetResponseTotalTargetReportingDefault = 0
-
-export const listPiggyBanksPiggyBanksListGetResponse = zod
-  .object({
-    piggy_banks: zod.array(
-      zod
-        .object({
-          id: zod.string(),
-          name: zod.string(),
-          account_id: zod.string(),
-          account_name: zod.string(),
-          linked_accounts: zod
-            .array(
-              zod
-                .object({
-                  id: zod.string(),
-                  name: zod.string(),
-                  include_ledger_balance: zod.boolean().optional(),
-                })
-                .describe('One funding account linked to a savings goal.')
-            )
-            .optional(),
-          currency_code: zod.string(),
-          target_currency: zod.union([zod.string(), zod.null()]).optional(),
-          current_amount: zod.number(),
-          target_amount: zod.union([zod.number(), zod.null()]).optional(),
-          percentage: zod.union([zod.number(), zod.null()]).optional().describe('Progress 0-100%'),
-          left_to_save: zod.union([zod.number(), zod.null()]).optional(),
-          save_per_month: zod.union([zod.number(), zod.null()]).optional(),
-          start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          notes: zod.union([zod.string(), zod.null()]).optional(),
-          active: zod
-            .boolean()
-            .default(listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemActiveDefault),
-          order: zod.number().optional(),
-          object_group_id: zod.union([zod.string(), zod.null()]).optional(),
-          object_group_title: zod.union([zod.string(), zod.null()]).optional(),
-        })
-        .describe('Response schema for a single piggy bank.')
-    ),
-    total: zod.number(),
-    reporting_currency: zod
-      .string()
-      .default(listPiggyBanksPiggyBanksListGetResponseReportingCurrencyDefault),
-    total_current_reporting: zod.number().optional(),
-    total_target_reporting: zod.number().optional(),
-    percentage_reporting: zod.union([zod.number(), zod.null()]).optional(),
-  })
-  .describe('Response schema for piggy bank list.')
-
-/**
- * Get a single piggy bank by ID.
- * @summary Get Piggy Bank
- */
-export const getPiggyBankPiggyBanksPiggyBankIdGetParams = zod.object({
-  piggy_bank_id: zod.string(),
-})
-
-export const getPiggyBankPiggyBanksPiggyBankIdGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const getPiggyBankPiggyBanksPiggyBankIdGetResponseLinkedAccountsItemIncludeLedgerBalanceDefault = false
-export const getPiggyBankPiggyBanksPiggyBankIdGetResponseActiveDefault = true
-export const getPiggyBankPiggyBanksPiggyBankIdGetResponseOrderDefault = 0
-
-export const getPiggyBankPiggyBanksPiggyBankIdGetResponse = zod
-  .object({
-    id: zod.string(),
-    name: zod.string(),
-    account_id: zod.string(),
-    account_name: zod.string(),
-    linked_accounts: zod
-      .array(
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            include_ledger_balance: zod.boolean().optional(),
-          })
-          .describe('One funding account linked to a savings goal.')
-      )
-      .optional(),
-    currency_code: zod.string(),
-    target_currency: zod.union([zod.string(), zod.null()]).optional(),
-    current_amount: zod.number(),
-    target_amount: zod.union([zod.number(), zod.null()]).optional(),
-    percentage: zod.union([zod.number(), zod.null()]).optional().describe('Progress 0-100%'),
-    left_to_save: zod.union([zod.number(), zod.null()]).optional(),
-    save_per_month: zod.union([zod.number(), zod.null()]).optional(),
-    start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    notes: zod.union([zod.string(), zod.null()]).optional(),
-    active: zod.boolean().default(getPiggyBankPiggyBanksPiggyBankIdGetResponseActiveDefault),
-    order: zod.number().optional(),
-    object_group_id: zod.union([zod.string(), zod.null()]).optional(),
-    object_group_title: zod.union([zod.string(), zod.null()]).optional(),
-  })
-  .describe('Response schema for a single piggy bank.')
-
-/**
- * Update an existing piggy bank.
-
-Only provided fields will be updated.
- * @summary Update Piggy Bank
- */
-export const updatePiggyBankPiggyBanksPiggyBankIdPutParams = zod.object({
-  piggy_bank_id: zod.string(),
-})
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyNameMaxOne = 255
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountMinOne = 0
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
-export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetCurrencyMinOne = 3
-export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetCurrencyMaxOne = 3
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountMinOne = 0
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutBody = zod
-  .object({
-    name: zod
-      .union([
-        zod.string().min(1).max(updatePiggyBankPiggyBanksPiggyBankIdPutBodyNameMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    target_amount: zod
-      .union([
-        zod.number().min(updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountMinOne),
-        zod.string().regex(updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountRegExpTwo),
-        zod.null(),
-      ])
-      .optional(),
-    target_currency: zod
-      .union([
-        zod
-          .string()
-          .min(updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetCurrencyMinOne)
-          .max(updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetCurrencyMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    current_amount: zod
-      .union([
-        zod.number().min(updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountMinOne),
-        zod.string().regex(updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountRegExpTwo),
-        zod.null(),
-      ])
-      .optional(),
-    start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    notes: zod.union([zod.string(), zod.null()]).optional(),
-    active: zod.union([zod.boolean(), zod.null()]).optional(),
-    object_group_title: zod.union([zod.string(), zod.null()]).optional(),
-    account_ids: zod
-      .union([zod.array(zod.string()), zod.null()])
-      .optional()
-      .describe('When set, replaces all linked funding accounts (same currency)'),
-    include_ledger_balance_by_account_id: zod
-      .union([zod.record(zod.string(), zod.boolean()), zod.null()])
-      .optional()
-      .describe(
-        'When account_ids is set, per-account balance inclusion for the new set; when only this field is set, updates flags on existing links.'
-      ),
-  })
-  .describe('Request schema for updating a piggy bank.')
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutResponsePiggyBankLinkedAccountsItemIncludeLedgerBalanceDefault = false
-export const updatePiggyBankPiggyBanksPiggyBankIdPutResponsePiggyBankActiveDefault = true
-export const updatePiggyBankPiggyBanksPiggyBankIdPutResponsePiggyBankOrderDefault = 0
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutResponse = zod
-  .object({
-    success: zod.boolean(),
-    piggy_bank: zod
-      .union([
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            account_id: zod.string(),
-            account_name: zod.string(),
-            linked_accounts: zod
-              .array(
-                zod
-                  .object({
-                    id: zod.string(),
-                    name: zod.string(),
-                    include_ledger_balance: zod.boolean().optional(),
-                  })
-                  .describe('One funding account linked to a savings goal.')
-              )
-              .optional(),
-            currency_code: zod.string(),
-            target_currency: zod.union([zod.string(), zod.null()]).optional(),
-            current_amount: zod.number(),
-            target_amount: zod.union([zod.number(), zod.null()]).optional(),
-            percentage: zod
-              .union([zod.number(), zod.null()])
-              .optional()
-              .describe('Progress 0-100%'),
-            left_to_save: zod.union([zod.number(), zod.null()]).optional(),
-            save_per_month: zod.union([zod.number(), zod.null()]).optional(),
-            start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-            target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-            notes: zod.union([zod.string(), zod.null()]).optional(),
-            active: zod
-              .boolean()
-              .default(updatePiggyBankPiggyBanksPiggyBankIdPutResponsePiggyBankActiveDefault),
-            order: zod.number().optional(),
-            object_group_id: zod.union([zod.string(), zod.null()]).optional(),
-            object_group_title: zod.union([zod.string(), zod.null()]).optional(),
-          })
-          .describe('Response schema for a single piggy bank.'),
-        zod.null(),
-      ])
-      .optional(),
-    message: zod.string(),
-  })
-  .describe('Response schema for piggy bank creation.')
-
-/**
- * Delete a piggy bank.
-
-This only removes the savings goal - it does not affect
-the actual account balance.
- * @summary Delete Piggy Bank
- */
-export const deletePiggyBankPiggyBanksPiggyBankIdDeleteParams = zod.object({
-  piggy_bank_id: zod.string(),
-})
-
-export const deletePiggyBankPiggyBanksPiggyBankIdDeleteHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse = zod
-  .object({
-    success: zod.boolean(),
-    message: zod.string(),
-  })
-  .describe('Response schema for piggy bank deletion.')
-
-/**
- * Get all piggy banks linked to a specific account.
- * @summary Get Piggy Banks For Account
- */
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams = zod.object({
-  account_id: zod.string(),
-})
-
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemActiveDefault = true
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemOrderDefault = 0
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponseReportingCurrencyDefault =
-  'HKD'
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponseTotalCurrentReportingDefault = 0
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponseTotalTargetReportingDefault = 0
-
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponse = zod
-  .object({
-    piggy_banks: zod.array(
-      zod
-        .object({
-          id: zod.string(),
-          name: zod.string(),
-          account_id: zod.string(),
-          account_name: zod.string(),
-          linked_accounts: zod
-            .array(
-              zod
-                .object({
-                  id: zod.string(),
-                  name: zod.string(),
-                  include_ledger_balance: zod.boolean().optional(),
-                })
-                .describe('One funding account linked to a savings goal.')
-            )
-            .optional(),
-          currency_code: zod.string(),
-          target_currency: zod.union([zod.string(), zod.null()]).optional(),
-          current_amount: zod.number(),
-          target_amount: zod.union([zod.number(), zod.null()]).optional(),
-          percentage: zod.union([zod.number(), zod.null()]).optional().describe('Progress 0-100%'),
-          left_to_save: zod.union([zod.number(), zod.null()]).optional(),
-          save_per_month: zod.union([zod.number(), zod.null()]).optional(),
-          start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          notes: zod.union([zod.string(), zod.null()]).optional(),
-          active: zod
-            .boolean()
-            .default(
-              getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemActiveDefault
-            ),
-          order: zod.number().optional(),
-          object_group_id: zod.union([zod.string(), zod.null()]).optional(),
-          object_group_title: zod.union([zod.string(), zod.null()]).optional(),
-        })
-        .describe('Response schema for a single piggy bank.')
-    ),
-    total: zod.number(),
-    reporting_currency: zod
-      .string()
-      .default(
-        getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponseReportingCurrencyDefault
-      ),
-    total_current_reporting: zod.number().optional(),
-    total_target_reporting: zod.number().optional(),
-    percentage_reporting: zod.union([zod.number(), zod.null()]).optional(),
-  })
-  .describe('Response schema for piggy bank list.')
-
-/**
- * Get the event history for a piggy bank.
-
-Shows all deposits and withdrawals for this savings goal.
- * @summary Get Piggy Bank Events
- */
-export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams = zod.object({
-  piggy_bank_id: zod.string(),
-})
-
-export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetResponse = zod
-  .object({
-    events: zod.array(
-      zod
-        .object({
-          id: zod.string(),
-          amount: zod.number(),
-          currency: zod.string(),
-          date: zod.string().date(),
-          piggy_bank_id: zod.string(),
-          piggy_bank_name: zod.string(),
-          transaction_journal_id: zod.union([zod.string(), zod.null()]).optional(),
-        })
-        .describe('Response schema for a piggy bank event.')
-    ),
-    total: zod.number(),
-  })
-  .describe('Response schema for piggy bank events list.')
-
-/**
- * Create a new piggy bank (savings goal).
-
-The piggy bank will be linked to the specified asset account.
-Initial amount defaults to 0 if not specified.
- * @summary Create Piggy Bank
- */
-export const createPiggyBankPiggyBanksPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const createPiggyBankPiggyBanksPostBodyNameMax = 255
-
-export const createPiggyBankPiggyBanksPostBodyTargetAmountMinOne = 0
-
-export const createPiggyBankPiggyBanksPostBodyTargetAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
-export const createPiggyBankPiggyBanksPostBodyTargetCurrencyMinOne = 3
-export const createPiggyBankPiggyBanksPostBodyTargetCurrencyMaxOne = 3
-
-export const createPiggyBankPiggyBanksPostBodyCurrentAmountMinOne = 0
-
-export const createPiggyBankPiggyBanksPostBodyCurrentAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
-export const createPiggyBankPiggyBanksPostBodyNotesMaxOne = 2000
-
-export const createPiggyBankPiggyBanksPostBodyObjectGroupTitleMaxOne = 255
-
-export const createPiggyBankPiggyBanksPostBody = zod
-  .object({
-    name: zod
-      .string()
-      .min(1)
-      .max(createPiggyBankPiggyBanksPostBodyNameMax)
-      .describe('Savings goal name'),
-    account_ids: zod
-      .union([zod.array(zod.string()), zod.null()])
-      .optional()
-      .describe(
-        'One or more asset account IDs (must share the same currency). Each account may be linked to at most one savings goal.'
-      ),
-    account_id: zod
-      .union([zod.string(), zod.null()])
-      .optional()
-      .describe('Legacy single account id; merged with account_ids when both are sent'),
-    target_amount: zod
-      .union([
-        zod.number().min(createPiggyBankPiggyBanksPostBodyTargetAmountMinOne),
-        zod.string().regex(createPiggyBankPiggyBanksPostBodyTargetAmountRegExpTwo),
-        zod.null(),
-      ])
-      .optional()
-      .describe('Target amount to save (optional)'),
-    target_currency: zod
-      .union([
-        zod
-          .string()
-          .min(createPiggyBankPiggyBanksPostBodyTargetCurrencyMinOne)
-          .max(createPiggyBankPiggyBanksPostBodyTargetCurrencyMaxOne),
-        zod.null(),
-      ])
-      .optional()
-      .describe('Target currency; must match the funding account currency in v1'),
-    current_amount: zod
-      .union([
-        zod.number().min(createPiggyBankPiggyBanksPostBodyCurrentAmountMinOne),
-        zod.string().regex(createPiggyBankPiggyBanksPostBodyCurrentAmountRegExpTwo),
-        zod.null(),
-      ])
-      .optional()
-      .describe('Initial amount (default 0)'),
-    start_date: zod
-      .union([zod.string().date(), zod.null()])
-      .optional()
-      .describe('When to start saving (optional)'),
-    target_date: zod
-      .union([zod.string().date(), zod.null()])
-      .optional()
-      .describe('Target date to reach the goal (optional)'),
-    notes: zod
-      .union([zod.string().max(createPiggyBankPiggyBanksPostBodyNotesMaxOne), zod.null()])
-      .optional()
-      .describe('Additional notes'),
-    object_group_title: zod
-      .union([
-        zod.string().max(createPiggyBankPiggyBanksPostBodyObjectGroupTitleMaxOne),
-        zod.null(),
-      ])
-      .optional()
-      .describe('Group name for organizing piggy banks'),
-    include_ledger_balance_by_account_id: zod
-      .union([zod.record(zod.string(), zod.boolean()), zod.null()])
-      .optional()
-      .describe(
-        "Optional map account_id -> count that account's ledger balance toward progress. When omitted: single linked account defaults to True, multiple default to False."
-      ),
-  })
-  .describe('Request schema for creating a piggy bank.')
-
-export const createPiggyBankPiggyBanksPostResponsePiggyBankLinkedAccountsItemIncludeLedgerBalanceDefault = false
-export const createPiggyBankPiggyBanksPostResponsePiggyBankActiveDefault = true
-export const createPiggyBankPiggyBanksPostResponsePiggyBankOrderDefault = 0
-
-export const createPiggyBankPiggyBanksPostResponse = zod
-  .object({
-    success: zod.boolean(),
-    piggy_bank: zod
-      .union([
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            account_id: zod.string(),
-            account_name: zod.string(),
-            linked_accounts: zod
-              .array(
-                zod
-                  .object({
-                    id: zod.string(),
-                    name: zod.string(),
-                    include_ledger_balance: zod.boolean().optional(),
-                  })
-                  .describe('One funding account linked to a savings goal.')
-              )
-              .optional(),
-            currency_code: zod.string(),
-            target_currency: zod.union([zod.string(), zod.null()]).optional(),
-            current_amount: zod.number(),
-            target_amount: zod.union([zod.number(), zod.null()]).optional(),
-            percentage: zod
-              .union([zod.number(), zod.null()])
-              .optional()
-              .describe('Progress 0-100%'),
-            left_to_save: zod.union([zod.number(), zod.null()]).optional(),
-            save_per_month: zod.union([zod.number(), zod.null()]).optional(),
-            start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-            target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-            notes: zod.union([zod.string(), zod.null()]).optional(),
-            active: zod
-              .boolean()
-              .default(createPiggyBankPiggyBanksPostResponsePiggyBankActiveDefault),
-            order: zod.number().optional(),
-            object_group_id: zod.union([zod.string(), zod.null()]).optional(),
-            object_group_title: zod.union([zod.string(), zod.null()]).optional(),
-          })
-          .describe('Response schema for a single piggy bank.'),
-        zod.null(),
-      ])
-      .optional(),
-    message: zod.string(),
-  })
-  .describe('Response schema for piggy bank creation.')
-
-/**
- * Deposit into a goal: posts a ledger transfer from ``from_account_id`` to
-``to_account_id``. The destination must be one of the goal's linked accounts.
- * @summary Add Money To Piggy Bank
- */
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams = zod.object({
-  piggy_bank_id: zod.string(),
-})
-
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBodyAmountRegExpTwo = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
-
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBody = zod
-  .object({
-    amount: zod
-      .union([
-        zod.number(),
-        zod.string().regex(addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBodyAmountRegExpTwo),
-      ])
-      .describe('Amount to add/remove (positive)'),
-    from_account_id: zod.string().min(1).describe('Transfer source asset account id'),
-    to_account_id: zod.string().min(1).describe('Transfer destination asset account id'),
-  })
-  .describe('Body for goal deposit/withdraw: always books a ledger transfer.')
-
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankLinkedAccountsItemIncludeLedgerBalanceDefault = false
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankActiveDefault = true
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankOrderDefault = 0
-
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponse = zod
-  .object({
-    success: zod.boolean(),
-    piggy_bank: zod
-      .union([
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            account_id: zod.string(),
-            account_name: zod.string(),
-            linked_accounts: zod
-              .array(
-                zod
-                  .object({
-                    id: zod.string(),
-                    name: zod.string(),
-                    include_ledger_balance: zod.boolean().optional(),
-                  })
-                  .describe('One funding account linked to a savings goal.')
-              )
-              .optional(),
-            currency_code: zod.string(),
-            target_currency: zod.union([zod.string(), zod.null()]).optional(),
-            current_amount: zod.number(),
-            target_amount: zod.union([zod.number(), zod.null()]).optional(),
-            percentage: zod
-              .union([zod.number(), zod.null()])
-              .optional()
-              .describe('Progress 0-100%'),
-            left_to_save: zod.union([zod.number(), zod.null()]).optional(),
-            save_per_month: zod.union([zod.number(), zod.null()]).optional(),
-            start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-            target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-            notes: zod.union([zod.string(), zod.null()]).optional(),
-            active: zod
-              .boolean()
-              .default(
-                addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankActiveDefault
-              ),
-            order: zod.number().optional(),
-            object_group_id: zod.union([zod.string(), zod.null()]).optional(),
-            object_group_title: zod.union([zod.string(), zod.null()]).optional(),
-          })
-          .describe('Response schema for a single piggy bank.'),
-        zod.null(),
-      ])
-      .optional(),
-    message: zod.string(),
-  })
-  .describe('Response schema for piggy bank creation.')
-
-/**
- * Withdraw from a goal: posts a transfer from a linked account
-(``from_account_id``) to ``to_account_id``, and reduces the goal virtual balance.
- * @summary Remove Money From Piggy Bank
- */
-export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams = zod.object({
-  piggy_bank_id: zod.string(),
-})
-
-export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBodyAmountRegExpTwo =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-
-export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBody = zod
-  .object({
-    amount: zod
-      .union([
-        zod.number(),
-        zod
-          .string()
-          .regex(removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBodyAmountRegExpTwo),
-      ])
-      .describe('Amount to add/remove (positive)'),
-    from_account_id: zod.string().min(1).describe('Transfer source asset account id'),
-    to_account_id: zod.string().min(1).describe('Transfer destination asset account id'),
-  })
-  .describe('Body for goal deposit/withdraw: always books a ledger transfer.')
-
-export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankLinkedAccountsItemIncludeLedgerBalanceDefault = false
-export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankActiveDefault = true
-export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankOrderDefault = 0
-
-export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse = zod
-  .object({
-    success: zod.boolean(),
-    piggy_bank: zod
-      .union([
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            account_id: zod.string(),
-            account_name: zod.string(),
-            linked_accounts: zod
-              .array(
-                zod
-                  .object({
-                    id: zod.string(),
-                    name: zod.string(),
-                    include_ledger_balance: zod.boolean().optional(),
-                  })
-                  .describe('One funding account linked to a savings goal.')
-              )
-              .optional(),
-            currency_code: zod.string(),
-            target_currency: zod.union([zod.string(), zod.null()]).optional(),
-            current_amount: zod.number(),
-            target_amount: zod.union([zod.number(), zod.null()]).optional(),
-            percentage: zod
-              .union([zod.number(), zod.null()])
-              .optional()
-              .describe('Progress 0-100%'),
-            left_to_save: zod.union([zod.number(), zod.null()]).optional(),
-            save_per_month: zod.union([zod.number(), zod.null()]).optional(),
-            start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-            target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-            notes: zod.union([zod.string(), zod.null()]).optional(),
-            active: zod
-              .boolean()
-              .default(
-                removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankActiveDefault
-              ),
-            order: zod.number().optional(),
-            object_group_id: zod.union([zod.string(), zod.null()]).optional(),
-            object_group_title: zod.union([zod.string(), zod.null()]).optional(),
-          })
-          .describe('Response schema for a single piggy bank.'),
-        zod.null(),
-      ])
-      .optional(),
-    message: zod.string(),
-  })
-  .describe('Response schema for piggy bank creation.')
 
 /**
  * @summary List Ledgers
@@ -4847,9 +4769,7 @@ export const upsertBudgetBudgetsPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const upsertBudgetBudgetsPutBodyPeriodValueMin = 4
-export const upsertBudgetBudgetsPutBodyPeriodValueMax = 16
-
+export const upsertBudgetBudgetsPutBodyPeriodValueRegExp = new RegExp('^\\d{4}-(0[1-9]|1[0-2])$')
 export const upsertBudgetBudgetsPutBodyCurrencyDefault = 'HKD'
 export const upsertBudgetBudgetsPutBodyCurrencyMin = 3
 export const upsertBudgetBudgetsPutBodyCurrencyMax = 3
@@ -4865,8 +4785,8 @@ export const upsertBudgetBudgetsPutBody = zod
     period_type: zod.literal('month'),
     period_value: zod
       .string()
-      .min(upsertBudgetBudgetsPutBodyPeriodValueMin)
-      .max(upsertBudgetBudgetsPutBodyPeriodValueMax),
+      .regex(upsertBudgetBudgetsPutBodyPeriodValueRegExp)
+      .describe('Budget month in YYYY-MM format'),
     amount: zod.number(),
     currency: zod
       .string()
@@ -4938,6 +4858,10 @@ export const upsertBudgetBudgetsPutResponse = zod
  */
 export const getBudgetPlanBudgetsPlanGetQueryParams = zod.object({
   month: zod.string().describe('Budget month in YYYY-MM format'),
+  as_of_date: zod
+    .union([zod.string().date(), zod.null()])
+    .optional()
+    .describe('User-local date used for pacing and spend cut-off'),
 })
 
 export const getBudgetPlanBudgetsPlanGetHeader = zod.object({
@@ -5041,11 +4965,7 @@ export const saveBudgetPlanBudgetsPlanPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const saveBudgetPlanBudgetsPlanPutBodyMonthMin = 7
-export const saveBudgetPlanBudgetsPlanPutBodyMonthMax = 7
-
-export const saveBudgetPlanBudgetsPlanPutBodyTotalAmountMin = 0
-
+export const saveBudgetPlanBudgetsPlanPutBodyMonthRegExp = new RegExp('^\\d{4}-(0[1-9]|1[0-2])$')
 export const saveBudgetPlanBudgetsPlanPutBodyCurrencyDefault = 'HKD'
 export const saveBudgetPlanBudgetsPlanPutBodyCurrencyMin = 3
 export const saveBudgetPlanBudgetsPlanPutBodyCurrencyMax = 3
@@ -5057,11 +4977,8 @@ export const saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountMin = 0
 export const saveBudgetPlanBudgetsPlanPutBody = zod
   .object({
     scope: zod.enum(['this_month', 'from_month']),
-    month: zod
-      .string()
-      .min(saveBudgetPlanBudgetsPlanPutBodyMonthMin)
-      .max(saveBudgetPlanBudgetsPlanPutBodyMonthMax),
-    total_amount: zod.number().min(saveBudgetPlanBudgetsPlanPutBodyTotalAmountMin),
+    month: zod.string().regex(saveBudgetPlanBudgetsPlanPutBodyMonthRegExp),
+    total_amount: zod.number(),
     currency: zod
       .string()
       .min(saveBudgetPlanBudgetsPlanPutBodyCurrencyMin)
@@ -5281,6 +5198,7 @@ export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemUnitMaxOne = 64
 export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemLabelMaxOne = 255
 
 export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemEnabledDefault = true
+export const listGoalsGoalsGetResponseGoalsItemSavingsFundedDefault = false
 
 export const listGoalsGoalsGetResponse = zod.object({
   goals: zod.array(
@@ -5288,10 +5206,11 @@ export const listGoalsGoalsGetResponse = zod.object({
       .object({
         id: zod.string(),
         title: zod.string(),
+        kind: zod.enum(['quantified', 'savings']).optional(),
         template_id: zod.string(),
         status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
         priority: zod.enum(['critical', 'standard', 'aspirational']),
-        scope_type: zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']),
+        scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
         scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
         scope_value: zod.union([zod.string(), zod.null()]).optional(),
         primary_metric: zod
@@ -5351,7 +5270,36 @@ export const listGoalsGoalsGetResponse = zod.object({
           )
           .optional(),
         target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-        linked_piggy_bank_id: zod.union([zod.string(), zod.null()]).optional(),
+        savings: zod
+          .union([
+            zod.object({
+              funding_mode: zod.enum(['existing', 'virtual']),
+              funding_account: zod.object({
+                id: zod.string(),
+                name: zod.string(),
+                currency_code: zod.string(),
+                is_virtual: zod.boolean(),
+                current_balance: zod.number(),
+              }),
+              target_amount: zod.union([zod.number(), zod.null()]).optional(),
+              current_amount: zod.number(),
+              percentage: zod.union([zod.number(), zod.null()]).optional(),
+              funded: zod.boolean().optional(),
+              source_breakdown: zod
+                .array(
+                  zod.object({
+                    source_id: zod.string(),
+                    account_id: zod.union([zod.string(), zod.null()]).optional(),
+                    account_name: zod.string(),
+                    contributed_amount: zod.number(),
+                    outstanding_amount: zod.number(),
+                  })
+                )
+                .optional(),
+            }),
+            zod.null(),
+          ])
+          .optional(),
         metadata: zod.record(zod.string(), zod.unknown()).optional(),
         latest_snapshot: zod
           .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -5392,15 +5340,26 @@ export const createGoalGoalsPostBodyGuardrailsItemUnitMaxOne = 64
 export const createGoalGoalsPostBodyGuardrailsItemLabelMaxOne = 255
 
 export const createGoalGoalsPostBodyGuardrailsItemEnabledDefault = true
-export const createGoalGoalsPostBodyLinkedPiggyBankIdMaxOne = 128
+export const createGoalGoalsPostBodySavingsExistingAccountIdMaxOne = 128
+
+export const createGoalGoalsPostBodySavingsCurrencyMinOne = 3
+export const createGoalGoalsPostBodySavingsCurrencyMaxOne = 3
+
+export const createGoalGoalsPostBodySavingsInitialContributionSourceAccountIdMax = 128
+
+export const createGoalGoalsPostBodySavingsInitialContributionFxFeeAmountMinOne = 0
+
+export const createGoalGoalsPostBodySavingsInitialContributionFxFeeCurrencyMinOne = 3
+export const createGoalGoalsPostBodySavingsInitialContributionFxFeeCurrencyMaxOne = 3
 
 export const createGoalGoalsPostBody = zod
   .object({
     title: zod.string().min(1).max(createGoalGoalsPostBodyTitleMax),
+    kind: zod.enum(['quantified', 'savings']).optional(),
     template_id: zod.string().min(1).max(createGoalGoalsPostBodyTemplateIdMax),
     status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']).optional(),
     priority: zod.enum(['critical', 'standard', 'aspirational']).optional(),
-    scope_type: zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']).optional(),
+    scope_type: zod.enum(['ledger', 'account', 'category', 'tag']).optional(),
     scope_ref_id: zod
       .union([zod.string().max(createGoalGoalsPostBodyScopeRefIdMaxOne), zod.null()])
       .optional(),
@@ -5453,8 +5412,68 @@ export const createGoalGoalsPostBody = zod
       )
       .optional(),
     target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    linked_piggy_bank_id: zod
-      .union([zod.string().max(createGoalGoalsPostBodyLinkedPiggyBankIdMaxOne), zod.null()])
+    savings: zod
+      .union([
+        zod
+          .object({
+            funding_mode: zod.enum(['existing', 'virtual']),
+            existing_account_id: zod
+              .union([
+                zod.string().max(createGoalGoalsPostBodySavingsExistingAccountIdMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .min(createGoalGoalsPostBodySavingsCurrencyMinOne)
+                  .max(createGoalGoalsPostBodySavingsCurrencyMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+            target_amount: zod.union([zod.number(), zod.null()]).optional(),
+            initial_contribution: zod
+              .union([
+                zod
+                  .object({
+                    source_account_id: zod
+                      .string()
+                      .min(1)
+                      .max(createGoalGoalsPostBodySavingsInitialContributionSourceAccountIdMax),
+                    amount: zod.number(),
+                    settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+                    executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+                    fx_fee_amount: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(createGoalGoalsPostBodySavingsInitialContributionFxFeeAmountMinOne),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    fx_fee_currency: zod
+                      .union([
+                        zod
+                          .string()
+                          .min(createGoalGoalsPostBodySavingsInitialContributionFxFeeCurrencyMinOne)
+                          .max(
+                            createGoalGoalsPostBodySavingsInitialContributionFxFeeCurrencyMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  })
+                  .describe(
+                    'Optional first posted transfer into a newly-created virtual Goal account.'
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('Creation contract for an account-backed savings Goal.'),
+        zod.null(),
+      ])
       .optional(),
     metadata: zod.record(zod.string(), zod.unknown()).optional(),
   })
@@ -5473,6 +5492,7 @@ export const createGoalGoalsPostResponseGoalGuardrailsItemUnitMaxOne = 64
 export const createGoalGoalsPostResponseGoalGuardrailsItemLabelMaxOne = 255
 
 export const createGoalGoalsPostResponseGoalGuardrailsItemEnabledDefault = true
+export const createGoalGoalsPostResponseGoalSavingsFundedDefault = false
 
 export const createGoalGoalsPostResponse = zod.object({
   success: zod.boolean(),
@@ -5482,10 +5502,11 @@ export const createGoalGoalsPostResponse = zod.object({
         .object({
           id: zod.string(),
           title: zod.string(),
+          kind: zod.enum(['quantified', 'savings']).optional(),
           template_id: zod.string(),
           status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
           priority: zod.enum(['critical', 'standard', 'aspirational']),
-          scope_type: zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']),
+          scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
           scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
           scope_value: zod.union([zod.string(), zod.null()]).optional(),
           primary_metric: zod
@@ -5545,7 +5566,36 @@ export const createGoalGoalsPostResponse = zod.object({
             )
             .optional(),
           target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          linked_piggy_bank_id: zod.union([zod.string(), zod.null()]).optional(),
+          savings: zod
+            .union([
+              zod.object({
+                funding_mode: zod.enum(['existing', 'virtual']),
+                funding_account: zod.object({
+                  id: zod.string(),
+                  name: zod.string(),
+                  currency_code: zod.string(),
+                  is_virtual: zod.boolean(),
+                  current_balance: zod.number(),
+                }),
+                target_amount: zod.union([zod.number(), zod.null()]).optional(),
+                current_amount: zod.number(),
+                percentage: zod.union([zod.number(), zod.null()]).optional(),
+                funded: zod.boolean().optional(),
+                source_breakdown: zod
+                  .array(
+                    zod.object({
+                      source_id: zod.string(),
+                      account_id: zod.union([zod.string(), zod.null()]).optional(),
+                      account_name: zod.string(),
+                      contributed_amount: zod.number(),
+                      outstanding_amount: zod.number(),
+                    })
+                  )
+                  .optional(),
+              }),
+              zod.null(),
+            ])
+            .optional(),
           metadata: zod.record(zod.string(), zod.unknown()).optional(),
           latest_snapshot: zod
             .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -5584,15 +5634,17 @@ export const getGoalGoalsGoalIdGetResponseGuardrailsItemUnitMaxOne = 64
 export const getGoalGoalsGoalIdGetResponseGuardrailsItemLabelMaxOne = 255
 
 export const getGoalGoalsGoalIdGetResponseGuardrailsItemEnabledDefault = true
+export const getGoalGoalsGoalIdGetResponseSavingsFundedDefault = false
 
 export const getGoalGoalsGoalIdGetResponse = zod
   .object({
     id: zod.string(),
     title: zod.string(),
+    kind: zod.enum(['quantified', 'savings']).optional(),
     template_id: zod.string(),
     status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
     priority: zod.enum(['critical', 'standard', 'aspirational']),
-    scope_type: zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']),
+    scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
     scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
     scope_value: zod.union([zod.string(), zod.null()]).optional(),
     primary_metric: zod
@@ -5652,7 +5704,36 @@ export const getGoalGoalsGoalIdGetResponse = zod
       )
       .optional(),
     target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    linked_piggy_bank_id: zod.union([zod.string(), zod.null()]).optional(),
+    savings: zod
+      .union([
+        zod.object({
+          funding_mode: zod.enum(['existing', 'virtual']),
+          funding_account: zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            currency_code: zod.string(),
+            is_virtual: zod.boolean(),
+            current_balance: zod.number(),
+          }),
+          target_amount: zod.union([zod.number(), zod.null()]).optional(),
+          current_amount: zod.number(),
+          percentage: zod.union([zod.number(), zod.null()]).optional(),
+          funded: zod.boolean().optional(),
+          source_breakdown: zod
+            .array(
+              zod.object({
+                source_id: zod.string(),
+                account_id: zod.union([zod.string(), zod.null()]).optional(),
+                account_name: zod.string(),
+                contributed_amount: zod.number(),
+                outstanding_amount: zod.number(),
+              })
+            )
+            .optional(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
     metadata: zod.record(zod.string(), zod.unknown()).optional(),
     latest_snapshot: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
     created_at: zod.string().datetime({}),
@@ -5690,7 +5771,6 @@ export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemUnitMaxOne = 64
 export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemLabelMaxOne = 255
 
 export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemEnabledDefault = true
-export const updateGoalGoalsGoalIdPatchBodyLinkedPiggyBankIdMaxOne = 128
 
 export const updateGoalGoalsGoalIdPatchBody = zod
   .object({
@@ -5704,7 +5784,7 @@ export const updateGoalGoalsGoalIdPatchBody = zod
       .union([zod.enum(['critical', 'standard', 'aspirational']), zod.null()])
       .optional(),
     scope_type: zod
-      .union([zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']), zod.null()])
+      .union([zod.enum(['ledger', 'account', 'category', 'tag']), zod.null()])
       .optional(),
     scope_ref_id: zod
       .union([zod.string().max(updateGoalGoalsGoalIdPatchBodyScopeRefIdMaxOne), zod.null()])
@@ -5772,8 +5852,13 @@ export const updateGoalGoalsGoalIdPatchBody = zod
       ])
       .optional(),
     target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    linked_piggy_bank_id: zod
-      .union([zod.string().max(updateGoalGoalsGoalIdPatchBodyLinkedPiggyBankIdMaxOne), zod.null()])
+    savings: zod
+      .union([
+        zod.object({
+          target_amount: zod.union([zod.number(), zod.null()]).optional(),
+        }),
+        zod.null(),
+      ])
       .optional(),
     metadata: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
   })
@@ -5792,6 +5877,7 @@ export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemUnitMaxOne = 64
 export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemLabelMaxOne = 255
 
 export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemEnabledDefault = true
+export const updateGoalGoalsGoalIdPatchResponseGoalSavingsFundedDefault = false
 
 export const updateGoalGoalsGoalIdPatchResponse = zod.object({
   success: zod.boolean(),
@@ -5801,10 +5887,11 @@ export const updateGoalGoalsGoalIdPatchResponse = zod.object({
         .object({
           id: zod.string(),
           title: zod.string(),
+          kind: zod.enum(['quantified', 'savings']).optional(),
           template_id: zod.string(),
           status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
           priority: zod.enum(['critical', 'standard', 'aspirational']),
-          scope_type: zod.enum(['ledger', 'account', 'category', 'tag', 'piggy_bank']),
+          scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
           scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
           scope_value: zod.union([zod.string(), zod.null()]).optional(),
           primary_metric: zod
@@ -5872,7 +5959,753 @@ export const updateGoalGoalsGoalIdPatchResponse = zod.object({
             )
             .optional(),
           target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          linked_piggy_bank_id: zod.union([zod.string(), zod.null()]).optional(),
+          savings: zod
+            .union([
+              zod.object({
+                funding_mode: zod.enum(['existing', 'virtual']),
+                funding_account: zod.object({
+                  id: zod.string(),
+                  name: zod.string(),
+                  currency_code: zod.string(),
+                  is_virtual: zod.boolean(),
+                  current_balance: zod.number(),
+                }),
+                target_amount: zod.union([zod.number(), zod.null()]).optional(),
+                current_amount: zod.number(),
+                percentage: zod.union([zod.number(), zod.null()]).optional(),
+                funded: zod.boolean().optional(),
+                source_breakdown: zod
+                  .array(
+                    zod.object({
+                      source_id: zod.string(),
+                      account_id: zod.union([zod.string(), zod.null()]).optional(),
+                      account_name: zod.string(),
+                      contributed_amount: zod.number(),
+                      outstanding_amount: zod.number(),
+                    })
+                  )
+                  .optional(),
+              }),
+              zod.null(),
+            ])
+            .optional(),
+          metadata: zod.record(zod.string(), zod.unknown()).optional(),
+          latest_snapshot: zod
+            .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+            .optional(),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+        })
+        .describe('API projection of a goal definition.'),
+      zod.null(),
+    ])
+    .optional(),
+  message: zod.string(),
+})
+
+/**
+ * @summary Preview Goal Contribution
+ */
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBodySourceAccountIdMax = 128
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBody = zod
+  .object({
+    source_account_id: zod
+      .string()
+      .min(1)
+      .max(previewGoalContributionGoalsGoalIdContributionsPreviewPostBodySourceAccountIdMax),
+    amount: zod.number().describe('Amount debited from the source account, in its currency.'),
+  })
+  .describe('Quote a transfer from a real account into a savings Goal account.')
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse = zod
+  .object({
+    direction: zod.enum(['contribution', 'release']),
+    source_account_id: zod.string(),
+    source_account_name: zod.string(),
+    source_currency: zod.string(),
+    destination_account_id: zod.string(),
+    destination_account_name: zod.string(),
+    destination_currency: zod.string(),
+    source_amount: zod.number(),
+    system_fx_rate: zod
+      .number()
+      .describe(
+        'System reference quote from source to destination currency. The confirmation request may override executed_fx_rate and settled_amount.'
+      ),
+    estimated_settled_amount: zod
+      .number()
+      .describe(
+        'Estimated destination credit. Send this or the actual received amount as settled_amount when confirming a cross-currency transfer.'
+      ),
+    is_cross_currency: zod.boolean(),
+    requires_settlement_confirmation: zod
+      .boolean()
+      .describe(
+        "True when confirmation must include settled_amount; the user may replace the estimate with the bank's actual received amount."
+      ),
+    rate_source: zod.string(),
+  })
+  .describe('System FX quote used to populate, but not lock, transfer confirmation.')
+
+/**
+ * @summary Contribute To Goal
+ */
+export const contributeToGoalGoalsGoalIdContributionsPostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const contributeToGoalGoalsGoalIdContributionsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const contributeToGoalGoalsGoalIdContributionsPostBodySourceAccountIdMax = 128
+
+export const contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeAmountMinOne = 0
+
+export const contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeCurrencyMinOne = 3
+export const contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeCurrencyMaxOne = 3
+
+export const contributeToGoalGoalsGoalIdContributionsPostBodyIdempotencyKeyMin = 8
+export const contributeToGoalGoalsGoalIdContributionsPostBodyIdempotencyKeyMax = 255
+
+export const contributeToGoalGoalsGoalIdContributionsPostBody = zod.object({
+  source_account_id: zod
+    .string()
+    .min(1)
+    .max(contributeToGoalGoalsGoalIdContributionsPostBodySourceAccountIdMax),
+  amount: zod.number(),
+  settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+  executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+  fx_fee_amount: zod
+    .union([
+      zod.number().min(contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeAmountMinOne),
+      zod.null(),
+    ])
+    .optional(),
+  fx_fee_currency: zod
+    .union([
+      zod
+        .string()
+        .min(contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeCurrencyMinOne)
+        .max(contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeCurrencyMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  idempotency_key: zod
+    .string()
+    .min(contributeToGoalGoalsGoalIdContributionsPostBodyIdempotencyKeyMin)
+    .max(contributeToGoalGoalsGoalIdContributionsPostBodyIdempotencyKeyMax),
+})
+
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricMetricIdMax = 128
+
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricUnitMaxOne = 64
+
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricLabelMaxOne = 255
+
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemMetricIdMax = 128
+
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemUnitMaxOne = 64
+
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemLabelMaxOne = 255
+
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemEnabledDefault = true
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalSavingsFundedDefault = false
+
+export const contributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod
+    .object({
+      id: zod.string(),
+      title: zod.string(),
+      kind: zod.enum(['quantified', 'savings']).optional(),
+      template_id: zod.string(),
+      status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
+      priority: zod.enum(['critical', 'standard', 'aspirational']),
+      scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
+      scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
+      scope_value: zod.union([zod.string(), zod.null()]).optional(),
+      primary_metric: zod
+        .union([
+          zod
+            .object({
+              metric_id: zod
+                .string()
+                .min(1)
+                .max(
+                  contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricMetricIdMax
+                ),
+              operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+              target_value: zod.number(),
+              unit: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricUnitMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              label: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricLabelMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+            .describe('A metric threshold resolved from Quant/deepscan output.'),
+          zod.null(),
+        ])
+        .optional(),
+      guardrails: zod
+        .array(
+          zod
+            .object({
+              metric_id: zod
+                .string()
+                .min(1)
+                .max(
+                  contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemMetricIdMax
+                ),
+              operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+              target_value: zod.number(),
+              unit: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemUnitMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              label: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemLabelMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              enabled: zod
+                .boolean()
+                .default(
+                  contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemEnabledDefault
+                ),
+            })
+            .describe('Secondary diagnostic or guardrail metric for a goal.')
+        )
+        .optional(),
+      target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+      savings: zod
+        .union([
+          zod.object({
+            funding_mode: zod.enum(['existing', 'virtual']),
+            funding_account: zod.object({
+              id: zod.string(),
+              name: zod.string(),
+              currency_code: zod.string(),
+              is_virtual: zod.boolean(),
+              current_balance: zod.number(),
+            }),
+            target_amount: zod.union([zod.number(), zod.null()]).optional(),
+            current_amount: zod.number(),
+            percentage: zod.union([zod.number(), zod.null()]).optional(),
+            funded: zod.boolean().optional(),
+            source_breakdown: zod
+              .array(
+                zod.object({
+                  source_id: zod.string(),
+                  account_id: zod.union([zod.string(), zod.null()]).optional(),
+                  account_name: zod.string(),
+                  contributed_amount: zod.number(),
+                  outstanding_amount: zod.number(),
+                })
+              )
+              .optional(),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+      metadata: zod.record(zod.string(), zod.unknown()).optional(),
+      latest_snapshot: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
+      created_at: zod.string().datetime({}),
+      updated_at: zod.string().datetime({}),
+    })
+    .describe('API projection of a goal definition.'),
+  transaction: zod.record(zod.string(), zod.unknown()),
+  message: zod.string(),
+})
+
+/**
+ * @summary Preview Goal Release
+ */
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyDestinationAccountIdMax = 128
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBody = zod
+  .object({
+    destination_account_id: zod
+      .string()
+      .min(1)
+      .max(previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyDestinationAccountIdMax),
+    amount: zod.number().describe('Amount debited from the Goal account, in its currency.'),
+  })
+  .describe('Quote a transfer from a savings Goal account into a real account.')
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse = zod
+  .object({
+    direction: zod.enum(['contribution', 'release']),
+    source_account_id: zod.string(),
+    source_account_name: zod.string(),
+    source_currency: zod.string(),
+    destination_account_id: zod.string(),
+    destination_account_name: zod.string(),
+    destination_currency: zod.string(),
+    source_amount: zod.number(),
+    system_fx_rate: zod
+      .number()
+      .describe(
+        'System reference quote from source to destination currency. The confirmation request may override executed_fx_rate and settled_amount.'
+      ),
+    estimated_settled_amount: zod
+      .number()
+      .describe(
+        'Estimated destination credit. Send this or the actual received amount as settled_amount when confirming a cross-currency transfer.'
+      ),
+    is_cross_currency: zod.boolean(),
+    requires_settlement_confirmation: zod
+      .boolean()
+      .describe(
+        "True when confirmation must include settled_amount; the user may replace the estimate with the bank's actual received amount."
+      ),
+    rate_source: zod.string(),
+  })
+  .describe('System FX quote used to populate, but not lock, transfer confirmation.')
+
+/**
+ * @summary Release From Goal
+ */
+export const releaseFromGoalGoalsGoalIdReleasesPostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const releaseFromGoalGoalsGoalIdReleasesPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyDestinationAccountIdMax = 128
+
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeAmountMinOne = 0
+
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeCurrencyMinOne = 3
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeCurrencyMaxOne = 3
+
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyIdempotencyKeyMin = 8
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyIdempotencyKeyMax = 255
+
+export const releaseFromGoalGoalsGoalIdReleasesPostBody = zod.object({
+  destination_account_id: zod
+    .string()
+    .min(1)
+    .max(releaseFromGoalGoalsGoalIdReleasesPostBodyDestinationAccountIdMax),
+  amount: zod.number(),
+  settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+  executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+  fx_fee_amount: zod
+    .union([
+      zod.number().min(releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeAmountMinOne),
+      zod.null(),
+    ])
+    .optional(),
+  fx_fee_currency: zod
+    .union([
+      zod
+        .string()
+        .min(releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeCurrencyMinOne)
+        .max(releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeCurrencyMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  idempotency_key: zod
+    .string()
+    .min(releaseFromGoalGoalsGoalIdReleasesPostBodyIdempotencyKeyMin)
+    .max(releaseFromGoalGoalsGoalIdReleasesPostBodyIdempotencyKeyMax),
+})
+
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricMetricIdMax = 128
+
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricUnitMaxOne = 64
+
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricLabelMaxOne = 255
+
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemMetricIdMax = 128
+
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemUnitMaxOne = 64
+
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemLabelMaxOne = 255
+
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemEnabledDefault = true
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalSavingsFundedDefault = false
+
+export const releaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod
+    .object({
+      id: zod.string(),
+      title: zod.string(),
+      kind: zod.enum(['quantified', 'savings']).optional(),
+      template_id: zod.string(),
+      status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
+      priority: zod.enum(['critical', 'standard', 'aspirational']),
+      scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
+      scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
+      scope_value: zod.union([zod.string(), zod.null()]).optional(),
+      primary_metric: zod
+        .union([
+          zod
+            .object({
+              metric_id: zod
+                .string()
+                .min(1)
+                .max(releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricMetricIdMax),
+              operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+              target_value: zod.number(),
+              unit: zod
+                .union([
+                  zod
+                    .string()
+                    .max(releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricUnitMaxOne),
+                  zod.null(),
+                ])
+                .optional(),
+              label: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricLabelMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+            .describe('A metric threshold resolved from Quant/deepscan output.'),
+          zod.null(),
+        ])
+        .optional(),
+      guardrails: zod
+        .array(
+          zod
+            .object({
+              metric_id: zod
+                .string()
+                .min(1)
+                .max(releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemMetricIdMax),
+              operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+              target_value: zod.number(),
+              unit: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemUnitMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              label: zod
+                .union([
+                  zod
+                    .string()
+                    .max(
+                      releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemLabelMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              enabled: zod
+                .boolean()
+                .default(
+                  releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemEnabledDefault
+                ),
+            })
+            .describe('Secondary diagnostic or guardrail metric for a goal.')
+        )
+        .optional(),
+      target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+      savings: zod
+        .union([
+          zod.object({
+            funding_mode: zod.enum(['existing', 'virtual']),
+            funding_account: zod.object({
+              id: zod.string(),
+              name: zod.string(),
+              currency_code: zod.string(),
+              is_virtual: zod.boolean(),
+              current_balance: zod.number(),
+            }),
+            target_amount: zod.union([zod.number(), zod.null()]).optional(),
+            current_amount: zod.number(),
+            percentage: zod.union([zod.number(), zod.null()]).optional(),
+            funded: zod.boolean().optional(),
+            source_breakdown: zod
+              .array(
+                zod.object({
+                  source_id: zod.string(),
+                  account_id: zod.union([zod.string(), zod.null()]).optional(),
+                  account_name: zod.string(),
+                  contributed_amount: zod.number(),
+                  outstanding_amount: zod.number(),
+                })
+              )
+              .optional(),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+      metadata: zod.record(zod.string(), zod.unknown()).optional(),
+      latest_snapshot: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
+      created_at: zod.string().datetime({}),
+      updated_at: zod.string().datetime({}),
+    })
+    .describe('API projection of a goal definition.'),
+  transaction: zod.record(zod.string(), zod.unknown()),
+  message: zod.string(),
+})
+
+/**
+ * @summary Preview Savings Goal Archive
+ */
+export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostBody = zod.object({
+  replacement_account_ids: zod.record(zod.string(), zod.string()).optional(),
+})
+
+export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseReturnLegsItemIsCrossCurrencyDefault = false
+export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseReturnLegsItemRequiresReplacementDefault = false
+
+export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse = zod.object({
+  funding_mode: zod.enum(['existing', 'virtual']),
+  current_amount: zod.number(),
+  currency: zod.string(),
+  can_archive: zod.boolean(),
+  return_legs: zod
+    .array(
+      zod.object({
+        source_id: zod.string(),
+        original_account_id: zod.union([zod.string(), zod.null()]).optional(),
+        original_account_name: zod.string(),
+        destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+        destination_account_name: zod.union([zod.string(), zod.null()]).optional(),
+        source_amount: zod.number(),
+        source_currency: zod.string(),
+        destination_currency: zod.union([zod.string(), zod.null()]).optional(),
+        system_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+        estimated_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+        is_cross_currency: zod.boolean().optional(),
+        requires_replacement: zod.boolean().optional(),
+      })
+    )
+    .optional(),
+  blockers: zod.array(zod.string()).optional(),
+})
+
+/**
+ * @summary Archive Savings Goal
+ */
+export const archiveSavingsGoalGoalsGoalIdArchivePostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const archiveSavingsGoalGoalsGoalIdArchivePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const archiveSavingsGoalGoalsGoalIdArchivePostBody = zod.object({
+  replacement_account_ids: zod.record(zod.string(), zod.string()).optional(),
+  fx_overrides: zod
+    .record(
+      zod.string(),
+      zod
+        .object({
+          settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+          executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+        })
+        .describe('Bank-confirmed settlement for one source-return leg.')
+    )
+    .optional(),
+})
+
+export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricMetricIdMax = 128
+
+export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricUnitMaxOne = 64
+
+export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricLabelMaxOne = 255
+
+export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemMetricIdMax = 128
+
+export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemUnitMaxOne = 64
+
+export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemLabelMaxOne = 255
+
+export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemEnabledDefault = true
+export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalSavingsFundedDefault = false
+
+export const archiveSavingsGoalGoalsGoalIdArchivePostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod
+    .union([
+      zod
+        .object({
+          id: zod.string(),
+          title: zod.string(),
+          kind: zod.enum(['quantified', 'savings']).optional(),
+          template_id: zod.string(),
+          status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
+          priority: zod.enum(['critical', 'standard', 'aspirational']),
+          scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
+          scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
+          scope_value: zod.union([zod.string(), zod.null()]).optional(),
+          primary_metric: zod
+            .union([
+              zod
+                .object({
+                  metric_id: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricMetricIdMax
+                    ),
+                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+                  target_value: zod.number(),
+                  unit: zod
+                    .union([
+                      zod
+                        .string()
+                        .max(
+                          archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricUnitMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  label: zod
+                    .union([
+                      zod
+                        .string()
+                        .max(
+                          archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricLabelMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                })
+                .describe('A metric threshold resolved from Quant/deepscan output.'),
+              zod.null(),
+            ])
+            .optional(),
+          guardrails: zod
+            .array(
+              zod
+                .object({
+                  metric_id: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemMetricIdMax
+                    ),
+                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
+                  target_value: zod.number(),
+                  unit: zod
+                    .union([
+                      zod
+                        .string()
+                        .max(
+                          archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemUnitMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  label: zod
+                    .union([
+                      zod
+                        .string()
+                        .max(
+                          archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemLabelMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  enabled: zod
+                    .boolean()
+                    .default(
+                      archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemEnabledDefault
+                    ),
+                })
+                .describe('Secondary diagnostic or guardrail metric for a goal.')
+            )
+            .optional(),
+          target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          savings: zod
+            .union([
+              zod.object({
+                funding_mode: zod.enum(['existing', 'virtual']),
+                funding_account: zod.object({
+                  id: zod.string(),
+                  name: zod.string(),
+                  currency_code: zod.string(),
+                  is_virtual: zod.boolean(),
+                  current_balance: zod.number(),
+                }),
+                target_amount: zod.union([zod.number(), zod.null()]).optional(),
+                current_amount: zod.number(),
+                percentage: zod.union([zod.number(), zod.null()]).optional(),
+                funded: zod.boolean().optional(),
+                source_breakdown: zod
+                  .array(
+                    zod.object({
+                      source_id: zod.string(),
+                      account_id: zod.union([zod.string(), zod.null()]).optional(),
+                      account_name: zod.string(),
+                      contributed_amount: zod.number(),
+                      outstanding_amount: zod.number(),
+                    })
+                  )
+                  .optional(),
+              }),
+              zod.null(),
+            ])
+            .optional(),
           metadata: zod.record(zod.string(), zod.unknown()).optional(),
           latest_snapshot: zod
             .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -6376,6 +7209,9 @@ export const createInstallmentInstallmentsPostBodyCurrencyMax = 3
 export const createInstallmentInstallmentsPostBodyFrequencyDefault = 'monthly'
 export const createInstallmentInstallmentsPostBodyInstallmentsTotalMax = 600
 
+export const createInstallmentInstallmentsPostBodyInstallmentsPaidDefault = 0
+export const createInstallmentInstallmentsPostBodyInstallmentsPaidMin = 0
+
 export const createInstallmentInstallmentsPostBodyFeeTotalMinOne = 0
 
 export const createInstallmentInstallmentsPostBodyFeePerPeriodMinOne = 0
@@ -6383,6 +7219,7 @@ export const createInstallmentInstallmentsPostBodyFeePerPeriodMinOne = 0
 export const createInstallmentInstallmentsPostBodyAutoPostDefault = false
 export const createInstallmentInstallmentsPostBodyExcludeFromBudgetDefault = false
 export const createInstallmentInstallmentsPostBodyExcludeFromEiDefault = false
+export const createInstallmentInstallmentsPostBodyOnboardingIdempotencyKeyMaxOne = 255
 
 export const createInstallmentInstallmentsPostBody = zod
   .object({
@@ -6401,6 +7238,10 @@ export const createInstallmentInstallmentsPostBody = zod
       .enum(['weekly', 'monthly', 'yearly'])
       .default(createInstallmentInstallmentsPostBodyFrequencyDefault),
     installments_total: zod.number().max(createInstallmentInstallmentsPostBodyInstallmentsTotalMax),
+    installments_paid: zod
+      .number()
+      .min(createInstallmentInstallmentsPostBodyInstallmentsPaidMin)
+      .optional(),
     installment_amount: zod.number().describe('Amount charged per period (principal + fee)'),
     fee_total: zod
       .union([zod.number().min(createInstallmentInstallmentsPostBodyFeeTotalMinOne), zod.null()])
@@ -6426,6 +7267,12 @@ export const createInstallmentInstallmentsPostBody = zod
     exclude_from_budget: zod.boolean().optional(),
     exclude_from_ei: zod.boolean().optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    onboarding_idempotency_key: zod
+      .union([
+        zod.string().max(createInstallmentInstallmentsPostBodyOnboardingIdempotencyKeyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
   })
   .describe('Request payload for creating an installment plan.')
 
@@ -6749,15 +7596,6 @@ export const updateInstallmentInstallmentsInstallmentIdPatchHeader = zod.object(
 
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyNameMaxOne = 255
 
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyCurrencyMinOne = 3
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyCurrencyMaxOne = 3
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyInstallmentsTotalMaxOne = 600
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyFeeTotalMinOne = 0
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyFeePerPeriodMinOne = 0
-
 export const updateInstallmentInstallmentsInstallmentIdPatchBody = zod
   .object({
     name: zod
@@ -6766,51 +7604,10 @@ export const updateInstallmentInstallmentsInstallmentIdPatchBody = zod
         zod.null(),
       ])
       .optional(),
-    total_amount: zod.union([zod.number(), zod.null()]).optional(),
-    original_amount: zod.union([zod.number(), zod.null()]).optional(),
-    currency: zod
-      .union([
-        zod
-          .string()
-          .min(updateInstallmentInstallmentsInstallmentIdPatchBodyCurrencyMinOne)
-          .max(updateInstallmentInstallmentsInstallmentIdPatchBodyCurrencyMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
-    installments_total: zod
-      .union([
-        zod
-          .number()
-          .max(updateInstallmentInstallmentsInstallmentIdPatchBodyInstallmentsTotalMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    installment_amount: zod.union([zod.number(), zod.null()]).optional(),
-    fee_total: zod
-      .union([
-        zod.number().min(updateInstallmentInstallmentsInstallmentIdPatchBodyFeeTotalMinOne),
-        zod.null(),
-      ])
-      .optional(),
-    fee_per_period: zod
-      .union([
-        zod.number().min(updateInstallmentInstallmentsInstallmentIdPatchBodyFeePerPeriodMinOne),
-        zod.null(),
-      ])
-      .optional(),
-    next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    account_id: zod.union([zod.string(), zod.null()]).optional(),
-    category_id: zod.union([zod.string(), zod.null()]).optional(),
-    tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-    status: zod.union([zod.enum(['active', 'completed', 'cancelled']), zod.null()]).optional(),
     auto_post: zod.union([zod.boolean(), zod.null()]).optional(),
-    exclude_from_budget: zod.union([zod.boolean(), zod.null()]).optional(),
-    exclude_from_ei: zod.union([zod.boolean(), zod.null()]).optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
-  .describe('Request payload for updating an installment plan.')
+  .describe('Mutable operating metadata for an immutable installment contract.')
 
 export const updateInstallmentInstallmentsInstallmentIdPatchResponseFrequencyDefault = 'monthly'
 export const updateInstallmentInstallmentsInstallmentIdPatchResponseFeeTotalDefault = 0
@@ -6885,7 +7682,6 @@ export const payInstallmentInstallmentsInstallmentIdPayPostHeader = zod.object({
 export const payInstallmentInstallmentsInstallmentIdPayPostBody = zod
   .object({
     payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
   })
   .describe('Request payload for paying an installment.')
 
@@ -8033,6 +8829,10 @@ export const getToolsCatalogAgentsToolsCatalogGetResponse = zod
           input_schema: zod.record(zod.string(), zod.unknown()).optional(),
           group: zod.string(),
           user_facing_name: zod.string(),
+          capability_kind: zod.enum(['skill', 'read', 'search', 'command', 'analysis', 'action']),
+          interaction_kind: zod.enum(['none', 'question', 'permission', 'proposal']),
+          activity_surface: zod.enum(['work', 'interaction', 'answer_body']),
+          result_surface: zod.enum(['work', 'interaction', 'answer_body']),
           collapse_kind: zod.string(),
           result_kind: zod.string(),
           is_native: zod.boolean(),
@@ -8101,9 +8901,11 @@ Returns:
  * @summary Get Sessions
  */
 export const getSessionsAgentsSessionsGetQueryLimitDefault = 100
+export const getSessionsAgentsSessionsGetQueryArchivedDefault = false
 
 export const getSessionsAgentsSessionsGetQueryParams = zod.object({
   limit: zod.number().default(getSessionsAgentsSessionsGetQueryLimitDefault),
+  archived: zod.boolean().optional(),
 })
 
 export const getSessionsAgentsSessionsGetHeader = zod.object({
@@ -8115,6 +8917,8 @@ export const getSessionsAgentsSessionsGetResponseTitleSourceDefault = 'fallback'
 export const getSessionsAgentsSessionsGetResponseNeedsInputDefault = false
 export const getSessionsAgentsSessionsGetResponseIsProcessingDefault = false
 export const getSessionsAgentsSessionsGetResponseAutomationDeletedDefault = false
+export const getSessionsAgentsSessionsGetResponseIsUnreadDefault = false
+export const getSessionsAgentsSessionsGetResponseIsPinnedDefault = false
 
 export const getSessionsAgentsSessionsGetResponseItem = zod
   .object({
@@ -8138,11 +8942,88 @@ export const getSessionsAgentsSessionsGetResponseItem = zod
     automation_attempt_id: zod.union([zod.string(), zod.null()]).optional(),
     is_processing: zod.boolean().optional(),
     automation_deleted: zod.boolean().optional(),
+    is_unread: zod.boolean().optional(),
+    is_pinned: zod.boolean().optional(),
+    archived_at: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('One row for the chat history session list.')
 export const getSessionsAgentsSessionsGetResponse = zod.array(
   getSessionsAgentsSessionsGetResponseItem
 )
+
+/**
+ * Advance the authenticated user's cursor through rendered session activity.
+ * @summary Update Session Read State
+ */
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutParams = zod.object({
+  session_id: zod.string(),
+})
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutBodyThroughGlobalSeqMinOne = 0
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutBody = zod
+  .object({
+    through_global_seq: zod
+      .union([
+        zod
+          .number()
+          .min(updateSessionReadStateAgentsSessionsSessionIdReadStatePutBodyThroughGlobalSeqMinOne),
+        zod.null(),
+      ])
+      .optional(),
+  })
+  .describe("Advance a session's read cursor through an already-rendered event.")
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseLastReadGlobalSeqMin = 0
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseLatestAttentionGlobalSeqMin = 0
+
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse = zod
+  .object({
+    session_id: zod.string(),
+    last_read_global_seq: zod
+      .number()
+      .min(updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseLastReadGlobalSeqMin),
+    latest_attention_global_seq: zod
+      .number()
+      .min(
+        updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseLatestAttentionGlobalSeqMin
+      ),
+    is_unread: zod.boolean(),
+  })
+  .describe('Durable read state for one event-sourced session.')
+
+/**
+ * Update pinned/archive state for an owner-scoped chat session.
+ * @summary Update Session Organization
+ */
+export const updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutParams = zod.object({
+  session_id: zod.string(),
+})
+
+export const updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutBody = zod
+  .object({
+    is_pinned: zod.union([zod.boolean(), zod.null()]).optional(),
+    is_archived: zod.union([zod.boolean(), zod.null()]).optional(),
+  })
+  .describe("Change the authenticated user's list organization for one session.")
+
+export const updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse = zod
+  .object({
+    session_id: zod.string(),
+    is_pinned: zod.boolean(),
+    is_archived: zod.boolean(),
+    archived_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  })
+  .describe('Persisted list organization for one owner-scoped session.')
 
 /**
  * Return persisted custom titles for the requested session ids.
@@ -8644,6 +9525,10 @@ export const getAutomationToolsCatalogAutomationsToolsCatalogGetResponse = zod.o
       display_name: zod.string(),
       description: zod.string(),
       group: zod.string(),
+      capability_kind: zod.enum(['skill', 'read', 'search', 'command', 'analysis', 'action']),
+      interaction_kind: zod.enum(['none', 'question', 'permission', 'proposal']),
+      activity_surface: zod.enum(['work', 'interaction', 'answer_body']),
+      result_surface: zod.enum(['work', 'interaction', 'answer_body']),
       is_read_only: zod.boolean(),
       requires_user_interaction: zod.boolean(),
       is_executable: zod.boolean(),
@@ -9412,17 +10297,40 @@ export const getOnboardingStateOnboardingStateGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getOnboardingStateOnboardingStateGetResponseWelcomeCompletedDefault = false
+export const getOnboardingStateOnboardingStateGetResponseFormProgressCompletedMin = 0
+
+export const getOnboardingStateOnboardingStateGetResponseFormProgressTotalMin = 0
+
+export const getOnboardingStateOnboardingStateGetResponseFormProgressCurrentStepIndexMinOne = 0
+
 export const getOnboardingStateOnboardingStateGetResponse = zod.object({
   status: zod.enum(['not_started', 'in_progress', 'completed']),
   current_step: zod.union([
-    zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+    zod.enum([
+      'baseline',
+      'profile',
+      'profile_goals',
+      'accounts',
+      'categories',
+      'budget',
+      'review',
+    ]),
     zod.null(),
   ]),
   session_id: zod.union([zod.string(), zod.null()]),
   steps: zod.array(
     zod.object({
-      step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
-      status: zod.enum(['pending', 'draft', 'confirmed']),
+      step: zod.enum([
+        'baseline',
+        'profile',
+        'profile_goals',
+        'accounts',
+        'categories',
+        'budget',
+        'review',
+      ]),
+      status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
       draft: zod.record(zod.string(), zod.unknown()),
       version: zod.number(),
       confirmed_entity_ids: zod.array(zod.string()),
@@ -9431,6 +10339,44 @@ export const getOnboardingStateOnboardingStateGetResponse = zod.object({
   created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  locale: zod.union([zod.string(), zod.null()]).optional(),
+  welcome_completed: zod.boolean().optional(),
+  profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
+  section_completion: zod.record(zod.string(), zod.number()).optional(),
+  form_progress: zod.object({
+    current_field: zod.union([zod.string(), zod.null()]),
+    completed: zod
+      .number()
+      .min(getOnboardingStateOnboardingStateGetResponseFormProgressCompletedMin),
+    total: zod.number().min(getOnboardingStateOnboardingStateGetResponseFormProgressTotalMin),
+    current_step_index: zod
+      .union([
+        zod
+          .number()
+          .min(getOnboardingStateOnboardingStateGetResponseFormProgressCurrentStepIndexMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    fields: zod.array(
+      zod.object({
+        key: zod.string(),
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['completed', 'current', 'pending', 'locked']),
+      })
+    ),
+  }),
+  completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
+  initial_health_snapshot: zod
+    .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+    .optional(),
 })
 
 /**
@@ -9440,17 +10386,40 @@ export const startOnboardingOnboardingStartPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const startOnboardingOnboardingStartPostResponseWelcomeCompletedDefault = false
+export const startOnboardingOnboardingStartPostResponseFormProgressCompletedMin = 0
+
+export const startOnboardingOnboardingStartPostResponseFormProgressTotalMin = 0
+
+export const startOnboardingOnboardingStartPostResponseFormProgressCurrentStepIndexMinOne = 0
+
 export const startOnboardingOnboardingStartPostResponse = zod.object({
   status: zod.enum(['not_started', 'in_progress', 'completed']),
   current_step: zod.union([
-    zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+    zod.enum([
+      'baseline',
+      'profile',
+      'profile_goals',
+      'accounts',
+      'categories',
+      'budget',
+      'review',
+    ]),
     zod.null(),
   ]),
   session_id: zod.union([zod.string(), zod.null()]),
   steps: zod.array(
     zod.object({
-      step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
-      status: zod.enum(['pending', 'draft', 'confirmed']),
+      step: zod.enum([
+        'baseline',
+        'profile',
+        'profile_goals',
+        'accounts',
+        'categories',
+        'budget',
+        'review',
+      ]),
+      status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
       draft: zod.record(zod.string(), zod.unknown()),
       version: zod.number(),
       confirmed_entity_ids: zod.array(zod.string()),
@@ -9459,13 +10428,150 @@ export const startOnboardingOnboardingStartPostResponse = zod.object({
   created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  locale: zod.union([zod.string(), zod.null()]).optional(),
+  welcome_completed: zod.boolean().optional(),
+  profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
+  section_completion: zod.record(zod.string(), zod.number()).optional(),
+  form_progress: zod.object({
+    current_field: zod.union([zod.string(), zod.null()]),
+    completed: zod.number().min(startOnboardingOnboardingStartPostResponseFormProgressCompletedMin),
+    total: zod.number().min(startOnboardingOnboardingStartPostResponseFormProgressTotalMin),
+    current_step_index: zod
+      .union([
+        zod
+          .number()
+          .min(startOnboardingOnboardingStartPostResponseFormProgressCurrentStepIndexMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    fields: zod.array(
+      zod.object({
+        key: zod.string(),
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['completed', 'current', 'pending', 'locked']),
+      })
+    ),
+  }),
+  completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
+  initial_health_snapshot: zod
+    .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+    .optional(),
+})
+
+/**
+ * @summary Save Onboarding Welcome
+ */
+export const saveOnboardingWelcomeOnboardingWelcomePutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const saveOnboardingWelcomeOnboardingWelcomePutBody = zod.object({
+  locale: zod.enum(['en', 'zh-Hans', 'zh-Hant', 'es', 'fr', 'de', 'pt', 'ja', 'ko']),
+})
+
+export const saveOnboardingWelcomeOnboardingWelcomePutResponseWelcomeCompletedDefault = false
+export const saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCompletedMin = 0
+
+export const saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressTotalMin = 0
+
+export const saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCurrentStepIndexMinOne = 0
+
+export const saveOnboardingWelcomeOnboardingWelcomePutResponse = zod.object({
+  status: zod.enum(['not_started', 'in_progress', 'completed']),
+  current_step: zod.union([
+    zod.enum([
+      'baseline',
+      'profile',
+      'profile_goals',
+      'accounts',
+      'categories',
+      'budget',
+      'review',
+    ]),
+    zod.null(),
+  ]),
+  session_id: zod.union([zod.string(), zod.null()]),
+  steps: zod.array(
+    zod.object({
+      step: zod.enum([
+        'baseline',
+        'profile',
+        'profile_goals',
+        'accounts',
+        'categories',
+        'budget',
+        'review',
+      ]),
+      status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
+      draft: zod.record(zod.string(), zod.unknown()),
+      version: zod.number(),
+      confirmed_entity_ids: zod.array(zod.string()),
+    })
+  ),
+  created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  locale: zod.union([zod.string(), zod.null()]).optional(),
+  welcome_completed: zod.boolean().optional(),
+  profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
+  section_completion: zod.record(zod.string(), zod.number()).optional(),
+  form_progress: zod.object({
+    current_field: zod.union([zod.string(), zod.null()]),
+    completed: zod
+      .number()
+      .min(saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCompletedMin),
+    total: zod.number().min(saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressTotalMin),
+    current_step_index: zod
+      .union([
+        zod
+          .number()
+          .min(saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCurrentStepIndexMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    fields: zod.array(
+      zod.object({
+        key: zod.string(),
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['completed', 'current', 'pending', 'locked']),
+      })
+    ),
+  }),
+  completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
+  initial_health_snapshot: zod
+    .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+    .optional(),
 })
 
 /**
  * @summary Replace Onboarding Stage Draft
  */
 export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutParams = zod.object({
-  step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+  step: zod.enum([
+    'baseline',
+    'profile',
+    'profile_goals',
+    'accounts',
+    'categories',
+    'budget',
+    'review',
+  ]),
 })
 
 export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutHeader = zod.object({
@@ -9481,17 +10587,40 @@ export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutBody = zod.o
     .min(replaceOnboardingStageDraftOnboardingStagesStepDraftPutBodyExpectedVersionMin),
 })
 
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseWelcomeCompletedDefault = false
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCompletedMin = 0
+
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressTotalMin = 0
+
+export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCurrentStepIndexMinOne = 0
+
 export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse = zod.object({
   status: zod.enum(['not_started', 'in_progress', 'completed']),
   current_step: zod.union([
-    zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+    zod.enum([
+      'baseline',
+      'profile',
+      'profile_goals',
+      'accounts',
+      'categories',
+      'budget',
+      'review',
+    ]),
     zod.null(),
   ]),
   session_id: zod.union([zod.string(), zod.null()]),
   steps: zod.array(
     zod.object({
-      step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
-      status: zod.enum(['pending', 'draft', 'confirmed']),
+      step: zod.enum([
+        'baseline',
+        'profile',
+        'profile_goals',
+        'accounts',
+        'categories',
+        'budget',
+        'review',
+      ]),
+      status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
       draft: zod.record(zod.string(), zod.unknown()),
       version: zod.number(),
       confirmed_entity_ids: zod.array(zod.string()),
@@ -9500,13 +10629,391 @@ export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse = z
   created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+  locale: zod.union([zod.string(), zod.null()]).optional(),
+  welcome_completed: zod.boolean().optional(),
+  profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
+  section_completion: zod.record(zod.string(), zod.number()).optional(),
+  form_progress: zod.object({
+    current_field: zod.union([zod.string(), zod.null()]),
+    completed: zod
+      .number()
+      .min(replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCompletedMin),
+    total: zod
+      .number()
+      .min(replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressTotalMin),
+    current_step_index: zod
+      .union([
+        zod
+          .number()
+          .min(
+            replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCurrentStepIndexMinOne
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    fields: zod.array(
+      zod.object({
+        key: zod.string(),
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['completed', 'current', 'pending', 'locked']),
+      })
+    ),
+  }),
+  completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
+  initial_health_snapshot: zod
+    .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+    .optional(),
+})
+
+/**
+ * @summary Review Onboarding Stage
+ */
+export const reviewOnboardingStageOnboardingStagesStepReviewPostParams = zod.object({
+  step: zod.enum([
+    'baseline',
+    'profile',
+    'profile_goals',
+    'accounts',
+    'categories',
+    'budget',
+    'review',
+  ]),
+})
+
+export const reviewOnboardingStageOnboardingStagesStepReviewPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const reviewOnboardingStageOnboardingStagesStepReviewPostBodyExpectedVersionMin = 0
+
+export const reviewOnboardingStageOnboardingStagesStepReviewPostBody = zod.object({
+  expected_version: zod
+    .number()
+    .min(reviewOnboardingStageOnboardingStagesStepReviewPostBodyExpectedVersionMin),
+})
+
+export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateWelcomeCompletedDefault = false
+export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCompletedMin = 0
+
+export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressTotalMin = 0
+
+export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCurrentStepIndexMinOne = 0
+
+export const reviewOnboardingStageOnboardingStagesStepReviewPostResponse = zod.object({
+  state: zod.object({
+    status: zod.enum(['not_started', 'in_progress', 'completed']),
+    current_step: zod.union([
+      zod.enum([
+        'baseline',
+        'profile',
+        'profile_goals',
+        'accounts',
+        'categories',
+        'budget',
+        'review',
+      ]),
+      zod.null(),
+    ]),
+    session_id: zod.union([zod.string(), zod.null()]),
+    steps: zod.array(
+      zod.object({
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
+        draft: zod.record(zod.string(), zod.unknown()),
+        version: zod.number(),
+        confirmed_entity_ids: zod.array(zod.string()),
+      })
+    ),
+    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    locale: zod.union([zod.string(), zod.null()]).optional(),
+    welcome_completed: zod.boolean().optional(),
+    profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
+    section_completion: zod.record(zod.string(), zod.number()).optional(),
+    form_progress: zod.object({
+      current_field: zod.union([zod.string(), zod.null()]),
+      completed: zod
+        .number()
+        .min(
+          reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCompletedMin
+        ),
+      total: zod
+        .number()
+        .min(reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressTotalMin),
+      current_step_index: zod
+        .union([
+          zod
+            .number()
+            .min(
+              reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCurrentStepIndexMinOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fields: zod.array(
+        zod.object({
+          key: zod.string(),
+          step: zod.enum([
+            'baseline',
+            'profile',
+            'profile_goals',
+            'accounts',
+            'categories',
+            'budget',
+            'review',
+          ]),
+          status: zod.enum(['completed', 'current', 'pending', 'locked']),
+        })
+      ),
+    }),
+    completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
+    initial_health_snapshot: zod
+      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+      .optional(),
+  }),
+  reviewed_step: zod.enum([
+    'baseline',
+    'profile',
+    'profile_goals',
+    'accounts',
+    'categories',
+    'budget',
+    'review',
+  ]),
+  idempotent_retry: zod.boolean(),
+})
+
+/**
+ * @summary Get Onboarding Review Projection
+ */
+export const getOnboardingReviewProjectionOnboardingReviewGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateWelcomeCompletedDefault = false
+export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCompletedMin = 0
+
+export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressTotalMin = 0
+
+export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCurrentStepIndexMinOne = 0
+
+export const getOnboardingReviewProjectionOnboardingReviewGetResponse = zod.object({
+  state: zod.object({
+    status: zod.enum(['not_started', 'in_progress', 'completed']),
+    current_step: zod.union([
+      zod.enum([
+        'baseline',
+        'profile',
+        'profile_goals',
+        'accounts',
+        'categories',
+        'budget',
+        'review',
+      ]),
+      zod.null(),
+    ]),
+    session_id: zod.union([zod.string(), zod.null()]),
+    steps: zod.array(
+      zod.object({
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
+        draft: zod.record(zod.string(), zod.unknown()),
+        version: zod.number(),
+        confirmed_entity_ids: zod.array(zod.string()),
+      })
+    ),
+    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    locale: zod.union([zod.string(), zod.null()]).optional(),
+    welcome_completed: zod.boolean().optional(),
+    profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
+    section_completion: zod.record(zod.string(), zod.number()).optional(),
+    form_progress: zod.object({
+      current_field: zod.union([zod.string(), zod.null()]),
+      completed: zod
+        .number()
+        .min(getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCompletedMin),
+      total: zod
+        .number()
+        .min(getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressTotalMin),
+      current_step_index: zod
+        .union([
+          zod
+            .number()
+            .min(
+              getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCurrentStepIndexMinOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fields: zod.array(
+        zod.object({
+          key: zod.string(),
+          step: zod.enum([
+            'baseline',
+            'profile',
+            'profile_goals',
+            'accounts',
+            'categories',
+            'budget',
+            'review',
+          ]),
+          status: zod.enum(['completed', 'current', 'pending', 'locked']),
+        })
+      ),
+    }),
+    completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
+    initial_health_snapshot: zod
+      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+      .optional(),
+  }),
+  stage_versions: zod.record(zod.string(), zod.number()),
+  drafts: zod.record(zod.string(), zod.record(zod.string(), zod.unknown())),
+  health_preview: zod.record(zod.string(), zod.unknown()),
+  warnings: zod.array(zod.record(zod.string(), zod.unknown())),
+})
+
+/**
+ * @summary Complete Onboarding
+ */
+export const completeOnboardingOnboardingCompletePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const completeOnboardingOnboardingCompletePostBody = zod.object({
+  stage_versions: zod.record(zod.string(), zod.number()),
+})
+
+export const completeOnboardingOnboardingCompletePostResponseStateWelcomeCompletedDefault = false
+export const completeOnboardingOnboardingCompletePostResponseStateFormProgressCompletedMin = 0
+
+export const completeOnboardingOnboardingCompletePostResponseStateFormProgressTotalMin = 0
+
+export const completeOnboardingOnboardingCompletePostResponseStateFormProgressCurrentStepIndexMinOne = 0
+
+export const completeOnboardingOnboardingCompletePostResponse = zod.object({
+  state: zod.object({
+    status: zod.enum(['not_started', 'in_progress', 'completed']),
+    current_step: zod.union([
+      zod.enum([
+        'baseline',
+        'profile',
+        'profile_goals',
+        'accounts',
+        'categories',
+        'budget',
+        'review',
+      ]),
+      zod.null(),
+    ]),
+    session_id: zod.union([zod.string(), zod.null()]),
+    steps: zod.array(
+      zod.object({
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
+        draft: zod.record(zod.string(), zod.unknown()),
+        version: zod.number(),
+        confirmed_entity_ids: zod.array(zod.string()),
+      })
+    ),
+    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    locale: zod.union([zod.string(), zod.null()]).optional(),
+    welcome_completed: zod.boolean().optional(),
+    profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
+    section_completion: zod.record(zod.string(), zod.number()).optional(),
+    form_progress: zod.object({
+      current_field: zod.union([zod.string(), zod.null()]),
+      completed: zod
+        .number()
+        .min(completeOnboardingOnboardingCompletePostResponseStateFormProgressCompletedMin),
+      total: zod
+        .number()
+        .min(completeOnboardingOnboardingCompletePostResponseStateFormProgressTotalMin),
+      current_step_index: zod
+        .union([
+          zod
+            .number()
+            .min(
+              completeOnboardingOnboardingCompletePostResponseStateFormProgressCurrentStepIndexMinOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fields: zod.array(
+        zod.object({
+          key: zod.string(),
+          step: zod.enum([
+            'baseline',
+            'profile',
+            'profile_goals',
+            'accounts',
+            'categories',
+            'budget',
+            'review',
+          ]),
+          status: zod.enum(['completed', 'current', 'pending', 'locked']),
+        })
+      ),
+    }),
+    completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
+    initial_health_snapshot: zod
+      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+      .optional(),
+  }),
+  entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())),
+  health_snapshot: zod.record(zod.string(), zod.unknown()),
+  idempotent_retry: zod.boolean(),
 })
 
 /**
  * @summary Confirm Onboarding Stage
  */
 export const confirmOnboardingStageOnboardingStagesStepConfirmPostParams = zod.object({
-  step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+  step: zod.enum([
+    'baseline',
+    'profile',
+    'profile_goals',
+    'accounts',
+    'categories',
+    'budget',
+    'review',
+  ]),
 })
 
 export const confirmOnboardingStageOnboardingStagesStepConfirmPostHeader = zod.object({
@@ -9521,18 +11028,41 @@ export const confirmOnboardingStageOnboardingStagesStepConfirmPostBody = zod.obj
     .min(confirmOnboardingStageOnboardingStagesStepConfirmPostBodyExpectedVersionMin),
 })
 
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateWelcomeCompletedDefault = false
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCompletedMin = 0
+
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressTotalMin = 0
+
+export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCurrentStepIndexMinOne = 0
+
 export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponse = zod.object({
   state: zod.object({
     status: zod.enum(['not_started', 'in_progress', 'completed']),
     current_step: zod.union([
-      zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+      zod.enum([
+        'baseline',
+        'profile',
+        'profile_goals',
+        'accounts',
+        'categories',
+        'budget',
+        'review',
+      ]),
       zod.null(),
     ]),
     session_id: zod.union([zod.string(), zod.null()]),
     steps: zod.array(
       zod.object({
-        step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
-        status: zod.enum(['pending', 'draft', 'confirmed']),
+        step: zod.enum([
+          'baseline',
+          'profile',
+          'profile_goals',
+          'accounts',
+          'categories',
+          'budget',
+          'review',
+        ]),
+        status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
         draft: zod.record(zod.string(), zod.unknown()),
         version: zod.number(),
         confirmed_entity_ids: zod.array(zod.string()),
@@ -9541,8 +11071,62 @@ export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponse = zod
     created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
     updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
     completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+    locale: zod.union([zod.string(), zod.null()]).optional(),
+    welcome_completed: zod.boolean().optional(),
+    profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
+    section_completion: zod.record(zod.string(), zod.number()).optional(),
+    form_progress: zod.object({
+      current_field: zod.union([zod.string(), zod.null()]),
+      completed: zod
+        .number()
+        .min(
+          confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCompletedMin
+        ),
+      total: zod
+        .number()
+        .min(
+          confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressTotalMin
+        ),
+      current_step_index: zod
+        .union([
+          zod
+            .number()
+            .min(
+              confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCurrentStepIndexMinOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fields: zod.array(
+        zod.object({
+          key: zod.string(),
+          step: zod.enum([
+            'baseline',
+            'profile',
+            'profile_goals',
+            'accounts',
+            'categories',
+            'budget',
+            'review',
+          ]),
+          status: zod.enum(['completed', 'current', 'pending', 'locked']),
+        })
+      ),
+    }),
+    completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
+    initial_health_snapshot: zod
+      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+      .optional(),
   }),
-  confirmed_step: zod.enum(['profile_goals', 'accounts', 'categories', 'budget']),
+  confirmed_step: zod.enum([
+    'baseline',
+    'profile',
+    'profile_goals',
+    'accounts',
+    'categories',
+    'budget',
+    'review',
+  ]),
   created_entity_ids: zod.array(zod.string()),
   idempotent_retry: zod.boolean(),
 })
@@ -9735,11 +11319,33 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
         }),
         zod.null(),
       ]),
+      counter_account: zod.union([
+        zod.object({
+          id: zod.union([zod.string(), zod.null()]).optional(),
+          name: zod.string(),
+          path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+        }),
+        zod.null(),
+      ]),
       category: zod.union([
         zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
           name: zod.string(),
           path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+        }),
+        zod.null(),
+      ]),
+      transaction_type: zod.union([zod.string(), zod.null()]),
+      semantic: zod.union([
+        zod.object({
+          layer: zod.number(),
+          status: zod.string(),
+          classification: zod.string(),
+          confidence: zod.number(),
+          reason: zod.string(),
+          related_row_numbers: zod.array(zod.number()),
+          source_account: zod.union([zod.string(), zod.null()]).optional(),
+          destination_account: zod.union([zod.string(), zod.null()]).optional(),
         }),
         zod.null(),
       ]),

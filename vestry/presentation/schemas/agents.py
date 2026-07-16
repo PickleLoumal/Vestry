@@ -11,9 +11,10 @@ SDUI v3.0:
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ChatMention(BaseModel):
@@ -259,8 +260,9 @@ class ToolPermissionDecisionRequest(BaseModel):
     answers: dict[str, str] | None = Field(
         default=None,
         description=(
-            "For ask_user_question only: map of question text -> selected answer "
-            "(multi-select: comma-separated labels). Ignored for other tools."
+            "For ask_user_question only: map of stable question_id -> selected "
+            "answer (legacy question-text keys remain accepted; multi-select uses "
+            "comma-separated labels). Ignored for other tools."
         ),
     )
 
@@ -270,7 +272,11 @@ class ToolPermissionDecisionResponse(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
-    status: Literal["live_waiter_notified", "continuation_required"]
+    status: Literal[
+        "live_waiter_notified",
+        "continuation_required",
+        "continuation_already_claimed",
+    ]
     session_id: str
     call_id: str
 
@@ -302,6 +308,10 @@ class ToolCatalogItem(BaseModel):
     input_schema: dict[str, Any] = Field(default_factory=dict)
     group: str
     user_facing_name: str
+    capability_kind: Literal["skill", "read", "search", "command", "analysis", "action"]
+    interaction_kind: Literal["none", "question", "permission", "proposal"]
+    activity_surface: Literal["work", "interaction", "answer_body"]
+    result_surface: Literal["work", "interaction", "answer_body"]
     collapse_kind: str
     result_kind: str
     is_native: bool
@@ -552,6 +562,54 @@ class SessionSummary(BaseModel):
     automation_attempt_id: str | None = None
     is_processing: bool = False
     automation_deleted: bool = False
+    is_unread: bool = False
+    is_pinned: bool = False
+    archived_at: str | None = None
+
+
+class SessionReadStateUpdate(BaseModel):
+    """Advance a session's read cursor through an already-rendered event."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    through_global_seq: int | None = Field(default=None, ge=0)
+
+
+class SessionReadStateResponse(BaseModel):
+    """Durable read state for one event-sourced session."""
+
+    model_config = ConfigDict(strict=True)
+
+    session_id: str
+    last_read_global_seq: int = Field(..., ge=0)
+    latest_attention_global_seq: int = Field(..., ge=0)
+    is_unread: bool
+
+
+class SessionOrganizationUpdate(BaseModel):
+    """Change the authenticated user's list organization for one session."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    is_pinned: bool | None = None
+    is_archived: bool | None = None
+
+    @model_validator(mode="after")
+    def require_change(self) -> SessionOrganizationUpdate:
+        if self.is_pinned is None and self.is_archived is None:
+            raise ValueError("At least one organization field is required")
+        return self
+
+
+class SessionOrganizationResponse(BaseModel):
+    """Persisted list organization for one owner-scoped session."""
+
+    model_config = ConfigDict(strict=True)
+
+    session_id: str
+    is_pinned: bool
+    is_archived: bool
+    archived_at: datetime | None = None
 
 
 class SessionTitleUpdate(BaseModel):

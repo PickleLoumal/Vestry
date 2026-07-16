@@ -148,6 +148,12 @@ async def _resolve_base_financials(agent: "QuantAgent") -> dict[str, float | str
     net_worth, total_assets, total_liabilities, reporting_currency.
     """
     cash_flow = await agent.sql_repo.get_monthly_cashflow(months=6)
+    from vestry.onboarding.baseline_resolver import FinancialBaselineResolver
+
+    baseline = await FinancialBaselineResolver().resolve(
+        owner_user_id=getattr(agent.sql_repo, "_owner_user_id", None),
+        cash_flow=cash_flow,
+    )
     avg_expense = (
         sum(cf.get("expense", 0.0) for cf in cash_flow) / len(cash_flow)
         if cash_flow
@@ -158,11 +164,16 @@ async def _resolve_base_financials(agent: "QuantAgent") -> dict[str, float | str
 
     incomes = [float(cf.get("income", 0.0)) for cf in cash_flow]
     expenses = [float(cf.get("expense", 0.0)) for cf in cash_flow]
+    monthly_income = sum(incomes) / len(incomes) if incomes else 0.0
+    monthly_expense = sum(expenses) / len(expenses) if expenses else 0.0
+    if baseline is not None:
+        monthly_income = float(baseline["monthly_income"])
+        monthly_expense = float(baseline["monthly_expense"])
 
     return {
         "liquid_assets": float(fs.get("liquid_assets", 0.0)),
-        "monthly_income": sum(incomes) / len(incomes) if incomes else 0.0,
-        "monthly_expense": sum(expenses) / len(expenses) if expenses else 0.0,
+        "monthly_income": monthly_income,
+        "monthly_expense": monthly_expense,
         "net_worth": float(net_worth_data.get("net_worth", 0.0)),
         "total_assets": float(net_worth_data.get("total_assets", 0.0)),
         "total_liabilities": float(net_worth_data.get("total_liabilities", 0.0)),
@@ -754,9 +765,11 @@ def _goal_payload(row: dict[str, Any]) -> dict[str, Any]:
     current_status = None
     if isinstance(latest, dict):
         current_status = str(latest.get("status") or "").strip() or None
-    return {
+    kind = str(row.get("kind") or "quantified")
+    payload = {
         "id": str(row.get("id") or ""),
         "title": str(row.get("title") or "Untitled goal"),
+        "kind": kind,
         "status": str(row.get("status") or "unknown"),
         "priority": str(row.get("priority") or "standard"),
         "scope_type": str(row.get("scope_type") or "ledger"),
@@ -764,13 +777,47 @@ def _goal_payload(row: dict[str, Any]) -> dict[str, Any]:
         "target_date": row.get("target_date"),
         "current_status": current_status or "not_evaluated",
     }
+    savings = row.get("savings")
+    if kind == "savings" and isinstance(savings, dict):
+        account = savings.get("funding_account")
+        funding_account = None
+        if isinstance(account, dict):
+            funding_account = {
+                "id": str(account.get("id") or ""),
+                "name": str(account.get("name") or "Goal account"),
+                "currency_code": str(account.get("currency_code") or "").upper(),
+                "is_virtual": bool(account.get("is_virtual", False)),
+                "current_balance": account.get("current_balance"),
+            }
+        funded = bool(savings.get("funded", False))
+        payload["savings"] = {
+            "funding_mode": savings.get("funding_mode"),
+            "funding_account": funding_account,
+            "target_amount": savings.get("target_amount"),
+            "current_amount": savings.get("current_amount"),
+            "percentage": savings.get("percentage"),
+            "funded": funded,
+            "source_breakdown": [
+                {
+                    "source_id": str(source.get("source_id") or ""),
+                    "account_id": source.get("account_id"),
+                    "account_name": str(source.get("account_name") or ""),
+                    "contributed_amount": source.get("contributed_amount"),
+                    "outstanding_amount": source.get("outstanding_amount"),
+                }
+                for source in (savings.get("source_breakdown") or [])[:50]
+                if isinstance(source, dict)
+            ],
+        }
+        payload["current_status"] = "funded" if funded else "in_progress"
+    return payload
 
 
 async def quant_get_goals_impl(
     agent: "QuantAgent",
     include_inactive: bool = False,
 ) -> dict[str, Any]:
-    """List the user's quantified financial goals straight from the ledger.
+    """List the user's quantified and account-backed savings Goals.
 
     Deterministic read path so the agent never has to infer goals from
     balances, budgets, or transaction matches. Defaults to active goals only.

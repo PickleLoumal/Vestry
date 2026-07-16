@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
 
-from vestry.onboarding.ledger_apply import LedgerOnboardingStageApplier
+from vestry.onboarding.ledger_apply import (
+    LedgerOnboardingCompletionApplier,
+    LedgerOnboardingStageApplier,
+)
 from vestry.onboarding.models import OnboardingStep
 
 PROFILE_PAYLOAD = {
@@ -210,3 +215,201 @@ def test_existing_account_must_match_every_confirmed_field() -> None:
 
     with pytest.raises(ValueError, match="conflicts on notes"):
         LedgerOnboardingStageApplier._assert_account_matches(existing, expected)
+
+
+async def test_completion_rejects_conflicting_existing_cash_account() -> None:
+    class _LedgerRepository:
+        async def ensure_primary_ledger(self):
+            return "ledger-1"
+
+        async def update_ledger(self, _ledger_id, **_kwargs):
+            return {"id": "ledger-1"}
+
+    class _AccountRepository:
+        create_calls = 0
+
+        async def get_all_accounts(self):
+            return [
+                {
+                    "id": "existing-1",
+                    "name": "Daily account",
+                    "type": "liability",
+                    "subtype": "credit_card",
+                    "currency_code": "HKD",
+                    "current_balance": -1000.0,
+                    "include_net_worth": True,
+                    "notes": None,
+                    "card_network": "visa",
+                    "card_last4": "1234",
+                    "credit_card": {},
+                }
+            ]
+
+        async def create_account(self, **_kwargs):
+            self.create_calls += 1
+            raise AssertionError("a same-name account must not be replaced")
+
+    accounts = _AccountRepository()
+    applier = LedgerOnboardingCompletionApplier(
+        ledger_repository_factory=lambda **_kwargs: _LedgerRepository(),
+        account_repository_factory=lambda **_kwargs: accounts,
+    )
+
+    with pytest.raises(ValueError, match="conflicts on type"):
+        await applier._apply_accounts(
+            owner_user_id="owner-1",
+            baseline={"reporting_currency": "HKD"},
+            draft={
+                "cash_accounts": [
+                    {
+                        "draft_id": "cash-1",
+                        "name": "Daily account",
+                        "subtype": "checking",
+                        "currency_code": "HKD",
+                        "balance": 1000,
+                        "balance_as_of": "2026-07-15",
+                    }
+                ],
+                "credit_cards": [],
+                "installments": [],
+            },
+        )
+
+    assert accounts.create_calls == 0
+
+
+async def test_completion_creates_cash_account_without_balance_date() -> None:
+    class _LedgerRepository:
+        async def ensure_primary_ledger(self):
+            return "ledger-1"
+
+        async def update_ledger(self, _ledger_id, **_kwargs):
+            return {"id": "ledger-1"}
+
+    class _AccountRepository:
+        create_kwargs: dict | None = None
+
+        async def get_all_accounts(self):
+            return []
+
+        async def create_account(self, **kwargs):
+            self.create_kwargs = kwargs
+            return {"id": "cash-account-1", **kwargs}
+
+    accounts = _AccountRepository()
+    applier = LedgerOnboardingCompletionApplier(
+        ledger_repository_factory=lambda **_kwargs: _LedgerRepository(),
+        account_repository_factory=lambda **_kwargs: accounts,
+    )
+
+    result = await applier._apply_accounts(
+        owner_user_id="owner-1",
+        baseline={"reporting_currency": "HKD"},
+        draft={
+            "cash_accounts": [
+                {
+                    "draft_id": "cash-1",
+                    "name": "Daily account",
+                    "subtype": "checking",
+                    "currency_code": "HKD",
+                    "balance": 1000,
+                }
+            ],
+            "credit_cards": [],
+            "installments": [],
+        },
+    )
+
+    assert result == {"cash-1": "cash-account-1"}
+    assert accounts.create_kwargs is not None
+    assert accounts.create_kwargs["opening_balance_as_of"] is None
+
+
+def test_completion_account_match_allows_balance_changed_by_installments() -> None:
+    existing = {
+        "name": "Travel card",
+        "type": "liability",
+        "subtype": "credit_card",
+        "currency_code": "HKD",
+        "current_balance": -20000.0,
+        "include_net_worth": True,
+        "notes": None,
+        "card_network": "visa",
+        "card_last4": "1234",
+        "credit_card": {
+            "credit_limit": 50000.0,
+            "statement_day": 15,
+            "payment_due_day": 28,
+            "repayment_behavior": "full",
+            "apr": None,
+            "planned_monthly_payment": None,
+            "default_funding_account_id": None,
+        },
+    }
+    expected = {
+        "name": "Travel card",
+        "account_type": "liability",
+        "subtype": "credit_card",
+        "currency_code": "HKD",
+        "opening_balance": -19000.0,
+        "include_net_worth": True,
+        "notes": None,
+        "card_network": "visa",
+        "card_last4": "1234",
+        "credit_card": existing["credit_card"],
+    }
+
+    LedgerOnboardingStageApplier._assert_account_matches(
+        existing,
+        expected,
+        compare_balance=False,
+    )
+
+
+async def test_completion_preserves_installment_contract_and_schedule_anchor() -> None:
+    class _InstallmentRepository:
+        create_kwargs: dict | None = None
+
+        async def create(self, **kwargs):
+            self.create_kwargs = kwargs
+            return {"id": "installment-1", **kwargs}
+
+    installments = _InstallmentRepository()
+    applier = LedgerOnboardingCompletionApplier(
+        installment_repository_factory=lambda **_kwargs: installments,
+    )
+
+    created = await applier._apply_installments(
+        owner_user_id="owner-1",
+        draft={
+            "credit_cards": [
+                {"draft_id": "card-1", "currency_code": "KWD"},
+            ],
+            "installments": [
+                {
+                    "draft_id": "installment-draft-1",
+                    "credit_card_draft_id": "card-1",
+                    "name": "Laptop",
+                    "original_total_repayment_amount": 309.9,
+                    "original_purchase_amount": 300,
+                    "fee_total": 9.9,
+                    "installments_total": 3,
+                    "installments_paid": 1,
+                    "installment_amount": 103.3,
+                    "first_due_date": "2026-01-31",
+                    "next_due_date": "2026-02-28",
+                }
+            ],
+        },
+        account_by_draft={"card-1": "account-1"},
+        idempotency_key="onboarding:owner-1:complete:1",
+    )
+
+    assert created == ["installment-1"]
+    assert installments.create_kwargs is not None
+    assert installments.create_kwargs["total_amount"] == Decimal("309.9")
+    assert installments.create_kwargs["original_amount"] == Decimal("300")
+    assert installments.create_kwargs["fee_total"] == Decimal("9.9")
+    assert installments.create_kwargs["currency"] == "KWD"
+    assert installments.create_kwargs["start_date"] == date(2026, 1, 31)
+    assert installments.create_kwargs["next_due_date"] == date(2026, 2, 28)

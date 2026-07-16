@@ -102,19 +102,6 @@ from vestry.presentation.schemas.ledgers import (
     LedgerResponse,
     LedgerUpdateRequest,
 )
-
-# Piggy Banks (Virtual Savings)
-from vestry.presentation.schemas.piggy_banks import (
-    PiggyBankCreateRequest,
-    PiggyBankCreateResponse,
-    PiggyBankDeleteResponse,
-    PiggyBankEventResponse,
-    PiggyBankEventsResponse,
-    PiggyBankListResponse,
-    PiggyBankMoneyRequest,
-    PiggyBankResponse,
-    PiggyBankUpdateRequest,
-)
 from vestry.presentation.schemas.quant import (
     Anomalies,
     AssetClass,
@@ -221,6 +208,18 @@ __all__ = [
     "ExecutionMetadata",
     "ExpenseSpike",
     "FinancialStructure",
+    # Goals
+    "GoalCreateRequest",
+    "GoalGuardrail",
+    "GoalListResponse",
+    "GoalMetricOperator",
+    "GoalMetricTarget",
+    "GoalMutationResponse",
+    "GoalPriority",
+    "GoalResponse",
+    "GoalScopeType",
+    "GoalStatus",
+    "GoalUpdateRequest",
     # Installments
     "InstallmentAutoPostItem",
     "InstallmentAutoPostResponse",
@@ -242,16 +241,6 @@ __all__ = [
     "MonteCarloPath",
     "MonteCarloResult",
     "NetWorth",
-    # Piggy Banks (Virtual Savings)
-    "PiggyBankCreateRequest",
-    "PiggyBankCreateResponse",
-    "PiggyBankDeleteResponse",
-    "PiggyBankEventResponse",
-    "PiggyBankEventsResponse",
-    "PiggyBankListResponse",
-    "PiggyBankMoneyRequest",
-    "PiggyBankResponse",
-    "PiggyBankUpdateRequest",
     "ProgressChunk",
     "QuantData",
     "QuantMeta",

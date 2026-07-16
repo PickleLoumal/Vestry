@@ -7,6 +7,7 @@
  */
 import type { RunStartedEvent } from './runStartedEvent'
 import type { PhaseEvent } from './phaseEvent'
+import type { WorkUpdateEvent } from './workUpdateEvent'
 import type { RetrievalEvent } from './retrievalEvent'
 import type { ToolCallEvent } from './toolCallEvent'
 import type { ToolPermissionRequestEvent } from './toolPermissionRequestEvent'
@@ -15,6 +16,9 @@ import type { ToolResultEvent } from './toolResultEvent'
 import type { VerificationEvent } from './verificationEvent'
 import type { ReasoningDeltaEvent } from './reasoningDeltaEvent'
 import type { ReasoningEvent } from './reasoningEvent'
+import type { AssistantMessageStartedEvent } from './assistantMessageStartedEvent'
+import type { AssistantMessageDeltaEvent } from './assistantMessageDeltaEvent'
+import type { AssistantMessageEvent } from './assistantMessageEvent'
 import type { AnswerDeltaEvent } from './answerDeltaEvent'
 import type { ArtifactEvent } from './artifactEvent'
 import type { RunCompletedEvent } from './runCompletedEvent'
@@ -23,6 +27,7 @@ import type { RunFailedEvent } from './runFailedEvent'
 export type RuntimeStreamEvent =
   | RunStartedEvent
   | PhaseEvent
+  | WorkUpdateEvent
   | RetrievalEvent
   | ToolCallEvent
   | ToolPermissionRequestEvent
@@ -31,6 +36,9 @@ export type RuntimeStreamEvent =
   | VerificationEvent
   | ReasoningDeltaEvent
   | ReasoningEvent
+  | AssistantMessageStartedEvent
+  | AssistantMessageDeltaEvent
+  | AssistantMessageEvent
   | AnswerDeltaEvent
   | ArtifactEvent
   | RunCompletedEvent

@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/lib/supabaseClient'
+import { captureTelemetryError, captureTelemetryEvent } from '@/lib/telemetry'
 import { UserApiError, onUserUnauthorized, userClient } from '@/lib/userClient'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
@@ -244,6 +245,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       setError(null)
+      captureTelemetryEvent('auth_started')
       try {
         const { error: authError } = await getSupabaseClient().auth.signInWithPassword({
           email,
@@ -252,9 +254,12 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         if (authError) throw authError
         bumpAuthEpoch()
         await refresh()
+        captureTelemetryEvent('auth_completed', { result: 'signed_in' })
       } catch (err) {
         if (!mountedRef.current) return
         setError(loginErrorMessage(err))
+        captureTelemetryEvent('auth_failed', { error_code: 'sign_in_failed' })
+        captureTelemetryError(err, 'sign_in_failed')
         throw err
       }
     },

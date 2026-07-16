@@ -82,6 +82,10 @@ describe('MemoryManagerPage', () => {
 
     renderPage()
 
+    expect(screen.getByRole('heading', { level: 1, name: 'Memory' })).toBeInTheDocument()
+    expect(
+      screen.getByText('Review and manage the facts Vestry remembers about you.')
+    ).toBeInTheDocument()
     expect(await screen.findByText('Risk tolerance')).toBeInTheDocument()
     expect(screen.getByTestId('memory-create-open')).toBeEnabled()
     expect(screen.queryByText('80%')).not.toBeInTheDocument()

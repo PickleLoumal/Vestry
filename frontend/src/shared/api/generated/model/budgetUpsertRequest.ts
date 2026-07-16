@@ -18,8 +18,8 @@ import type { BudgetUpsertRequestScopeRefId } from './budgetUpsertRequestScopeRe
 export interface BudgetUpsertRequest {
   period_type: 'month'
   /**
-   * @minLength 4
-   * @maxLength 16
+   * Budget month in YYYY-MM format
+   * @pattern ^\d{4}-(0[1-9]|1[0-2])$
    */
   period_value: string
   /** */

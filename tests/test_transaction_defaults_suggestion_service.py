@@ -1,0 +1,312 @@
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from typing import Any
+from unittest.mock import ANY
+
+import pytest
+
+from vestry.application.services.transaction_defaults_suggestion import (
+    TransactionDefaultsSuggestionService,
+)
+
+
+def _fallback() -> dict[str, Any]:
+    return {
+        "summary": "Ledger habit: coffee usually used Cash.",
+        "confidence": "medium",
+        "top_account_confidence": "medium",
+        "top_category_confidence": "medium",
+        "match_count": 3,
+        "match_basis": "text_similarity",
+        "top_account": {
+            "id": "acc-cash",
+            "name": "Cash",
+            "count": 2,
+            "score": 0.82,
+        },
+        "top_category": {
+            "id": "cat-coffee",
+            "name": "Coffee",
+            "path": "Dining / Coffee",
+            "count": 2,
+            "score": 0.84,
+        },
+        "top_accounts": [
+            {
+                "id": "acc-cash",
+                "name": "Cash",
+                "count": 2,
+                "score": 0.82,
+            }
+        ],
+        "top_categories": [
+            {
+                "id": "cat-coffee",
+                "name": "Coffee",
+                "path": "Dining / Coffee",
+                "count": 2,
+                "score": 0.84,
+            }
+        ],
+        "suggested_tags": ["Daily Expenses"],
+        "recent_matches": [],
+        "description_signal": "Client coffee",
+        "match_strategy": "text_similarity",
+        "overall_score": 0.84,
+        "top_account_score": 0.82,
+        "top_category_score": 0.84,
+        "matched_terms": ["coffee"],
+        "candidate_source": "recent_rows",
+        "tag_confidence": "medium",
+    }
+
+
+class _DeterministicDefaults:
+    def __init__(self, result: dict[str, Any] | None = None) -> None:
+        self.result = result or _fallback()
+        self.calls: list[dict[str, Any]] = []
+
+    async def suggest(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(kwargs)
+        return self.result
+
+
+class _CanonicalRepository:
+    async def get_all_accounts(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": "acc-cash",
+                "name": "Cash",
+                "type": "asset",
+                "subtype": None,
+                "currency_code": "HKD",
+            },
+            {
+                "id": "acc-business",
+                "name": "Business Card",
+                "type": "liability",
+                "subtype": "credit_card",
+                "currency_code": "HKD",
+            },
+        ]
+
+    async def get_categories(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": "cat-coffee",
+                "name": "Coffee",
+                "full_path": "Dining / Coffee",
+                "type": "expense",
+                "is_leaf": True,
+                "is_budgetable": True,
+            },
+            {
+                "id": "cat-client",
+                "name": "Client entertainment",
+                "full_path": "Work / Client entertainment",
+                "type": "expense",
+                "is_leaf": True,
+                "is_budgetable": True,
+            },
+            {
+                "id": "cat-parent",
+                "name": "Work",
+                "full_path": "Work",
+                "type": "expense",
+                "is_leaf": False,
+                "is_budgetable": True,
+            },
+        ]
+
+
+class _FakeLLM:
+    enabled = True
+
+    def __init__(self, response: dict[str, Any]) -> None:
+        self.response = response
+        self.calls: list[dict[str, Any]] = []
+
+    async def chat(self, **kwargs: Any) -> str:
+        self.calls.append(kwargs)
+        return json.dumps(self.response)
+
+    async def close(self) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_glm_selects_only_canonical_candidates_with_thinking_disabled() -> None:
+    deterministic = _DeterministicDefaults()
+    llm = _FakeLLM(
+        {
+            "account_id": "acc-business",
+            "category_id": "cat-client",
+            "tags": ["Daily Expenses"],
+            "account_confidence": "high",
+            "category_confidence": "high",
+            "tag_confidence": "medium",
+            "reason": "Client coffee is most consistent with a business expense.",
+        }
+    )
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=deterministic,
+        llm=llm,
+        repository=_CanonicalRepository(),
+    )
+
+    result = await service.suggest(
+        query="Client coffee",
+        amount=Decimal("48.00"),
+        transaction_type="expense",
+    )
+
+    assert deterministic.calls == [
+        {
+            "query": "Client coffee",
+            "amount": Decimal("48.00"),
+            "transaction_type": "expense",
+        }
+    ]
+    assert result["top_account"] == {
+        "id": "acc-business",
+        "name": "Business Card",
+        "count": 0,
+        "score": None,
+    }
+    assert result["top_category"] == {
+        "id": "cat-client",
+        "name": "Client entertainment",
+        "path": "Work / Client entertainment",
+        "count": 0,
+        "score": None,
+    }
+    assert result["top_account_confidence"] == "medium"
+    assert result["top_category_confidence"] == "medium"
+    assert result["suggested_tags"] == ["Daily Expenses"]
+    assert result["match_basis"] == "glm_rerank"
+    assert result["candidate_source"] == "glm_canonical"
+    assert llm.calls == [
+        {
+            "messages": ANY,
+            "max_tokens": 512,
+            "temperature": 0.0,
+            "json_mode": True,
+            "model": "glm-5.2",
+            "provider_options": {"thinking": False},
+        }
+    ]
+    prompt = llm.calls[0]["messages"]
+    assert "cat-parent" not in json.dumps(prompt)
+    assert "acc-business" in json.dumps(prompt)
+    assert "cat-client" in json.dumps(prompt)
+
+
+@pytest.mark.asyncio
+async def test_glm_discards_invented_ids_and_tags() -> None:
+    fallback = _fallback()
+    llm = _FakeLLM(
+        {
+            "account_id": "invented-account",
+            "category_id": "invented-category",
+            "tags": ["invented-tag"],
+            "account_confidence": "high",
+            "category_confidence": "high",
+            "tag_confidence": "high",
+            "reason": "Invented values should never escape validation.",
+        }
+    )
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=_DeterministicDefaults(fallback),
+        llm=llm,
+        repository=_CanonicalRepository(),
+    )
+
+    result = await service.suggest(
+        query="Client coffee",
+        amount=Decimal("48.00"),
+        transaction_type="expense",
+    )
+
+    assert result == fallback
+
+
+@pytest.mark.asyncio
+async def test_missing_glm_configuration_returns_deterministic_fallback() -> None:
+    fallback = _fallback()
+
+    class _DisabledLLM(_FakeLLM):
+        enabled = False
+
+        async def chat(self, **_kwargs: Any) -> str:
+            raise AssertionError("disabled GLM must not be called")
+
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=_DeterministicDefaults(fallback),
+        llm=_DisabledLLM({}),
+        repository=_CanonicalRepository(),
+    )
+
+    result = await service.suggest(
+        query="Client coffee",
+        amount=Decimal("48.00"),
+        transaction_type="expense",
+    )
+
+    assert result == fallback
+
+
+@pytest.mark.asyncio
+async def test_backend_markers_are_removed_even_when_glm_is_disabled() -> None:
+    fallback = _fallback()
+    fallback["suggested_tags"] = ["subscription", "credit-card-payment"]
+    fallback["tag_confidence"] = "high"
+
+    class _DisabledLLM(_FakeLLM):
+        enabled = False
+
+        async def chat(self, **_kwargs: Any) -> str:
+            raise AssertionError("disabled GLM must not be called")
+
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=_DeterministicDefaults(fallback),
+        llm=_DisabledLLM({}),
+        repository=_CanonicalRepository(),
+    )
+
+    result = await service.suggest(
+        query="Linear subscription",
+        amount=Decimal("80"),
+        transaction_type="expense",
+    )
+
+    assert result["suggested_tags"] == []
+    assert result["tag_confidence"] == "none"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("response", ["not-json", "[]"])
+async def test_glm_invalid_response_degrades_to_deterministic_fallback(
+    response: str,
+) -> None:
+    fallback = _fallback()
+
+    class _InvalidLLM(_FakeLLM):
+        async def chat(self, **kwargs: Any) -> str:
+            self.calls.append(kwargs)
+            return response
+
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=_DeterministicDefaults(fallback),
+        llm=_InvalidLLM({}),
+        repository=_CanonicalRepository(),
+    )
+
+    result = await service.suggest(
+        query="Client coffee",
+        amount=Decimal("48.00"),
+        transaction_type="expense",
+    )
+
+    assert result == fallback

@@ -542,3 +542,22 @@ async def test_payment_occurrences_maps_installment_paid_sequence() -> None:
     ]
     assert all(item["source_type"] == "installment" for item in items)
     assert items[2]["transaction_id"] is None
+@pytest.mark.parametrize(
+    ("amount", "currency", "expected"),
+    [
+        (Decimal("123"), "JPY", 123.0),
+        (Decimal("1.234"), "KWD", 1.234),
+        (Decimal("1.2345"), "CLF", 1.2345),
+    ],
+)
+def test_ledger_read_amounts_preserve_iso_minor_units(
+    amount: Decimal,
+    currency: str,
+    expected: float,
+) -> None:
+    assert LedgerReadService._normalize_amount(amount, currency) == expected
+
+
+def test_ledger_read_amounts_reject_excess_currency_precision() -> None:
+    with pytest.raises(ValueError, match="JPY supports 0 minor units"):
+        LedgerReadService._normalize_amount(Decimal("1.1"), "JPY")

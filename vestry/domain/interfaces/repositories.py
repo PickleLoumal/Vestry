@@ -8,11 +8,10 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from datetime import date
-from decimal import Decimal
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from vestry.domain.entities import PiggyBank, PiggyBankEvent, Transaction
+    from vestry.domain.entities import Transaction
 
 
 class ITransactionRepository(Protocol):
@@ -39,7 +38,6 @@ class ITransactionRepository(Protocol):
             List of Transaction entities.
         """
         ...
-
     @abstractmethod
     async def get_by_date_range(
         self,
@@ -74,186 +72,5 @@ class ITransactionRepository(Protocol):
 
         Returns:
             Tuple of (transactions, total_count).
-        """
-        ...
-
-
-class IPiggyBankRepository(Protocol):
-    """
-    Interface for piggy bank (virtual savings) data access.
-
-    Piggy banks are virtual allocations of existing account balances.
-    They don't create real transactions - just earmark money for goals.
-    """
-
-    @abstractmethod
-    async def get_all(self) -> list[PiggyBank]:
-        """
-        Fetch all piggy banks.
-
-        Returns:
-            List of PiggyBank entities.
-        """
-        ...
-
-    @abstractmethod
-    async def get_by_id(self, piggy_bank_id: str) -> PiggyBank | None:
-        """
-        Fetch a single piggy bank by ID.
-
-        Args:
-            piggy_bank_id: The piggy bank ID.
-
-        Returns:
-            PiggyBank entity or None if not found.
-        """
-        ...
-
-    @abstractmethod
-    async def get_by_account(self, account_id: str) -> list[PiggyBank]:
-        """
-        Fetch all piggy banks linked to an account.
-
-        Args:
-            account_id: The asset account ID.
-
-        Returns:
-            List of PiggyBank entities linked to the account.
-        """
-        ...
-
-    @abstractmethod
-    async def create(
-        self,
-        name: str,
-        account_ids: list[str],
-        target_amount: Decimal | None = None,
-        target_currency: str | None = None,
-        current_amount: Decimal | None = None,
-        start_date: date | None = None,
-        target_date: date | None = None,
-        notes: str | None = None,
-        object_group_title: str | None = None,
-        include_ledger_balance_by_account_id: dict[str, bool] | None = None,
-    ) -> PiggyBank | None:
-        """
-        Create a new piggy bank.
-
-        Args:
-            name: Name of the savings goal.
-            account_ids: One or more asset account IDs (same currency).
-            target_amount: Optional target amount to save.
-            target_currency: Optional target currency code.
-            current_amount: Initial amount (default 0).
-            start_date: When to start saving.
-            target_date: Target date to reach the goal.
-            notes: Additional notes.
-            object_group_title: Group name for organizing piggy banks.
-
-        Returns:
-            Created PiggyBank entity or None if failed.
-        """
-        ...
-
-    @abstractmethod
-    async def update(
-        self,
-        piggy_bank_id: str,
-        name: str | None = None,
-        target_amount: Decimal | None = None,
-        target_currency: str | None = None,
-        current_amount: Decimal | None = None,
-        start_date: date | None = None,
-        target_date: date | None = None,
-        notes: str | None = None,
-        active: bool | None = None,
-        object_group_title: str | None = None,
-        account_ids: list[str] | None = None,
-        include_ledger_balance_by_account_id: dict[str, bool] | None = None,
-    ) -> PiggyBank | None:
-        """
-        Update an existing piggy bank.
-
-        Args:
-            piggy_bank_id: ID of the piggy bank to update.
-            account_ids: When set, replaces the full set of linked accounts.
-            include_ledger_balance_by_account_id: Updates per-account balance merge flags.
-            Other args: Fields to update (None means no change).
-
-        Returns:
-            Updated PiggyBank entity or None if failed.
-        """
-        ...
-
-    @abstractmethod
-    async def delete(self, piggy_bank_id: str) -> bool:
-        """
-        Delete a piggy bank.
-
-        Args:
-            piggy_bank_id: ID of the piggy bank to delete.
-
-        Returns:
-            True if deleted successfully.
-        """
-        ...
-
-    @abstractmethod
-    async def add_money(
-        self,
-        piggy_bank_id: str,
-        amount: Decimal,
-        *,
-        from_account_id: str,
-        to_account_id: str,
-    ) -> PiggyBank | None:
-        """
-        Deposit: posts a ledger transfer into a linked account; increases virtual balance.
-
-        Args:
-            piggy_bank_id: ID of the piggy bank.
-            amount: Amount to add (positive number).
-            from_account_id: Asset account debited on the ledger.
-            to_account_id: Must be one of the goal's linked asset accounts.
-
-        Returns:
-            Updated PiggyBank entity or None if failed.
-        """
-        ...
-
-    @abstractmethod
-    async def remove_money(
-        self,
-        piggy_bank_id: str,
-        amount: Decimal,
-        *,
-        from_account_id: str,
-        to_account_id: str,
-    ) -> PiggyBank | None:
-        """
-        Remove money: transfer from a linked account to another asset account;
-        decreases virtual balance (cannot exceed current virtual allocation).
-
-        Args:
-            piggy_bank_id: ID of the piggy bank.
-            amount: Amount to remove (positive number).
-            from_account_id: Must be one of the goal's linked accounts.
-            to_account_id: Destination asset account.
-
-        Returns:
-            Updated PiggyBank entity or None if failed.
-        """
-        ...
-
-    @abstractmethod
-    async def get_events(self, piggy_bank_id: str) -> list[PiggyBankEvent]:
-        """
-        Get the history of events for a piggy bank.
-
-        Args:
-            piggy_bank_id: ID of the piggy bank.
-
-        Returns:
-            List of PiggyBankEvent entities.
         """
         ...

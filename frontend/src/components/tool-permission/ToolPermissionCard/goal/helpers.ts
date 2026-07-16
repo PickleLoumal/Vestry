@@ -28,6 +28,45 @@ export type GoalTargetDateMeta = {
   overdue: boolean
 }
 
+export type GoalSavingsInitialContributionView = {
+  sourceAccountId: string | null
+  sourceAccountDisplay: string | null
+  sourceCurrency: string | null
+  destinationAccountDisplay: string | null
+  destinationCurrency: string | null
+  amount: number | null
+  settledAmount: number | null
+  executedFxRate: number | null
+  fxFeeAmount: number | null
+  fxFeeCurrency: string | null
+}
+
+export type GoalSavingsView = {
+  fundingMode: string
+  existingAccountId: string | null
+  fundingAccountDisplay: string | null
+  currency: string | null
+  targetAmount: number | null
+  initialContribution: GoalSavingsInitialContributionView | null
+}
+
+export type GoalFundsView = {
+  direction: 'contribute' | 'release'
+  goalId: string | null
+  goalDisplay: string | null
+  sourceAccountId: string | null
+  sourceAccountDisplay: string | null
+  destinationAccountId: string | null
+  destinationAccountDisplay: string | null
+  amount: number | null
+  settledAmount: number | null
+  sourceCurrency: string | null
+  destinationCurrency: string | null
+  executedFxRate: number | null
+  fxFeeAmount: number | null
+  fxFeeCurrency: string | null
+}
+
 export type GoalCardModel = {
   isUpdate: boolean
   goalId: string | null
@@ -37,6 +76,8 @@ export type GoalCardModel = {
   scopeText: string | null
   primaryMetric: GoalMetricView | null
   guardrails: GoalMetricView[]
+  savings: GoalSavingsView | null
+  funds: GoalFundsView | null
   targetDate: GoalTargetDateMeta | null
   metadataRows: GoalMetaRow[]
   /** Field keys actually present in this proposal — drives the "what changed" framing for updates. */
@@ -44,9 +85,14 @@ export type GoalCardModel = {
 }
 
 const GOAL_OPERATOR_SYMBOL: Record<string, string> = { gte: '\u2265', lte: '\u2264', eq: '=' }
+const INITIAL_CONTRIBUTION_KEY = 'initial_contribution'
 
 export const goalOperatorSymbol = (operator: string | undefined): string =>
-  GOAL_OPERATOR_SYMBOL[String(operator ?? 'gte').trim().toLowerCase()] ?? '\u2265'
+  GOAL_OPERATOR_SYMBOL[
+    String(operator ?? 'gte')
+      .trim()
+      .toLowerCase()
+  ] ?? '\u2265'
 
 const readNumber = (value: unknown): number | null => {
   if (typeof value === 'number' && Number.isFinite(value)) return value
@@ -59,6 +105,73 @@ const readNumber = (value: unknown): number | null => {
 
 const readString = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : null
+
+const parseSavingsInitialContribution = (
+  value: unknown
+): GoalSavingsInitialContributionView | null => {
+  const record = asRecord(value)
+  if (Object.keys(record).length === 0) return null
+  return {
+    sourceAccountId: readString(record.source_account_id),
+    sourceAccountDisplay: readString(record.source_account_display),
+    sourceCurrency: readString(record.source_currency),
+    destinationAccountDisplay: readString(record.destination_account_display),
+    destinationCurrency: readString(record.destination_currency),
+    amount: readNumber(record.amount),
+    settledAmount: readNumber(record.settled_amount),
+    executedFxRate: readNumber(record.executed_fx_rate),
+    fxFeeAmount: readNumber(record.fx_fee_amount),
+    fxFeeCurrency: readString(record.fx_fee_currency),
+  }
+}
+
+const parseGoalSavings = (value: unknown): GoalSavingsView | null => {
+  const record = asRecord(value)
+  if (Object.keys(record).length === 0) return null
+  const existingAccountId = readString(record.existing_account_id)
+  return {
+    fundingMode: readString(record.funding_mode) ?? (existingAccountId ? 'existing' : ''),
+    existingAccountId,
+    fundingAccountDisplay: readString(
+      record.funding_account_display ?? record.existing_account_display
+    ),
+    currency: readString(record.currency ?? record.funding_account_currency),
+    targetAmount: readNumber(record.target_amount),
+    initialContribution: parseSavingsInitialContribution(record.initial_contribution),
+  }
+}
+
+const parseGoalFunds = (
+  item: ProposalItemView,
+  payload: Record<string, unknown>
+): GoalFundsView | null => {
+  const direction =
+    item.action_type === 'contribute_goal_funds'
+      ? 'contribute'
+      : item.action_type === 'release_goal_funds'
+        ? 'release'
+        : null
+  if (!direction) return null
+
+  const details = asRecord(item.current_revision.details)
+  const source = { ...payload, ...details }
+  return {
+    direction,
+    goalId: readString(source.goal_id),
+    goalDisplay: readString(source.goal_display),
+    sourceAccountId: readString(source.source_account_id),
+    sourceAccountDisplay: readString(source.source_account_display),
+    destinationAccountId: readString(source.destination_account_id),
+    destinationAccountDisplay: readString(source.destination_account_display),
+    amount: readNumber(source.amount),
+    settledAmount: readNumber(source.settled_amount),
+    sourceCurrency: readString(source.source_currency ?? source.currency),
+    destinationCurrency: readString(source.destination_currency ?? source.settled_currency),
+    executedFxRate: readNumber(source.executed_fx_rate),
+    fxFeeAmount: readNumber(source.fx_fee_amount),
+    fxFeeCurrency: readString(source.fx_fee_currency),
+  }
+}
 
 export const parseGoalMetric = (value: unknown): GoalMetricView | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -157,6 +270,11 @@ export const goalMetricUnitLabel = (metric: GoalMetricView): string | null => {
   return metric.unit
 }
 
+export const goalMetricCurrencyUnit = (metric: GoalMetricView): string | null => {
+  const unit = metric.unit?.trim().toUpperCase() ?? ''
+  return /^[A-Z]{3}$/.test(unit) ? unit : null
+}
+
 /** Target fill (0–100) for the percentage comparison bar; null for non-percent metrics. */
 export const goalMetricFillPercent = (metric: GoalMetricView): number | null => {
   if (!isPercentMetric(metric) || metric.targetValue === null) return null
@@ -221,7 +339,6 @@ const GOAL_SCOPE_LABEL: Record<string, string> = {
   account: 'Account',
   category: 'Category',
   tag: 'Tag',
-  piggy_bank: 'Savings goal',
 }
 
 export const goalScopeText = (
@@ -270,12 +387,13 @@ const buildGoalTargetDateMeta = (value: string | null): GoalTargetDateMeta | nul
 
 export const buildGoalCardModel = (item: ProposalItemView): GoalCardModel => {
   const payload = asRecord(item.current_revision.payload)
+  const revisionDetails = asRecord(item.current_revision.details)
   const isUpdate = item.action_type === 'update_goal'
   const source = isUpdate ? asRecord(payload.patch) : payload
   const presentKeys = new Set(Object.keys(source))
 
   // Current-value snapshot captured by the backend at proposal-creation time.
-  const snapshot = asRecord(asRecord(item.current_revision.details).metric_snapshot)
+  const snapshot = asRecord(revisionDetails.metric_snapshot)
   const primarySnapshot = parseSnapshotEntry(snapshot.primary_metric)
   const guardrailSnapshots = buildSnapshotMap(snapshot.guardrails)
 
@@ -285,6 +403,24 @@ export const buildGoalCardModel = (item: ProposalItemView): GoalCardModel => {
   const scopeRefId = readString(source.scope_ref_id)
   const scopeValue = readString(source.scope_value)
   const metadata = asRecord(source.metadata)
+  const savingsPayload = asRecord(source.savings)
+  const savingsDetails = asRecord(revisionDetails.savings)
+  const initialContributionPayload = asRecord(savingsPayload.initial_contribution)
+  const initialContributionDetails = asRecord(savingsDetails.initial_contribution)
+  const savings = parseGoalSavings(
+    Object.keys(savingsPayload).length > 0 || Object.keys(savingsDetails).length > 0
+      ? {
+          ...savingsPayload,
+          ...savingsDetails,
+          [INITIAL_CONTRIBUTION_KEY]:
+            Object.keys(initialContributionPayload).length > 0 ||
+            Object.keys(initialContributionDetails).length > 0
+              ? { ...initialContributionPayload, ...initialContributionDetails }
+              : null,
+        }
+      : null
+  )
+  const funds = parseGoalFunds(item, payload)
 
   const metadataRows: GoalMetaRow[] = Object.entries(metadata)
     .map(([key, value]) => ({
@@ -296,9 +432,10 @@ export const buildGoalCardModel = (item: ProposalItemView): GoalCardModel => {
 
   return {
     isUpdate,
-    goalId: readString(payload.goal_id),
+    goalId: readString(payload.goal_id) ?? funds?.goalId ?? null,
     title:
       readString(source.title) ??
+      readString(revisionDetails.title) ??
       (item.current_revision.summary || (isUpdate ? 'Goal update' : 'Goal')),
     status,
     priority,
@@ -307,6 +444,8 @@ export const buildGoalCardModel = (item: ProposalItemView): GoalCardModel => {
     guardrails: parseGoalGuardrails(source.guardrails).map(
       (metric) => applySnapshot(metric, guardrailSnapshots.get(metric.metricId)) as GoalMetricView
     ),
+    savings,
+    funds,
     targetDate: buildGoalTargetDateMeta(readString(source.target_date)),
     metadataRows,
     presentKeys,
@@ -324,5 +463,4 @@ const GOAL_STATUS_TONE: Record<string, string> = {
 export const goalStatusTone = (status: string | null): string =>
   (status && GOAL_STATUS_TONE[status]) ?? 'border-zinc-200 bg-zinc-50 text-zinc-600'
 
-export const goalLabel = (value: string | null): string =>
-  value ? humanizeKey(value) : ''
+export const goalLabel = (value: string | null): string => (value ? humanizeKey(value) : '')

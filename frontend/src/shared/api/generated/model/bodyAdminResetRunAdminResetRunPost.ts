@@ -9,6 +9,14 @@
 export interface BodyAdminResetRunAdminResetRunPost {
   /** Cookie CSV file */
   file: Blob
+  /**
+   * Owner user ID for the exact ledger being reset
+   * @minLength 1
+   * @maxLength 64
+   */
+  owner_user_id: string
+  /** Exact owned ledger ID to reset */
+  ledger_id: string
   /** Set true to execute destructive reset */
   apply?: boolean
 }

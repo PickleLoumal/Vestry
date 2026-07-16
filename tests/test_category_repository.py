@@ -8,12 +8,19 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from vestry.ledger.models import CategoryModel, LedgerModel
 from vestry.ledger.repositories.category import (
     CategoryHasChildrenError,
     CategoryReorderError,
     LedgerCategoryRepository,
+)
+from vestry.presentation.routers.categories import bulk_delete_categories
+from vestry.presentation.schemas.categories import (
+    CategoryBulkDeleteRequest,
+    CategoryCreateRequest,
+    CategoryUpdateRequest,
 )
 
 
@@ -33,6 +40,164 @@ def _category(**kwargs) -> CategoryModel:
     }
     defaults.update(kwargs)
     return CategoryModel(**defaults)
+
+
+def test_category_request_trims_names_and_rejects_blank_names() -> None:
+    assert CategoryCreateRequest(name="  Food  ").name == "Food"
+    assert CategoryUpdateRequest(name="  Groceries  ").name == "Groceries"
+
+    with pytest.raises(ValidationError):
+        CategoryCreateRequest(name="   ")
+    with pytest.raises(ValidationError):
+        CategoryUpdateRequest(name="\t")
+
+
+@pytest.mark.asyncio
+async def test_category_repository_normalizes_name_before_persisting(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    session = _Session(ledger_id=ledger_id, categories=[])
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerCategoryRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.category.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    result = await repo.create(name="  Food  ")
+
+    assert result["name"] == "Food"
+    assert next(iter(session.categories.values())).name == "Food"
+
+
+@pytest.mark.asyncio
+async def test_create_rejects_casefold_duplicate_within_same_parent(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    existing = _category(ledger_id=ledger_id, name="Straße")
+    session = _Session(ledger_id=ledger_id, categories=[existing])
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerCategoryRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.category.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    with pytest.raises(ValueError, match="unique within the same parent"):
+        await repo.create(name="STRASSE")
+
+
+@pytest.mark.asyncio
+async def test_update_rejects_type_change_that_would_split_the_tree(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    parent = _category(ledger_id=ledger_id, name="Food", type="expense")
+    child = _category(
+        ledger_id=ledger_id,
+        name="Groceries",
+        type="expense",
+        parent_id=parent.id,
+    )
+    session = _Session(ledger_id=ledger_id, categories=[parent, child])
+
+    async def _scalar(_stmt):
+        return 1
+
+    session.scalar = _scalar  # type: ignore[method-assign]
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerCategoryRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.category.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    with pytest.raises(ValueError, match="child categories"):
+        await repo.update(str(parent.id), category_type="income")
+
+
+@pytest.mark.asyncio
+async def test_delete_preserves_category_with_financial_history(monkeypatch) -> None:
+    ledger_id = uuid4()
+    category = _category(ledger_id=ledger_id, name="Food")
+    session = _Session(ledger_id=ledger_id, categories=[category])
+    session.scalar = AsyncMock(side_effect=[0, uuid4()])  # type: ignore[method-assign]
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerCategoryRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.category.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    with pytest.raises(ValueError, match="financial history"):
+        await repo.delete(str(category.id))
+
+    assert session.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_bulk_delete_removes_selection_in_one_repository_operation(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    first = _category(ledger_id=ledger_id, name="First")
+    second = _category(ledger_id=ledger_id, name="Second")
+    session = _Session(ledger_id=ledger_id, categories=[first, second])
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerCategoryRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.category.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    deleted_count = await repo.delete_many([str(first.id), str(second.id)])
+
+    assert deleted_count == 2
+    assert {row.id for row in session.deleted} == {first.id, second.id}
+
+
+@pytest.mark.asyncio
+async def test_bulk_delete_router_uses_atomic_repository_operation() -> None:
+    first_id = str(uuid4())
+    second_id = str(uuid4())
+    repo = type("Repo", (), {})()
+    repo.delete_many = AsyncMock(return_value=2)
+
+    response = await bulk_delete_categories(
+        CategoryBulkDeleteRequest(category_ids=[first_id, second_id]),
+        repo=repo,
+    )
+
+    assert response.success is True
+    assert response.deleted_count == 2
+    repo.delete_many.assert_awaited_once_with([first_id, second_id])
 
 
 class _ScalarResult:

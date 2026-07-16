@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppLayout } from './AppLayout'
@@ -29,15 +30,22 @@ vi.mock('@/pages/ChatPage/ChatSessionSidebar', () => ({
   ChatSessionSidebar: ({
     currentSessionId,
     onSessionSelect,
+    ordinaryHeader,
+    ordinaryListCollapsed,
   }: {
     currentSessionId: string
     onSessionSelect: (sessionId: string) => void
+    ordinaryHeader?: ReactNode
+    ordinaryListCollapsed?: boolean
   }) => (
     <div>
-      <output data-testid="active-session">{currentSessionId || 'none'}</output>
-      <button type="button" onClick={() => onSessionSelect('tokyo-session')}>
-        Tokyo Trip Budget Check
-      </button>
+      {ordinaryHeader}
+      <div hidden={ordinaryListCollapsed}>
+        <output data-testid="active-session">{currentSessionId || 'none'}</output>
+        <button type="button" onClick={() => onSessionSelect('tokyo-session')}>
+          Tokyo Trip Budget Check
+        </button>
+      </div>
     </div>
   ),
 }))
@@ -95,5 +103,75 @@ describe('AppLayout chat session navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tokyo Trip Budget Check' }))
 
     expect(screen.getByTestId('route')).toHaveTextContent('/chat?session=tokyo-session')
+
+    const newChat = screen.getByRole('button', { name: 'Start new chat session' })
+    expect(newChat).toHaveClass('opacity-0', 'group-hover/chat-list:opacity-100')
+    fireEvent.click(newChat)
+
+    expect(screen.getByTestId('route')).toHaveTextContent('/chat?new=1')
+  })
+
+  it('keeps chat controls in the Chats header and collapses the chat list', () => {
+    render(
+      <MemoryRouter initialEntries={['/subscriptions']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/subscriptions" element={<div>Subscriptions</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    const controls = screen.getByRole('button', { name: 'Chat list group and filter' })
+    expect(controls.closest('[data-chat-list-header]')).not.toBeNull()
+    expect(controls).toHaveClass('opacity-0', 'bg-transparent', 'hover:bg-transparent')
+
+    fireEvent.click(controls)
+    expect(screen.getByText('Group')).toBeInTheDocument()
+    expect(screen.getByText('Date range')).toBeInTheDocument()
+    expect(screen.getByText('Group')).toHaveClass('mb-1')
+    expect(screen.getByText('Date range')).toHaveClass('mb-1')
+    const tagSectionHeading = screen.getAllByText('Tag').find((node) => node.tagName === 'P')
+    expect(tagSectionHeading).toHaveClass('mb-1')
+
+    const popover = screen.getByText('Group').closest('[data-state="open"]')
+    expect(popover).toHaveClass('w-[174px]', 'rounded-[14px]', 'px-3', 'py-2.5')
+    const separators = popover?.querySelectorAll('.h-px') ?? []
+    expect(separators).toHaveLength(2)
+    for (const separator of separators) {
+      expect(separator).toHaveClass('mt-2', 'mb-2.5')
+    }
+    const selectedDate = screen.getByRole('button', { name: 'Date', pressed: true })
+    expect(selectedDate).toHaveClass(
+      '-mx-2',
+      'h-7',
+      'w-[calc(100%+1rem)]',
+      'rounded-[8px]',
+      'px-2',
+      'text-[13px]'
+    )
+    const selectedDateCheck = selectedDate.querySelector('svg')
+    expect(selectedDate.firstElementChild).toHaveClass('w-5')
+    expect(selectedDateCheck).toHaveAttribute('width', '14')
+    expect(selectedDateCheck).toHaveAttribute('height', '14')
+    expect(selectedDateCheck?.querySelector('path')).toHaveAttribute(
+      'd',
+      'M2 8.5L6.25 13.25L15.5 3.25'
+    )
+    expect(selectedDate.firstElementChild).toContainElement(selectedDateCheck)
+
+    fireEvent.click(screen.getByRole('button', { name: 'None' }))
+    expect(controls).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Date range')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse chats' }))
+    expect(screen.getByRole('button', { name: 'Expand chats' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(screen.getByTestId('active-session')).not.toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand chats' }))
+    expect(screen.getByTestId('active-session')).toBeVisible()
   })
 })

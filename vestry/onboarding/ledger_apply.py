@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from collections.abc import Callable
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import text
+
+from vestry.ledger.db import session_scope
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.ledger.repositories.category import LedgerCategoryRepository
 from vestry.ledger.repositories.goal import LedgerGoalRepository
+from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.onboarding.models import OnboardingStep
@@ -27,7 +34,430 @@ _CREDIT_CARD_PROFILE_FIELDS = (
     "minimum_payment_rule",
     "minimum_payment_fixed_amount",
     "default_funding_account_id",
+    "repayment_behavior",
+    "apr",
+    "planned_monthly_payment",
 )
+
+
+class LedgerOnboardingCompletionApplier:
+    """Apply the reviewed snapshot in a stable, retry-safe object order."""
+
+    def __init__(
+        self,
+        *,
+        curated_memory: Any | None = None,
+        ledger_repository_factory: Callable[..., Any] = LedgerRepository,
+        account_repository_factory: Callable[..., Any] = LedgerAccountRepository,
+        installment_repository_factory: Callable[..., Any] = (
+            LedgerInstallmentRepository
+        ),
+        category_repository_factory: Callable[..., Any] = LedgerCategoryRepository,
+        budget_repository_factory: Callable[..., Any] = LedgerBudgetRepository,
+    ) -> None:
+        self._curated_memory = curated_memory
+        self._ledger_repository_factory = ledger_repository_factory
+        self._account_repository_factory = account_repository_factory
+        self._installment_repository_factory = installment_repository_factory
+        self._category_repository_factory = category_repository_factory
+        self._budget_repository_factory = budget_repository_factory
+
+    async def apply_all(
+        self,
+        *,
+        owner_user_id: str,
+        drafts: dict[str, dict[str, Any]],
+        idempotency_key: str,
+    ) -> dict[str, list[str]]:
+        baseline = drafts[OnboardingStep.BASELINE.value]
+        profile = drafts[OnboardingStep.PROFILE.value]
+        accounts = drafts[OnboardingStep.ACCOUNTS.value]
+        categories = drafts[OnboardingStep.CATEGORIES.value]
+        budget = drafts[OnboardingStep.BUDGET.value]
+        with ledger_owner_scope(owner_user_id):
+            profile_ids, baseline_ids = await self._apply_profile_and_baseline(
+                owner_user_id=owner_user_id,
+                profile=profile,
+                baseline=baseline,
+                idempotency_key=idempotency_key,
+            )
+            account_by_draft = await self._apply_accounts(
+                owner_user_id=owner_user_id,
+                baseline=baseline,
+                draft=accounts,
+            )
+            installment_ids = await self._apply_installments(
+                owner_user_id=owner_user_id,
+                draft=accounts,
+                account_by_draft=account_by_draft,
+                idempotency_key=idempotency_key,
+            )
+            category_by_draft = await self._apply_categories(
+                owner_user_id=owner_user_id,
+                draft=categories,
+            )
+            budget_ids = await self._apply_budget(
+                owner_user_id=owner_user_id,
+                draft=budget,
+                categories=categories,
+                category_by_draft=category_by_draft,
+            )
+            memory_ids = await self._enqueue_memory_projection(
+                owner_user_id=owner_user_id,
+                profile=profile,
+                idempotency_key=idempotency_key,
+            )
+        return {
+            "financial_profiles": profile_ids,
+            "financial_baselines": baseline_ids,
+            "accounts": list(account_by_draft.values()),
+            "installments": installment_ids,
+            "categories": list(category_by_draft.values()),
+            "budgets": budget_ids,
+            "memory_outbox": memory_ids,
+        }
+
+    async def _apply_profile_and_baseline(
+        self,
+        *,
+        owner_user_id: str,
+        profile: dict[str, Any],
+        baseline: dict[str, Any],
+        idempotency_key: str,
+    ) -> tuple[list[str], list[str]]:
+        profile_key = f"{idempotency_key}:profile"
+        baseline_key = f"{idempotency_key}:baseline"
+        async with session_scope() as session:
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO user_financial_profiles (
+                        owner_user_id, preferred_name, age_band,
+                        employment_status, risk_posture, primary_financial_goal,
+                        onboarding_idempotency_key
+                    ) VALUES (
+                        :owner, :preferred_name, :age_band, :employment_status,
+                        :risk_posture, :goal, :key
+                    )
+                    ON CONFLICT (owner_user_id) DO UPDATE SET
+                        preferred_name = EXCLUDED.preferred_name,
+                        age_band = EXCLUDED.age_band,
+                        employment_status = EXCLUDED.employment_status,
+                        risk_posture = EXCLUDED.risk_posture,
+                        primary_financial_goal = EXCLUDED.primary_financial_goal,
+                        onboarding_idempotency_key =
+                            EXCLUDED.onboarding_idempotency_key,
+                        updated_at = NOW()
+                    """
+                ),
+                {
+                    "owner": owner_user_id,
+                    "preferred_name": baseline["preferred_name"],
+                    "age_band": profile["age_band"],
+                    "employment_status": profile["employment_status"],
+                    "risk_posture": profile["risk_posture"],
+                    "goal": profile["primary_financial_goal"],
+                    "key": profile_key,
+                },
+            )
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO user_financial_baselines (
+                        owner_user_id, reporting_currency,
+                        average_monthly_take_home_income,
+                        average_monthly_all_in_expenses, income_stability,
+                        expense_tag_percentages, confirmed_at,
+                        onboarding_idempotency_key
+                    ) VALUES (
+                        :owner, :currency, :income, :expenses, :stability,
+                        CAST(:tag_percentages AS jsonb), :confirmed_at, :key
+                    )
+                    ON CONFLICT (owner_user_id) DO UPDATE SET
+                        reporting_currency = EXCLUDED.reporting_currency,
+                        average_monthly_take_home_income =
+                            EXCLUDED.average_monthly_take_home_income,
+                        average_monthly_all_in_expenses =
+                            EXCLUDED.average_monthly_all_in_expenses,
+                        income_stability = EXCLUDED.income_stability,
+                        expense_tag_percentages = EXCLUDED.expense_tag_percentages,
+                        confirmed_at = EXCLUDED.confirmed_at,
+                        onboarding_idempotency_key =
+                            EXCLUDED.onboarding_idempotency_key,
+                        updated_at = NOW()
+                    """
+                ),
+                {
+                    "owner": owner_user_id,
+                    "currency": baseline["reporting_currency"].upper(),
+                    "income": baseline["average_monthly_take_home_income"],
+                    "expenses": baseline["average_monthly_all_in_expenses"],
+                    "stability": baseline["income_stability"],
+                    "tag_percentages": json.dumps(
+                        baseline["expense_tag_percentages"], sort_keys=True
+                    ),
+                    "confirmed_at": datetime.now(UTC),
+                    "key": baseline_key,
+                },
+            )
+        return [owner_user_id], [owner_user_id]
+
+    async def _apply_accounts(
+        self,
+        *,
+        owner_user_id: str,
+        baseline: dict[str, Any],
+        draft: dict[str, Any],
+    ) -> dict[str, str]:
+        ledger_repo = self._ledger_repository_factory(owner_user_id=owner_user_id)
+        ledger_id = await ledger_repo.ensure_primary_ledger()
+        await ledger_repo.update_ledger(
+            str(ledger_id),
+            reporting_currency=baseline["reporting_currency"].upper(),
+        )
+        repo = self._account_repository_factory(owner_user_id=owner_user_id)
+        existing = {
+            str(row["name"]).strip().casefold(): row
+            for row in await repo.get_all_accounts()
+        }
+        result: dict[str, str] = {}
+        for cash in draft["cash_accounts"]:
+            key = cash["name"].strip().casefold()
+            row = existing.get(key)
+            account_payload = {
+                "name": cash["name"],
+                "account_type": "asset",
+                "subtype": cash["subtype"],
+                "currency_code": cash["currency_code"],
+                "opening_balance": cash["balance"],
+                "include_net_worth": True,
+                "notes": None,
+                "card_network": "generic",
+                "card_last4": None,
+                "credit_card": None,
+            }
+            if row is None:
+                row = await repo.create_account(
+                    name=cash["name"],
+                    account_type="asset",
+                    subtype=cash["subtype"],
+                    currency_code=cash["currency_code"],
+                    opening_balance=cash["balance"],
+                    opening_balance_as_of=(
+                        date.fromisoformat(str(cash["balance_as_of"]))
+                        if cash.get("balance_as_of")
+                        else None
+                    ),
+                )
+                existing[key] = row
+            else:
+                LedgerOnboardingStageApplier._assert_account_matches(
+                    row,
+                    account_payload,
+                    compare_balance=False,
+                )
+            result[cash["draft_id"]] = str(row["id"])
+
+        remaining_by_card: dict[str, Decimal] = {}
+        for installment in draft["installments"]:
+            card_id = installment["credit_card_draft_id"]
+            remaining_by_card[card_id] = remaining_by_card.get(
+                card_id, Decimal("0")
+            ) + Decimal(str(installment["remaining_amount"]))
+        for card in draft["credit_cards"]:
+            key = card["name"].strip().casefold()
+            row = existing.get(key)
+            funding_draft_id = card.get("default_funding_cash_account_draft_id")
+            card_remaining = remaining_by_card.get(card["draft_id"], Decimal("0"))
+            underlying = Decimal(str(card["bank_total_exposure"])) - card_remaining
+            credit_card = {
+                "credit_limit": card["credit_limit"],
+                "statement_day": card["statement_day"],
+                "payment_due_day": card["payment_due_day"],
+                "repayment_behavior": card["repayment_behavior"],
+                "apr": card.get("apr"),
+                "planned_monthly_payment": card.get("planned_monthly_payment"),
+                "default_funding_account_id": (
+                    result.get(funding_draft_id) if funding_draft_id else None
+                ),
+            }
+            account_payload = {
+                "name": card["name"],
+                "account_type": "liability",
+                "subtype": "credit_card",
+                "currency_code": card["currency_code"],
+                "opening_balance": -underlying,
+                "include_net_worth": True,
+                "notes": None,
+                "card_network": card["card_network"],
+                "card_last4": card["card_last4"],
+                "credit_card": credit_card,
+            }
+            if row is None:
+                row = await repo.create_account(
+                    name=card["name"],
+                    account_type="liability",
+                    subtype="credit_card",
+                    currency_code=card["currency_code"],
+                    opening_balance=-underlying,
+                    card_network=card["card_network"],
+                    card_last4=card["card_last4"],
+                    credit_card=credit_card,
+                )
+                existing[key] = row
+            else:
+                LedgerOnboardingStageApplier._assert_account_matches(
+                    row,
+                    account_payload,
+                    compare_balance=False,
+                )
+            result[card["draft_id"]] = str(row["id"])
+        return result
+
+    async def _apply_installments(
+        self,
+        *,
+        owner_user_id: str,
+        draft: dict[str, Any],
+        account_by_draft: dict[str, str],
+        idempotency_key: str,
+    ) -> list[str]:
+        repo = self._installment_repository_factory(owner_user_id=owner_user_id)
+        ids: list[str] = []
+        for row in draft["installments"]:
+            created = await repo.create(
+                name=row["name"],
+                total_amount=Decimal(str(row["original_total_repayment_amount"])),
+                original_amount=Decimal(str(row["original_purchase_amount"])),
+                fee_total=Decimal(str(row["fee_total"])),
+                currency=next(
+                    card["currency_code"]
+                    for card in draft["credit_cards"]
+                    if card["draft_id"] == row["credit_card_draft_id"]
+                ),
+                frequency="monthly",
+                installments_total=row["installments_total"],
+                installments_paid=row["installments_paid"],
+                installment_amount=Decimal(str(row["installment_amount"])),
+                start_date=date.fromisoformat(row["first_due_date"]),
+                next_due_date=date.fromisoformat(row["next_due_date"]),
+                account_id=account_by_draft[row["credit_card_draft_id"]],
+                category_id=None,
+                auto_post=True,
+                exclude_from_budget=True,
+                exclude_from_ei=False,
+                onboarding_idempotency_key=(
+                    f"{idempotency_key}:installment:{row['draft_id']}"
+                ),
+                create_adjustment_transaction=False,
+            )
+            ids.append(str(created["id"]))
+        return ids
+
+    async def _apply_categories(
+        self,
+        *,
+        owner_user_id: str,
+        draft: dict[str, Any],
+    ) -> dict[str, str]:
+        legacy = LedgerOnboardingStageApplier(
+            category_repository_factory=self._category_repository_factory
+        )
+        ids = await legacy._apply_categories(
+            owner_user_id=owner_user_id,
+            draft=draft,
+        )
+        return {
+            row["draft_id"]: entity_id
+            for row, entity_id in zip(draft["categories"], ids, strict=True)
+        }
+
+    async def _apply_budget(
+        self,
+        *,
+        owner_user_id: str,
+        draft: dict[str, Any],
+        categories: dict[str, Any],
+        category_by_draft: dict[str, str],
+    ) -> list[str]:
+        repo = self._budget_repository_factory(owner_user_id=owner_user_id)
+        await repo.save_plan(
+            scope="from_month",
+            month=draft["month"],
+            total_amount=Decimal(str(draft["ordinary_expense_budget"])),
+            currency=draft["currency"],
+            allocations=[
+                {
+                    "category_id": category_by_draft[row["category_draft_id"]],
+                    "amount": row["amount"],
+                }
+                for row in draft["category_allocations"]
+            ],
+            tag_allocations=draft["tag_allocations"],
+            allow_nested_category_allocations=(
+                categories.get("hierarchy_mode", "multi") == "multi"
+            ),
+        )
+        return [f"budget-plan:{draft['month']}:from_month"]
+
+    async def _enqueue_memory_projection(
+        self,
+        *,
+        owner_user_id: str,
+        profile: dict[str, Any],
+        idempotency_key: str,
+    ) -> list[str]:
+        outbox_key = f"{idempotency_key}:memory"
+        outbox_id = uuid.uuid5(uuid.NAMESPACE_URL, outbox_key)
+        payload = {
+            "risk_posture": profile["risk_posture"],
+            "primary_financial_goal": profile["primary_financial_goal"],
+        }
+        async with session_scope() as session:
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO onboarding_memory_outbox (
+                        id, owner_user_id, idempotency_key, payload
+                    ) VALUES (:id, :owner, :key, CAST(:payload AS jsonb))
+                    ON CONFLICT (idempotency_key) DO NOTHING
+                    """
+                ),
+                {
+                    "id": outbox_id,
+                    "owner": owner_user_id,
+                    "key": outbox_key,
+                    "payload": json.dumps(payload, sort_keys=True),
+                },
+            )
+        if self._curated_memory is not None:
+            try:
+                await self._curated_memory.write(
+                    user_id=owner_user_id,
+                    memory_type="user_profile",
+                    title="Primary financial goal and risk posture",
+                    body=json.dumps(payload, ensure_ascii=False, sort_keys=True),
+                    source="user_edit",
+                    source_session_id=outbox_key,
+                    confidence=1.0,
+                )
+                async with session_scope() as session:
+                    await session.execute(
+                        text(
+                            """
+                            UPDATE onboarding_memory_outbox
+                            SET status = 'projected', projected_at = NOW()
+                            WHERE owner_user_id = :owner AND idempotency_key = :key
+                            """
+                        ),
+                        {"owner": owner_user_id, "key": outbox_key},
+                    )
+            except Exception:
+                logger.exception(
+                    "onboarding_memory_projection_failed",
+                    extra={"owner_user_id": owner_user_id},
+                )
+        return [str(outbox_id)]
 
 
 class LedgerOnboardingStageApplier:
@@ -244,6 +674,8 @@ class LedgerOnboardingStageApplier:
     def _assert_account_matches(
         existing: dict[str, Any],
         expected: dict[str, Any],
+        *,
+        compare_balance: bool = True,
     ) -> None:
         expected_type = expected.get("account_type")
         if expected.get("subtype") in {
@@ -255,16 +687,17 @@ class LedgerOnboardingStageApplier:
         opening_balance = float(expected.get("opening_balance") or 0)
         if expected_type == "liability":
             opening_balance = -abs(opening_balance)
-        comparisons = {
+        comparisons: dict[str, Any] = {
             "type": expected.get("account_type"),
             "subtype": expected.get("subtype"),
             "currency_code": str(expected.get("currency_code") or "").upper(),
-            "current_balance": opening_balance,
             "include_net_worth": bool(expected.get("include_net_worth", True)),
             "notes": expected.get("notes"),
             "card_network": expected.get("card_network") or "generic",
             "card_last4": expected.get("card_last4"),
         }
+        if compare_balance:
+            comparisons["current_balance"] = opening_balance
         comparisons["type"] = expected_type
         for field, value in comparisons.items():
             actual = existing.get(field)
@@ -317,9 +750,7 @@ class LedgerOnboardingStageApplier:
                 if parent_draft_id and parent_draft_id not in entity_by_draft_id:
                     continue
                 parent_id = (
-                    entity_by_draft_id[parent_draft_id]
-                    if parent_draft_id
-                    else None
+                    entity_by_draft_id[parent_draft_id] if parent_draft_id else None
                 )
                 identity = (
                     str(row["category_type"]),

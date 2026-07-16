@@ -17,6 +17,7 @@ import {
 } from '@tanstack/react-query'
 import type {
   AccountsForTypeResponse,
+  BookkeepingSuggestionsResponse,
   CategoryMatrixResponse,
   TransactionCategoryBreakdownResponse,
   TransactionCreateRequest,
@@ -58,7 +59,7 @@ export const transactionKeys = {
  * Also invalidates all account-balance-derived queries (`/accounts/...` and
  * `/transactions/accounts/...`) so the Accounts overview and Account Detail pages
  * pick up the new balance after a transaction is created or updated from any
- * surface (QuickAddForm, AccountTransactionEditForm, etc.).
+ * transaction-writing surface (the shared transaction composer, agent tools, etc.).
  */
 export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
   await Promise.all([
@@ -345,6 +346,34 @@ export function useAccountsForType(type: TransactionType, options?: { enabled?: 
       )
     },
     staleTime: 5 * 60_000, // 5 minutes (accounts don't change often)
+  })
+}
+
+/** GLM 5.2 no-thinking suggestions constrained by canonical ledger choices. */
+export function useBookkeepingSuggestions({
+  query,
+  amount,
+  type,
+  enabled = true,
+}: {
+  query: string
+  amount: number | null
+  type: TransactionType
+  enabled?: boolean
+}) {
+  return useQuery({
+    queryKey: [...transactionKeys.all, 'suggest-defaults', query, amount, type] as const,
+    enabled: enabled && query.trim().length >= 2 && amount != null && amount > 0,
+    queryFn: async () =>
+      customFetch<BookkeepingSuggestionsResponse>('/transactions/suggest-defaults', {
+        method: 'POST',
+        body: {
+          query: query.trim(),
+          amount,
+          transaction_type: type,
+        },
+      }),
+    staleTime: 60_000,
   })
 }
 

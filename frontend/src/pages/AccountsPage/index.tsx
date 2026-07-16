@@ -30,6 +30,7 @@ import {
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import {
   useCreateAccountAccountsPost,
   useCreateLedgerLedgersPost,
@@ -44,9 +45,17 @@ import type {
   LedgerResponse,
 } from '@/shared/api'
 import currencyCodes from '@/shared/currency-codes.json'
+import {
+  currencyAmountInputToWire,
+  currencyInputStep,
+  currencyMinorUnits,
+  formatCurrencyAmountForWire,
+} from '@/shared/currencyMoney'
 import { CardStackIcon, PlusIcon, TokensIcon } from '@radix-ui/react-icons'
 import { useQueryClient } from '@tanstack/react-query'
 import { useId, useMemo, useState } from 'react'
+
+import { normalizeOpeningBalanceForAccountType } from './accountSemantics'
 
 /** Months of cash-flow history requested for the deepscan KPIs (API max 60). */
 const ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS = 60
@@ -54,13 +63,18 @@ const ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS = 60
 const ACCOUNTS_MATRIX_MONTHS = 12
 
 const CURRENCIES = currencyCodes as string[]
-type AccountSubtype = 'checking' | 'savings' | 'cash' | 'credit_card' | 'loan' | 'line_of_credit'
+type AccountSubtype =
+  | 'checking'
+  | 'savings'
+  | 'cash'
+  | 'e_wallet'
+  | 'credit_card'
+  | 'loan'
+  | 'line_of_credit'
 
 const ACCOUNT_TYPE_OPTIONS = [
   { value: 'asset', label: 'Assets' },
   { value: 'liability', label: 'Liabilities' },
-  { value: 'income', label: 'Income' },
-  { value: 'expense', label: 'Expenses' },
 ] as const
 
 const ACCOUNT_SUBTYPE_OPTIONS: Record<string, Array<{ value: AccountSubtype; label: string }>> = {
@@ -68,14 +82,13 @@ const ACCOUNT_SUBTYPE_OPTIONS: Record<string, Array<{ value: AccountSubtype; lab
     { value: 'checking', label: 'Checking' },
     { value: 'savings', label: 'Savings' },
     { value: 'cash', label: 'Cash' },
+    { value: 'e_wallet', label: 'E-wallet' },
   ],
   liability: [
     { value: 'credit_card', label: 'Credit card' },
     { value: 'loan', label: 'Loan' },
     { value: 'line_of_credit', label: 'Line of credit' },
   ],
-  income: [],
-  expense: [],
 }
 
 const AUTOPAY_MODE_OPTIONS = [
@@ -86,7 +99,7 @@ const AUTOPAY_MODE_OPTIONS = [
 ] as const
 
 const MINIMUM_PAYMENT_RULE_OPTIONS = [
-  { value: 'issuer_default', label: 'Issuer default' },
+  { value: 'issuer_default', label: 'Full statement balance fallback' },
   { value: 'fixed_amount', label: 'Fixed amount' },
 ] as const
 
@@ -136,6 +149,24 @@ function parseOptionalNumber(value: string): number | undefined {
   if (!value.trim()) return undefined
   const parsed = Number.parseFloat(value)
   return Number.isFinite(parsed) ? parsed : undefined
+}
+
+function currencyPrecisionError(field: string, currency: string): string {
+  const digits = currencyMinorUnits(currency)
+  return `${field} must use at most ${digits} decimal places for ${currency}.`
+}
+
+function parseCurrencyFormAmount(
+  value: string,
+  currency: string,
+  field: string
+): { value: number | undefined; error: string | null } {
+  if (!value.trim()) return { value: undefined, error: null }
+  const wireAmount = currencyAmountInputToWire(value, currency)
+  if (wireAmount === null) {
+    return { value: undefined, error: currencyPrecisionError(field, currency) }
+  }
+  return { value: Number(wireAmount), error: null }
 }
 
 function normalizeMinimumPaymentRule(value: string | null | undefined): MinimumPaymentRule {
@@ -293,13 +324,6 @@ export function AccountsPage() {
                   reportingCurrency={heroModel.reportingCurrency}
                 />
               </section>
-
-              {heroModel.mixedCurrency ? (
-                <p className="text-[11px] leading-relaxed text-zinc-400">
-                  Asset and liability totals are converted to {heroModel.reportingCurrency}. Row
-                  details keep original account currencies for reconciliation.
-                </p>
-              ) : null}
             </>
           )}
         </main>
@@ -334,6 +358,7 @@ export function AccountsPage() {
                       subtype: data.subtype,
                       currency_code: data.currencyCode,
                       opening_balance: data.openingBalance,
+                      opening_balance_as_of: data.openingBalanceAsOf,
                       include_net_worth: data.includeNetWorth,
                       notes: data.notes,
                       card_network: data.cardNetwork,
@@ -389,7 +414,7 @@ const CARD_NETWORK_OPTIONS = [
 type CardNetworkOption = (typeof CARD_NETWORK_OPTIONS)[number]['value']
 
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: form owns both generic-account and credit-card profile inputs.
-function AccountForm({
+export function AccountForm({
   account,
   accounts,
   onSubmit,
@@ -402,6 +427,7 @@ function AccountForm({
     accountType: string
     currencyCode: string
     openingBalance?: number
+    openingBalanceAsOf?: string
     includeNetWorth?: boolean
     notes?: string
     subtype?: AccountSubtype | null
@@ -425,11 +451,16 @@ function AccountForm({
   const [openingBalance, setOpeningBalance] = useState(
     account ? String(account.current_balance) : '0'
   )
+  const [openingBalanceAsOf, setOpeningBalanceAsOf] = useState(
+    account?.opening_balance_as_of ?? getLocalDateKey()
+  )
   const [includeNetWorth, setIncludeNetWorth] = useState(account?.include_net_worth ?? true)
   const [notes, setNotes] = useState(account?.notes ?? '')
   const [issuer, setIssuer] = useState(account?.credit_card?.issuer ?? '')
   const [creditLimit, setCreditLimit] = useState(
-    account?.credit_card?.credit_limit != null ? String(account.credit_card.credit_limit) : ''
+    account?.credit_card?.credit_limit != null
+      ? formatCurrencyAmountForWire(account.credit_card.credit_limit, account.currency_code)
+      : ''
   )
   const [statementDay, setStatementDay] = useState(
     account?.credit_card?.statement_day != null ? String(account.credit_card.statement_day) : ''
@@ -450,7 +481,10 @@ function AccountForm({
   )
   const [minimumPaymentFixedAmount, setMinimumPaymentFixedAmount] = useState(
     account?.credit_card?.minimum_payment_fixed_amount != null
-      ? String(account.credit_card.minimum_payment_fixed_amount)
+      ? formatCurrencyAmountForWire(
+          account.credit_card.minimum_payment_fixed_amount,
+          account.currency_code
+        )
       : ''
   )
   const [defaultFundingAccountId, setDefaultFundingAccountId] = useState(
@@ -461,35 +495,95 @@ function AccountForm({
   const [seedClosingDate, setSeedClosingDate] = useState('')
   const [seedDueDate, setSeedDueDate] = useState('')
   const [seedMinimumDue, setSeedMinimumDue] = useState('')
+  const [moneyError, setMoneyError] = useState<string | null>(null)
   const nameInputId = useId()
   const openingBalanceInputId = useId()
+  const openingBalanceAsOfInputId = useId()
   const notesInputId = useId()
   const includeNetWorthId = useId()
   const subtypeOptions = ACCOUNT_SUBTYPE_OPTIONS[accountType] ?? []
   const isCreditCard = subtype === 'credit_card'
   const showCardBrandSelector = accountType === 'asset' || accountType === 'liability'
-  const fundingAccounts = accounts.filter((candidate) => candidate.type === 'asset')
+  const fundingAccounts = accounts.filter(
+    (candidate) => candidate.type === 'asset' && candidate.currency_code === currencyCode
+  )
   const normalizedCardLast4 = cardLast4.trim() || null
+  const moneyStep = currencyInputStep(currencyCode)
+  const moneyPlaceholder = formatCurrencyAmountForWire(0, currencyCode)
+
+  const handleMoneyInvalid = (field: string, value: string) => {
+    if (value.trim() && currencyAmountInputToWire(value, currencyCode) === null) {
+      setMoneyError(currencyPrecisionError(field, currencyCode))
+    }
+  }
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
         if (!name.trim()) return
+        setMoneyError(null)
         const normalizedSubtype = subtype === 'none' ? null : subtype
-        const parsedSeedStatementBalance = parseOptionalNumber(seedStatementBalance)
-        const parsedSeedMinimumDue = parseOptionalNumber(seedMinimumDue)
+        const moneyInputs = [
+          parseCurrencyFormAmount(creditLimit, currencyCode, 'Credit limit'),
+          parseCurrencyFormAmount(
+            minimumPaymentFixedAmount,
+            currencyCode,
+            'Fixed minimum payment amount'
+          ),
+          parseCurrencyFormAmount(seedStatementBalance, currencyCode, 'Statement balance'),
+          parseCurrencyFormAmount(seedMinimumDue, currencyCode, 'Minimum due'),
+          parseCurrencyFormAmount(openingBalance, currencyCode, 'Opening balance'),
+        ]
+        const invalidMoney = moneyInputs.find((result) => result.error !== null)
+        if (invalidMoney?.error) {
+          setMoneyError(invalidMoney.error)
+          return
+        }
+        const [
+          parsedCreditLimit,
+          parsedMinimumPaymentFixedAmount,
+          parsedSeedStatementBalance,
+          parsedSeedMinimumDue,
+          parsedOpeningBalance,
+        ] = moneyInputs.map((result) => result.value)
+        const seedFields = [
+          seedStatementBalance.trim(),
+          seedMinimumDue.trim(),
+          seedClosingDate.trim(),
+          seedDueDate.trim(),
+        ]
+        const hasAnySeedField = seedFields.some(Boolean)
+        const shouldCreateSeedStatement =
+          !account && normalizedSubtype === 'credit_card' && hasAnySeedField
+        if (shouldCreateSeedStatement && seedFields.some((value) => !value)) {
+          setMoneyError('Complete all previous statement fields or leave all of them blank.')
+          return
+        }
+        if (
+          shouldCreateSeedStatement &&
+          parsedSeedStatementBalance != null &&
+          parsedSeedMinimumDue != null &&
+          parsedSeedMinimumDue > parsedSeedStatementBalance
+        ) {
+          setMoneyError('Minimum due cannot exceed the statement balance.')
+          return
+        }
+        if (shouldCreateSeedStatement && seedDueDate <= seedClosingDate) {
+          setMoneyError('Due date must be after the statement closing date.')
+          return
+        }
         const creditCardPayload =
           normalizedSubtype === 'credit_card'
             ? {
                 issuer: issuer.trim() || undefined,
-                credit_limit: parseOptionalNumber(creditLimit),
+                credit_limit: parsedCreditLimit,
                 statement_day: parseOptionalNumber(statementDay),
                 payment_due_day: parseOptionalNumber(paymentDueDay),
                 grace_period_days: parseOptionalNumber(gracePeriodDays),
                 autopay_mode: autopayMode,
                 minimum_payment_rule: minimumPaymentRule,
-                minimum_payment_fixed_amount: parseOptionalNumber(minimumPaymentFixedAmount),
+                minimum_payment_fixed_amount: parsedMinimumPaymentFixedAmount,
                 default_funding_account_id:
                   defaultFundingAccountId === 'none' ? undefined : defaultFundingAccountId,
               }
@@ -497,6 +591,7 @@ function AccountForm({
         const seedStatementPayload =
           !account &&
           normalizedSubtype === 'credit_card' &&
+          shouldCreateSeedStatement &&
           parsedSeedStatementBalance != null &&
           seedClosingDate &&
           seedDueDate &&
@@ -508,16 +603,16 @@ function AccountForm({
                 minimum_due: parsedSeedMinimumDue,
               }
             : undefined
-        const parsedOpeningBalance = Number.parseFloat(openingBalance) || 0
         onSubmit({
           name: name.trim(),
           accountType,
           subtype: normalizedSubtype,
           currencyCode,
-          openingBalance:
-            !account && normalizedSubtype === 'credit_card'
-              ? -Math.abs(parsedOpeningBalance)
-              : parsedOpeningBalance,
+          openingBalance: normalizeOpeningBalanceForAccountType(
+            accountType,
+            parsedOpeningBalance ?? 0
+          ),
+          openingBalanceAsOf: !account ? openingBalanceAsOf : undefined,
           includeNetWorth,
           notes: notes || undefined,
           cardNetwork,
@@ -570,7 +665,19 @@ function AccountForm({
 
         <div className="flex flex-col gap-2">
           <Label htmlFor="currency-select">Currency</Label>
-          <Select value={currencyCode} onValueChange={setCurrencyCode}>
+          <Select
+            value={currencyCode}
+            onValueChange={(nextCurrency) => {
+              setCurrencyCode(nextCurrency)
+              setMoneyError(null)
+              const selectedFundingAccount = accounts.find(
+                (candidate) => candidate.id === defaultFundingAccountId
+              )
+              if (selectedFundingAccount && selectedFundingAccount.currency_code !== nextCurrency) {
+                setDefaultFundingAccountId('none')
+              }
+            }}
+          >
             <SelectTrigger id="currency-select" className="w-full">
               <SelectValue placeholder="Select currency" />
             </SelectTrigger>
@@ -637,7 +744,9 @@ function AccountForm({
               <Input
                 id="card-last4-input"
                 value={cardLast4}
-                onChange={(event) => setCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                onChange={(event) =>
+                  setCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))
+                }
                 placeholder="1234"
                 inputMode="numeric"
                 maxLength={4}
@@ -672,8 +781,15 @@ function AccountForm({
               <Input
                 id="credit-card-limit"
                 value={creditLimit}
-                onChange={(e) => setCreditLimit(e.target.value)}
+                onChange={(e) => {
+                  setCreditLimit(e.target.value)
+                  setMoneyError(null)
+                }}
+                onInvalid={() => handleMoneyInvalid('Credit limit', creditLimit)}
                 placeholder="e.g. 50000"
+                type="number"
+                min="0"
+                step={moneyStep}
                 inputMode="decimal"
                 autoComplete="off"
               />
@@ -767,8 +883,17 @@ function AccountForm({
                 <Input
                   id="credit-card-minimum-payment-fixed-amount"
                   value={minimumPaymentFixedAmount}
-                  onChange={(e) => setMinimumPaymentFixedAmount(e.target.value)}
+                  onChange={(e) => {
+                    setMinimumPaymentFixedAmount(e.target.value)
+                    setMoneyError(null)
+                  }}
+                  onInvalid={() =>
+                    handleMoneyInvalid('Fixed minimum payment amount', minimumPaymentFixedAmount)
+                  }
                   placeholder="e.g. 500"
+                  type="number"
+                  min={moneyStep}
+                  step={moneyStep}
                   inputMode="decimal"
                   required={minimumPaymentRule === 'fixed_amount'}
                   autoComplete="off"
@@ -798,14 +923,21 @@ function AccountForm({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:col-span-2">
                 <div className="sm:col-span-2">
                   <Separator className="bg-zinc-100 my-2" />
-                  <h4 className="text-sm font-semibold text-zinc-950 mt-2">Previous Statement Seed</h4>
+                  <h4 className="text-sm font-semibold text-zinc-950 mt-2">Previous statement</h4>
                 </div>
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="credit-card-seed-balance">Statement balance</Label>
                   <Input
                     id="credit-card-seed-balance"
                     value={seedStatementBalance}
-                    onChange={(event) => setSeedStatementBalance(event.target.value)}
+                    onChange={(event) => {
+                      setSeedStatementBalance(event.target.value)
+                      setMoneyError(null)
+                    }}
+                    onInvalid={() => handleMoneyInvalid('Statement balance', seedStatementBalance)}
+                    type="number"
+                    min="0"
+                    step={moneyStep}
                     inputMode="decimal"
                     placeholder="e.g. 2000"
                     autoComplete="off"
@@ -816,7 +948,14 @@ function AccountForm({
                   <Input
                     id="credit-card-seed-minimum"
                     value={seedMinimumDue}
-                    onChange={(event) => setSeedMinimumDue(event.target.value)}
+                    onChange={(event) => {
+                      setSeedMinimumDue(event.target.value)
+                      setMoneyError(null)
+                    }}
+                    onInvalid={() => handleMoneyInvalid('Minimum due', seedMinimumDue)}
+                    type="number"
+                    min="0"
+                    step={moneyStep}
                     inputMode="decimal"
                     placeholder="e.g. 500"
                     autoComplete="off"
@@ -826,6 +965,7 @@ function AccountForm({
                   <Label htmlFor="credit-card-seed-closing">Closing date</Label>
                   <Input
                     id="credit-card-seed-closing"
+                    type="date"
                     value={seedClosingDate}
                     onChange={(event) => setSeedClosingDate(event.target.value)}
                     placeholder="YYYY-MM-DD"
@@ -836,9 +976,10 @@ function AccountForm({
                   <Label htmlFor="credit-card-seed-due">Due date</Label>
                   <Input
                     id="credit-card-seed-due"
+                    type="date"
                     value={seedDueDate}
                     onChange={(event) => setSeedDueDate(event.target.value)}
-                    placeholder="YYYY-MM-DD"
+                    min={seedClosingDate || undefined}
                     autoComplete="off"
                   />
                 </div>
@@ -851,21 +992,46 @@ function AccountForm({
       <Separator className="bg-zinc-100" />
 
       {!account && (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={openingBalanceInputId}>
-            {isCreditCard ? 'Current amount owed' : 'Opening balance'}
-          </Label>
-          <Input
-            id={openingBalanceInputId}
-            value={openingBalance}
-            onChange={(e) => setOpeningBalance(e.target.value)}
-            placeholder="0.00"
-            className="font-mono tabular-nums"
-            inputMode="decimal"
-            autoComplete="off"
-          />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={openingBalanceInputId}>
+              {accountType === 'liability' ? 'Current amount owed' : 'Opening balance'}
+            </Label>
+            <Input
+              id={openingBalanceInputId}
+              value={openingBalance}
+              onChange={(e) => {
+                setOpeningBalance(e.target.value)
+                setMoneyError(null)
+              }}
+              onInvalid={() => handleMoneyInvalid('Opening balance', openingBalance)}
+              placeholder={moneyPlaceholder}
+              type="number"
+              step={moneyStep}
+              className="font-mono tabular-nums"
+              inputMode="decimal"
+              autoComplete="off"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={openingBalanceAsOfInputId}>Balance as of</Label>
+            <Input
+              id={openingBalanceAsOfInputId}
+              type="date"
+              value={openingBalanceAsOf}
+              max={getLocalDateKey()}
+              onChange={(event) => setOpeningBalanceAsOf(event.target.value)}
+              required
+            />
+          </div>
         </div>
       )}
+
+      {moneyError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {moneyError}
+        </p>
+      ) : null}
 
       <div className="flex items-center gap-2">
         <Checkbox
@@ -873,7 +1039,10 @@ function AccountForm({
           checked={includeNetWorth}
           onCheckedChange={(v) => setIncludeNetWorth(v === true)}
         />
-        <Label htmlFor={includeNetWorthId} className="cursor-pointer font-normal text-sm text-zinc-600">
+        <Label
+          htmlFor={includeNetWorthId}
+          className="cursor-pointer font-normal text-sm text-zinc-600"
+        >
           Include in Net Worth calculation
         </Label>
       </div>

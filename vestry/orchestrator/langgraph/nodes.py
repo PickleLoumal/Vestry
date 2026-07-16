@@ -37,6 +37,9 @@ from vestry.orchestrator.prompts.fragments import (
 )
 from vestry.orchestrator.responses_loop import (
     ResponsesAgentLoop,
+    RuntimeAssistantMessage,
+    RuntimeAssistantMessageDelta,
+    RuntimeAssistantMessageStart,
     RuntimeCompleted,
     RuntimeReasoning,
     RuntimeSource,
@@ -45,6 +48,7 @@ from vestry.orchestrator.responses_loop import (
     RuntimeToolPermissionRequest,
     RuntimeToolPermissionResolved,
     RuntimeToolStart,
+    RuntimeWorkUpdate,
 )
 from vestry.orchestrator.responses_loop import (
     RuntimeReasoningDelta as LoopReasoningDelta,
@@ -74,6 +78,9 @@ from vestry.presentation.schemas.streaming import FactRow
 from vestry.runtime import (
     AnswerPayload,
     ArtifactPayload,
+    AssistantMessageDeltaEvent,
+    AssistantMessageEvent,
+    AssistantMessageStartedEvent,
     ChatRunEventStore,
     EvidenceRecord,
     ProvenanceRecord,
@@ -81,10 +88,12 @@ from vestry.runtime import (
     ReasoningEvent,
     TokenUsage,
     ToolCallEvent,
+    ToolExecutionGroup,
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
     ToolResultEvent,
     VerificationIssue,
+    WorkUpdateEvent,
 )
 from vestry.runtime.skills.catalog_formatter import (
     format_skill_catalog_markdown,
@@ -122,10 +131,6 @@ logger = get_logger(__name__)
 
 _RAW_REF_MARKER_RE = re.compile(r"\s*\[ref:[A-Za-z0-9_:-]+\]")
 _FACT_SEQUENCE_RE = re.compile(r"_(\d+)$")
-_PROPOSAL_REVIEW_MESSAGE = (
-    "Please review the proposal below, edit fields there if needed, and approve or "
-    "reject using those controls."
-)
 _MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES = frozenset(
     {
         "web_search",
@@ -186,26 +191,6 @@ def _artifact_payloads_from_tool_output(output: Any) -> tuple[ArtifactPayload, .
     return tuple(artifacts)
 
 
-def _contains_proposal_payload(output: object) -> bool:
-    if not isinstance(output, Mapping):
-        return False
-    return isinstance(output.get("proposal_group"), Mapping) or isinstance(
-        output.get("proposal"),
-        Mapping,
-    )
-
-
-def _fallback_answer_for_tool_only_completion(
-    tool_results: list[ToolResultRecord],
-) -> str | None:
-    if any(
-        result.status == "success" and _contains_proposal_payload(result.output)
-        for result in tool_results
-    ):
-        return _PROPOSAL_REVIEW_MESSAGE
-    return None
-
-
 def _account_scope_handlers(
     handlers: Mapping[str, Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]],
     *,
@@ -247,14 +232,19 @@ def _derive_permission_summary(
 ) -> PermissionSummary | None:
     """Coarse per-tool policy snapshot for the system-prompt fragment.
 
-    Evaluates every tool def with empty arguments and a default request ctx;
+    Evaluates every tool def with empty arguments and the active request policy;
     this is an intentionally coarse summary (no live call args). Per-tool
     failures are skipped defensively so prompt assembly never crashes.
     """
     if tool_registry is None or not tool_registry.tool_defs:
         return None
-    engine = build_default_tool_policy_engine()
     req = turn_context.tool_pool_request()
+    is_automation = req.mode == "automation" or req.automation_id is not None
+    engine = (
+        AutomationToolPolicyEngine()
+        if is_automation
+        else build_default_tool_policy_engine()
+    )
     ask: list[str] = []
     for td in tool_registry.tool_defs:
         try:
@@ -273,7 +263,10 @@ def _derive_permission_summary(
             ask.append(td.name)
     return PermissionSummary(
         ask_gated_tools=tuple(ask),
-        has_propose_tools=any(n.startswith("propose_") for n in ask),
+        has_propose_tools=any(
+            td.display.interaction_kind == "proposal"
+            for td in tool_registry.tool_defs
+        ),
     )
 
 
@@ -957,6 +950,8 @@ class SynthesisNodeService:
         )
 
         resume_previous_response_id: str | None = None
+        resume_continuation_state: dict[str, Any] | None = None
+        resume_loop_state: dict[str, Any] | None = None
 
         # Build the revise context block up-front; both the resume and the
         # non-resume branch append/forward it when revising. Re-entry must
@@ -995,6 +990,18 @@ class SynthesisNodeService:
                 raw_previous_response_id.strip()
                 if isinstance(raw_previous_response_id, str)
                 and raw_previous_response_id.strip()
+                else None
+            )
+            raw_continuation_state = resume_payload.get("continuation_state")
+            resume_continuation_state = (
+                dict(raw_continuation_state)
+                if isinstance(raw_continuation_state, Mapping)
+                else None
+            )
+            raw_loop_state = resume_payload.get("loop_state")
+            resume_loop_state = (
+                dict(raw_loop_state)
+                if isinstance(raw_loop_state, Mapping)
                 else None
             )
             # Preserve current behavior: resume + revise still appends the
@@ -1079,6 +1086,10 @@ class SynthesisNodeService:
             loop_kwargs["parallel_tool_calls"] = False
         if resume_previous_response_id is not None:
             loop_kwargs["previous_response_id"] = resume_previous_response_id
+        if resume_continuation_state is not None:
+            loop_kwargs["continuation_state"] = resume_continuation_state
+        if resume_loop_state is not None:
+            loop_kwargs["resume_state"] = resume_loop_state
         if context.provider.capabilities.supports_reasoning_encryption:
             loop_kwargs["include"] = ["reasoning.encrypted_content"]
         if turn_context.provider_options:
@@ -1090,6 +1101,10 @@ class SynthesisNodeService:
         )
         metadata["run_id"] = run_id
         loop_kwargs["metadata"] = metadata
+        runtime_metadata = turn_context.to_resume_snapshot()
+        runtime_metadata["provider"] = context.provider.name.value
+        runtime_metadata["provider_model"] = context.provider.model
+        loop_kwargs["runtime_metadata"] = runtime_metadata
 
         answer_chunks: list[str] = []
         tool_calls: list[ToolCallRecord] = []
@@ -1118,6 +1133,14 @@ class SynthesisNodeService:
             known_fact_ids.update(seed_ids)
         normalizer = CitationNormalizer(known_fact_ids)
         usage: TokenUsage | None = None
+        rollout_response_items = [
+            dict(item) for item in context.rollout_response_items
+        ]
+        final_response_identity = (
+            dict(context.final_response_identity)
+            if context.final_response_identity is not None
+            else None
+        )
         sequence = context.events[-1].sequence + 1 if context.events else 0
         # Layer 3 visibility — advertise the loaded discovery skills so the UI
         # can render "Loaded N skills". Emitted once, before generation starts.
@@ -1134,11 +1157,31 @@ class SynthesisNodeService:
             sequence += 1
         reasoning_window_start_perf: float | None = None
         answer_visibility: Literal["user", "transient"] = "user"
+        commentary_normalizers: dict[str, CitationNormalizer] = {}
+        commentary_raw_chunks: dict[str, list[str]] = {}
+        commentary_rendered_chunks: dict[str, list[str]] = {}
+        commentary_output_indices: dict[str, int] = {}
 
         gen = loop.run(**loop_kwargs)
         loop_error: Exception | None = None
         try:
             async for event in gen:
+                if isinstance(event, RuntimeWorkUpdate):
+                    writer(
+                        WorkUpdateEvent(
+                            run_id=run_id,
+                            sequence=sequence,
+                            node=phase_node,
+                            item_id=event.item_id,
+                            provider_turn=event.provider_turn,
+                            state=event.state,
+                            label_key=event.label_key,
+                            related_call_ids=event.related_call_ids,
+                        )
+                    )
+                    sequence += 1
+                    continue
+
                 if isinstance(event, RuntimeTextDelta):
                     normalized = normalizer.feed(event.text)
                     if not normalized:
@@ -1150,6 +1193,124 @@ class SynthesisNodeService:
                     # Buffer only — finalize will burst-emit AnswerDeltaEvent
                     # after Guardian + AI critic verification clears.
                     answer_chunks.append(normalized)
+                    continue
+
+                if isinstance(event, RuntimeAssistantMessageStart):
+                    commentary_normalizers[event.item_id] = CitationNormalizer(
+                        known_fact_ids
+                    )
+                    commentary_raw_chunks[event.item_id] = []
+                    commentary_rendered_chunks[event.item_id] = []
+                    commentary_output_indices[event.item_id] = event.output_index
+                    writer(
+                        AssistantMessageStartedEvent(
+                            run_id=run_id,
+                            sequence=sequence,
+                            node=phase_node,
+                            item_id=event.item_id,
+                            phase=event.phase,
+                            output_index=event.output_index,
+                        )
+                    )
+                    sequence += 1
+                    continue
+
+                if isinstance(event, RuntimeAssistantMessageDelta):
+                    normalizer = commentary_normalizers.get(event.item_id)
+                    if normalizer is None:
+                        normalizer = CitationNormalizer(known_fact_ids)
+                        commentary_normalizers[event.item_id] = normalizer
+                        commentary_raw_chunks[event.item_id] = []
+                        commentary_rendered_chunks[event.item_id] = []
+                        commentary_output_indices[event.item_id] = event.output_index
+                        writer(
+                            AssistantMessageStartedEvent(
+                                run_id=run_id,
+                                sequence=sequence,
+                                node=phase_node,
+                                item_id=event.item_id,
+                                phase=event.phase,
+                                output_index=event.output_index,
+                            )
+                        )
+                        sequence += 1
+                    commentary_raw_chunks[event.item_id].append(event.text)
+                    rendered_delta = normalizer.feed(event.text)
+                    if rendered_delta:
+                        commentary_rendered_chunks[event.item_id].append(
+                            rendered_delta
+                        )
+                        writer(
+                            AssistantMessageDeltaEvent(
+                                run_id=run_id,
+                                sequence=sequence,
+                                node=phase_node,
+                                item_id=event.item_id,
+                                phase=event.phase,
+                                output_index=event.output_index,
+                                delta=rendered_delta,
+                            )
+                        )
+                        sequence += 1
+                    continue
+
+                if isinstance(event, RuntimeAssistantMessage):
+                    commentary_normalizer = commentary_normalizers.pop(
+                        event.item_id,
+                        None,
+                    )
+                    raw_chunks = commentary_raw_chunks.pop(event.item_id, [])
+                    rendered_chunks = commentary_rendered_chunks.pop(
+                        event.item_id,
+                        [],
+                    )
+                    output_index = commentary_output_indices.pop(
+                        event.item_id,
+                        event.output_index,
+                    )
+                    if commentary_normalizer is None:
+                        commentary_normalizer = CitationNormalizer(known_fact_ids)
+                        commentary_text = commentary_normalizer.feed(event.text)
+                        commentary_text += commentary_normalizer.flush()
+                    elif "".join(raw_chunks) == event.text:
+                        tail = commentary_normalizer.flush()
+                        if tail:
+                            rendered_chunks.append(tail)
+                            writer(
+                                AssistantMessageDeltaEvent(
+                                    run_id=run_id,
+                                    sequence=sequence,
+                                    node=phase_node,
+                                    item_id=event.item_id,
+                                    phase=event.phase,
+                                    output_index=output_index,
+                                    delta=tail,
+                                )
+                            )
+                            sequence += 1
+                        commentary_text = "".join(rendered_chunks)
+                    else:
+                        authoritative_normalizer = CitationNormalizer(known_fact_ids)
+                        commentary_text = authoritative_normalizer.feed(event.text)
+                        commentary_text += authoritative_normalizer.flush()
+                    commentary_text = _finalize_answer_text(
+                        commentary_text,
+                        known_fact_ids=known_fact_ids,
+                    )
+                    if not commentary_text:
+                        continue
+                    writer(
+                        AssistantMessageEvent(
+                            run_id=run_id,
+                            sequence=sequence,
+                            node=phase_node,
+                            item_id=event.item_id,
+                            phase=event.phase,
+                            text=commentary_text,
+                            output_index=output_index,
+                        )
+                    )
+                    sequence += 1
                     continue
 
                 if isinstance(event, LoopReasoningDelta):
@@ -1191,24 +1352,42 @@ class SynthesisNodeService:
 
                 if isinstance(event, RuntimeToolStart):
                     reasoning_window_start_perf = None
-                    tool_def = _resolve_tool_def(tool_registry, event.tool_name)
+                    tool_def = event.tool_def or _resolve_tool_def(
+                        tool_registry, event.tool_name
+                    )
                     call_event = ToolCallEvent(
                         run_id=run_id,
                         sequence=sequence,
                         node=phase_node,
                         call_id=event.call_id,
                         tool_name=event.tool_name,
+                        item_id=event.item_id,
+                        output_index=event.output_index,
+                        provider_turn=event.provider_turn,
                         arguments=event.arguments,
                         display=build_tool_call_display(
                             tool_def,
                             tool_name=event.tool_name,
                             arguments=event.arguments,
                         ),
+                        execution_group=(
+                            ToolExecutionGroup(
+                                id=event.execution_group.id,
+                                mode=event.execution_group.mode,
+                                index=event.execution_group.index,
+                                size=event.execution_group.size,
+                            )
+                            if event.execution_group is not None
+                            else None
+                        ),
                     )
                     tool_calls.append(
                         ToolCallRecord(
                             call_id=event.call_id,
                             tool_name=event.tool_name,
+                            item_id=event.item_id,
+                            output_index=event.output_index,
+                            provider_turn=event.provider_turn,
                         )
                     )
                     writer(call_event)
@@ -1216,7 +1395,9 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, RuntimeToolPermissionRequest):
-                    tool_def = _resolve_tool_def(tool_registry, event.tool_name)
+                    tool_def = event.tool_def or _resolve_tool_def(
+                        tool_registry, event.tool_name
+                    )
                     writer(
                         ToolPermissionRequestEvent(
                             run_id=run_id,
@@ -1224,6 +1405,9 @@ class SynthesisNodeService:
                             node=phase_node,
                             call_id=event.call_id,
                             tool_name=event.tool_name,
+                            item_id=event.item_id,
+                            output_index=event.output_index,
+                            provider_turn=event.provider_turn,
                             arguments=event.arguments,
                             reason=event.reason,
                             matched_rule=event.matched_rule,
@@ -1239,7 +1423,9 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, RuntimeToolPermissionResolved):
-                    tool_def = _resolve_tool_def(tool_registry, event.tool_name)
+                    tool_def = event.tool_def or _resolve_tool_def(
+                        tool_registry, event.tool_name
+                    )
                     writer(
                         ToolPermissionResolvedEvent(
                             run_id=run_id,
@@ -1247,6 +1433,9 @@ class SynthesisNodeService:
                             node=phase_node,
                             call_id=event.call_id,
                             tool_name=event.tool_name,
+                            item_id=event.item_id,
+                            output_index=event.output_index,
+                            provider_turn=event.provider_turn,
                             decision=event.decision,
                             reason=event.reason,
                             matched_rule=event.matched_rule,
@@ -1262,7 +1451,9 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, RuntimeToolEnd):
-                    tool_def = _resolve_tool_def(tool_registry, event.tool_name)
+                    tool_def = event.tool_def or _resolve_tool_def(
+                        tool_registry, event.tool_name
+                    )
                     result_status = _tool_result_status(event.output)
                     if event.tool_name == SKILL_TOOL_NAME and isinstance(
                         event.output, Mapping
@@ -1375,6 +1566,9 @@ class SynthesisNodeService:
                         node=phase_node,
                         call_id=event.call_id,
                         tool_name=event.tool_name,
+                        item_id=event.item_id,
+                        output_index=event.output_index,
+                        provider_turn=event.provider_turn,
                         status=result_status,
                         summary=event.summary,
                         output=event.output,
@@ -1389,12 +1583,25 @@ class SynthesisNodeService:
                             output=event.output,
                             status=result_status,
                         ),
+                        execution_group=(
+                            ToolExecutionGroup(
+                                id=event.execution_group.id,
+                                mode=event.execution_group.mode,
+                                index=event.execution_group.index,
+                                size=event.execution_group.size,
+                            )
+                            if event.execution_group is not None
+                            else None
+                        ),
                     )
                     tool_results.append(
                         ToolResultRecord(
                             call_id=event.call_id,
                             tool_name=event.tool_name,
                             status=result_status,
+                            item_id=event.item_id,
+                            output_index=event.output_index,
+                            provider_turn=event.provider_turn,
                             summary=event.summary,
                             output=event.output,
                             provenance=tuple(provenance_records),
@@ -1422,6 +1629,19 @@ class SynthesisNodeService:
 
                 if isinstance(event, RuntimeCompleted):
                     usage = TokenUsage(**event.usage)
+                    current_response_items = [
+                        item.model_dump(mode="json", exclude_none=True)
+                        for item in event.response_items
+                    ]
+                    rollout_response_items = (
+                        [*rollout_response_items, *current_response_items]
+                        if is_revise
+                        else current_response_items
+                    )
+                    if event.final_response_identity is not None:
+                        final_response_identity = dict(
+                            event.final_response_identity
+                        )
                     continue
         except Exception as exc:
             loop_error = exc
@@ -1456,12 +1676,7 @@ class SynthesisNodeService:
 
         answer_text = "".join(answer_chunks).strip()
         if answer_text == "":
-            fallback_answer = _fallback_answer_for_tool_only_completion(tool_results)
-            if fallback_answer is None:
-                raise ValueError("Synthesis completed without emitting answer text")
-            answer_chunks.append(fallback_answer)
-            answer_text = fallback_answer
-            answer_visibility = "user"
+            raise ValueError("Synthesis completed without emitting answer text")
 
         answer_text = _finalize_answer_text(
             answer_text,
@@ -1501,6 +1716,8 @@ class SynthesisNodeService:
             artifacts=() if is_revise else tuple(collected_artifacts),
             evidence=() if is_revise else tuple(collected_evidence),
             provenance=() if is_revise else tuple(collected_provenance),
+            rollout_response_items=tuple(rollout_response_items),
+            final_response_identity=final_response_identity,
         )
 
     async def _compact_transcript_if_needed(

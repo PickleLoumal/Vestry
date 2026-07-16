@@ -464,6 +464,19 @@ function RowsTable({
                     {row.duplicate_status === 'exact' ? 'Exact duplicate' : 'Possible duplicate'}
                   </span>
                 ) : null}
+                {row.semantic ? (
+                  <span
+                    title={row.semantic.reason}
+                    className={cn(
+                      'rounded-full px-1.5 py-0.5 text-[9px]',
+                      row.semantic.status === 'auto_resolved'
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'bg-amber-50 text-amber-800'
+                    )}
+                  >
+                    AI · {row.semantic.classification.replaceAll('_', ' ')}
+                  </span>
+                ) : null}
                 {row.issues.length > 0 ? (
                   <span className="truncate text-[9px] text-red-600">{row.issues[0]}</span>
                 ) : null}

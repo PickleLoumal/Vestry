@@ -88,7 +88,7 @@ if [ "$SKIP_FRONTEND" = false ]; then
   echo "==> frontend build (local_app mode)"
   rm -rf "$RESOURCES/frontend"
   (cd "$REPO_ROOT/frontend" && npm run build:desktop)
-  rsync -a "$REPO_ROOT/frontend/dist/" "$RESOURCES/frontend/"
+  rsync -a --exclude '*.map' "$REPO_ROOT/frontend/dist/" "$RESOURCES/frontend/"
 fi
 
-echo "==> done. Now run: cd desktop && npm run dist"
+echo "==> done. Local: cd desktop && npm run dist; release: npm run dist:sentry"

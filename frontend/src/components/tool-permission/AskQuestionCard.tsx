@@ -3,10 +3,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { FactSpan } from '@/components/widgets/FactSpan'
 import { cn } from '@/lib/utils'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
-import { InformationCircleIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { ChevronDown, ChevronUp, MessageCircleQuestion } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useState } from 'react'
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { ToolPermissionState } from './types'
 
 export const ASK_USER_QUESTION_TOOL_NAME = 'ask_user_question'
@@ -20,6 +27,7 @@ export type AskQuestionOption = {
 }
 
 export type AskQuestionItem = {
+  questionId?: string
   question: string
   header: string
   multiSelect: boolean
@@ -72,13 +80,6 @@ const renderInlineFactRefs = (
   return nodes.length > 0 ? nodes : text
 }
 
-function capitalizeFirstVisibleLetter(text: string): string {
-  return text.replace(
-    /^(\s*)([a-z])/,
-    (_, leading: string, first: string) => `${leading}${first.toUpperCase()}`
-  )
-}
-
 function parseQuestions(args: Record<string, unknown>): AskQuestionItem[] | null {
   const raw = args.questions
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -90,6 +91,7 @@ function parseQuestions(args: Record<string, unknown>): AskQuestionItem[] | null
       return null
     }
     const rec = item as Record<string, unknown>
+    const questionId = typeof rec.question_id === 'string' ? rec.question_id.trim() : ''
     const question = typeof rec.question === 'string' ? rec.question.trim() : ''
     const header = typeof rec.header === 'string' ? rec.header.trim() : ''
     const multiSelect = Boolean(rec.multiSelect)
@@ -111,7 +113,13 @@ function parseQuestions(args: Record<string, unknown>): AskQuestionItem[] | null
       }
       options.push({ label, description, preview })
     }
-    out.push({ question, header, multiSelect, options })
+    out.push({
+      ...(questionId ? { questionId } : {}),
+      question,
+      header,
+      multiSelect,
+      options,
+    })
   }
   return out
 }
@@ -128,6 +136,13 @@ function parseAnswerMap(args: Record<string, unknown>): Record<string, string> {
   )
 }
 
+const questionAnswerKey = (item: AskQuestionItem): string => item.questionId ?? item.question
+
+const answerForQuestion = (
+  answers: Record<string, string>,
+  item: AskQuestionItem
+): string | undefined => answers[questionAnswerKey(item)] ?? answers[item.question]
+
 function optionLetter(index: number): string {
   if (index < 0 || index > 25) {
     return String(index + 1)
@@ -135,7 +150,7 @@ function optionLetter(index: number): string {
   return String.fromCharCode(65 + index)
 }
 
-function OptionDescriptionTooltip({
+function OptionDescription({
   description,
   inlineFactCtx,
   optionLabel,
@@ -144,32 +159,55 @@ function OptionDescriptionTooltip({
   inlineFactCtx: InlineFactRenderCtx
   optionLabel: string
 }) {
-  const displayDescription = capitalizeFirstVisibleLetter(description)
+  const descriptionRef = useRef<HTMLSpanElement | null>(null)
+  const [isOverflowing, setIsOverflowing] = useState(false)
+  const measureOverflow = useCallback(() => {
+    const node = descriptionRef.current
+    if (!node) return
+    setIsOverflowing(node.scrollWidth > node.clientWidth)
+  }, [])
+
+  useEffect(() => {
+    measureOverflow()
+    const node = descriptionRef.current
+    if (!node || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measureOverflow)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [measureOverflow])
 
   return (
-    <Tooltip>
+    <Tooltip className="min-w-0 flex-1">
       <TooltipTrigger asChild>
         <span
-          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-zinc-300 transition-colors hover:text-zinc-400 focus-visible:text-zinc-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300"
-          aria-hidden
-          onMouseDown={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-          }}
+          ref={descriptionRef}
+          className={cn(
+            'block min-w-0 max-w-full overflow-hidden whitespace-nowrap text-zinc-400',
+            isOverflowing &&
+              '[mask-image:linear-gradient(to_right,#000_calc(100%_-_20px),transparent)]'
+          )}
+          onMouseEnter={measureOverflow}
         >
-          <HugeiconsIcon icon={InformationCircleIcon} size={12} strokeWidth={1.7} aria-hidden />
+          {renderInlineFactRefs(
+            description,
+            inlineFactCtx,
+            `option-description-preview-${optionLabel}`
+          )}
         </span>
       </TooltipTrigger>
-      <TooltipContent
-        side="top"
-        className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[11px] leading-snug text-zinc-600"
-      >
-        {renderInlineFactRefs(
-          displayDescription,
-          inlineFactCtx,
-          `option-description-${optionLabel}`
-        )}
-      </TooltipContent>
+      {isOverflowing ? (
+        <TooltipContent
+          side="top"
+          align="end"
+          className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[11px] leading-snug text-zinc-600"
+        >
+          {renderInlineFactRefs(
+            description,
+            inlineFactCtx,
+            `option-description-${optionLabel}`
+          )}
+        </TooltipContent>
+      ) : null}
     </Tooltip>
   )
 }
@@ -182,12 +220,12 @@ function OptionCaption({
   inlineFactCtx: InlineFactRenderCtx
 }) {
   return (
-    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle">
-      <span className="min-w-0 truncate text-zinc-800">
+    <span className="flex min-w-0 max-w-full items-center gap-2 align-middle">
+      <span className="shrink-0 text-zinc-800">
         {renderInlineFactRefs(opt.label, inlineFactCtx, `option-label-${opt.label}`)}
       </span>
       {opt.description ? (
-        <OptionDescriptionTooltip
+        <OptionDescription
           description={opt.description}
           inlineFactCtx={inlineFactCtx}
           optionLabel={opt.label}
@@ -292,23 +330,24 @@ export function AskQuestionCard({
     const nextOtherText: Record<string, string> = {}
 
     for (const item of questions) {
-      const rawAnswer = initialAnswers[item.question] ?? ''
+      const answerKey = questionAnswerKey(item)
+      const rawAnswer = answerForQuestion(initialAnswers, item) ?? ''
       if (!rawAnswer) {
         continue
       }
       if (item.multiSelect) {
-        nextSelections[item.question] = rawAnswer
+        nextSelections[answerKey] = rawAnswer
         continue
       }
 
       const matchedOption = item.options.find((opt) => opt.label === rawAnswer)
       if (matchedOption) {
-        nextSelections[item.question] = matchedOption.label
+        nextSelections[answerKey] = matchedOption.label
         continue
       }
 
-      nextSelections[item.question] = OTHER_SENTINEL
-      nextOtherText[item.question] = rawAnswer
+      nextSelections[answerKey] = OTHER_SENTINEL
+      nextOtherText[answerKey] = rawAnswer
     }
 
     setSelections(nextSelections)
@@ -319,7 +358,7 @@ export function AskQuestionCard({
     return (
       <div
         className={cn(
-          'rounded-[10px] border border-zinc-200/50 bg-white px-3 py-2.5 text-center text-[13px] text-zinc-500',
+          'rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3 text-center text-[13px] text-zinc-500',
           className
         )}
       >
@@ -331,17 +370,21 @@ export function AskQuestionCard({
   const hasResolvedAnswers = Object.values(initialAnswers).some(
     (value) => typeof value === 'string' && value.trim().length > 0
   )
-  const questionKeySet = new Set(questions.map((item) => item.question))
+  const questionKeySet = new Set(
+    questions.flatMap((item) => [questionAnswerKey(item), item.question])
+  )
   const answeredQuestions = [
     ...questions.map((item, index) => ({
+      key: questionAnswerKey(item),
       index,
       header: item.header,
       question: item.question,
-      answer: initialAnswers[item.question]?.trim() || '—',
+      answer: answerForQuestion(initialAnswers, item)?.trim() || '—',
     })),
     ...Object.entries(initialAnswers)
       .filter(([question, answer]) => !questionKeySet.has(question) && answer.trim().length > 0)
       .map(([question, answer], index) => ({
+        key: question,
         index: questions.length + index,
         header: 'Answered',
         question,
@@ -356,7 +399,7 @@ export function AskQuestionCard({
       <div
         role="region"
         aria-label="Answers"
-        className={cn('rounded-[10px] border border-zinc-200/50 bg-white px-3 py-3', className)}
+        className={cn('rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3', className)}
       >
         <div className="flex min-w-0 items-center gap-1.5 text-zinc-500">
           <MessageCircleQuestion className="size-3.5 shrink-0" aria-hidden />
@@ -365,7 +408,7 @@ export function AskQuestionCard({
 
         <div className="mt-3 space-y-3">
           {answeredQuestions.map((item) => (
-            <div key={item.question} className="space-y-1">
+            <div key={item.key} className="space-y-1">
               <p className="m-0 text-[11px] font-medium text-zinc-500">{item.header}</p>
               <div className="flex items-start gap-2.5">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
@@ -400,7 +443,8 @@ export function AskQuestionCard({
   const total = questions.length
   const safeIndex = Math.min(Math.max(activeIndex, 0), total - 1)
   const q = questions[safeIndex]!
-  const radioGroupName = `ask-q-${permission.callId}-${q.question.slice(0, 24)}`
+  const activeSelectionKey = questionAnswerKey(q)
+  const radioGroupName = `ask-q-${permission.callId}-${activeSelectionKey.slice(0, 24)}`
 
   const setSingle = (qtext: string, value: string) => {
     setSelections((prev) => ({ ...prev, [qtext]: value }))
@@ -455,7 +499,7 @@ export function AskQuestionCard({
   const buildAnswers = (): Record<string, string> | null => {
     const out: Record<string, string> = {}
     for (const item of questions) {
-      const qtext = item.question
+      const qtext = questionAnswerKey(item)
       if (item.multiSelect) {
         const raw = (selections[qtext] ?? '').trim()
         if (!raw) {
@@ -513,7 +557,6 @@ export function AskQuestionCard({
   const goNext = () => setActiveIndex((i) => Math.min(total - 1, i + 1))
 
   const otherLetterIndex = q.multiSelect ? -1 : q.options.length
-  const activeSelectionKey = q.question
   const handleCardKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Escape' || blocked) {
       return
@@ -528,7 +571,7 @@ export function AskQuestionCard({
       aria-label="questions"
       tabIndex={-1}
       className={cn(
-        'rounded-t-[10px] rounded-b-none border border-b-0 border-zinc-200/50 bg-white px-3 py-2.5 outline-none transition-opacity duration-200',
+        'rounded-t-[20px] rounded-b-none border border-b-0 border-zinc-200/50 bg-white px-4 py-3 outline-none transition-opacity duration-200',
         (disabled || busy) && 'pointer-events-none opacity-60',
         className
       )}
@@ -537,7 +580,7 @@ export function AskQuestionCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5 text-zinc-500">
           <MessageCircleQuestion className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate text-[12px] font-medium text-zinc-600">questions</span>
+          <span className="truncate text-[12px] font-medium text-zinc-600">Questions</span>
         </div>
         <div className="flex items-center gap-0">
           <Button

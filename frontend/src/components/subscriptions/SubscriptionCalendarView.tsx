@@ -1,23 +1,22 @@
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
-import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import { ArrowLeft01Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
 import {
   type CompactCalendarItem,
   CompactSubscriptionCalendar,
 } from './CompactSubscriptionCalendar'
+import { SubscriptionAmountStack } from './SubscriptionAmountStack'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
-import {
-  type ConvertedMoneySummary,
-  convertMoneyAmount,
-  normalizeCurrencyCode,
-  summarizeConvertedMoney,
-} from './currency'
-import { FREQUENCY_SHORT, formatMoney, getCurrencySymbol } from './utils'
+import { type ConvertedMoneySummary, summarizeConvertedMoney } from './currency'
 
 interface SubscriptionCalendarViewProps {
   subscriptions: SubscriptionResponse[]
+  accountsById?: Map<string, AccountOption>
   baseCurrency?: string
   fxRates?: MarketQuote[]
   today?: Date
@@ -236,10 +235,18 @@ function isFullyConverted(summary: ConvertedMoneySummary): boolean {
   return summary.convertedCount === summary.totalCount
 }
 
-function formatConvertedTotal(summary: ConvertedMoneySummary, currency: string): string {
+function ConvertedSummaryAmount({ summary }: { summary: ConvertedMoneySummary }) {
   if (summary.totalCount > 0 && summary.convertedCount === 0) return 'FX pending'
-  const suffix = isFullyConverted(summary) ? '' : '+'
-  return `${formatMoney(summary.amount, currency)}${suffix}`
+  return (
+    <span className="whitespace-nowrap tabular-nums">
+      <MoneyParts
+        amount={summary.amount}
+        currency={summary.targetCurrency}
+        options={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
+      />
+      {isFullyConverted(summary) ? null : '+'}
+    </span>
+  )
 }
 
 function summarizeBills(
@@ -276,6 +283,7 @@ function buildCalendarItemsByDate(bills: CalendarBill[]): Map<string, CompactCal
 
 export function SubscriptionCalendarView({
   subscriptions,
+  accountsById = new Map(),
   baseCurrency = 'HKD',
   fxRates,
   today: todayProp,
@@ -318,7 +326,7 @@ export function SubscriptionCalendarView({
       <header className="flex items-baseline justify-between gap-4 border-b border-zinc-100 pb-3">
         <h2 className="text-[13px] font-medium tracking-tight text-zinc-900">Billing calendar</h2>
         <span className="text-[11px] tabular-nums text-zinc-400">
-          {monthBills.length} charges · {formatConvertedTotal(monthSummary, baseCurrency)}
+          {monthBills.length} charges · <ConvertedSummaryAmount summary={monthSummary} />
           {isFullyConverted(monthSummary) ? ' converted' : ''}
         </span>
       </header>
@@ -334,7 +342,7 @@ export function SubscriptionCalendarView({
                 aria-label="Previous month"
                 onClick={() => moveMonth(-1)}
               >
-                <ChevronLeft data-icon="inline-start" />
+                <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.7} aria-hidden />
               </Button>
               <h2 className="min-w-[180px] text-center text-sm font-medium text-foreground">
                 {formatMonthTitle(visibleMonth)}
@@ -346,7 +354,7 @@ export function SubscriptionCalendarView({
                 aria-label="Next month"
                 onClick={() => moveMonth(1)}
               >
-                <ChevronRight data-icon="inline-start" />
+                <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.7} aria-hidden />
               </Button>
             </div>
 
@@ -384,7 +392,7 @@ export function SubscriptionCalendarView({
             <div>
               <p className="text-[11px] text-muted-foreground">Selected total</p>
               <p className="mt-1 text-2xl font-light leading-none tabular-nums tracking-tight text-foreground">
-                {formatConvertedTotal(selectedDaySummary, baseCurrency)}
+                <ConvertedSummaryAmount summary={selectedDaySummary} />
               </p>
             </div>
             <div>
@@ -414,22 +422,13 @@ export function SubscriptionCalendarView({
               <ul className="divide-y divide-zinc-100">
                 {selectedBills.map((bill) => {
                   const sub = bill.subscription
-                  const cadence = FREQUENCY_SHORT[sub.frequency] ?? `/${sub.frequency.slice(0, 2)}`
-                  const convertedAmount = convertMoneyAmount(
-                    sub.amount,
-                    sub.currency,
-                    baseCurrency,
-                    fxRates
-                  )
-                  const showConvertedAmount =
-                    convertedAmount !== null &&
-                    normalizeCurrencyCode(sub.currency) !== normalizeCurrencyCode(baseCurrency)
+                  const account = accountsById.get(sub.account_id)
                   return (
                     <li key={`${sub.id}-${bill.dueDateISO}`}>
                       <button
                         type="button"
                         onClick={() => onEdit(sub)}
-                        aria-label={`Open ${sub.name} preview`}
+                        aria-label={`Edit ${sub.name} subscription`}
                         className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2.5 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-900"
                       >
                         <SubscriptionBrandMark
@@ -444,7 +443,7 @@ export function SubscriptionCalendarView({
                           <p className="truncate text-[13px] font-medium tracking-tight text-zinc-900">
                             {sub.name}
                           </p>
-                          <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-zinc-400">
+                          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
                             <span
                               className={cn(
                                 bill.status === 'overdue' && 'text-rose-600',
@@ -454,26 +453,31 @@ export function SubscriptionCalendarView({
                               {getStatusLabel(bill.status)}
                             </span>
                             <span className="text-zinc-300">·</span>
-                            <span className="truncate">
-                              {sub.auto_post ? 'Auto-post' : 'Manual'}
-                            </span>
-                          </p>
+                            <span>{sub.auto_post ? 'Auto-post' : 'Manual'}</span>
+                            {account ? (
+                              <AccountCardPill
+                                value={account.name}
+                                accountName={account.name}
+                                cardLast4={account.card_last4}
+                                network={account.card_network}
+                                variant="account"
+                                size="xs"
+                                className="max-w-[7.5rem] border-transparent bg-zinc-50/80"
+                                textClassName="max-w-[5.5rem]"
+                              />
+                            ) : null}
+                          </div>
                         </div>
-                        <div className="shrink-0 text-right">
-                          <p className="whitespace-nowrap text-[13px] tabular-nums text-zinc-900">
-                            <span className="text-zinc-400">{getCurrencySymbol(sub.currency)}</span>
-                            {sub.amount.toLocaleString()}
-                            <span className="ml-1 text-[10px] text-zinc-400">{cadence}</span>
-                          </p>
-                          {showConvertedAmount && (
-                            <p className="mt-0.5 whitespace-nowrap text-[10px] tabular-nums text-zinc-400">
-                              {formatMoney(convertedAmount, baseCurrency)} equiv.
-                            </p>
-                          )}
-                        </div>
-                        <ChevronRight
-                          className="size-3.5 shrink-0 text-zinc-300 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-600"
+                        <SubscriptionAmountStack
+                          subscription={sub}
+                          baseCurrency={baseCurrency}
+                          fxRates={fxRates}
+                        />
+                        <HugeiconsIcon
+                          icon={ArrowRight01Icon}
+                          size={14}
                           strokeWidth={1.5}
+                          className="size-3.5 shrink-0 text-zinc-300 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-600"
                           aria-hidden
                         />
                       </button>

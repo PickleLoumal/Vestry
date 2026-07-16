@@ -13,6 +13,11 @@ from pydantic import BaseModel, Field, field_validator
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+def _contains_ascii_control(value: str) -> bool:
+    """Reject control characters, including NUL which PostgreSQL text cannot store."""
+    return any(ord(char) < 32 or ord(char) == 127 for char in value)
+
+
 class AccessRequestCreate(BaseModel):
     """Body for ``POST /landing/access-requests`` (public, no auth)."""
 
@@ -23,7 +28,11 @@ class AccessRequestCreate(BaseModel):
     @classmethod
     def _validate_email(cls, value: str) -> str:
         candidate = value.strip()
-        if not candidate or not _EMAIL_RE.match(candidate):
+        if (
+            not candidate
+            or _contains_ascii_control(candidate)
+            or not _EMAIL_RE.match(candidate)
+        ):
             raise ValueError("A valid email address is required.")
         return candidate
 
@@ -31,6 +40,8 @@ class AccessRequestCreate(BaseModel):
     @classmethod
     def _normalize_source(cls, value: str) -> str:
         candidate = (value or "").strip().lower()
+        if _contains_ascii_control(candidate):
+            raise ValueError("Source must not contain control characters.")
         return candidate or "landing"
 
 

@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { AnalysisPartSchema } from './analysisParts'
+
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
 const JsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
@@ -186,6 +188,7 @@ export const EvidencePayloadSchema = z.object({
 
 export const RunOutputSchema = z.object({
   answer: AnswerPayloadSchema,
+  parts: z.array(AnalysisPartSchema).default([]),
   evidence: EvidencePayloadSchema.optional().default({
     records: [],
     provenance: [],
@@ -220,6 +223,16 @@ export const PhaseEventSchema = RuntimeEventBaseSchema.extend({
   metadata: JsonObjectSchema.optional().default({}),
 })
 
+export const WorkUpdateEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('work_update'),
+  item_id: z.string().min(1),
+  provider_turn: z.number().int().min(0),
+  state: z.literal('working').default('working'),
+  label_key: z.literal('working').default('working'),
+  related_call_ids: z.array(z.string().min(1)).default([]),
+  source: z.literal('runtime_policy').default('runtime_policy'),
+})
+
 export const RetrievalEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('retrieval'),
   source: z.enum([
@@ -245,10 +258,10 @@ export const ToolArtifactRefSchema = z.object({
   fetch_tool_name: z.string().nullable().optional().default(null),
 })
 
-export const ToolDisplayPayloadSchema = z.object({
+const ToolDisplayBaseShape = {
   user_facing_name: z.string().min(1),
   group: z.string().min(1),
-  collapse_kind: z.enum(['default', 'search', 'read', 'list']).default('default'),
+  collapse_kind: z.enum(['default', 'search', 'read', 'list', 'skill']).default('default'),
   result_kind: z
     .enum(['text', 'metric', 'table', 'document', 'artifact_ref', 'approval'])
     .default('text'),
@@ -259,20 +272,163 @@ export const ToolDisplayPayloadSchema = z.object({
   label: z.string().nullable().optional().default(null),
   tag: z.string().nullable().optional().default(null),
   artifact_ref: ToolArtifactRefSchema.nullable().optional().default(null),
-})
+} satisfies z.ZodRawShape
+
+const ToolCapabilityKindSchema = z.enum([
+  'skill',
+  'read',
+  'search',
+  'command',
+  'analysis',
+  'action',
+])
+const ToolInteractionKindSchema = z.enum(['none', 'question', 'permission', 'proposal'])
+const ToolSurfaceSchema = z.enum(['work', 'interaction', 'answer_body'])
+
+/**
+ * Legacy tool displays predate semantic ownership metadata. They remain
+ * replayable, but are explicitly versioned so new events cannot silently fall
+ * through the compatibility path.
+ */
+export const ToolDisplayPayloadV1Schema = z
+  .object({
+    schema_version: z.literal(1).optional().default(1),
+    ...ToolDisplayBaseShape,
+  })
+  .passthrough()
+
+/**
+ * Runtime v2 display contract. All semantic and surface fields are mandatory;
+ * missing metadata is a contract violation, not an invitation to guess from a
+ * tool name or user-facing label.
+ */
+export const ToolDisplayPayloadV2Schema = z
+  .object({
+    schema_version: z.literal(2),
+    ...ToolDisplayBaseShape,
+    capability_kind: ToolCapabilityKindSchema,
+    interaction_kind: ToolInteractionKindSchema,
+    activity_surface: ToolSurfaceSchema,
+    result_surface: ToolSurfaceSchema,
+  })
+  .passthrough()
+
+export const ToolDisplayPayloadSchema = z.union([
+  ToolDisplayPayloadV2Schema,
+  ToolDisplayPayloadV1Schema,
+])
+
+const LEGACY_ANALYSIS_GROUPS = new Set([
+  'cashflow',
+  'market',
+  'quant',
+  'risk',
+  'scoring',
+  'travel',
+  'valuation',
+])
+const LEGACY_ACTION_GROUPS = new Set([
+  'action',
+  'automation',
+  'memory',
+  'onboarding',
+  'profile',
+  'write',
+])
+
+const normalizedLegacyGroup = (group: string): string =>
+  group.trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_')
+
+const legacyCapabilityKind = (
+  display: ToolDisplayPayloadV1
+): NormalizedToolDisplay['capability_kind'] => {
+  if (display.collapse_kind === 'skill') return 'skill'
+  if (display.collapse_kind === 'read' || display.collapse_kind === 'list') return 'read'
+  if (display.collapse_kind === 'search') return 'search'
+
+  const group = normalizedLegacyGroup(display.group)
+  if (display.result_kind === 'approval') return 'action'
+  if (group === 'ledger') return 'read'
+  if (group === 'native') return 'command'
+  if (group === 'proposal') return 'analysis'
+  if (group === 'runtime' && display.result_kind === 'artifact_ref') return 'read'
+  if (LEGACY_ANALYSIS_GROUPS.has(group)) return 'analysis'
+  if (LEGACY_ACTION_GROUPS.has(group) || group === 'chat') return 'action'
+  return 'legacy_unknown'
+}
+
+const legacyInteractionKind = (
+  display: ToolDisplayPayloadV1
+): NormalizedToolDisplay['interaction_kind'] => {
+  const group = normalizedLegacyGroup(display.group)
+  if (group === 'chat') return 'question'
+  if (group === 'proposal' && display.result_kind === 'approval') return 'proposal'
+  if (
+    display.result_kind === 'approval' ||
+    ['pending', 'ask', 'allow', 'deny', 'passthrough'].includes(display.state)
+  ) {
+    return 'permission'
+  }
+  return 'none'
+}
+
+/**
+ * The only legacy compatibility boundary for tool display payloads. V1 data is
+ * upgraded once from stable legacy fields; renderers consume this normalized
+ * result and never infer semantics from names or labels.
+ */
+export const normalizeToolDisplay = (value: unknown): NormalizedToolDisplay | null => {
+  const parsed = ToolDisplayPayloadSchema.safeParse(value)
+  if (!parsed.success) return null
+  const display = parsed.data
+  if (display.schema_version === 2) return display
+
+  const interactionKind = legacyInteractionKind(display)
+  return {
+    ...display,
+    capability_kind: legacyCapabilityKind(display),
+    interaction_kind: interactionKind,
+    activity_surface: 'work',
+    result_surface:
+      interactionKind !== 'none'
+        ? 'interaction'
+        : display.result_kind === 'artifact_ref' || display.artifact_ref !== null
+          ? 'answer_body'
+          : 'work',
+  }
+}
+
+export const ToolExecutionGroupSchema = z
+  .object({
+    id: z.string().min(1),
+    mode: z.enum(['parallel', 'sequential']),
+    index: z.number().int().min(0),
+    size: z.number().int().min(1),
+  })
+  .refine((group) => group.index < group.size, {
+    message: 'execution group index must be smaller than size',
+    path: ['index'],
+  })
 
 export const ToolCallEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('tool_call'),
   call_id: z.string().min(1),
   tool_name: z.string().min(1),
+  item_id: z.string().min(1).nullable().optional().default(null),
+  output_index: z.number().int().min(0).nullable().optional().default(null),
+  provider_turn: z.number().int().min(0).nullable().optional().default(null),
   arguments: JsonObjectSchema.optional().default({}),
   display: ToolDisplayPayloadSchema.nullable().optional().default(null),
+  execution_group: ToolExecutionGroupSchema.nullable().optional().default(null),
 })
 
 export const ToolPermissionRequestEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('tool_permission_request'),
   call_id: z.string().min(1),
   tool_name: z.string().min(1),
+  item_id: z.string().min(1).nullable().optional().default(null),
+  output_index: z.number().int().min(0).nullable().optional().default(null),
+  provider_turn: z.number().int().min(0).nullable().optional().default(null),
   arguments: JsonObjectSchema.optional().default({}),
   reason: z.string().nullable().optional().default(null),
   matched_rule: z.string().nullable().optional().default(null),
@@ -283,6 +439,9 @@ export const ToolPermissionResolvedEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('tool_permission_resolved'),
   call_id: z.string().min(1),
   tool_name: z.string().min(1),
+  item_id: z.string().min(1).nullable().optional().default(null),
+  output_index: z.number().int().min(0).nullable().optional().default(null),
+  provider_turn: z.number().int().min(0).nullable().optional().default(null),
   decision: z.enum(['allow', 'ask', 'deny', 'passthrough']),
   reason: z.string().nullable().optional().default(null),
   matched_rule: z.string().nullable().optional().default(null),
@@ -293,6 +452,9 @@ export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('tool_result'),
   call_id: z.string().min(1),
   tool_name: z.string().min(1),
+  item_id: z.string().min(1).nullable().optional().default(null),
+  output_index: z.number().int().min(0).nullable().optional().default(null),
+  provider_turn: z.number().int().min(0).nullable().optional().default(null),
   status: z.enum(['success', 'error']),
   summary: z.string().nullable().optional().default(null),
   output: JsonValueSchema.nullable().optional().default(null),
@@ -301,6 +463,7 @@ export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
   artifacts: z.array(ArtifactPayloadSchema).default([]),
   duration_ms: z.number().int().min(0).nullable().optional().default(null),
   display: ToolDisplayPayloadSchema.nullable().optional().default(null),
+  execution_group: ToolExecutionGroupSchema.nullable().optional().default(null),
 })
 
 export const VerificationEventSchema = RuntimeEventBaseSchema.extend({
@@ -323,6 +486,32 @@ export const ReasoningDeltaEventSchema = RuntimeEventBaseSchema.extend({
 export const ReasoningEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('reasoning'),
   reasoning_tokens: z.number().int().min(0),
+})
+
+/** Lifecycle start for one user-visible commentary item. */
+export const AssistantMessageStartedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('assistant_message_started'),
+  item_id: z.string().min(1),
+  phase: z.literal('commentary'),
+  output_index: z.number().int().min(0),
+})
+
+/** Incremental, whitespace-preserving text for one commentary item. */
+export const AssistantMessageDeltaEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('assistant_message_delta'),
+  item_id: z.string().min(1),
+  phase: z.literal('commentary'),
+  output_index: z.number().int().min(0),
+  delta: z.string(),
+})
+
+/** A completed, user-visible assistant item emitted between tool batches. */
+export const AssistantMessageEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('assistant_message'),
+  item_id: z.string().min(1),
+  phase: z.literal('commentary'),
+  output_index: z.number().int().min(0).default(0),
+  text: NonBlankStringSchema,
 })
 
 export const AnswerDeltaEventSchema = RuntimeEventBaseSchema.extend({
@@ -351,6 +540,7 @@ export const RunFailedEventSchema = RuntimeEventBaseSchema.extend({
 export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   RunStartedEventSchema,
   PhaseEventSchema,
+  WorkUpdateEventSchema,
   RetrievalEventSchema,
   ToolCallEventSchema,
   ToolPermissionRequestEventSchema,
@@ -359,6 +549,9 @@ export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   VerificationEventSchema,
   ReasoningDeltaEventSchema,
   ReasoningEventSchema,
+  AssistantMessageStartedEventSchema,
+  AssistantMessageDeltaEventSchema,
+  AssistantMessageEventSchema,
   AnswerDeltaEventSchema,
   ArtifactEventSchema,
   RunCompletedEventSchema,
@@ -410,6 +603,7 @@ const validateRuntimeEventLinkage = (event: RuntimeStreamEvent): RuntimeStreamEv
 
 export type RunStartedEvent = z.infer<typeof RunStartedEventSchema>
 export type PhaseEvent = z.infer<typeof PhaseEventSchema>
+export type WorkUpdateEvent = z.infer<typeof WorkUpdateEventSchema>
 export type RetrievalEvent = z.infer<typeof RetrievalEventSchema>
 export type ToolCallEvent = z.infer<typeof ToolCallEventSchema>
 export type ToolPermissionRequestEvent = z.infer<typeof ToolPermissionRequestEventSchema>
@@ -418,6 +612,9 @@ export type ToolResultEvent = z.infer<typeof ToolResultEventSchema>
 export type VerificationEvent = z.infer<typeof VerificationEventSchema>
 export type ReasoningDeltaEvent = z.infer<typeof ReasoningDeltaEventSchema>
 export type ReasoningEvent = z.infer<typeof ReasoningEventSchema>
+export type AssistantMessageStartedEvent = z.infer<typeof AssistantMessageStartedEventSchema>
+export type AssistantMessageDeltaEvent = z.infer<typeof AssistantMessageDeltaEventSchema>
+export type AssistantMessageEvent = z.infer<typeof AssistantMessageEventSchema>
 export type AnswerDeltaEvent = z.infer<typeof AnswerDeltaEventSchema>
 export type ArtifactEvent = z.infer<typeof ArtifactEventSchema>
 export type RunCompletedEvent = z.infer<typeof RunCompletedEventSchema>
@@ -438,6 +635,19 @@ export type ProvenanceLocator = z.infer<typeof ProvenanceLocatorSchema>
 export type ProvenanceRecord = z.infer<typeof ProvenanceRecordSchema>
 export type EvidenceRecord = z.infer<typeof EvidenceRecordSchema>
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>
+export type ToolDisplayPayloadV1 = z.infer<typeof ToolDisplayPayloadV1Schema>
+export type ToolDisplayPayloadV2 = z.infer<typeof ToolDisplayPayloadV2Schema>
+export type ToolDisplayPayload = z.infer<typeof ToolDisplayPayloadSchema>
+export type ToolCapabilityKind = z.infer<typeof ToolCapabilityKindSchema>
+export type ToolInteractionKind = z.infer<typeof ToolInteractionKindSchema>
+export type ToolSurface = z.infer<typeof ToolSurfaceSchema>
+export type NormalizedToolDisplay = ToolDisplayPayload & {
+  capability_kind: ToolCapabilityKind | 'legacy_unknown'
+  interaction_kind: ToolInteractionKind
+  activity_surface: ToolSurface
+  result_surface: ToolSurface
+}
+export type ToolExecutionGroup = z.infer<typeof ToolExecutionGroupSchema>
 export type RetrievalItem = z.infer<typeof RetrievalItemSchema>
 export type VerificationIssue = z.infer<typeof VerificationIssueSchema>
 export type TokenUsage = z.infer<typeof TokenUsageSchema>
@@ -449,6 +659,7 @@ export type RunError = z.infer<typeof RunErrorSchema>
 export interface SseParserOptions {
   onRunStarted?: (payload: RunStartedEvent) => void
   onPhase?: (payload: PhaseEvent) => void
+  onWorkUpdate?: (payload: WorkUpdateEvent) => void
   onRetrieval?: (payload: RetrievalEvent) => void
   onToolCall?: (payload: ToolCallEvent) => void
   onToolPermissionRequest?: (payload: ToolPermissionRequestEvent) => void
@@ -459,6 +670,9 @@ export interface SseParserOptions {
   onReasoningDelta?: (payload: ReasoningDeltaEvent) => void
   /** Reasoning summary event carrying total token count (no delta text) */
   onReasoning?: (payload: ReasoningEvent) => void
+  onAssistantMessageStarted?: (payload: AssistantMessageStartedEvent) => void
+  onAssistantMessageDelta?: (payload: AssistantMessageDeltaEvent) => void
+  onAssistantMessage?: (payload: AssistantMessageEvent) => void
   onAnswerDelta?: (payload: AnswerDeltaEvent) => void
   onArtifact?: (payload: ArtifactEvent) => void
   onRunCompleted?: (payload: RunCompletedEvent) => void
@@ -586,6 +800,9 @@ function processFrame(
     case 'phase':
       options.onPhase?.(parsedEvent)
       break
+    case 'work_update':
+      options.onWorkUpdate?.(parsedEvent)
+      break
     case 'retrieval':
       options.onRetrieval?.(parsedEvent)
       break
@@ -609,6 +826,15 @@ function processFrame(
       break
     case 'reasoning':
       options.onReasoning?.(parsedEvent)
+      break
+    case 'assistant_message_started':
+      options.onAssistantMessageStarted?.(parsedEvent)
+      break
+    case 'assistant_message_delta':
+      options.onAssistantMessageDelta?.(parsedEvent)
+      break
+    case 'assistant_message':
+      options.onAssistantMessage?.(parsedEvent)
       break
     case 'answer_delta':
       options.onAnswerDelta?.(parsedEvent)

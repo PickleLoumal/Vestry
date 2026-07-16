@@ -84,8 +84,44 @@ create table if not exists rag_session_meta (
     title_source text,
     title_error text,
     title_updated_at timestamptz,
+    is_pinned boolean not null default false,
+    archived_at timestamptz,
     updated_at timestamptz default now()
 );
+
+-- Backend-private checkpoints for resumable question/permission turns. These
+-- rows are never projected into session history responses.
+create table if not exists rag_tool_continuations (
+    user_id text not null,
+    session_id text not null,
+    call_id text not null,
+    run_id text,
+    status text not null default 'pending'
+        check (status in ('pending', 'resolved', 'claimed', 'completed')),
+    snapshot jsonb not null,
+    version bigint not null default 1 check (version > 0),
+    decision_id uuid,
+    resolved_at timestamptz,
+    lease_id uuid,
+    lease_expires_at timestamptz,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, session_id, call_id)
+);
+
+create index if not exists idx_tool_continuations_pending
+    on rag_tool_continuations (user_id, session_id, status, updated_at desc);
+
+create unique index if not exists idx_tool_continuations_decision_id
+    on rag_tool_continuations (decision_id)
+    where decision_id is not null;
+
+create index if not exists idx_session_meta_owner_archive
+    on rag_session_meta (user_id, archived_at);
+
+create index if not exists idx_session_meta_owner_pinned
+    on rag_session_meta (user_id, updated_at desc)
+    where is_pinned = true and archived_at is null;
 
 create table if not exists rag_user_skill_preferences (
     actor text primary key,
@@ -409,6 +445,7 @@ begin
         'rag_knowledge',
         'rag_conversations',
         'rag_session_meta',
+        'rag_tool_continuations',
         'automations',
         'automation_runs',
         'automation_run_attempts',
@@ -439,6 +476,10 @@ for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
 create policy rag_session_meta_owner_all on rag_session_meta
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy rag_tool_continuations_owner_all on rag_tool_continuations
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 

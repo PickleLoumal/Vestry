@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 
 from vestry.imports.contracts import (
     CsvImportCommitClaim,
@@ -1215,6 +1215,50 @@ class PostgresCsvImportStore:
                                     "proposal_key"
                                 ].astext.is_(None)
                             ),
+                            CsvImportRowModel.normalized_data[
+                                "transaction_type"
+                            ].astext.is_(None),
+                            CsvImportRowModel.normalized_data[
+                                "transaction_type"
+                            ].astext.notin_(("expense", "income", "transfer")),
+                            and_(
+                                CsvImportRowModel.normalized_data[
+                                    "transaction_type"
+                                ].astext
+                                == "transfer",
+                                or_(
+                                    and_(
+                                        CsvImportRowModel.normalized_data[
+                                            "counter_account"
+                                        ]["id"].astext.is_(None),
+                                        CsvImportRowModel.normalized_data[
+                                            "counter_account"
+                                        ]["proposal_key"].astext.is_(None),
+                                    ),
+                                    and_(
+                                        CsvImportRowModel.normalized_data[
+                                            "account"
+                                        ]["id"].astext.is_not(None),
+                                        CsvImportRowModel.normalized_data[
+                                            "account"
+                                        ]["id"].astext
+                                        == CsvImportRowModel.normalized_data[
+                                            "counter_account"
+                                        ]["id"].astext,
+                                    ),
+                                    and_(
+                                        CsvImportRowModel.normalized_data[
+                                            "account"
+                                        ]["proposal_key"].astext.is_not(None),
+                                        CsvImportRowModel.normalized_data[
+                                            "account"
+                                        ]["proposal_key"].astext
+                                        == CsvImportRowModel.normalized_data[
+                                            "counter_account"
+                                        ]["proposal_key"].astext,
+                                    ),
+                                ),
+                            ),
                         ),
                     )
                 )
@@ -1497,8 +1541,11 @@ async def _materialize_entity_proposals(
     account_keys = {
         str(account["proposal_key"])
         for row in included_rows
-        if isinstance((account := row.normalized_data.get("account")), dict)
-        and account.get("proposal_key")
+        for account in (
+            row.normalized_data.get("account"),
+            row.normalized_data.get("counter_account"),
+        )
+        if isinstance(account, dict) and account.get("proposal_key")
     }
     category_keys = {
         str(category["proposal_key"])
@@ -1604,6 +1651,25 @@ async def _materialize_entity_proposals(
                 normalized_data["account"] = account
         if not account.get("id"):
             raise ValueError(f"CSV row {row.row_number} has no approved account")
+
+        if normalized_data.get("transaction_type") == "transfer":
+            counter_account = dict(normalized_data.get("counter_account") or {})
+            if not counter_account.get("id") and counter_account.get("proposal_key"):
+                counter_account_id = account_ids.get(
+                    str(counter_account["proposal_key"])
+                )
+                if counter_account_id is not None:
+                    counter_account["id"] = str(counter_account_id)
+                    normalized_data["counter_account"] = counter_account
+            if not counter_account.get("id"):
+                raise ValueError(
+                    f"CSV transfer row {row.row_number} has no approved "
+                    "destination account"
+                )
+            if str(account.get("id")) == str(counter_account.get("id")):
+                raise ValueError(
+                    f"CSV transfer row {row.row_number} uses the same account twice"
+                )
 
         category = dict(normalized_data.get("category") or {})
         if not category.get("id") and category.get("proposal_key"):
@@ -1795,12 +1861,27 @@ def _rows_are_commit_ready(rows: list[CsvImportRow]) -> bool:
             continue
         data = row.normalized_data
         account = data.get("account")
+        transaction_type = data.get("transaction_type")
         if not all((data.get("date"), data.get("amount"), data.get("currency"))):
+            return False
+        if transaction_type not in {"expense", "income", "transfer"}:
             return False
         if not isinstance(account, dict) or not (
             account.get("id") or account.get("proposal_key")
         ):
             return False
+        if transaction_type == "transfer":
+            counter_account = data.get("counter_account")
+            if not isinstance(counter_account, dict) or not (
+                counter_account.get("id") or counter_account.get("proposal_key")
+            ):
+                return False
+            account_identity = account.get("id") or account.get("proposal_key")
+            counter_identity = counter_account.get("id") or counter_account.get(
+                "proposal_key"
+            )
+            if account_identity == counter_identity:
+                return False
     return True
 
 
@@ -1824,7 +1905,9 @@ def _analysis_actions(
 def _transaction_payload(session_id: UUID, row: CsvImportRow) -> dict[str, Any]:
     data = row.normalized_data
     account = data.get("account") or {}
+    counter_account = data.get("counter_account") or {}
     category = data.get("category") or {}
+    source_external_id = str(data.get("external_id") or "").strip()
     return {
         "transaction_type": data.get("transaction_type") or "expense",
         "transaction_date": data.get("date"),
@@ -1832,8 +1915,10 @@ def _transaction_payload(session_id: UUID, row: CsvImportRow) -> dict[str, Any]:
         "currency": data.get("currency"),
         "description": data.get("description") or "",
         "source_account_id": account.get("id"),
+        "destination_account_id": counter_account.get("id"),
         "category_id": category.get("id"),
-        "external_ref": f"csv_import:{session_id}:{row.row_number}",
+        "external_ref": source_external_id
+        or f"csv_import:{session_id}:{row.row_number}",
         "source_type": "csv_import",
         "source_id": f"{session_id}:{row.row_number}",
     }

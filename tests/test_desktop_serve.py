@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,69 @@ from fastapi.testclient import TestClient
 from vestry.desktop import serve
 from vestry.desktop.embedded_pg import PostgresRuntime, pick_port
 from vestry.desktop.spa import mount_spa
+
+
+def test_sentry_scrubber_removes_local_and_free_form_data() -> None:
+    event = {
+        "message": "failed for Alice at /Users/alice/Documents/accounts.csv",
+        "user": {"id": "installation-123", "email": "alice@example.com"},
+        "request": {
+            "url": "https://api.example.com/users/Alice-private-profile?token=secret",
+            "data": {"account": "secret"},
+            "headers": {"authorization": "Bearer secret"},
+        },
+        "exception": {
+            "values": [
+                {
+                    "type": "RuntimeError",
+                    "value": "Alice's file failed",
+                    "stacktrace": {
+                        "frames": [
+                            {
+                                "abs_path": "/Users/alice/Vestry/service.py",
+                                "filename": "/Users/alice/Vestry/service.py",
+                                "function": "run",
+                                "lineno": 42,
+                                "vars": {"customer": "Alice"},
+                            }
+                        ]
+                    },
+                }
+            ]
+        },
+        "extra": {"payload": "secret"},
+        "fingerprint": ["Alice private account"],
+        "threads": {"values": [{"name": "Alice private thread"}]},
+        "modules": {"private-package": "1.0"},
+        "breadcrumbs": [{"message": "Alice opened accounts.csv", "category": "ui"}],
+    }
+
+    scrubbed = serve._scrub_sentry_event(event, {})
+
+    assert scrubbed["message"] == "Application error"
+    assert scrubbed["user"] == {"id": "installation-123"}
+    assert scrubbed["request"] == {"url": "https://api.example.com/users/:id"}
+    assert scrubbed["exception"]["values"][0]["value"] == "Application error"
+    frame = scrubbed["exception"]["values"][0]["stacktrace"]["frames"][0]
+    assert frame == {
+        "filename": "app:///service.py",
+        "function": "run",
+        "lineno": 42,
+    }
+    assert scrubbed["breadcrumbs"] == [{"category": "ui"}]
+    assert "extra" not in scrubbed
+    assert "fingerprint" not in scrubbed
+    assert "threads" not in scrubbed
+    assert "modules" not in scrubbed
+
+
+def test_sentry_init_disables_sessions_profiles_logs_and_client_reports() -> None:
+    source = inspect.getsource(serve._init_sentry)
+
+    assert "auto_session_tracking=False" in source
+    assert "profiles_sample_rate=0" in source
+    assert "enable_logs=False" in source
+    assert "send_client_reports=False" in source
 
 
 class TestParseArgs:

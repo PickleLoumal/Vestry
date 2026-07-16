@@ -1,5 +1,6 @@
 import { MetricCard } from '@/components/ui/MetricCard'
 import { cn, formatCurrency } from '@/lib/utils'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 
 /** Sentinel from the backend meaning "income-stable, non-depleting" runway. */
 const RUNWAY_STABLE_THRESHOLD = 9000
@@ -18,14 +19,10 @@ function KpiCard({
   tone?: 'neutral' | 'positive' | 'negative'
 }) {
   return (
-    <MetricCard
-      label={label}
-      meta={meta}
-      contentClassName="flex h-[96px] flex-col justify-center gap-1.5 p-4"
-    >
+    <MetricCard layout="kpi" label={label} meta={meta}>
       <p
         className={cn(
-          'min-w-0 truncate text-3xl font-light leading-none tabular-nums tracking-tight text-foreground',
+          'min-w-0 truncate text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground',
           tone === 'positive' && 'text-emerald-600',
           tone === 'negative' && 'text-red-600'
         )}
@@ -116,10 +113,7 @@ export function AccountsSummaryKpiRow({
   momChange,
 }: AccountsSummaryKpiRowProps) {
   const formatMoney = (value: number) =>
-    formatCurrency(value, reportingCurrency, {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    })
+    formatCurrency(value, reportingCurrency, currencyMoneyOptions(reportingCurrency))
 
   const netValue = netWorth == null ? '—' : formatMoney(netWorth)
   const cashValue = liquidAssets == null ? '—' : formatMoney(liquidAssets)

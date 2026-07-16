@@ -1,6 +1,39 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
+
+
+AssistantMessagePhase = Literal["commentary", "final_answer"]
+
+
+@dataclass(frozen=True, slots=True)
+class ResponseAssistantMessageStart:
+    """A provider assistant-message output item entered the response stream."""
+
+    item_id: str
+    phase: AssistantMessagePhase
+    output_index: int
+
+
+@dataclass(frozen=True, slots=True)
+class ResponseAssistantMessageDelta:
+    """A text delta for one identified assistant-message output item."""
+
+    item_id: str
+    phase: AssistantMessagePhase
+    text: str
+    output_index: int
+
+
+@dataclass(frozen=True, slots=True)
+class ResponseAssistantMessageDone:
+    """Authoritative terminal snapshot for an assistant-message output item."""
+
+    item_id: str
+    phase: AssistantMessagePhase
+    text: str
+    output_index: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,6 +46,8 @@ class ResponseToolCall:
     call_id: str
     tool_name: str
     arguments: str
+    item_id: str | None = None
+    output_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,10 +78,14 @@ class ResponseCompleted:
     response_id: str
     usage: dict[str, int]
     sources: list[ResponseSource]
+    continuation_state: dict[str, object] | None = None
 
 
 ResponseStreamEvent = (
-    ResponseTextDelta
+    ResponseAssistantMessageStart
+    | ResponseAssistantMessageDelta
+    | ResponseAssistantMessageDone
+    | ResponseTextDelta
     | ResponseToolCall
     | ResponseToolOutput
     | ResponseReasoningDelta

@@ -1,22 +1,35 @@
 import { useOptionalChatStream } from '@/components/chat/ChatStreamProvider'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/badge'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
-import type { SessionSummary, SessionTitleStatus } from '@/shared/api/generated/model'
+import type {
+  SessionOrganizationResponse,
+  SessionSummary,
+  SessionTitleStatus,
+} from '@/shared/api/generated/model'
 import {
-  Delete02Icon,
-  PencilEdit01Icon,
+  Archive03Icon,
+  Folder01Icon,
+  FolderOpenIcon,
+  PinIcon,
+  PinOffIcon,
   Tag01Icon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 const formatRelativeTime = (dateString: string | undefined): string => {
   if (!dateString) return ''
@@ -50,6 +63,8 @@ const formatRelativeTime = (dateString: string | undefined): string => {
 }
 
 const TITLE_STATUS_POLL_INTERVAL_MS = 2000
+const MAX_VISIBLE_SESSIONS_PER_GROUP = 5
+const SCROLL_HOVER_RELEASE_DELAY_MS = 120
 
 function parseSessionDate(dateString: string | undefined): Date | null {
   if (!dateString) return null
@@ -64,13 +79,7 @@ function parseSessionDate(dateString: string | undefined): Date | null {
 
 function displayLabel(session: SessionInfo): string {
   const custom = session.customTitle?.trim()
-  if (custom) {
-    if (session.automationId) {
-      const separatorIndex = custom.indexOf('·')
-      if (separatorIndex > 0) return custom.slice(0, separatorIndex).trim()
-    }
-    return custom
-  }
+  if (custom) return custom
   return session.preview ?? ''
 }
 
@@ -93,7 +102,7 @@ type SessionDateGroup = {
 }
 
 export type ChatSessionDateFilter = 'all' | 'today' | '7d' | '30d'
-export type ChatSessionGroupMode = 'date' | 'none'
+export type ChatSessionGroupMode = 'date' | 'tag' | 'none'
 
 function sessionDateGroupKey(session: SessionInfo): string {
   const date = getSessionDate(session)
@@ -115,16 +124,16 @@ const SESSION_DATE_GROUP_LABELS: Record<string, string> = {
 }
 
 export const CHAT_SESSION_TAG_FILTERS = [
+  { value: 'automation', label: 'Automation', kinds: [] as string[] },
   { value: 'transaction', label: 'Transaction', kinds: ['transaction_batch'] },
   { value: 'budget', label: 'Budget', kinds: ['budget_plan'] },
-  { value: 'goal', label: 'Goal', kinds: ['goal'] },
+  { value: 'goal', label: 'Goal', kinds: ['goal', 'goal_funds'] },
   {
     value: 'subscription',
     label: 'Subscription',
     kinds: ['subscription_change', 'create_subscription'],
   },
   { value: 'installment', label: 'Installment', kinds: ['create_installment'] },
-  { value: 'savings', label: 'Savings', kinds: ['savings_transfer'] },
 ] as const
 
 const PROPOSAL_KIND_LABELS = new Map<string, string>(
@@ -135,12 +144,205 @@ function proposalKindLabel(kind: string): string {
   return PROPOSAL_KIND_LABELS.get(kind) ?? kind.replace(/[_-]+/g, ' ')
 }
 
-function sessionTagLabels(session: SessionInfo): string[] {
+function proposalTagLabels(session: SessionInfo): string[] {
   return [...new Set((session.proposalKinds ?? []).map(proposalKindLabel))]
 }
 
+function sessionTagLabels(session: SessionInfo): string[] {
+  const labels = proposalTagLabels(session)
+  return session.automationId ? ['Automation', ...labels] : labels
+}
+
+function groupSessionsByTag(sessions: SessionInfo[]): SessionDateGroup[] {
+  const groups = new Map<string, SessionInfo[]>()
+  for (const session of sessions) {
+    const labels = sessionTagLabels(session)
+    for (const label of labels.length > 0 ? labels : ['Untagged']) {
+      groups.set(label, [...(groups.get(label) ?? []), session])
+    }
+  }
+
+  const knownLabels = CHAT_SESSION_TAG_FILTERS.map((option) => option.label)
+  const knownLabelSet = new Set<string>(knownLabels)
+  const extraLabels = [...groups.keys()]
+    .filter((label) => label !== 'Untagged' && !knownLabelSet.has(label))
+    .sort((left, right) => left.localeCompare(right))
+
+  return [...knownLabels, ...extraLabels, 'Untagged']
+    .map(
+      (label): SessionDateGroup => ({
+        key: `tag:${label}`,
+        label,
+        sessions: groups.get(label) ?? [],
+      })
+    )
+    .filter((group) => group.sessions.length > 0)
+}
+
+function groupSessionsByDate(sessions: SessionInfo[]): SessionDateGroup[] {
+  const groups = new Map<string, SessionInfo[]>()
+  for (const session of sessions) {
+    const key = sessionDateGroupKey(session)
+    groups.set(key, [...(groups.get(key) ?? []), session])
+  }
+  return Object.entries(SESSION_DATE_GROUP_LABELS)
+    .map(([key, label]): SessionDateGroup => ({ key, label, sessions: groups.get(key) ?? [] }))
+    .filter((group) => group.sessions.length > 0)
+}
+
+function groupSessions(
+  sessions: SessionInfo[],
+  groupMode: ChatSessionGroupMode
+): SessionDateGroup[] {
+  if (groupMode === 'none') {
+    return sessions.length > 0 ? [{ key: 'all', label: '', sessions }] : []
+  }
+  return groupMode === 'tag' ? groupSessionsByTag(sessions) : groupSessionsByDate(sessions)
+}
+
+function CollapsibleSessionGroup({
+  group,
+  index,
+  embedded,
+  collapsed,
+  onToggle,
+  renderSessionRow,
+}: {
+  group: SessionDateGroup
+  index: number
+  embedded: boolean
+  collapsed: boolean
+  onToggle: () => void
+  renderSessionRow: (session: SessionInfo) => ReactNode
+}) {
+  const [expanded, setExpanded] = useState(false)
+
+  if (!group.label) return <>{group.sessions.map(renderSessionRow)}</>
+
+  const visibleSessions = expanded
+    ? group.sessions
+    : group.sessions.slice(0, MAX_VISIBLE_SESSIONS_PER_GROUP)
+  const hasMore = !expanded && group.sessions.length > MAX_VISIBLE_SESSIONS_PER_GROUP
+
+  return (
+    <div className="flex flex-col">
+      <button
+        type="button"
+        aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${group.label} group`}
+        aria-expanded={!collapsed}
+        onClick={onToggle}
+        className={cn(
+          'flex h-8 w-full items-center gap-1.5 rounded-[8px] text-left text-[13px] font-medium tracking-[-0.01em] text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400',
+          embedded ? 'px-2.5' : 'px-6',
+          index > 0 ? 'mt-2' : embedded ? 'mt-0' : 'mt-2.5'
+        )}
+      >
+        <HugeiconsIcon
+          icon={collapsed ? Folder01Icon : FolderOpenIcon}
+          size={16}
+          strokeWidth={1.5}
+          data-folder-state={collapsed ? 'closed' : 'open'}
+          className="size-4 shrink-0"
+          aria-hidden
+        />
+        <span className="min-w-0 truncate">{group.label}</span>
+      </button>
+      {collapsed ? null : (
+        <>
+          {visibleSessions.map(renderSessionRow)}
+          {hasMore ? (
+            <SessionGroupShowMore
+              groupLabel={group.label}
+              embedded={embedded}
+              indented
+              onClick={() => setExpanded(true)}
+            />
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}
+
+function SessionGroupShowMore({
+  groupLabel,
+  embedded,
+  indented,
+  onClick,
+}: {
+  groupLabel: string
+  embedded: boolean
+  indented: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`Show more chats in ${groupLabel}`}
+      onClick={onClick}
+      className={cn(
+        'flex h-8 w-full items-center text-left text-[13px] font-medium tracking-[-0.01em] text-zinc-400 transition-colors hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400',
+        sessionRowPaddingClass(embedded, indented ? 'date' : 'none')
+      )}
+    >
+      Show more
+    </button>
+  )
+}
+
+function PinnedSessionGroup({
+  sessions,
+  embedded,
+  renderSessionRow,
+}: {
+  sessions: SessionInfo[]
+  embedded: boolean
+  renderSessionRow: (session: SessionInfo) => ReactNode
+}) {
+  const [expanded, setExpanded] = useState(false)
+
+  if (sessions.length === 0) return null
+
+  const visibleSessions = expanded ? sessions : sessions.slice(0, MAX_VISIBLE_SESSIONS_PER_GROUP)
+  const hasMore = !expanded && sessions.length > MAX_VISIBLE_SESSIONS_PER_GROUP
+
+  return (
+    <div className="flex flex-col">
+      <div
+        className={cn(
+          'flex h-8 items-center text-[13px] font-medium tracking-[-0.01em] text-zinc-400',
+          embedded ? 'px-2.5' : 'px-6'
+        )}
+      >
+        Pinned
+      </div>
+      {visibleSessions.map(renderSessionRow)}
+      {hasMore ? (
+        <SessionGroupShowMore
+          groupLabel="Pinned"
+          embedded={embedded}
+          indented={false}
+          onClick={() => setExpanded(true)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function toggleSetValue(current: ReadonlySet<string>, value: string): Set<string> {
+  const next = new Set(current)
+  if (next.has(value)) next.delete(value)
+  else next.add(value)
+  return next
+}
+
+function sessionRowPaddingClass(embedded: boolean, groupMode: ChatSessionGroupMode): string {
+  if (embedded) return groupMode === 'none' ? 'px-2.5' : 'pl-8 pr-2.5'
+  return groupMode === 'none' ? 'px-6' : 'pl-12 pr-6'
+}
+
 function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
-  const tagLabels = sessionTagLabels(session)
+  const tagLabels = proposalTagLabels(session)
   const relativeTime = formatRelativeTime(session.displayAt ?? session.createdAt)
 
   return (
@@ -224,11 +426,11 @@ function sessionMatchesDateFilter(session: SessionInfo, filter: ChatSessionDateF
 
 function sessionMatchesTagFilter(session: SessionInfo, tagFilter: string): boolean {
   if (tagFilter === 'all') return true
+  if (tagFilter === 'automation') return Boolean(session.automationId)
   const option = CHAT_SESSION_TAG_FILTERS.find((entry) => entry.value === tagFilter)
   if (!option) return false
-  return (session.proposalKinds ?? []).some((kind) =>
-    option.kinds.some((candidate) => candidate === kind)
-  )
+  const kinds: readonly string[] = option.kinds
+  return (session.proposalKinds ?? []).some((kind) => kinds.includes(kind))
 }
 
 interface SessionInfo {
@@ -245,13 +447,18 @@ interface SessionInfo {
   automationName?: string
   automationDeleted?: boolean
   isProcessing?: boolean
+  isUnread?: boolean
+  isPinned?: boolean
+  archivedAt?: string
+}
+
+interface SessionContextMenuState {
+  session: SessionInfo
+  x: number
+  y: number
 }
 
 function normalizeSessionSummary(session: SessionSummary): SessionInfo {
-  const source = session as SessionSummary & {
-    automation_id?: string | null
-    automation_name?: string | null
-  }
   const title = session.title?.trim() || undefined
   const titleStatus: SessionTitleStatus = {
     title_status: session.title_status ?? 'ready',
@@ -268,11 +475,39 @@ function normalizeSessionSummary(session: SessionSummary): SessionInfo {
     displayAt: session.last_activity_at ?? session.title_updated_at ?? undefined,
     proposalKinds: session.proposal_kinds ?? [],
     needsInput: session.needs_input ?? false,
-    automationId: source.automation_id ?? undefined,
-    automationName: source.automation_name ?? undefined,
-    automationDeleted: source.automation_deleted ?? false,
+    automationId: session.automation_id ?? undefined,
+    automationName: session.automation_name ?? undefined,
+    automationDeleted: session.automation_deleted ?? false,
     isProcessing: session.is_processing ?? false,
+    isUnread: session.is_unread ?? false,
+    isPinned: session.is_pinned ?? false,
+    archivedAt: session.archived_at ?? undefined,
   }
+}
+
+function AutomationSessionIndicator({
+  session,
+  embedded,
+}: {
+  session: SessionInfo
+  embedded: boolean
+}) {
+  if (!embedded || !session.automationId) return null
+
+  const title = session.automationDeleted
+    ? `Source deleted: ${session.automationName ?? 'Automation'}`
+    : `From Automation: ${session.automationName ?? 'Automation'}`
+
+  return (
+    <span
+      role="img"
+      aria-label="Automation session"
+      title={title}
+      className="flex size-4 shrink-0 items-center justify-center text-zinc-400"
+    >
+      <HugeiconsIcon icon={WorkflowCircle06Icon} size={14} strokeWidth={1.6} aria-hidden />
+    </span>
+  )
 }
 
 interface ChatSessionSidebarProps {
@@ -280,17 +515,20 @@ interface ChatSessionSidebarProps {
   onSessionSelect: (sessionId: string) => void | Promise<void>
   onNewSession: () => void
   onSessionDeleted?: (sessionId: string) => void
+  onSessionArchived?: (sessionId: string) => void
   onAutomationSelect?: (automationId: string) => void
   refreshTrigger?: number // Increment to force refresh
   searchQuery?: string
   dateFilter?: ChatSessionDateFilter
   tagFilter?: string
-  /** Date → Today/Yesterday groups; None → flat list. Default date. */
+  /** Date → Today/Yesterday; Tag → proposal tag groups; None → flat list. Default date. */
   groupMode?: ChatSessionGroupMode
   /** panel = white secondary chrome; embedded = main app sidebar. */
   variant?: 'panel' | 'embedded'
   header?: ReactNode
   headerClassName?: string
+  ordinaryHeader?: ReactNode
+  ordinaryListCollapsed?: boolean
   /** Test/story override; production derives running sessions from the resident transcript store. */
   runningSessionIds?: ReadonlySet<string>
 }
@@ -310,6 +548,7 @@ export function ChatSessionSidebar({
   onSessionSelect,
   onNewSession,
   onSessionDeleted,
+  onSessionArchived,
   onAutomationSelect,
   refreshTrigger = 0,
   searchQuery = '',
@@ -319,6 +558,8 @@ export function ChatSessionSidebar({
   variant = 'panel',
   header,
   headerClassName,
+  ordinaryHeader,
+  ordinaryListCollapsed = false,
   runningSessionIds: runningSessionIdsOverride,
 }: ChatSessionSidebarProps) {
   const chatStream = useOptionalChatStream()
@@ -327,9 +568,37 @@ export function ChatSessionSidebar({
   const [isLoading, setIsLoading] = useState(true)
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const renameInputRef = useRef<HTMLInputElement>(null)
   const [hoveredSessionId, setHoveredSessionId] = useState<string | null>(null)
+  const scrollHoverSuppressedRef = useRef(false)
+  const scrollHoverReleaseTimerRef = useRef<number | null>(null)
+  const sessionMutationVersionRef = useRef(0)
+  const [webContextMenu, setWebContextMenu] = useState<SessionContextMenuState | null>(null)
+  const [nativeContextSessionId, setNativeContextSessionId] = useState<string | null>(null)
+  const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(() => new Set())
   const [storeRunningSessionIds, setStoreRunningSessionIds] =
     useState<ReadonlySet<string>>(EMPTY_RUNNING_SESSION_IDS)
+
+  const dismissHoverForScroll = useCallback(() => {
+    scrollHoverSuppressedRef.current = true
+    setHoveredSessionId(null)
+    if (scrollHoverReleaseTimerRef.current !== null) {
+      window.clearTimeout(scrollHoverReleaseTimerRef.current)
+    }
+    scrollHoverReleaseTimerRef.current = window.setTimeout(() => {
+      scrollHoverSuppressedRef.current = false
+      scrollHoverReleaseTimerRef.current = null
+    }, SCROLL_HOVER_RELEASE_DELAY_MS)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (scrollHoverReleaseTimerRef.current !== null) {
+        window.clearTimeout(scrollHoverReleaseTimerRef.current)
+      }
+    },
+    []
+  )
 
   useEffect(() => {
     if (!transcriptStore) {
@@ -360,39 +629,50 @@ export function ChatSessionSidebar({
   }, [runningSessionIdsOverride, sessions, storeRunningSessionIds])
 
   useEffect(() => {
-    const controller = new AbortController()
     let cancelled = false
+    let requestSequence = 0
+    let requestController: AbortController | null = null
 
     const fetchSessions = async () => {
+      const requestId = ++requestSequence
+      const mutationVersion = sessionMutationVersionRef.current
+      requestController?.abort()
+      const controller = new AbortController()
+      requestController = controller
       try {
         const sessionSummaries = await customFetch<SessionSummary[]>(
           '/agents/sessions?limit=2000',
           {},
           controller.signal
         )
-        if (cancelled) {
+        if (
+          cancelled ||
+          controller.signal.aborted ||
+          requestId !== requestSequence ||
+          mutationVersion !== sessionMutationVersionRef.current
+        ) {
           return
         }
 
         setSessions(sessionSummaries.map(normalizeSessionSummary))
         setIsLoading(false)
       } catch (error) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && requestId === requestSequence) {
           console.error('Failed to fetch sessions:', error)
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && !controller.signal.aborted && requestId === requestSequence) {
           setIsLoading(false)
         }
       }
     }
 
-    fetchSessions()
+    void fetchSessions()
     window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, fetchSessions)
 
     return () => {
       cancelled = true
-      controller.abort()
+      requestController?.abort()
       window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, fetchSessions)
     }
   }, [currentSessionId, refreshTrigger])
@@ -473,6 +753,21 @@ export function ChatSessionSidebar({
     setRenameDraft('')
   }, [])
 
+  useEffect(() => {
+    if (!editingSessionId) return
+
+    const input = renameInputRef.current
+    input?.focus()
+    input?.select()
+
+    const cancelOnOutsidePointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && input?.contains(event.target)) return
+      cancelRename()
+    }
+    document.addEventListener('pointerdown', cancelOnOutsidePointerDown, true)
+    return () => document.removeEventListener('pointerdown', cancelOnOutsidePointerDown, true)
+  }, [cancelRename, editingSessionId])
+
   const commitRename = useCallback(async () => {
     if (!editingSessionId) return
     const next = renameDraft.trim()
@@ -485,6 +780,7 @@ export function ChatSessionSidebar({
         method: 'PATCH',
         body: { title: next.slice(0, 200) },
       })
+      sessionMutationVersionRef.current += 1
       setSessions((prev) =>
         prev.map((s) => (s.id === editingSessionId ? { ...s, customTitle: next.slice(0, 200) } : s))
       )
@@ -502,6 +798,7 @@ export function ChatSessionSidebar({
       }
       try {
         await customFetch(`/agents/sessions/${sessionId}`, { method: 'DELETE' })
+        sessionMutationVersionRef.current += 1
         setSessions((prev) => prev.filter((s) => s.id !== sessionId))
         onSessionDeleted?.(sessionId)
       } catch (e) {
@@ -509,6 +806,79 @@ export function ChatSessionSidebar({
       }
     },
     [onSessionDeleted]
+  )
+
+  const updateSessionOrganization = useCallback(
+    async (session: SessionInfo, change: { is_pinned: boolean } | { is_archived: boolean }) => {
+      try {
+        const state = await customFetch<SessionOrganizationResponse>(
+          `/agents/sessions/${session.id}/organization`,
+          {
+            method: 'PUT',
+            body: change,
+          }
+        )
+        sessionMutationVersionRef.current += 1
+        if (state.is_archived) {
+          setSessions((current) => current.filter((candidate) => candidate.id !== session.id))
+          onSessionArchived?.(session.id)
+          return
+        }
+        setSessions((current) =>
+          current.map((candidate) =>
+            candidate.id === session.id
+              ? {
+                  ...candidate,
+                  isPinned: state.is_pinned,
+                  archivedAt: state.archived_at ?? undefined,
+                }
+              : candidate
+          )
+        )
+      } catch (error) {
+        console.error('Failed to update session organization:', error)
+      }
+    },
+    [onSessionArchived]
+  )
+
+  const openSessionContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLElement>, session: SessionInfo, isRunning: boolean) => {
+      if (editingSessionId === session.id) return
+
+      event.preventDefault()
+      setHoveredSessionId(null)
+
+      const showNativeMenu = window.vestryDesktop?.showSessionContextMenu
+      if (!showNativeMenu) {
+        setWebContextMenu({ session, x: event.clientX, y: event.clientY })
+        return
+      }
+
+      setWebContextMenu(null)
+      setNativeContextSessionId(session.id)
+      void showNativeMenu({ canModify: !isRunning, isPinned: Boolean(session.isPinned) })
+        .then((action) => {
+          if (action === 'open') return onSessionSelect(session.id)
+          if (action === 'rename') return beginRename(session)
+          if (action === 'pin') {
+            return updateSessionOrganization(session, { is_pinned: true })
+          }
+          if (action === 'unpin') {
+            return updateSessionOrganization(session, { is_pinned: false })
+          }
+          if (action === 'archive') {
+            return updateSessionOrganization(session, { is_archived: true })
+          }
+          if (action === 'delete') return removeSession(session.id)
+          return undefined
+        })
+        .catch((error) => {
+          console.error('Failed to handle native session menu action:', error)
+        })
+        .finally(() => setNativeContextSessionId(null))
+    },
+    [beginRename, editingSessionId, onSessionSelect, removeSession, updateSessionOrganization]
   )
 
   const filteredSessions = sessions.filter((s) => {
@@ -524,27 +894,29 @@ export function ChatSessionSidebar({
     )
   })
 
-  const sessionDateGroups = useMemo(() => {
-    if (groupMode === 'none') {
-      return filteredSessions.length > 0
-        ? [{ key: 'all', label: '', sessions: filteredSessions }]
-        : []
-    }
-    const groups = new Map<string, SessionInfo[]>()
-    for (const s of filteredSessions) {
-      const key = sessionDateGroupKey(s)
-      groups.set(key, [...(groups.get(key) ?? []), s])
-    }
-    return Object.entries(SESSION_DATE_GROUP_LABELS)
-      .map(([key, label]): SessionDateGroup => ({ key, label, sessions: groups.get(key) ?? [] }))
-      .filter((group) => group.sessions.length > 0)
-  }, [filteredSessions, groupMode])
+  const pinnedSessions = useMemo(
+    () => filteredSessions.filter((session) => session.isPinned),
+    [filteredSessions]
+  )
+  const ordinarySessions = useMemo(
+    () => filteredSessions.filter((session) => !session.isPinned),
+    [filteredSessions]
+  )
+  const sessionGroups = useMemo(
+    () => groupSessions(ordinarySessions, groupMode),
+    [ordinarySessions, groupMode]
+  )
+
+  const toggleSessionGroup = useCallback((groupKey: string) => {
+    setCollapsedGroupKeys((current) => toggleSetValue(current, groupKey))
+  }, [])
 
   const embedded = variant === 'embedded'
+  const activeContextSessionId = nativeContextSessionId ?? webContextMenu?.session.id ?? null
   // The embedded list already sits inside the app sidebar's horizontal gutter.
   // Match primary navigation rows instead of adding a second horizontal inset.
   const rowInsetClass = embedded ? '-left-0.5 right-0' : 'inset-x-4'
-  const rowPadClass = embedded ? 'px-2.5' : 'px-6'
+  const rowPadClass = sessionRowPaddingClass(embedded, groupMode)
   const actionPadClass = embedded ? 'right-0' : 'right-4'
   const hoverFromActive = embedded
     ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
@@ -553,17 +925,25 @@ export function ChatSessionSidebar({
     ? 'bg-gradient-to-l from-[#F3F3F4] via-[#F3F3F4]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
     : 'bg-gradient-to-l from-[#F3F3F4] via-[#F3F3F4]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
 
-  const renderSessionRow = (session: SessionInfo) => {
+  const renderSessionRow = (session: SessionInfo, pinnedRow = false) => {
     const isEditing = editingSessionId === session.id
     const isActive = session.id === currentSessionId
     const pendingTitle = isPendingTitle(session)
     const isRunning = runningSessionIds.has(session.id)
+    const showUnread = Boolean(session.isUnread && !isActive)
+    const effectiveRowPadClass = pinnedRow ? (embedded ? 'px-2.5' : 'px-6') : rowPadClass
 
     const row = (
       <div
         className="group relative flex h-8 items-stretch"
+        onContextMenu={(event) => openSessionContextMenu(event, session, isRunning)}
         onPointerEnter={() => {
-          if (embedded) setHoveredSessionId(session.id)
+          if (embedded && !scrollHoverSuppressedRef.current) setHoveredSessionId(session.id)
+        }}
+        onPointerMove={() => {
+          if (embedded && !scrollHoverSuppressedRef.current && hoveredSessionId !== session.id) {
+            setHoveredSessionId(session.id)
+          }
         }}
         onPointerLeave={() => {
           if (embedded) setHoveredSessionId((current) => (current === session.id ? null : current))
@@ -575,18 +955,21 @@ export function ChatSessionSidebar({
             'pointer-events-none absolute inset-y-0 rounded-[10px] transition-colors',
             rowInsetClass,
             pendingTitle
-              ? 'animate-pulse bg-zinc-100'
+              ? 'bg-transparent'
               : isActive
                 ? 'bg-zinc-200/50'
                 : 'bg-transparent group-hover:bg-zinc-200/30'
           )}
         />
         {isEditing ? (
-          <div className={cn('relative z-10 flex flex-1 items-center gap-2 py-1', rowPadClass)}>
-            <Input
-              className="h-8 rounded-sm border-zinc-200 text-[13px]"
+          <div
+            className={cn('relative z-10 flex min-w-0 flex-1 items-center', effectiveRowPadClass)}
+          >
+            <input
+              ref={renameInputRef}
+              type="text"
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-medium leading-snug tracking-[-0.01em] text-zinc-900 outline-none [font-family:inherit] focus:outline-none focus:ring-0"
               value={renameDraft}
-              autoFocus
               maxLength={200}
               aria-label="Session name"
               onChange={(e) => setRenameDraft(e.target.value)}
@@ -605,20 +988,27 @@ export function ChatSessionSidebar({
         ) : (
           <button
             type="button"
-            onClick={() => onSessionSelect(session.id)}
+            onClick={() => {
+              sessionMutationVersionRef.current += 1
+              setSessions((current) =>
+                current.map((candidate) =>
+                  candidate.id === session.id ? { ...candidate, isUnread: false } : candidate
+                )
+              )
+              void onSessionSelect(session.id)
+            }}
             className={cn(
               'relative z-10 flex min-w-0 flex-1 select-none items-center text-left transition-colors duration-200',
-              rowPadClass
+              effectiveRowPadClass
             )}
           >
             {pendingTitle ? (
               <div
                 aria-hidden
                 data-testid={`session-title-shimmer-${session.id}`}
-                className="flex w-full items-center justify-between gap-3"
+                className="flex w-full items-center"
               >
-                <span className="h-4 flex-1 rounded-sm bg-zinc-200/80" />
-                <span className="h-3 w-11 shrink-0 rounded-sm bg-zinc-200/70" />
+                <span className="h-2.5 w-[58%] max-w-40 animate-pulse rounded-full bg-zinc-200/70 motion-reduce:animate-none" />
               </div>
             ) : (
               <div className="flex w-full items-center justify-between gap-2">
@@ -631,17 +1021,31 @@ export function ChatSessionSidebar({
                   {displayLabel(session)}
                 </p>
 
+                {showUnread ? (
+                  <span
+                    role="status"
+                    aria-label="Unread session"
+                    className="size-1.5 shrink-0 rounded-full bg-blue-500"
+                  />
+                ) : null}
+
+                <AutomationSessionIndicator session={session} embedded={embedded} />
+
                 {isRunning ? (
                   <span
                     role="status"
                     aria-label="Session running"
-                    className="size-4 shrink-0 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-600 motion-reduce:animate-none"
+                    className="size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-zinc-300 border-t-zinc-600 motion-reduce:animate-none"
                   />
                 ) : null}
 
                 {session.needsInput ? (
-                  <Badge variant="info" size="sm" className="shrink-0">
-                    Needs input
+                  <Badge
+                    variant="warning"
+                    size="sm"
+                    className="shrink-0 border-0 bg-orange-50 px-1.5 py-px text-[10px] font-medium text-orange-700 hover:bg-orange-50/90"
+                  >
+                    Needs approve
                   </Badge>
                 ) : null}
 
@@ -692,7 +1096,7 @@ export function ChatSessionSidebar({
             )}
           </button>
         )}
-        {!isEditing && !isRunning ? (
+        {!isEditing && !isRunning && activeContextSessionId !== session.id ? (
           <div
             className={cn(
               'absolute inset-y-0 z-20 flex items-center gap-0.5 rounded-r-[10px] pl-12 pr-1',
@@ -706,19 +1110,21 @@ export function ChatSessionSidebar({
               variant="ghost"
               size="icon-xs"
               className="text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent dark:hover:bg-transparent"
-              aria-label="Rename session"
+              aria-label={session.isPinned ? 'Unpin session' : 'Pin session'}
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                beginRename(session)
+                setHoveredSessionId(null)
+                void updateSessionOrganization(session, { is_pinned: !session.isPinned })
               }}
             >
               <HugeiconsIcon
-                icon={PencilEdit01Icon}
+                icon={session.isPinned ? PinOffIcon : PinIcon}
                 size={15}
                 strokeWidth={1.5}
                 className="size-[15px]"
+                data-pin-state={session.isPinned ? 'pinned' : 'unpinned'}
                 aria-hidden
               />
             </Button>
@@ -726,17 +1132,18 @@ export function ChatSessionSidebar({
               type="button"
               variant="ghost"
               size="icon-xs"
-              className="text-muted-foreground hover:bg-transparent hover:text-destructive active:bg-transparent dark:hover:bg-transparent"
-              aria-label="Delete session"
+              className="text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent dark:hover:bg-transparent"
+              aria-label="Archive session"
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                void removeSession(session.id)
+                setHoveredSessionId(null)
+                void updateSessionOrganization(session, { is_archived: true })
               }}
             >
               <HugeiconsIcon
-                icon={Delete02Icon}
+                icon={Archive03Icon}
                 size={15}
                 strokeWidth={1.5}
                 className="size-[15px]"
@@ -750,7 +1157,8 @@ export function ChatSessionSidebar({
 
     if (!embedded) return <div key={session.id}>{row}</div>
 
-    const hoverOpen = hoveredSessionId === session.id && !isEditing
+    const hoverOpen =
+      activeContextSessionId === null && hoveredSessionId === session.id && !isEditing
     return (
       <Popover
         key={session.id}
@@ -788,41 +1196,132 @@ export function ChatSessionSidebar({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide">
-        <div className="flex flex-col gap-0 pt-1">
-          {isLoading ? (
-            Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton
-                key={i}
-                className={cn('my-0.5 h-8 rounded-sm', embedded ? 'mx-2.5' : 'mx-6')}
-              />
-            ))
-          ) : filteredSessions.length === 0 ? (
-            <div className={cn('py-8 text-center', embedded ? 'px-2.5' : 'px-6 py-12')}>
-              <p className="text-[12px] font-light text-zinc-300">No sessions found</p>
-            </div>
-          ) : (
-            <div className="flex flex-col">
-              {sessionDateGroups.map((group, index) => (
-                <div key={group.key} className="flex flex-col">
-                  {group.label ? (
-                    <div
-                      className={cn(
-                        'pb-1 text-[11px] font-medium tracking-[-0.01em] text-zinc-400',
-                        embedded ? 'px-2.5' : 'px-6',
-                        index > 0 ? 'pt-4' : embedded ? 'pt-1' : 'pt-2.5'
-                      )}
-                    >
-                      {group.label}
-                    </div>
-                  ) : null}
-                  {group.sessions.map(renderSessionRow)}
-                </div>
-              ))}
-            </div>
+      {!isLoading && pinnedSessions.length > 0 ? (
+        <div className="shrink-0 pt-1">
+          <PinnedSessionGroup
+            sessions={pinnedSessions}
+            embedded={embedded}
+            renderSessionRow={(session) => renderSessionRow(session, true)}
+          />
+        </div>
+      ) : null}
+
+      {ordinaryHeader ? (
+        <div className={cn('shrink-0', pinnedSessions.length > 0 ? 'mt-2' : 'pt-1')}>
+          {ordinaryHeader}
+        </div>
+      ) : null}
+
+      <div
+        className="min-h-0 flex-1 overflow-y-auto scrollbar-hide"
+        onWheelCapture={dismissHoverForScroll}
+        onScroll={dismissHoverForScroll}
+      >
+        <div
+          className={cn(
+            'flex flex-col gap-0',
+            !ordinaryHeader && pinnedSessions.length === 0 && 'pt-1'
           )}
+        >
+          <div
+            id={ordinaryHeader ? 'app-sidebar-chat-list' : undefined}
+            hidden={ordinaryListCollapsed}
+            className={cn('flex flex-col', ordinaryListCollapsed && 'hidden')}
+          >
+            {isLoading ? (
+              ['w-[68%]', 'w-[52%]', 'w-[61%]', 'w-[44%]', 'w-[57%]'].map((width) => (
+                <div
+                  key={width}
+                  className={cn('flex h-8 items-center', embedded ? 'mx-2.5' : 'mx-6')}
+                >
+                  <Skeleton className={cn('h-2.5 rounded-full bg-zinc-200/60', width)} />
+                </div>
+              ))
+            ) : filteredSessions.length === 0 ? (
+              <div className={cn('py-8 text-center', embedded ? 'px-2.5' : 'px-6 py-12')}>
+                <p className="text-[12px] font-light text-zinc-300">No sessions found</p>
+              </div>
+            ) : (
+              <div className="flex flex-col">
+                {sessionGroups.map((group, index) => (
+                  <CollapsibleSessionGroup
+                    key={group.key}
+                    group={group}
+                    index={index}
+                    embedded={embedded}
+                    collapsed={collapsedGroupKeys.has(group.key)}
+                    onToggle={() => toggleSessionGroup(group.key)}
+                    renderSessionRow={(session) => renderSessionRow(session)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
+      {webContextMenu ? (
+        <DropdownMenu
+          open
+          modal={false}
+          onOpenChange={(open) => {
+            if (!open) setWebContextMenu(null)
+          }}
+        >
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Session actions anchor"
+              className="pointer-events-none fixed size-px opacity-0"
+              style={{ left: webContextMenu.x, top: webContextMenu.y }}
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            aria-label="Session actions"
+            side="right"
+            align="start"
+            sideOffset={3}
+            collisionPadding={8}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+          >
+            <DropdownMenuItem onSelect={() => void onSessionSelect(webContextMenu.session.id)}>
+              Open chat
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={runningSessionIds.has(webContextMenu.session.id)}
+              onSelect={() => beginRename(webContextMenu.session)}
+            >
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={runningSessionIds.has(webContextMenu.session.id)}
+              onSelect={() =>
+                void updateSessionOrganization(webContextMenu.session, {
+                  is_pinned: !webContextMenu.session.isPinned,
+                })
+              }
+            >
+              {webContextMenu.session.isPinned ? 'Unpin' : 'Pin'}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={runningSessionIds.has(webContextMenu.session.id)}
+              onSelect={() =>
+                void updateSessionOrganization(webContextMenu.session, { is_archived: true })
+              }
+            >
+              Archive
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={runningSessionIds.has(webContextMenu.session.id)}
+              onSelect={() => void removeSession(webContextMenu.session.id)}
+            >
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
     </div>
   )
 }

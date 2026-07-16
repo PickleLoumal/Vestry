@@ -77,6 +77,7 @@ def build_report(
     income_overview_1m: dict[str, Any] | None = None,
     income_mtd_month: dict[str, Any] | None = None,
     resilience_floor: dict[str, Any] | None = None,
+    baseline_resolution: dict[str, Any] | None = None,
 ) -> QuantReport:
     """Assemble a structured report for Strategist consumption."""
 
@@ -157,6 +158,10 @@ def build_report(
         if cash_flow_models
         else 0.0
     )
+    if baseline_resolution is not None:
+        avg_inc = float(baseline_resolution["monthly_income"])
+        avg_exp = float(baseline_resolution["monthly_expense"])
+        avg_net = avg_inc - avg_exp
     
     # Calculate savings rate: (avg_net_flow / avg_income) * 100
     # Only calculate if there's positive income to avoid division by zero
@@ -333,4 +338,11 @@ def build_report(
         income_mtd_month=income_mtd_model,
     )
 
-    return QuantReport(metrics=metrics, meta={"transactions_analyzed": tx_count})
+    meta: dict[str, Any] = {"transactions_analyzed": tx_count}
+    if baseline_resolution is not None:
+        meta["financial_baseline"] = {
+            "source": baseline_resolution["source"],
+            "complete_month_count": baseline_resolution["complete_month_count"],
+            "periods": baseline_resolution["periods"],
+        }
+    return QuantReport(metrics=metrics, meta=meta)

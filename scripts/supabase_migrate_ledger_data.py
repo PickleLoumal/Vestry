@@ -29,9 +29,6 @@ DIRECT_LEDGER_TABLES: tuple[str, ...] = (
     "subscriptions",
     "installments",
     "installment_confirmations",
-    "piggy_banks",
-    "piggy_bank_linked_accounts",
-    "piggy_bank_events",
 )
 
 COPY_PLAN: tuple[str, ...] = (
@@ -49,9 +46,6 @@ COPY_PLAN: tuple[str, ...] = (
     "subscriptions",
     "installments",
     "installment_confirmations",
-    "piggy_banks",
-    "piggy_bank_linked_accounts",
-    "piggy_bank_events",
 )
 
 
@@ -167,13 +161,6 @@ async def fetch_ledger_graph(
     journal_entry_ids = await _fetch_ids(
         conn, "journal_entries", "ledger_id = $1", source_ledger_id
     )
-    piggy_bank_ids = await _fetch_ids(
-        conn,
-        "piggy_banks",
-        "ledger_id = $1",
-        source_ledger_id,
-    )
-
     accounts = await _fetch_rows(
         conn, "accounts", "ledger_id = $1", source_ledger_id, order_sql="created_at, id"
     )
@@ -259,24 +246,6 @@ async def fetch_ledger_graph(
         "installment_confirmations": await _fetch_rows(
             conn, "installment_confirmations", "ledger_id = $1", source_ledger_id
         ),
-        "piggy_banks": await _fetch_rows(
-            conn,
-            "piggy_banks",
-            "ledger_id = $1",
-            source_ledger_id,
-        ),
-        "piggy_bank_linked_accounts": await _fetch_rows(
-            conn,
-            "piggy_bank_linked_accounts",
-            "piggy_bank_id = ANY($1::uuid[])",
-            list(piggy_bank_ids),
-        ),
-        "piggy_bank_events": await _fetch_rows(
-            conn,
-            "piggy_bank_events",
-            "piggy_bank_id = ANY($1::uuid[])",
-            list(piggy_bank_ids),
-        ),
     }
     return tuple(graph[table] for table in COPY_PLAN)
 
@@ -298,8 +267,6 @@ async def _delete_empty_owned_ledgers(
         not in {
             "postings",
             "fx_execution_contexts",
-            "piggy_bank_linked_accounts",
-            "piggy_bank_events",
         }
     ]
     result = await conn.execute(

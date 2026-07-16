@@ -3,7 +3,7 @@ import { AutomationDetailPage } from '@/pages/AutomationDetailPage'
 import { AutomationsPage } from '@/pages/AutomationsPage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { automationScheduleLabel } from './AutomationCard'
 import type { Automation } from './types'
@@ -72,7 +72,6 @@ const REVIEW_RUN = {
 }
 
 let currentAutomationStatus: 'active' | 'paused' = 'active'
-let currentReviewStatus: 'succeeded' | 'needs_approval' = 'succeeded'
 let currentRunReviewedAt: string | null = null
 
 function json(status: number, body?: unknown) {
@@ -80,16 +79,6 @@ function json(status: number, body?: unknown) {
     status,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
   })
-}
-
-function LocationProbe() {
-  const location = useLocation()
-  return (
-    <div data-testid="location-probe">
-      {location.pathname}
-      {location.search}
-    </div>
-  )
 }
 
 function renderPage() {
@@ -101,7 +90,6 @@ function renderPage() {
       <MemoryRouter initialEntries={['/automations']}>
         <Routes>
           <Route path="/automations" element={<AutomationsPage />} />
-          <Route path="/chat" element={<LocationProbe />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -126,7 +114,6 @@ function renderDetailPage() {
 describe('AutomationsPage', () => {
   beforeEach(() => {
     currentAutomationStatus = 'active'
-    currentReviewStatus = 'succeeded'
     currentRunReviewedAt = null
     vi.stubGlobal(
       'fetch',
@@ -152,12 +139,6 @@ describe('AutomationsPage', () => {
         if (url.endsWith('/automations/automation-1/runs') && method === 'GET') {
           return json(200, {
             runs: [{ ...REVIEW_RUN, reviewed_at: currentRunReviewedAt }],
-            total: 1,
-          })
-        }
-        if (url.includes('/automation-runs?review=unread') && method === 'GET') {
-          return json(200, {
-            runs: [{ ...REVIEW_RUN, status: currentReviewStatus }],
             total: 1,
           })
         }
@@ -342,40 +323,16 @@ describe('AutomationsPage', () => {
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument()
   })
 
-  it('renders the roster and opens an unread result in its bound standard Chat session', async () => {
+  it('renders the automation roster without a review queue', async () => {
     renderPage()
 
     expect(await screen.findByTestId('automation-card-automation-1')).toHaveTextContent(
       'Monday cash-flow brief'
     )
     expect(screen.getAllByText(/Weekdays at 9:00 AM/).length).toBeGreaterThan(0)
-    expect(screen.getByText('Review queue')).toBeInTheDocument()
-    fireEvent.click(await screen.findByTestId('automation-review-run-1'))
-
-    await waitFor(() => {
-      expect(screen.getByTestId('location-probe')).toHaveTextContent(
-        '/chat?session=automation-session-1'
-      )
-    })
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/automation-runs/run-1/mark-reviewed'),
-      expect.objectContaining({ method: 'POST' })
-    )
-  })
-
-  it('opens a needs-approval run in Chat without marking it reviewed', async () => {
-    currentReviewStatus = 'needs_approval'
-    renderPage()
-
-    fireEvent.click(await screen.findByTestId('automation-review-run-1'))
-
-    await waitFor(() => {
-      expect(screen.getByTestId('location-probe')).toHaveTextContent(
-        '/chat?session=automation-session-1'
-      )
-    })
+    expect(screen.queryByText('Review queue')).not.toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalledWith(
-      expect.stringContaining('/automation-runs/run-1/mark-reviewed'),
+      expect.stringContaining('/automation-runs?review=unread'),
       expect.anything()
     )
   })

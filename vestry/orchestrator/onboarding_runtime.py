@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Protocol
 
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, long_business_tag_label
+from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
     ToolDef,
@@ -26,22 +29,29 @@ if TYPE_CHECKING:
 
 
 ONBOARDING_STATE_READ_TOOL_NAME = "onboarding_state_read"
+ONBOARDING_BASELINE_DRAFT_UPDATE_TOOL_NAME = "onboarding_baseline_draft_update"
+ONBOARDING_PROFILE_DRAFT_UPDATE_TOOL_NAME = "onboarding_profile_draft_update"
+ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME = "onboarding_accounts_draft_update"
+ONBOARDING_CATEGORIES_DRAFT_UPDATE_TOOL_NAME = "onboarding_categories_draft_update"
+ONBOARDING_BUDGET_DRAFT_UPDATE_TOOL_NAME = "onboarding_budget_draft_update"
+ONBOARDING_STAGE_REVIEW_TOOL_NAME = "onboarding_stage_review"
+ONBOARDING_COMPLETE_TOOL_NAME = "onboarding_complete"
+# Legacy exports remain import-safe while new sessions never enable them.
 ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME = (
     "onboarding_profile_goals_draft_update"
 )
-ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME = "onboarding_accounts_draft_update"
-ONBOARDING_CATEGORIES_DRAFT_UPDATE_TOOL_NAME = (
-    "onboarding_categories_draft_update"
-)
-ONBOARDING_BUDGET_DRAFT_UPDATE_TOOL_NAME = "onboarding_budget_draft_update"
+ONBOARDING_STAGE_CONFIRM_TOOL_NAME = "onboarding_stage_confirm"
 
 _DRAFT_TOOL_BY_STEP = {
-    "profile_goals": ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME,
+    "baseline": ONBOARDING_BASELINE_DRAFT_UPDATE_TOOL_NAME,
+    "profile": ONBOARDING_PROFILE_DRAFT_UPDATE_TOOL_NAME,
     "accounts": ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME,
     "categories": ONBOARDING_CATEGORIES_DRAFT_UPDATE_TOOL_NAME,
     "budget": ONBOARDING_BUDGET_DRAFT_UPDATE_TOOL_NAME,
 }
+_ACTIONABLE_STEPS = frozenset((*_DRAFT_TOOL_BY_STEP, "review"))
 _ACTIVE_STATUSES = frozenset({"not_started", "in_progress"})
+_ALL_STAGE_STEPS = (*_DRAFT_TOOL_BY_STEP, "review")
 _PROFILE_PREFERENCE_KEYS = (
     "language",
     "tone",
@@ -60,6 +70,26 @@ class OnboardingRuntimeFacade(Protocol):
         step: str,
         draft: Mapping[str, Any],
         expected_version: int,
+    ) -> object: ...
+
+    async def confirm(
+        self,
+        owner_user_id: str,
+        step: str,
+        expected_version: int,
+    ) -> object: ...
+
+    async def review_stage(
+        self,
+        owner_user_id: str,
+        step: str,
+        expected_version: int,
+    ) -> object: ...
+
+    async def complete(
+        self,
+        owner_user_id: str,
+        stage_versions: Mapping[str, int],
     ) -> object: ...
 
 
@@ -127,12 +157,19 @@ def is_onboarding_route(value: str | None) -> bool:
 
 
 def _enabled_tool_names(*, active: bool, current_step: str | None) -> tuple[str, ...]:
-    if not active or current_step not in _DRAFT_TOOL_BY_STEP:
+    if not active or current_step not in _ACTIONABLE_STEPS:
         return ()
+    if current_step == "review":
+        return (
+            ASK_USER_QUESTION_TOOL_NAME,
+            ONBOARDING_STATE_READ_TOOL_NAME,
+            ONBOARDING_COMPLETE_TOOL_NAME,
+        )
     return (
         ASK_USER_QUESTION_TOOL_NAME,
         ONBOARDING_STATE_READ_TOOL_NAME,
         _DRAFT_TOOL_BY_STEP[current_step],
+        ONBOARDING_STAGE_REVIEW_TOOL_NAME,
     )
 
 
@@ -166,7 +203,7 @@ def _draft_object_schema(
     *,
     required: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """Allow unknown draft fields so whole-draft replacement preserves them."""
+    """Allow forward-compatible top-level fields in a reversible draft patch."""
 
     return _object_schema(
         properties,
@@ -193,6 +230,14 @@ def _goal_metric_schema(*, guardrail: bool = False) -> dict[str, Any]:
 
 _PROFILE_GOALS_DRAFT_SCHEMA = _draft_object_schema(
     {
+        "about_me": _draft_object_schema(
+            {
+                "preferred_name": {"type": "string", "minLength": 1, "maxLength": 120},
+                "age": {"type": "integer", "minimum": 1, "maximum": 120},
+                "gender": {"type": "string", "maxLength": 64},
+                "occupation": {"type": "string", "maxLength": 120},
+            }
+        ),
         "preferences": _draft_object_schema(
             {
                 "language": {
@@ -235,11 +280,17 @@ _PROFILE_GOALS_DRAFT_SCHEMA = _draft_object_schema(
                     "target_date": {
                         "type": "string",
                         "pattern": r"^\d{4}-\d{2}-\d{2}$",
-                        "description": "Optional ISO date (YYYY-MM-DD).",
+                        "description": "Required ISO target date (YYYY-MM-DD).",
                     },
                     "rationale": {"type": "string"},
                 },
-                required=("draft_id", "title", "priority", "primary_metric"),
+                required=(
+                    "draft_id",
+                    "title",
+                    "priority",
+                    "primary_metric",
+                    "target_date",
+                ),
             ),
         },
     }
@@ -347,11 +398,13 @@ _ACCOUNTS_DRAFT_SCHEMA = _draft_object_schema(
 
 _CATEGORIES_DRAFT_SCHEMA = _draft_object_schema(
     {
+        "hierarchy_mode": {"type": "string", "enum": ["single", "multi"]},
         "categories": {
             "type": "array",
-            "items": _draft_object_schema(
+            "items": _object_schema(
                 {
                     "draft_id": {"type": "string"},
+                    "semantic_id": {"type": "string"},
                     "name": {"type": "string"},
                     "category_type": {
                         "type": "string",
@@ -417,11 +470,649 @@ _BUDGET_DRAFT_SCHEMA = _draft_object_schema(
 )
 
 _DRAFT_SCHEMA_BY_STEP = {
-    "profile_goals": _PROFILE_GOALS_DRAFT_SCHEMA,
-    "accounts": _ACCOUNTS_DRAFT_SCHEMA,
+    "baseline": _draft_object_schema(
+        {
+            "reporting_currency": {"type": "string"},
+            "preferred_name": {"type": "string"},
+            "average_monthly_take_home_income": {"type": "number"},
+            "average_monthly_all_in_expenses": {"type": "number"},
+            "income_stability": {
+                "type": "string",
+                "enum": ["stable", "somewhat_variable", "highly_variable"],
+            },
+            "expense_tag_percentages": _object_schema(
+                {
+                    "Fixed Expenses": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "Canonical key for fixed/固定支出 share.",
+                    },
+                    "Daily Expenses": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "Canonical key for daily/日常开支 share.",
+                    },
+                    "Unexpected Expenses": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "Canonical key for unexpected/意外支出 share.",
+                    },
+                },
+                required=CANONICAL_LEDGER_TAGS,
+            ),
+        }
+    ),
+    "profile": _draft_object_schema(
+        {
+            "age_band": {
+                "type": "string",
+                "enum": [
+                    "under_25",
+                    "25_34",
+                    "35_44",
+                    "45_54",
+                    "55_64",
+                    "65_plus",
+                ],
+                "description": "Use the canonical value for the user's age band.",
+            },
+            "employment_status": {
+                "type": "string",
+                "enum": [
+                    "employed",
+                    "self_employed",
+                    "freelance_contract",
+                    "student",
+                    "not_working",
+                    "retired",
+                ],
+                "description": (
+                    "Use the canonical value matching the user's selected status."
+                ),
+            },
+            "risk_posture": {
+                "type": "string",
+                "enum": ["conservative", "balanced", "growth"],
+            },
+            "primary_financial_goal": {"type": "string"},
+            "recommendation_inputs_version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1,
+            },
+            "household_responsibilities": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": [
+                        "dependent_children",
+                        "adult_dependents",
+                        "recurring_family_support",
+                        "pets",
+                    ],
+                },
+            },
+            "housing_status": {
+                "type": "string",
+                "enum": [
+                    "no_direct_cost",
+                    "rent",
+                    "own_with_mortgage",
+                    "own_outright",
+                    "other_shared",
+                ],
+            },
+            "off_ledger_assets": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": [
+                        "investment_portfolio",
+                        "income_property",
+                        "business_ownership",
+                        "retirement_pension",
+                    ],
+                },
+            },
+        }
+    ),
+    "accounts": _draft_object_schema(
+        {
+            "cash_accounts": {
+                "type": "array",
+                "items": _object_schema(
+                    {
+                        "draft_id": {"type": "string", "minLength": 1},
+                        "name": {"type": "string", "minLength": 1},
+                        "subtype": {
+                            "type": "string",
+                            "enum": ["cash", "checking", "savings", "e_wallet"],
+                        },
+                        "currency_code": {
+                            "type": "string",
+                            "pattern": r"^[A-Za-z]{3}$",
+                        },
+                        "balance": {
+                            "type": "number",
+                            "description": (
+                                "Exact balance in this account's currency; preserve "
+                                "the currency's ISO 4217 minor-unit precision."
+                            ),
+                        },
+                    },
+                    required=(
+                        "draft_id",
+                        "name",
+                        "subtype",
+                        "currency_code",
+                        "balance",
+                    ),
+                ),
+            },
+            "has_credit_cards": {"type": "boolean"},
+            "credit_cards": {
+                "type": "array",
+                "items": _object_schema(
+                    {
+                        "draft_id": {"type": "string", "minLength": 1},
+                        "name": {"type": "string", "minLength": 1},
+                        "card_network": {
+                            "type": "string",
+                            "enum": ["visa", "mastercard", "unionpay", "generic"],
+                        },
+                        "card_last4": {
+                            "type": "string",
+                            "pattern": r"^\d{4}$",
+                            "description": "Required; never invent a placeholder.",
+                        },
+                        "currency_code": {
+                            "type": "string",
+                            "pattern": r"^[A-Za-z]{3}$",
+                        },
+                        "bank_total_exposure": {
+                            "type": "number",
+                            "minimum": 0,
+                            "description": (
+                                "Positive outstanding exposure even if the bank UI "
+                                "shows the liability with a minus sign."
+                            ),
+                        },
+                        "credit_limit": {"type": "number", "exclusiveMinimum": 0},
+                        "statement_day": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 31,
+                        },
+                        "payment_due_day": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 31,
+                            "description": (
+                                "Day of month. Each due date is the next configured "
+                                "calendar day strictly after statement close; there "
+                                "is no universal minimum-day gap."
+                            ),
+                        },
+                        "repayment_behavior": {
+                            "type": "string",
+                            "enum": ["full", "minimum", "custom"],
+                            "description": (
+                                "Observed or planned repayment behavior only; this "
+                                "does not initiate an external bank payment."
+                            ),
+                        },
+                        "apr": {"type": "number", "minimum": 0, "maximum": 100},
+                        "planned_monthly_payment": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                        },
+                        "default_funding_cash_account_draft_id": {
+                            "type": "string"
+                        },
+                    },
+                    required=(
+                        "draft_id",
+                        "name",
+                        "card_network",
+                        "card_last4",
+                        "currency_code",
+                        "bank_total_exposure",
+                        "credit_limit",
+                        "statement_day",
+                        "payment_due_day",
+                        "repayment_behavior",
+                    ),
+                ),
+            },
+            "installments": {
+                "type": "array",
+                "items": _object_schema(
+                    {
+                        "draft_id": {"type": "string", "minLength": 1},
+                        "credit_card_draft_id": {"type": "string", "minLength": 1},
+                        "name": {"type": "string", "minLength": 1},
+                        "original_total_repayment_amount": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "description": (
+                                "Full contractual repayment including all fees."
+                            ),
+                        },
+                        "original_purchase_amount": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "description": "Original purchase principal.",
+                        },
+                        "fee_total": {
+                            "type": "number",
+                            "minimum": 0,
+                        },
+                        "installments_total": {
+                            "type": "integer",
+                            "enum": [3, 6, 12, 24],
+                        },
+                        "installments_paid": {"type": "integer", "minimum": 0},
+                        "first_due_date": {
+                            "type": "string",
+                            "pattern": r"^\d{4}-\d{2}-\d{2}$",
+                        },
+                        "next_due_date": {
+                            "type": "string",
+                            "pattern": r"^\d{4}-\d{2}-\d{2}$",
+                        },
+                    },
+                    required=(
+                        "draft_id",
+                        "credit_card_draft_id",
+                        "name",
+                        "original_total_repayment_amount",
+                        "original_purchase_amount",
+                        "fee_total",
+                        "installments_total",
+                        "installments_paid",
+                        "first_due_date",
+                        "next_due_date",
+                    ),
+                ),
+            },
+        }
+    ),
     "categories": _CATEGORIES_DRAFT_SCHEMA,
-    "budget": _BUDGET_DRAFT_SCHEMA,
+    "budget": _draft_object_schema(
+        {
+            "month": {"type": "string"},
+            "currency": {"type": "string"},
+            "planned_monthly_savings": {"type": "number"},
+            "ordinary_expense_budget": {"type": "number"},
+            "category_allocations": {
+                "type": "array",
+                "items": _object_schema(
+                    {
+                        "category_draft_id": {"type": "string", "minLength": 1},
+                        "amount": {"type": "number", "minimum": 0},
+                    },
+                    required=("category_draft_id", "amount"),
+                ),
+            },
+            "tag_allocations": {
+                "type": "array",
+                "items": _object_schema(
+                    {
+                        "tag": {
+                            "type": "string",
+                            "enum": list(CANONICAL_LEDGER_TAGS),
+                        },
+                        "amount": {"type": "number", "minimum": 0},
+                    },
+                    required=("tag", "amount"),
+                ),
+            },
+            "negative_cash_flow_confirmed": {"type": "boolean"},
+        }
+    ),
 }
+
+
+def _canonical_expense_tag_key(raw_key: object) -> str:
+    quote_characters = "'\"`\u201c\u201d\u2018\u2019"
+    cleaned = str(raw_key).strip().strip(quote_characters)
+    canonical = long_business_tag_label(cleaned)
+    if canonical not in CANONICAL_LEDGER_TAGS:
+        raise ValueError(
+            "expense_tag_percentages keys must be Fixed Expenses, "
+            "Daily Expenses, or Unexpected Expenses"
+        )
+    return canonical
+
+
+def _stable_draft_id(prefix: str, name: object) -> str | None:
+    if not isinstance(name, str) or not name.strip():
+        return None
+    digest = sha256(name.strip().casefold().encode("utf-8")).hexdigest()[:12]
+    return f"{prefix}-{digest}"
+
+
+def _rename_aliases(
+    row: Mapping[str, Any], aliases: Mapping[str, str]
+) -> dict[str, Any]:
+    normalized = dict(row)
+    for alias, canonical in aliases.items():
+        if canonical not in normalized and alias in normalized:
+            normalized[canonical] = normalized[alias]
+        normalized.pop(alias, None)
+    return normalized
+
+
+def _normalize_profile_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
+    normalized = dict(draft)
+    age_aliases = {
+        "<25": "under_25",
+        "under 25": "under_25",
+        "under_25": "under_25",
+        "25\u201334": "25_34",
+        "25-34": "25_34",
+        "35\u201344": "35_44",
+        "35-44": "35_44",
+        "45\u201354": "45_54",
+        "45-54": "45_54",
+        "55\u201364": "55_64",
+        "55-64": "55_64",
+        "65+": "65_plus",
+    }
+    employment_aliases = {
+        "employed": "employed",
+        "self-employed": "self_employed",
+        "self employed": "self_employed",
+        "freelance/contract": "freelance_contract",
+        "freelance": "freelance_contract",
+        "student": "student",
+        "not working": "not_working",
+        "unemployed": "not_working",
+        "retired": "retired",
+    }
+    raw_age = normalized.get("age_band")
+    if isinstance(raw_age, str):
+        normalized["age_band"] = age_aliases.get(
+            raw_age.strip().casefold(), raw_age.strip()
+        )
+    raw_employment = normalized.get("employment_status")
+    if isinstance(raw_employment, str):
+        normalized["employment_status"] = employment_aliases.get(
+            raw_employment.strip().casefold(), raw_employment.strip()
+        )
+    list_aliases = {
+        "household_responsibilities": {
+            "children": "dependent_children",
+            "dependent children": "dependent_children",
+            "adult dependents": "adult_dependents",
+            "adult care": "adult_dependents",
+            "family support": "recurring_family_support",
+            "recurring family support": "recurring_family_support",
+            "pets": "pets",
+        },
+        "off_ledger_assets": {
+            "investments": "investment_portfolio",
+            "investment portfolio": "investment_portfolio",
+            "rental property": "income_property",
+            "income property": "income_property",
+            "business": "business_ownership",
+            "business ownership": "business_ownership",
+            "pension": "retirement_pension",
+            "retirement pension": "retirement_pension",
+        },
+    }
+    for field, aliases in list_aliases.items():
+        raw_values = normalized.get(field)
+        if not isinstance(raw_values, list):
+            continue
+        values: list[Any] = []
+        for raw_value in raw_values:
+            value = (
+                aliases.get(raw_value.strip().casefold(), raw_value.strip())
+                if isinstance(raw_value, str)
+                else raw_value
+            )
+            if value not in values:
+                values.append(value)
+        normalized[field] = values
+    raw_housing = normalized.get("housing_status")
+    if isinstance(raw_housing, str):
+        housing_aliases = {
+            "no direct cost": "no_direct_cost",
+            "rent free": "no_direct_cost",
+            "rent": "rent",
+            "renting": "rent",
+            "own with mortgage": "own_with_mortgage",
+            "mortgage": "own_with_mortgage",
+            "own outright": "own_outright",
+            "other shared": "other_shared",
+            "shared": "other_shared",
+        }
+        normalized["housing_status"] = housing_aliases.get(
+            raw_housing.strip().casefold(), raw_housing.strip()
+        )
+    return normalized
+
+
+def _normalize_account_rows(draft: Mapping[str, Any]) -> dict[str, Any]:
+    normalized = dict(draft)
+    raw_cash_accounts = normalized.get("cash_accounts")
+    if isinstance(raw_cash_accounts, list):
+        cash_accounts: list[Any] = []
+        for raw_row in raw_cash_accounts:
+            if not isinstance(raw_row, Mapping):
+                cash_accounts.append(raw_row)
+                continue
+            row = _rename_aliases(
+                raw_row,
+                {
+                    "currency": "currency_code",
+                    "as_of_date": "balance_as_of",
+                    "opening_balance": "balance",
+                },
+            )
+            row.setdefault("draft_id", _stable_draft_id("cash", row.get("name")))
+            if row.get("draft_id") is None:
+                row.pop("draft_id", None)
+            if isinstance(row.get("currency_code"), str):
+                row["currency_code"] = row["currency_code"].upper()
+            cash_accounts.append(row)
+        normalized["cash_accounts"] = cash_accounts
+
+    raw_cards = normalized.get("credit_cards")
+    if isinstance(raw_cards, list):
+        credit_cards: list[Any] = []
+        for raw_row in raw_cards:
+            if not isinstance(raw_row, Mapping):
+                credit_cards.append(raw_row)
+                continue
+            row = _rename_aliases(
+                raw_row,
+                {
+                    "network": "card_network",
+                    "last_four": "card_last4",
+                    "currency": "currency_code",
+                    "balance": "bank_total_exposure",
+                    "limit": "credit_limit",
+                    "due_day": "payment_due_day",
+                },
+            )
+            row.setdefault("draft_id", _stable_draft_id("card", row.get("name")))
+            if row.get("draft_id") is None:
+                row.pop("draft_id", None)
+            if isinstance(row.get("currency_code"), str):
+                row["currency_code"] = row["currency_code"].upper()
+            if isinstance(row.get("card_network"), str):
+                row["card_network"] = row["card_network"].strip().casefold()
+            exposure = row.get("bank_total_exposure")
+            if isinstance(exposure, int | float) and not isinstance(exposure, bool):
+                row["bank_total_exposure"] = abs(exposure)
+            behavior = row.get("repayment_behavior")
+            if isinstance(behavior, str):
+                behavior_aliases = {
+                    "full_payment": "full",
+                    "fully_paid": "full",
+                    "fully paid": "full",
+                    "minimum_payment": "minimum",
+                    "minimum paid": "minimum",
+                }
+                row["repayment_behavior"] = behavior_aliases.get(
+                    behavior.strip().casefold(), behavior.strip().casefold()
+                )
+            credit_cards.append(row)
+        normalized["credit_cards"] = credit_cards
+        normalized.setdefault("has_credit_cards", bool(credit_cards))
+
+    raw_installments = normalized.get("installments")
+    if isinstance(raw_installments, list):
+        installments: list[Any] = []
+        for raw_row in raw_installments:
+            if not isinstance(raw_row, Mapping):
+                installments.append(raw_row)
+                continue
+            row = _rename_aliases(
+                raw_row,
+                {
+                    "card_draft_id": "credit_card_draft_id",
+                    "total_amount": "original_total_repayment_amount",
+                    "principal_amount": "original_purchase_amount",
+                    "original_amount": "original_purchase_amount",
+                    "fees": "fee_total",
+                    "total_terms": "installments_total",
+                    "paid_terms": "installments_paid",
+                    "first_payment_due_date": "first_due_date",
+                    "due_date": "next_due_date",
+                },
+            )
+            row.setdefault(
+                "draft_id", _stable_draft_id("installment", row.get("name"))
+            )
+            if row.get("draft_id") is None:
+                row.pop("draft_id", None)
+            installments.append(row)
+        normalized["installments"] = installments
+    return normalized
+
+
+def _normalize_budget_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
+    normalized = dict(draft)
+    raw_category_allocations = normalized.get("category_allocations")
+    if isinstance(raw_category_allocations, list):
+        allocations: list[Any] = []
+        for raw_row in raw_category_allocations:
+            if not isinstance(raw_row, Mapping):
+                allocations.append(raw_row)
+                continue
+            allocations.append(
+                _rename_aliases(
+                    raw_row,
+                    {
+                        "draft_id": "category_draft_id",
+                        "category_id": "category_draft_id",
+                    },
+                )
+            )
+        normalized["category_allocations"] = allocations
+    return normalized
+
+
+def _normalize_runtime_draft(step: str, draft: Mapping[str, Any]) -> dict[str, Any]:
+    normalized = dict(draft)
+    if step == "profile":
+        normalized = _normalize_profile_draft(normalized)
+    elif step == "accounts":
+        normalized = _normalize_account_rows(normalized)
+    elif step == "budget":
+        normalized = _normalize_budget_draft(normalized)
+    if step == "baseline":
+        raw_percentages = normalized.get("expense_tag_percentages")
+        if isinstance(raw_percentages, Mapping):
+            percentages: dict[str, Any] = {}
+            for raw_key, value in raw_percentages.items():
+                canonical = _canonical_expense_tag_key(raw_key)
+                if canonical in percentages and percentages[canonical] != value:
+                    raise ValueError(
+                        "expense_tag_percentages contains conflicting aliases for "
+                        f"{canonical}"
+                    )
+                percentages[canonical] = value
+            normalized["expense_tag_percentages"] = percentages
+    if step == "budget":
+        raw_allocations = normalized.get("tag_allocations")
+        if isinstance(raw_allocations, list):
+            allocations: list[Any] = []
+            for raw_row in raw_allocations:
+                if not isinstance(raw_row, Mapping) or "tag" not in raw_row:
+                    allocations.append(raw_row)
+                    continue
+                row = dict(raw_row)
+                row["tag"] = _canonical_expense_tag_key(row["tag"])
+                allocations.append(row)
+            normalized["tag_allocations"] = allocations
+    return normalized
+
+
+def _stage_draft_from_payload(payload: Mapping[str, Any], step: str) -> dict[str, Any]:
+    stages = payload.get("steps")
+    if not isinstance(stages, list):
+        return {}
+    for stage in stages:
+        if not isinstance(stage, Mapping) or stage.get("step") != step:
+            continue
+        draft = stage.get("draft")
+        return dict(draft) if isinstance(draft, Mapping) else {}
+    return {}
+
+
+def _merge_runtime_draft(
+    *,
+    step: str,
+    current: Mapping[str, Any],
+    patch: Mapping[str, Any],
+) -> dict[str, Any]:
+    merged = {**current, **patch}
+    if step == "baseline":
+        old_percentages = current.get("expense_tag_percentages")
+        new_percentages = patch.get("expense_tag_percentages")
+        if isinstance(old_percentages, Mapping) and isinstance(
+            new_percentages, Mapping
+        ):
+            merged["expense_tag_percentages"] = {
+                **old_percentages,
+                **new_percentages,
+            }
+    return merged
+
+
+def _json_safe_validation_detail(detail: Mapping[str, Any]) -> dict[str, Any]:
+    normalized = dict(detail)
+    errors = normalized.get("errors")
+    if isinstance(errors, list):
+        normalized["errors"] = [
+            {
+                **error,
+                "loc": list(error.get("loc") or ()),
+            }
+            if isinstance(error, Mapping)
+            else error
+            for error in errors
+        ]
+    return normalized
+
+
+def _review_readiness(step: str, draft: dict[str, Any]) -> dict[str, Any]:
+    from vestry.onboarding.drafts import validate_stage_draft
+    from vestry.onboarding.models import OnboardingStep
+
+    try:
+        validate_stage_draft(OnboardingStep(step), draft)
+    except InvalidStageDraftError as exc:
+        detail = _json_safe_validation_detail(exc.to_detail())
+        return {"ready": False, "errors": list(detail.get("errors") or [])}
+    return {"ready": True, "errors": []}
 
 
 def _draft_update_input_schema(step: str) -> dict[str, Any]:
@@ -448,6 +1139,7 @@ def _tool_def(
     input_schema: dict[str, Any],
     handler: Callable[..., Any],
     read_only: bool,
+    summary_label: str,
 ) -> ToolDef:
     return ToolDef(
         name=name,
@@ -460,18 +1152,22 @@ def _tool_def(
             is_concurrent_safe=lambda _request: read_only,
         ),
         # Draft writes are reversible and intentionally bypass the normal
-        # formal-ledger permission card. Only the UI confirm endpoint may land
-        # the draft in goals/memory/ledger data.
+        # formal-ledger permission card. Only the dedicated confirmation tool may
+        # land the draft in goals/memory/ledger data.
         permissions=ToolPermissionSpec(
             check_permissions=lambda _context: PermissionDecision.allow()
         ),
         results=ToolResultSpec(never_persist=True),
         display=ToolDisplaySpec(
-            user_facing_name="Onboarding setup",
+            user_facing_name="onboarding setup",
             group="onboarding",
+            capability_kind="read" if read_only else "action",
             collapse_kind="read" if read_only else "default",
             result_kind="table",
             search_hint=description,
+            activity_description=lambda _context: summary_label,
+            tool_use_summary=lambda _context: summary_label,
+            result_summary=lambda _context: summary_label,
         ),
     )
 
@@ -496,9 +1192,11 @@ def make_onboarding_tool_defs(
             input_schema=_object_schema({}),
             handler=_read,
             read_only=True,
+            summary_label="understanding your answer",
         )
     ]
     for step, name in _DRAFT_TOOL_BY_STEP.items():
+
         async def _update(
             arguments: dict[str, Any],
             *,
@@ -514,17 +1212,111 @@ def make_onboarding_tool_defs(
             _tool_def(
                 name=name,
                 description=(
-                    f"Replace the reversible {step} onboarding draft using the "
-                    "latest expected_version. Preserve all existing draft fields "
-                    "and rows that the user did not ask to change. Never confirm "
+                    f"Merge supplied fields into the reversible {step} onboarding "
+                    "draft using the latest expected_version. Omitted fields and "
+                    "rows are preserved. Never confirm "
                     "the stage or write formal goals, memory, accounts, categories, "
                     "or budgets."
                 ),
                 input_schema=_draft_update_input_schema(step),
                 handler=_update,
                 read_only=False,
+                summary_label="writing to your profile",
             )
         )
+
+    async def _review(arguments: dict[str, Any]) -> dict[str, Any]:
+        return await review_onboarding_stage_for_runtime(
+            arguments=arguments,
+            facade_factory=facade_factory,
+        )
+
+    defs.append(
+        ToolDef(
+            name=ONBOARDING_STAGE_REVIEW_TOOL_NAME,
+            input_schema=_object_schema(
+                {
+                    "step": {
+                        "type": "string",
+                        "enum": list(_DRAFT_TOOL_BY_STEP),
+                        "description": "The current server-owned onboarding step.",
+                    },
+                    "expected_version": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": (
+                            "Latest version returned by onboarding_state_read."
+                        ),
+                    },
+                },
+                required=("step", "expected_version"),
+            ),
+            handler=_review,
+            description_builder=(
+                "Strictly validate the current reversible draft and advance to the "
+                "next onboarding stage. This never writes formal financial objects."
+            ),
+            semantics=ToolSemanticsSpec(
+                is_enabled=_onboarding_tool_enabled(ONBOARDING_STAGE_REVIEW_TOOL_NAME),
+                is_read_only=lambda _request: False,
+                is_concurrent_safe=lambda _request: False,
+            ),
+            permissions=ToolPermissionSpec(
+                check_permissions=lambda _context: PermissionDecision.allow()
+            ),
+            results=ToolResultSpec(never_persist=True),
+            display=ToolDisplaySpec(
+                user_facing_name="onboarding review",
+                group="onboarding",
+                capability_kind="action",
+                collapse_kind="default",
+                result_kind="table",
+                search_hint="Validate this onboarding stage and continue",
+            ),
+        )
+    )
+
+    async def _complete(arguments: dict[str, Any]) -> dict[str, Any]:
+        return await complete_onboarding_for_runtime(
+            arguments=arguments,
+            facade_factory=facade_factory,
+        )
+
+    defs.append(
+        ToolDef(
+            name=ONBOARDING_COMPLETE_TOOL_NAME,
+            input_schema=_object_schema(
+                {
+                    "summary": {"type": "string", "minLength": 1, "maxLength": 1000},
+                },
+                required=("summary",),
+            ),
+            handler=_complete,
+            description_builder=(
+                "Present the final onboarding review for one explicit user approval, "
+                "then idempotently apply all formal objects and return the first "
+                "financial check-up snapshot."
+            ),
+            semantics=ToolSemanticsSpec(
+                is_enabled=_onboarding_tool_enabled(ONBOARDING_COMPLETE_TOOL_NAME),
+                is_read_only=lambda _request: False,
+                is_concurrent_safe=lambda _request: False,
+                requires_user_interaction=True,
+            ),
+            permissions=ToolPermissionSpec(),
+            results=ToolResultSpec(never_persist=True),
+            display=ToolDisplaySpec(
+                user_facing_name="complete financial setup",
+                group="onboarding",
+                capability_kind="action",
+                interaction_kind="permission",
+                result_surface="interaction",
+                collapse_kind="default",
+                result_kind="approval",
+                search_hint="Confirm the full onboarding review",
+            ),
+        )
+    )
     return tuple(defs)
 
 
@@ -555,17 +1347,148 @@ async def replace_onboarding_draft_for_runtime(
     if expected_version < 0:
         raise ValueError("expected_version must be non-negative")
 
-    facade, _payload, user_id = await _active_runtime_state(
+    facade, payload, user_id = await _active_runtime_state(
         facade_factory=facade_factory,
         expected_step=step,
+    )
+    current_draft = _stage_draft_from_payload(payload, step)
+    normalized_patch = _normalize_runtime_draft(step, draft)
+    merged_draft = _merge_runtime_draft(
+        step=step,
+        current=current_draft,
+        patch=normalized_patch,
     )
     updated = await facade.replace_stage_draft(
         owner_user_id=user_id,
         step=step,
-        draft=dict(draft),
+        draft=merged_draft,
         expected_version=expected_version,
     )
-    return _state_payload(updated)
+    result = _state_payload(updated)
+    result["review_readiness"] = _review_readiness(step, merged_draft)
+    return result
+
+
+async def confirm_onboarding_stage_for_runtime(
+    *,
+    arguments: Mapping[str, Any],
+    facade_factory: OnboardingFacadeFactory = build_onboarding_runtime_facade,
+) -> dict[str, Any]:
+    step = arguments.get("step")
+    if not isinstance(step, str) or step not in _DRAFT_TOOL_BY_STEP:
+        raise ValueError("step must be a supported onboarding step")
+    expected_version = arguments.get("expected_version")
+    if isinstance(expected_version, bool) or not isinstance(expected_version, int):
+        raise ValueError("expected_version must be an integer")
+    if expected_version < 0:
+        raise ValueError("expected_version must be non-negative")
+
+    facade, _payload, user_id = await _active_runtime_state(
+        facade_factory=facade_factory,
+        expected_step=step,
+    )
+    confirmation = await facade.confirm(
+        owner_user_id=user_id,
+        step=step,
+        expected_version=expected_version,
+    )
+    confirmed_step = getattr(confirmation, "confirmed_step", step)
+    confirmed_step_value = getattr(confirmed_step, "value", confirmed_step)
+    return {
+        "kind": "onboarding_stage_confirmation",
+        "confirmed_step": str(confirmed_step_value),
+        "created_entity_ids": list(getattr(confirmation, "created_entity_ids", ())),
+        "idempotent_retry": bool(getattr(confirmation, "idempotent_retry", False)),
+        "state": _state_payload(confirmation.state),
+    }
+
+
+async def review_onboarding_stage_for_runtime(
+    *,
+    arguments: Mapping[str, Any],
+    facade_factory: OnboardingFacadeFactory = build_onboarding_runtime_facade,
+) -> dict[str, Any]:
+    step = arguments.get("step")
+    if not isinstance(step, str) or step not in _DRAFT_TOOL_BY_STEP:
+        raise ValueError("step must be a supported onboarding step")
+    expected_version = arguments.get("expected_version")
+    if isinstance(expected_version, bool) or not isinstance(expected_version, int):
+        raise ValueError("expected_version must be an integer")
+    facade, _payload, user_id = await _active_runtime_state(
+        facade_factory=facade_factory,
+        expected_step=step,
+    )
+    try:
+        result = await facade.review_stage(
+            owner_user_id=user_id,
+            step=step,
+            expected_version=expected_version,
+        )
+    except InvalidStageDraftError as exc:
+        return {
+            "kind": "onboarding_stage_review_validation",
+            "reviewed": False,
+            "reviewed_step": step,
+            "validation": _json_safe_validation_detail(exc.to_detail()),
+            "state": _payload,
+            "instruction": (
+                "Do not retry review yet. Ask for or correct only the listed fields."
+            ),
+        }
+    reviewed_step = getattr(result, "reviewed_step", step)
+    return {
+        "kind": "onboarding_stage_review",
+        "reviewed_step": str(getattr(reviewed_step, "value", reviewed_step)),
+        "idempotent_retry": bool(getattr(result, "idempotent_retry", False)),
+        "state": _state_payload(result.state),
+    }
+
+
+async def complete_onboarding_for_runtime(
+    *,
+    arguments: Mapping[str, Any],
+    facade_factory: OnboardingFacadeFactory = build_onboarding_runtime_facade,
+) -> dict[str, Any]:
+    summary = arguments.get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        raise ValueError("summary must be a non-empty string")
+    facade, payload, user_id = await _active_runtime_state(
+        facade_factory=facade_factory,
+        expected_step="review",
+    )
+    versions_by_step: dict[str, int] = {}
+    stages = payload.get("steps")
+    if isinstance(stages, list):
+        for stage in stages:
+            if not isinstance(stage, Mapping):
+                continue
+            step = stage.get("step")
+            version = stage.get("version")
+            if (
+                isinstance(step, str)
+                and step in _ALL_STAGE_STEPS
+                and isinstance(version, int)
+                and not isinstance(version, bool)
+                and version >= 0
+            ):
+                versions_by_step[step] = version
+    missing_steps = [step for step in _ALL_STAGE_STEPS if step not in versions_by_step]
+    if missing_steps:
+        raise RuntimeError(
+            "Authoritative onboarding state is missing stage versions: "
+            + ", ".join(missing_steps)
+        )
+    result = await facade.complete(
+        owner_user_id=user_id,
+        stage_versions=versions_by_step,
+    )
+    return {
+        "kind": "onboarding_completion",
+        "entity_ids_by_type": dict(result.entity_ids_by_type),
+        "health_snapshot": dict(result.health_snapshot),
+        "idempotent_retry": bool(result.idempotent_retry),
+        "state": _state_payload(result.state),
+    }
 
 
 async def _active_runtime_state(
@@ -595,11 +1518,11 @@ async def _active_runtime_state(
         raise PermissionError("Onboarding is already completed or unavailable")
     if state_session_id != session_id:
         raise PermissionError("This is not the user's active onboarding session")
-    if current_step not in _DRAFT_TOOL_BY_STEP:
+    if current_step not in _ACTIONABLE_STEPS:
         raise PermissionError("Onboarding has no actionable current step")
     if expected_step is not None and current_step != expected_step:
         raise PermissionError(
-            f"Cannot update {expected_step} while the current step is {current_step}"
+            f"Cannot use {expected_step} while the current step is {current_step}"
         )
     return facade, payload, user_id
 
@@ -638,7 +1561,7 @@ async def prepare_onboarding_turn_context(
         return replace(turn_context, extra_metadata=extra_metadata)
     active = (
         status in _ACTIVE_STATUSES
-        and current_step in _DRAFT_TOOL_BY_STEP
+        and current_step in _ACTIONABLE_STEPS
         and server_session_match
     )
     extra_metadata["onboarding_state"] = payload
@@ -694,6 +1617,8 @@ def render_onboarding_system_prompt(
     state = {str(key): value for key, value in raw_state.items()}
     status = str(state.get("status") or "unknown")
     current_step = str(state.get("current_step") or "none")
+    profile_focus = str(state.get("profile_focus") or "about_me")
+    selected_locale = str(state.get("locale") or "en")
     draft_tool = _DRAFT_TOOL_BY_STEP.get(current_step)
     snapshot = json.dumps(
         state,
@@ -702,7 +1627,7 @@ def render_onboarding_system_prompt(
         indent=2,
         default=str,
     )
-    if not active or draft_tool is None:
+    if not active:
         return (
             "## AI onboarding runtime\n\n"
             f"Status: {status}. Current step: {current_step}. This is not an active "
@@ -714,47 +1639,106 @@ def render_onboarding_system_prompt(
         )
 
     stage_guidance = {
-        "profile_goals": (
-            "Collect the user's BCP-47 language, tone, explanation depth, risk "
-            "posture, optional notes, and 1-3 quantified financial goals. Ask a "
-            "targeted follow-up instead of inventing a metric or target."
+        "baseline": (
+            "Follow this exact order: reporting currency; preferred name; average "
+            "monthly take-home income and all-in expense in one question; income "
+            "stability via AskQuestion; then Fixed, Daily, and Unexpected percentages "
+            "that total 100. Amounts may be estimates and all-in expense includes "
+            "installment payments."
+        ),
+        "profile": (
+            "Collect age band and employment status via AskQuestion. Collect risk "
+            "posture with the existing three scenario choices without showing the "
+            "internal labels. Ask one open question for the primary financial goal. "
+            "When recommendation_inputs_version is 1, ask the user three chat-only "
+            "recommendation questions before review, in this exact order: household "
+            "responsibilities as a multi-select; off-ledger assets as a multi-select; "
+            "then housing status as a single-select. Empty multi-select answers are "
+            "valid and must be persisted as empty arrays. Persist only the canonical "
+            "values in the profile draft and do not add them to form progress. Never "
+            "infer student, retired, or family categories from age. Do not create a "
+            "formal Goal."
         ),
         "accounts": (
-            "Confirm reporting currency, then translate natural-language account "
-            "descriptions into editable account rows with type, currency, opening "
-            "balance, net-worth inclusion, and any applicable card details."
+            "Collect at least one exact current cash/checking/savings/e-wallet "
+            "balance. Do not ask the user for a balance date; the system records the "
+            "balance at the onboarding completion business date. Ask explicitly "
+            "whether the user has credit cards. For each "
+            "card collect network, last four, currency, bank-displayed total exposure, "
+            "limit, statement and due days, repayment behavior, and conditional APR "
+            "and payment. A due day is a day-of-month: use the next configured "
+            "calendar date strictly after statement close, so a June 14 close with "
+            "due day 8 means July 8; never impose a universal 21-day minimum. "
+            "Repayment behavior records a plan or observed behavior and does not "
+            "initiate an external bank payment. Never fabricate a card network or "
+            "last four. Equal-payment "
+            "installments reference a card and collect "
+            "contractual total repayment, original purchase principal, total fees, "
+            "preset payment count, paid count, original first due date, and next due "
+            "date. Total repayment must equal principal plus fees."
         ),
         "categories": (
-            "Maintain the complete editable income/expense category tree. Use "
+            "Use AskQuestion for single-level versus multi-level. Maintain the "
+            "complete editable income/expense category tree. Use "
             "draft_id and parent_draft_id, preserve untouched rows, and apply the "
             "user's conversational add, rename, or delete request to the draft only."
         ),
         "budget": (
-            "Collect monthly net income, fixed expenses, savings intent, and budget "
-            "total; use confirmed category IDs for allocations and keep category and "
-            "tag allocations within the total."
+            "The server seeds a complete deterministic suggestion. Present its planned "
+            "savings and ordinary expense budget for explicit user confirmation or "
+            "edits; preserve the server-owned category IDs and cent-exact allocations. "
+            "Installments remain outside it. "
+            "If the budget exceeds income minus savings minus installments, explain "
+            "the negative plan and get explicit confirmation."
+        ),
+        "review": (
+            "Present the complete dynamic review once, including estimates, exact "
+            "balances, plans, and warnings. Allow corrections by returning to the "
+            "relevant stage. Only after explicit approval call onboarding_complete "
+            "with a concise human-readable summary; stage versions are server-owned. "
+            "Then explain the returned health "
+            "snapshot and first action before the user enters Vestry."
         ),
     }[current_step]
+    draft_rule = (
+        f"Then call only `{draft_tool}` with the latest expected_version and the "
+        "fields the user supplied or changed. The server merge-preserves omitted "
+        "draft fields and rows. Use review_readiness from the result before review.\n"
+        if draft_tool is not None
+        else "At final review do not replace a stage draft.\n"
+    )
     return (
         "## AI onboarding runtime (authoritative)\n\n"
-        f"Status: {status}. Current step: {current_step}.\n"
-        "Stage order: profile_goals → accounts → categories → budget.\n\n"
+        f"Status: {status}. Current step: {current_step}. "
+        f"Profile focus: {profile_focus}.\n"
+        "Stage order: baseline → profile → accounts → categories → budget → review.\n\n"
         "### Hard rules\n\n"
-        "- Treat normal ChatInput text as the user's natural-language onboarding "
-        "answer. Ask only the next material question and keep the exchange "
-        "conversational.\n"
-        "- Never skip, confirm, or apply a stage. Never create or update formal "
-        "memory, goals, accounts, categories, budgets, or proposals from this "
-        "runtime.\n"
-        "- Only the user's UI confirm action may commit the current draft and advance "
-        "to the next stage. Chat and tools can only prepare reversible drafts.\n"
-        f"- Call `{ONBOARDING_STATE_READ_TOOL_NAME}` before changing the draft. Then "
-        f"call only `{draft_tool}` with the latest expected_version and the complete "
-        "replacement draft. Preserve every field and row the user did not ask to "
-        "change.\n"
+        f"- Reply in the selected onboarding locale `{selected_locale}`.\n"
+        "- Treat ChatInput as the user's natural-language onboarding answer. Use an "
+        "ordinary assistant message by default. Ask only the next material question. "
+        "AskQuestion is optional only for a genuinely bounded choice; it must not "
+        "replace open conversation or proactive assistant messages.\n"
+        "- Never call Skill during onboarding.\n"
+        "- Draft tools may only prepare reversible state. Never use another formal "
+        "write/proposal tool during onboarding.\n"
+        f"- Call `{ONBOARDING_STATE_READ_TOOL_NAME}` before changing state. "
+        f"{draft_rule}"
         "- If the user's answer is incomplete or ambiguous, update only facts they "
         "actually supplied or ask a focused follow-up; never guess financial "
-        "values.\n\n"
+        "values.\n"
+        "- After a business-stage draft is complete, call onboarding_stage_review. "
+        "Review validates and advances but writes no formal object. Formal writes are "
+        "allowed only through onboarding_complete after final explicit approval.\n\n"
+        "- A successful onboarding_stage_review ends tool use for this user turn. Do "
+        "not review the newly entered stage and do not call AskQuestion afterward; "
+        "reply in ordinary text and wait for the next user turn, which will load the "
+        "new stage tools. A successful onboarding_complete is also terminal: call no "
+        "other tool afterward.\n"
+        "- Persist expense tags only with the canonical keys `Fixed Expenses`, "
+        "`Daily Expenses`, and `Unexpected Expenses`, even when the user answers in "
+        "another language. If stage review fails, use its structured error detail for "
+        "at most one correction cycle; if the second review fails, stop calling tools "
+        "and explain the blocking field to the user.\n\n"
         "### Current-step guidance\n\n"
         f"{stage_guidance}\n\n"
         "### Server snapshot (authoritative)\n\n"
@@ -767,9 +1751,7 @@ def render_onboarding_profile_preferences_prompt(
 ) -> str | None:
     """Render confirmed communication preferences without exposing draft fields."""
 
-    raw_preferences = turn_context.extra_metadata.get(
-        "onboarding_profile_preferences"
-    )
+    raw_preferences = turn_context.extra_metadata.get("onboarding_profile_preferences")
     if not isinstance(raw_preferences, Mapping):
         return None
     preferences = {
@@ -796,13 +1778,20 @@ def render_onboarding_profile_preferences_prompt(
 
 __all__ = [
     "ONBOARDING_ACCOUNTS_DRAFT_UPDATE_TOOL_NAME",
+    "ONBOARDING_BASELINE_DRAFT_UPDATE_TOOL_NAME",
     "ONBOARDING_BUDGET_DRAFT_UPDATE_TOOL_NAME",
     "ONBOARDING_CATEGORIES_DRAFT_UPDATE_TOOL_NAME",
+    "ONBOARDING_COMPLETE_TOOL_NAME",
+    "ONBOARDING_PROFILE_DRAFT_UPDATE_TOOL_NAME",
     "ONBOARDING_PROFILE_GOALS_DRAFT_UPDATE_TOOL_NAME",
+    "ONBOARDING_STAGE_CONFIRM_TOOL_NAME",
+    "ONBOARDING_STAGE_REVIEW_TOOL_NAME",
     "ONBOARDING_STATE_READ_TOOL_NAME",
     "OnboardingFacadeFactory",
     "OnboardingRuntimeFacade",
     "build_onboarding_runtime_facade",
+    "complete_onboarding_for_runtime",
+    "confirm_onboarding_stage_for_runtime",
     "fail_closed_onboarding_turn_context",
     "is_onboarding_route",
     "make_onboarding_tool_defs",
@@ -811,4 +1800,5 @@ __all__ = [
     "render_onboarding_profile_preferences_prompt",
     "render_onboarding_system_prompt",
     "replace_onboarding_draft_for_runtime",
+    "review_onboarding_stage_for_runtime",
 ]

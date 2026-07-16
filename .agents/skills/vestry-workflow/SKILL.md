@@ -1,11 +1,19 @@
 ---
 name: vestry-workflow
-description: Enforces Vestry-specific work boundaries, validation, closeout, commit hygiene, and Linear release handoff. Use when working in the Vestry repo, especially for bug fixes, chat/SSE/orchestrator changes, generated API updates, preparing commits, creating PRs, merging release-tracked work, reviewing dirty work, or wrapping up a session.
+description: Enforces Vestry-specific work boundaries, frontend design language, validation, closeout, commit hygiene, and Linear release handoff. Use when working in the Vestry repo, especially for frontend settings, category tables, forms, filters, UI polish, bug fixes, chat/SSE/orchestrator changes, generated API updates, preparing commits, creating PRs, merging release-tracked work, reviewing dirty work, or wrapping up a session.
 ---
 
 # Vestry Workflow
 
 Use this skill to keep Vestry work reviewable and recoverable. It complements implementation skills such as `diagnose`, `tdd`, `frontend-design`, and `shadcn`; use those for the work itself, then use this for boundaries and closeout.
+
+## Companion Modules
+
+- **Frontend design**: For any Vestry frontend layout, settings, form, table,
+  filter, hover/focus, selection, or visual-polish task, read
+  [frontend-design.md](frontend-design.md) completely before editing UI. Treat
+  it as the current Vestry design baseline; the user's latest explicit
+  instruction always overrides an older recorded decision.
 
 ## Start Of Work
 
@@ -289,8 +297,34 @@ Release attribution depends on Linear seeing the issue key. Keep the relevant ke
 - Branch name: `codex/ves-149-short-scope`
 - Commit subject: `fix(scope): imperative summary (VES-149)`
 - PR title: same issue key in the title
-- PR body: `Fixes VES-149` or `Closes VES-149`
+- PR body: plain Markdown text such as VES-149, without inline-code formatting
 - Merge commit title: preserve the PR title when possible
+
+Linear issue keys in PR bodies must remain ordinary Markdown text. Never wrap
+them in backticks or fenced code blocks: inline-code formatting can prevent the
+GitHub/Linear integration from recognizing the issue relationship.
+
+For a release PR containing many issues, enumerate every actual key in the
+`Linear / 发布` section. Compact grouped bullets are preferred; keys do not need
+`Fixes`, `Closes`, hyperlinks, or one bullet per issue. Do not rely on a range
+such as `VES-363–VES-400` to represent intermediate issues, because integrations
+may recognize only the two endpoints. The PR title may use a compact range, but
+the body must still contain each key explicitly as plain text:
+
+```markdown
+## Linear / 发布
+
+本发布包包含以下 Linear issue：
+
+* VES-108
+* VES-359
+* VES-363 · VES-364 · VES-365 · VES-366
+* VES-367 · VES-368 · VES-369
+```
+
+Before publishing or editing the PR, compare the unique `VES-xxx` keys in the
+commit range with the unique plain-text keys in the PR body. The sets must match
+unless a key is intentionally context-only and that exception is documented.
 
 If a single commit intentionally contains multiple reviewable slices, include all issue keys in the subject and body, for example `(VES-246, VES-247, VES-248)`, and ensure each issue has its own title, scope label, status, and release-readable description. Do not rely on one umbrella issue to represent unrelated backend, frontend, generated, or copy changes.
 
@@ -340,10 +374,21 @@ gh pr create --base main --head codex/ves-149-short-scope
 ```
 
 PR body should contain:
-- Summary bullets focused on user-visible and contract-level changes.
-- `Linear / Release` section with `Fixes VES-xxx`.
+- An `概要` that summarizes the delivered product functionality and user
+  journey, not the Git packaging operation. For a broad release, explain how
+  the features work together end to end and what users can now accomplish.
+- Feature and bug-fix sections grouped by product domain, with contract or
+  deployment details kept in their own sections.
+- A `Linear / 发布` section containing every issue key as ordinary Markdown
+  text, using compact grouped bullets when the release spans many issues.
 - GitHub references when relevant.
 - Exact validation commands that passed.
+
+Do not use the PR overview to lead with commit count, changed-file count,
+insertions/deletions, `main` versus `origin/main`, branch mechanics, or the fact
+that the PR packages unpublished commits. Those facts describe the delivery
+artifact rather than the release. Put useful scope statistics in `验证` or
+`Review 说明`, and keep Draft/readiness rationale in `Review 说明`.
 
 When editing an existing PR body, never pipe generated content directly into
 `gh pr edit --body-file -`. A failed middle command, missing `python`, or a

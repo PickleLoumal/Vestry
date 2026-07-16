@@ -11,7 +11,9 @@ import type {
   FactRow,
   FormulaFactIds,
   LogChunk,
+  NormalizedToolDisplay,
   SourceRow,
+  ToolExecutionGroup,
   ToolPermissionRequestEvent,
   ToolPermissionResolvedEvent,
   UsageSummary,
@@ -33,6 +35,77 @@ export type ReasoningDeltaEvent = {
 
 export type ThinkingTimelineEvent = LogChunk | ReasoningDeltaEvent
 
+/** Ordered, replayable user-visible items produced while a run is in progress. */
+export type RunTimelineItem =
+  | {
+      kind: 'work_update'
+      itemId: string
+      providerTurn: number
+      state: 'working'
+      labelKey: 'working'
+      relatedCallIds: string[]
+    }
+  | {
+      kind: 'commentary'
+      itemId: string
+      phase: 'commentary'
+      text: string
+      status?: 'streaming' | 'completed'
+    }
+  | {
+      kind: 'activity'
+      itemId: string
+      step: LogChunk
+    }
+  | {
+      kind: 'tool'
+      callId: string
+      toolName: string
+      itemId?: string | null
+      outputIndex?: number | null
+      providerTurn?: number | null
+      step: LogChunk
+      /** Canonical display contract; absent only on pre-contract legacy rows. */
+      display?: NormalizedToolDisplay | null
+      executionGroup?: ToolExecutionGroup
+    }
+  | {
+      kind: 'ask_question'
+      callId: string
+      permission: ToolPermissionState
+    }
+  | {
+      kind: 'permission'
+      callId: string
+      permission: ToolPermissionState
+    }
+  | {
+      kind: 'proposal'
+      groupId: string
+      proposalGroup: ProposalGroupView
+    }
+  | {
+      kind: 'verification'
+      itemId: string
+      verifier: string
+      status: 'passed' | 'flagged'
+      summary: string
+      step: LogChunk
+    }
+  | {
+      kind: 'final_answer'
+      itemId: string
+      text: string
+      status: 'streaming' | 'completed'
+    }
+  | {
+      kind: 'error'
+      itemId: string
+      message: string
+      code?: string | null
+      retryable?: boolean
+    }
+
 export type ToolPermissionStatus = 'pending' | 'allowed' | 'denied' | 'passthrough'
 
 export type ToolPermissionState = {
@@ -43,6 +116,9 @@ export type ToolPermissionState = {
   status: ToolPermissionStatus
   reason?: string | null
   matchedRule?: string | null
+  itemId?: string | null
+  outputIndex?: number | null
+  providerTurn?: number | null
 }
 
 export type ToolPermissionRuntimeEvent = ToolPermissionRequestEvent | ToolPermissionResolvedEvent
@@ -55,6 +131,8 @@ export interface ChatMessage {
   mentions?: ChatMention[]
   timestamp: string
   interactionId?: string
+  /** Runtime contract version; only pre-v2 rows may use unanchored proposal fallback. */
+  streamVersion?: string | null
   ref?: string
   response?: ChatResponse
   isLoading?: boolean
@@ -63,10 +141,12 @@ export interface ChatMessage {
   progress?: number // Progress percentage (0.0 - 1.0) for loading messages
   /** Responses-native thinking timeline (plus legacy log chunks for history compatibility) */
   thinkingSteps?: ThinkingTimelineEvent[]
-  /** Timestamp when thinking started (for "Thought for Xs" display) */
+  /** Timestamp when work started (for the "Worked for Xs" display). */
   thinkingStartTime?: number
   /** Streaming reasoning summary text from the model's thinking phase */
   reasoningText?: string
+  /** Commentary and tool activity in the exact order first observed on the runtime stream. */
+  runTimeline?: RunTimelineItem[]
   /** Source URLs from Scout web search */
   sourceUrls?: string[]
   /** LaTeX formulas from Quant engine (for transparent calculations) */

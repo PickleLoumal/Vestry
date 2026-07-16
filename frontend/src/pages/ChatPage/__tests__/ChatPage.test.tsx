@@ -150,13 +150,43 @@ vi.mock('../TranscriptRow', () => ({
   ),
 }))
 
-vi.mock('../ThinkingBlock', () => ({
-  ThinkingBlock: ({ steps, isComplete }: { steps: unknown[]; isComplete: boolean }) => (
-    <div data-testid="thinking-block">
-      {steps.length}:{String(isComplete)}
-    </div>
-  ),
-}))
+vi.mock('../ThinkingBlock', async () => {
+  const actual = await vi.importActual<typeof import('../ThinkingBlock')>('../ThinkingBlock')
+  return {
+    ...actual,
+    ThinkingBlock: ({
+      steps = [],
+      runTimeline = [],
+      renderRunItem,
+      isComplete,
+    }: {
+      steps?: unknown[]
+      runTimeline?: Array<{
+        kind: string
+        callId?: string
+        itemId?: string
+        groupId?: string
+        text?: string
+      }>
+      renderRunItem?: (item: never) => ReactNode
+      isComplete: boolean
+    }) => (
+      <div data-testid="thinking-block">
+        {steps.length + runTimeline.length}:{String(isComplete)}
+        {runTimeline.map((item, index) => (
+          <div
+            key={item.callId ?? item.itemId ?? item.groupId ?? `${item.kind}-${index}`}
+            data-run-timeline-item={item.kind}
+          >
+            {item.kind === 'commentary'
+              ? item.text
+              : renderRunItem?.(item as never)}
+          </div>
+        ))}
+      </div>
+    ),
+  }
+})
 
 vi.mock('@/components/ui/GradualBlur', () => ({
   default: () => <div data-testid="gradual-blur" />,
@@ -188,15 +218,27 @@ vi.mock('framer-motion', () => {
         ({ children, ...props }: { children?: ReactNode }) => <div {...props}>{children}</div>,
     }
   )
-  return { motion, AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</> }
+  return {
+    motion,
+    AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+    useReducedMotion: () => true,
+  }
 })
 
-import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
+import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamProvider'
 import ChatPage from '../ChatPage'
+import { chatPageActions } from '../chatPageReducer'
+import type { ChatTranscriptStore } from '../chatTranscriptStore'
 
 let storage: Record<string, string> = {}
 let queryClient: QueryClient
 let seq = 0
+let transcriptStore: ChatTranscriptStore | null = null
+
+const StoreProbe = () => {
+  transcriptStore = useChatStream().store
+  return null
+}
 
 const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: ++seq, event })
 const client = () => wsMocks.FakeChatWsClient.latest
@@ -224,12 +266,27 @@ const runCompleted = (runId: string, text: string): RuntimeStreamEvent =>
     }
   }`)
 
+const runFailed = (runId: string, message: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "run_failed", "run_id": "${runId}", "sequence": 3,
+    "error": { "code": "provider_error", "message": "${message}", "retryable": true }
+  }`)
+
 const askUserQuestion = (runId: string): RuntimeStreamEvent =>
   parseJson(`{
     "event": "tool_permission_request", "run_id": "${runId}", "sequence": 2,
     "call_id": "call-question-1", "tool_name": "ask_user_question",
+    "display": {
+      "schema_version": 2, "user_facing_name": "Clarification", "group": "chat",
+      "collapse_kind": "default", "result_kind": "approval",
+      "transparent_wrapper": false, "render_grouped": false, "hidden": false,
+      "state": "pending", "capability_kind": "action", "interaction_kind": "question",
+      "activity_surface": "work", "result_surface": "interaction"
+    },
     "arguments": {
+      "request_id": "request-account-1",
       "questions": [{
+        "question_id": "question-account",
         "question": "How should I classify this account?", "header": "Account type",
         "multiSelect": false,
         "options": [
@@ -241,10 +298,49 @@ const askUserQuestion = (runId: string): RuntimeStreamEvent =>
     "reason": "More context is needed.", "matched_rule": "ask-user"
   }`)
 
+const askUserQuestionResolved = (runId: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "tool_permission_resolved", "run_id": "${runId}", "sequence": 3,
+    "call_id": "call-question-1", "tool_name": "ask_user_question",
+    "display": {
+      "schema_version": 2, "user_facing_name": "Clarification", "group": "chat",
+      "collapse_kind": "default", "result_kind": "approval",
+      "transparent_wrapper": false, "render_grouped": false, "hidden": false,
+      "state": "allow", "capability_kind": "action", "interaction_kind": "question",
+      "activity_surface": "work", "result_surface": "interaction"
+    },
+    "decision": "allow", "reason": "User answered.", "matched_rule": "user-decision"
+  }`)
+
+const askUserQuestionResult = (runId: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "tool_result", "run_id": "${runId}", "sequence": 4,
+    "call_id": "call-question-1", "tool_name": "ask_user_question",
+    "display": {
+      "schema_version": 2, "user_facing_name": "Clarification", "group": "chat",
+      "collapse_kind": "default", "result_kind": "approval",
+      "transparent_wrapper": false, "render_grouped": false, "hidden": false,
+      "state": "success", "capability_kind": "action", "interaction_kind": "question",
+      "activity_surface": "work", "result_surface": "interaction"
+    },
+    "status": "success", "summary": "Captured answer.",
+    "output": { "answers_by_id": { "question-account": "Checking" } },
+    "provenance": [], "evidence": [], "artifacts": [], "duration_ms": 5
+  }`)
+
+const onboardingDraftUpdated = (runId: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "tool_result", "run_id": "${runId}", "sequence": 2,
+    "call_id": "call-draft-1", "tool_name": "onboarding_profile_goals_draft_update",
+    "status": "success", "summary": "Updated onboarding draft.",
+    "output": {"profile_focus": "style"}, "provenance": [], "evidence": [], "artifacts": []
+  }`)
+
 const renderChatPage = (props: React.ComponentProps<typeof ChatPage> = {}) =>
   render(
     <QueryClientProvider client={queryClient}>
       <ChatStreamProvider>
+        <StoreProbe />
         <ChatPage {...props} />
       </ChatStreamProvider>
     </QueryClientProvider>
@@ -260,6 +356,7 @@ describe('ChatPage (event-sourced)', () => {
     storage = {}
     seq = 0
     wsMocks.FakeChatWsClient.latest = null
+    transcriptStore = null
     routerMocks.chatSessionApi.current = null
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -338,6 +435,83 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith('onboarding-session-1', 0)
     })
+    expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-transparent')
+    expect(screen.getByTestId('chat-main-surface')).toHaveClass('bg-transparent')
+    expect(screen.queryByTestId('chat-composer-background')).not.toBeInTheDocument()
+  })
+
+  it('groups each user message more closely with its strategist answer', async () => {
+    const sessionId = 'message-spacing-session'
+    const { container } = renderChatPage({ fixedSessionId: sessionId })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
+
+    act(() => {
+      transcriptStore?.dispatch(
+        sessionId,
+        chatPageActions.replaceHistory([
+          { id: 1, role: 'user', content: 'First question', timestamp: '10:00:00' },
+          {
+            id: 2,
+            role: 'strategist',
+            content: 'First answer',
+            timestamp: '10:00:01',
+            sseComplete: true,
+          },
+          { id: 3, role: 'user', content: 'Second question', timestamp: '10:01:00' },
+        ])
+      )
+    })
+
+    const answer = container.querySelector('[data-chat-message-role="strategist"]')
+    const nextQuestion = container.querySelectorAll('[data-chat-message-role="user"]')[1]
+    expect(answer).toHaveClass('mt-8', 'md:mt-10')
+    expect(nextQuestion).toHaveClass('mt-16', 'md:mt-24')
+  })
+
+  it('hides strategist logos from real onboarding messages', async () => {
+    const sessionId = 'onboarding-session-1'
+    renderChatPage({ mode: 'onboarding', fixedSessionId: sessionId })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
+
+    act(() => {
+      transcriptStore?.dispatch(
+        sessionId,
+        chatPageActions.replaceHistory([
+          {
+            id: 1,
+            role: 'strategist',
+            content: 'Let’s continue your profile.',
+            timestamp: '10:00:00',
+            isLoading: false,
+            sseComplete: true,
+          },
+        ])
+      )
+    })
+
+    expect(await screen.findByText('Let’s continue your profile.')).toBeInTheDocument()
+    expect(screen.queryByTestId('strategist-row-logo')).not.toBeInTheDocument()
+  })
+
+  it('renders the onboarding guide without strategist logo or thinking chrome', async () => {
+    renderChatPage({
+      mode: 'onboarding',
+      fixedSessionId: 'onboarding-session-1',
+      onboardingIntro: 'Hello, I am Vestry, your personal financial advisor.',
+    })
+
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+    act(() => {
+      client()?.replayComplete()
+    })
+
+    const intro = await screen.findByTestId('onboarding-intro')
+    expect(intro).toHaveTextContent('Hello, I am Vestry, your personal financial advisor.')
+    expect(screen.queryByTestId('strategist-row-logo')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('thinking-block')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy response' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'More options' })).toBeInTheDocument()
+    expect(sentOps()).not.toContainEqual(expect.objectContaining({ op: 'user_turn' }))
   })
 
   it('keeps guided onboarding on the answer transcript without evidence tabs', async () => {
@@ -387,6 +561,32 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() => expect(onSessionSettled).toHaveBeenCalledTimes(1))
   })
 
+  it('notifies onboarding as soon as the draft tool result arrives', async () => {
+    const onOnboardingDraftUpdated = vi.fn()
+    renderChatPage({
+      mode: 'onboarding',
+      fixedSessionId: 'onboarding-session-1',
+      onOnboardingDraftUpdated,
+    })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+    act(() => {
+      client()?.replayComplete()
+    })
+    sendMessage('Call me Jacky')
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('run_profile', 'Call me Jacky')))
+      client()?.emitEnvelope(env(onboardingDraftUpdated('run_profile')))
+    })
+
+    await waitFor(() => expect(onOnboardingDraftUpdated).toHaveBeenCalledTimes(1))
+    expect(screen.getByTestId('processing-state')).toHaveTextContent('true')
+
+    act(() => {
+      client()?.emitEnvelope(env(runCompleted('run_profile', 'Nice to meet you, Jacky.')))
+    })
+    await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('false'))
+  })
+
   it('reports processing and pending-question states to a guided parent flow', async () => {
     const onInteractionStateChange = vi.fn()
     renderChatPage({
@@ -426,10 +626,224 @@ describe('ChatPage (event-sourced)', () => {
     )
   })
 
-  it('uses a guided empty state instead of the standard greeting and random tasks', () => {
-    renderChatPage({ mode: 'onboarding', fixedSessionId: 'onboarding-session-1' })
+  it('docks a live pending question above the composer while keeping only a compact timeline event', async () => {
+    const { container } = renderChatPage()
+    sendMessage('Add my current account')
 
-    expect(screen.getByText('Start wherever feels natural')).toBeInTheDocument()
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('run_question_inline', 'Add my current account')))
+      client()?.emitEnvelope(env(askUserQuestion('run_question_inline')))
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pending-question-dock')).toHaveTextContent(
+        'How should I classify this account?'
+      )
+    })
+    const timelineItem = container.querySelector('[data-run-timeline-item="ask_question"]')
+    expect(timelineItem).toHaveTextContent('Asking 1 question')
+    expect(timelineItem).not.toHaveTextContent('How should I classify this account?')
+    const dock = screen.getByTestId('pending-question-dock')
+    expect(dock).toHaveClass('mx-auto', 'max-w-[700px]')
+    const composerInput = screen.getByLabelText('chat-input')
+    expect(
+      Boolean(dock.compareDocumentPosition(composerInput) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true)
+    expect(dock.nextElementSibling).toContainElement(composerInput)
+    expect(screen.getAllByText('How should I classify this account?')).toHaveLength(1)
+
+    fireEvent.click(screen.getByText('Checking'))
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
+    )
+    expect(sentOps()).toContainEqual({
+      op: 'tool_permission',
+      call_id: 'call-question-1',
+      approved: true,
+      answers: { 'question-account': 'Checking' },
+    })
+    expect(
+      sentOps().find(
+        (op) =>
+          (op as { op?: string; call_id?: string }).op === 'tool_permission' &&
+          (op as { call_id?: string }).call_id === 'call-question-1'
+      )
+    ).not.toHaveProperty('request_id')
+    expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /Asked 1 question/ })).toHaveLength(1)
+  })
+
+  it('docks a timeline-only pending question before its tool-permission effect arrives', async () => {
+    const sessionId = 'timeline-only-question'
+    const { container } = renderChatPage({ mode: 'onboarding', fixedSessionId: sessionId })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
+
+    act(() => {
+      transcriptStore?.dispatch(
+        sessionId,
+        chatPageActions.replaceHistory([
+          {
+            id: 1,
+            role: 'strategist',
+            content: '',
+            timestamp: '10:00:00',
+            isLoading: true,
+            sseComplete: false,
+            toolPermissions: [],
+            runTimeline: [
+              {
+                kind: 'ask_question',
+                callId: 'call-timeline-only',
+                permission: {
+                  callId: 'call-timeline-only',
+                  toolName: 'ask_user_question',
+                  decision: 'ask',
+                  status: 'pending',
+                  reason: 'More context is needed.',
+                  matchedRule: 'ask-user',
+                  arguments: {
+                    request_id: 'request-timeline-only',
+                    questions: [
+                      {
+                        question_id: 'question-timeline-only',
+                        header: 'Account',
+                        question: 'Which timeline account?',
+                        multiSelect: false,
+                        options: [
+                          { label: 'Checking', description: 'Daily spending' },
+                          { label: 'Savings', description: 'Cash reserve' },
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ])
+      )
+    })
+
+    expect(await screen.findByTestId('pending-question-dock')).toHaveTextContent(
+      'Which timeline account?'
+    )
+    const timelineItem = container.querySelector('[data-run-timeline-item="ask_question"]')
+    expect(timelineItem).toHaveTextContent('Asking 1 question')
+    expect(timelineItem).not.toHaveTextContent('Which timeline account?')
+    expect(screen.getAllByText('Which timeline account?')).toHaveLength(1)
+  })
+
+  it('does not reopen the dock when a stale pending snapshot trails a resolved timeline item', async () => {
+    const sessionId = 'resolved-timeline-stale-permission'
+    renderChatPage({ mode: 'onboarding', fixedSessionId: sessionId })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
+    const argumentsPayload = {
+      questions: [
+        {
+          question_id: 'question-stable-income',
+          header: 'Income',
+          question: 'How stable is your income?',
+          multiSelect: false,
+          options: [
+            { label: 'Stable', description: 'Predictable income' },
+            { label: 'Variable', description: 'Income changes' },
+          ],
+        },
+      ],
+    }
+
+    act(() => {
+      transcriptStore?.dispatch(
+        sessionId,
+        chatPageActions.replaceHistory([
+          {
+            id: 1,
+            role: 'strategist',
+            content: '',
+            timestamp: '10:00:00',
+            isLoading: false,
+            sseComplete: true,
+            toolPermissions: [
+              {
+                callId: 'call-stable-income',
+                toolName: 'ask_user_question',
+                decision: 'ask',
+                status: 'pending',
+                arguments: argumentsPayload,
+              },
+            ],
+            runTimeline: [
+              {
+                kind: 'ask_question',
+                callId: 'call-stable-income',
+                permission: {
+                  callId: 'call-stable-income',
+                  toolName: 'ask_user_question',
+                  decision: 'allow',
+                  status: 'allowed',
+                  arguments: {
+                    ...argumentsPayload,
+                    answers: { 'question-stable-income': 'Stable' },
+                  },
+                },
+              },
+            ],
+          },
+        ])
+      )
+    })
+
+    expect(transcriptStore?.getSnapshot(sessionId).messages[0]?.runTimeline?.[0]).toMatchObject({
+      kind: 'ask_question',
+      permission: { status: 'allowed' },
+    })
+    expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /Asked 1 question/ })).toBeInTheDocument()
+  })
+
+  it('replays resolved question answers as one collapsed timeline disclosure', async () => {
+    const { container } = renderChatPage()
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('run_question_history', 'Add my current account')))
+      client()?.emitEnvelope(env(askUserQuestion('run_question_history')))
+      client()?.emitEnvelope(env(askUserQuestionResolved('run_question_history')))
+      client()?.emitEnvelope(env(askUserQuestionResult('run_question_history')))
+      client()?.emitEnvelope(env(runCompleted('run_question_history', 'Account classified.')))
+      client()?.replayComplete()
+    })
+
+    const disclosure = await screen.findByRole('button', { name: /Asked 1 question/ })
+    expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /Asked 1 question/ })).toHaveLength(1)
+    expect(screen.queryByText('How should I classify this account?')).not.toBeInTheDocument()
+
+    fireEvent.click(disclosure)
+
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('How should I classify this account?')).toBeVisible()
+    expect(screen.getByText('Checking')).toBeVisible()
+  })
+
+  it('uses the standalone onboarding introduction instead of standard greeting tasks', async () => {
+    renderChatPage({
+      mode: 'onboarding',
+      fixedSessionId: 'onboarding-session-1',
+      onboardingIntro: 'Welcome to your financial setup.',
+    })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+    act(() => {
+      client()?.replayComplete()
+    })
+
+    expect(await screen.findByTestId('onboarding-intro')).toHaveTextContent(
+      'Welcome to your financial setup.'
+    )
     expect(screen.queryByText(/Alex Chen/)).not.toBeInTheDocument()
     expect(screen.queryByText('Shuffle')).not.toBeInTheDocument()
     expect(screen.getByText(/No web sources/)).not.toBeVisible()
@@ -479,6 +893,23 @@ describe('ChatPage (event-sourced)', () => {
       ).toBe(true)
     })
     expect(screen.getByTestId('processing-state')).toHaveTextContent('false')
+  })
+
+  it('keeps a terminal runtime error in the ordered strategist transcript', async () => {
+    const { container } = renderChatPage()
+    sendMessage('run a fragile task')
+
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('run_failed_inline', 'run a fragile task')))
+      client()?.emitEnvelope(env(runFailed('run_failed_inline', 'Provider is unavailable.')))
+    })
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-run-timeline-item="error"]')).toHaveTextContent(
+        'Provider is unavailable.'
+      )
+    })
+    expect(screen.getAllByText('Provider is unavailable.')).toHaveLength(1)
   })
 
   it('does not interrupt the active run when switching sessions', async () => {

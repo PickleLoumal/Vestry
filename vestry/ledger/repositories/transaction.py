@@ -627,6 +627,18 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             else None,
             fx_fee_currency=fx_row.fee_currency if fx_row is not None else None,
             fx_rate_source=fx_row.source if fx_row is not None else None,
+            reference_fx_rate=self._to_decimal(fx_row.reference_rate)
+            if fx_row is not None and fx_row.reference_rate is not None
+            else None,
+            reference_fx_rate_source=(
+                fx_row.reference_rate_source if fx_row is not None else None
+            ),
+            fx_gain_loss_amount=self._to_decimal(fx_row.gain_loss_amount)
+            if fx_row is not None and fx_row.gain_loss_amount is not None
+            else None,
+            fx_gain_loss_currency=(
+                fx_row.gain_loss_currency if fx_row is not None else None
+            ),
             exclude_from_budget=bool(row.exclude_from_budget),
             exclude_from_ei=bool(row.exclude_from_ei),
             created_at=row.created_at,
@@ -680,6 +692,14 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             else None,
             fx_fee_currency=payload.get("fx_fee_currency"),
             fx_rate_source=payload.get("fx_rate_source"),
+            reference_fx_rate=self._to_decimal(payload.get("reference_fx_rate"))
+            if payload.get("reference_fx_rate") is not None
+            else None,
+            reference_fx_rate_source=payload.get("reference_fx_rate_source"),
+            fx_gain_loss_amount=self._to_decimal(payload.get("fx_gain_loss_amount"))
+            if payload.get("fx_gain_loss_amount") is not None
+            else None,
+            fx_gain_loss_currency=payload.get("fx_gain_loss_currency"),
             exclude_from_budget=bool(payload.get("exclude_from_budget", False)),
             exclude_from_ei=bool(payload.get("exclude_from_ei", False)),
             external_id=None,

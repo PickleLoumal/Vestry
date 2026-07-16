@@ -3,14 +3,96 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
-from vestry.ledger.models import CreditCardStatementModel
+from vestry.ledger.models import CreditCardProfileModel, CreditCardStatementModel
 from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
 from vestry.ledger.services.credit_card_statements import CardCycle, DraftStatement
+
+
+@pytest.mark.asyncio
+async def test_upsert_statement_persists_cash_and_issuer_credit_separately() -> None:
+    class EmptyResult:
+        def scalars(self):
+            return self
+
+        def first(self):
+            return None
+
+    class RecordingSession:
+        def __init__(self) -> None:
+            self.added = None
+
+        async def execute(self, _statement):
+            return EmptyResult()
+
+        def add(self, row) -> None:
+            self.added = row
+
+    session = RecordingSession()
+    account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4())
+    draft = DraftStatement(
+        cycle=CardCycle(
+            cycle_start=date(2026, 6, 14),
+            closing_date=date(2026, 7, 14),
+            due_date=date(2026, 8, 8),
+        ),
+        previous_balance=Decimal("1000.00"),
+        new_charges=Decimal("500.00"),
+        payments_credits=Decimal("250.00"),
+        statement_balance=Decimal("1450.00"),
+        minimum_payment_due=Decimal("400.00"),
+        is_open=False,
+        paid_amount=Decimal("200.00"),
+        cash_payments=Decimal("200.00"),
+        statement_credits=Decimal("50.00"),
+    )
+
+    row = await CreditCardStatementRepository()._upsert_statement(
+        session,
+        account,
+        draft,
+        date(2026, 7, 20),
+    )
+
+    assert row is session.added
+    assert row.paid_amount == Decimal("200.00")
+    assert row.cash_paid_amount == Decimal("200.00")
+    assert row.statement_credit_amount == Decimal("50.00")
+
+
+async def test_statement_flow_projection_keeps_domain_source_type() -> None:
+    class Result:
+        def all(self):
+            return [
+                SimpleNamespace(
+                    date=date(2026, 4, 20),
+                    type="transfer",
+                    amount=Decimal("3000.00"),
+                    account_id=uuid.uuid4(),
+                    counter_account_id=uuid.uuid4(),
+                    entry_kind="transfer",
+                    source_type="installment",
+                )
+            ]
+
+    class Session:
+        async def execute(self, _statement):
+            return Result()
+
+    account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4())
+    flows = await CreditCardStatementRepository()._flows_for_account(
+        Session(),
+        account=account,
+        start_date=date(2026, 4, 1),
+        end_date=date(2026, 4, 30),
+    )
+
+    assert flows[0]["source_type"] == "installment"
 
 
 def test_statement_repo_serializes_closed_statement_row() -> None:
@@ -26,7 +108,9 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
         payments_credits=Decimal("0.00"),
         statement_balance=Decimal("1500.00"),
         minimum_payment_due=Decimal("400.00"),
-        paid_amount=Decimal("0.00"),
+        paid_amount=Decimal("500.00"),
+        cash_paid_amount=Decimal("500.00"),
+        statement_credit_amount=Decimal("50.00"),
         status="closed",
         source="derived",
         is_confirmed=False,
@@ -44,9 +128,13 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
     assert payload["cycle_start_date"] == "2026-04-16"
     assert payload["closing_date"] == "2026-05-16"
     assert payload["statement_balance"] == 1500.0
-    assert payload["payment_progress_label"] == "0% paid"
+    assert payload["cash_paid_amount"] == 500.0
+    assert payload["statement_credit_amount"] == 50.0
+    assert payload["remaining_due"] == 1000.0
+    assert payload["paid_amount"] == 500.0
+    assert payload["payment_progress_label"] == "33% paid"
     assert payload["payment_progress_kind"] == "paid"
-    assert payload["payment_progress_paid_percent"] == 0
+    assert payload["payment_progress_paid_percent"] == 33
     assert payload["payment_progress_overpaid_percent"] == 0
     assert payload["is_open"] is False
     assert payload["carry_forward_disabled"] is True
@@ -129,6 +217,44 @@ def test_validate_manual_close_date_rejects_after_due_date() -> None:
         )
 
 
+def test_statement_payload_limits_manual_close_actions_to_active_window() -> None:
+    row = _persisted_statement_row(
+        date(2026, 7, 14),
+        due_date=date(2026, 8, 8),
+        statement_balance=Decimal("1000.00"),
+    )
+    repo = CreditCardStatementRepository()
+
+    actionable = repo._statement_to_dict(
+        row,
+        is_open=True,
+        as_of=date(2026, 7, 20),
+    )
+    expired = repo._statement_to_dict(
+        row,
+        is_open=False,
+        as_of=date(2026, 8, 9),
+    )
+
+    assert actionable["manual_close_actionable"] is True
+    assert expired["manual_close_actionable"] is False
+
+
+def test_manual_close_rejects_backdating_an_expired_statement() -> None:
+    row = _persisted_statement_row(
+        date(2026, 4, 1),
+        due_date=date(2026, 4, 8),
+        statement_balance=Decimal("3075.66"),
+    )
+
+    with pytest.raises(ValueError, match="active billing window"):
+        CreditCardStatementRepository._validate_manual_close_date(
+            row,
+            date(2026, 4, 8),
+            as_of=date(2026, 7, 14),
+        )
+
+
 def test_validate_confirmed_statement_input_rejects_negative_amounts() -> None:
     with pytest.raises(ValueError, match="Statement balance cannot be negative"):
         CreditCardStatementRepository._validate_confirmed_statement_input(
@@ -137,6 +263,19 @@ def test_validate_confirmed_statement_input_rejects_negative_amounts() -> None:
             due_date=date(2026, 8, 8),
             minimum_payment_due=Decimal("0.00"),
         )
+
+
+def test_confirmed_statement_money_respects_iso_minor_units() -> None:
+    repo = CreditCardStatementRepository()
+
+    assert repo._money(Decimal("1.234"), currency="KWD", validate=True) == Decimal(
+        "1.234"
+    )
+    assert repo._money(Decimal("1.2345"), currency="CLF", validate=True) == Decimal(
+        "1.2345"
+    )
+    with pytest.raises(ValueError, match="JPY supports 0 minor units"):
+        repo._money(Decimal("1.5"), currency="JPY", validate=True)
 
     with pytest.raises(ValueError, match="Minimum payment due cannot be negative"):
         CreditCardStatementRepository._validate_confirmed_statement_input(
@@ -147,14 +286,26 @@ def test_validate_confirmed_statement_input_rejects_negative_amounts() -> None:
         )
 
 
-def test_validate_confirmed_statement_input_rejects_due_before_closing() -> None:
-    with pytest.raises(ValueError, match="due date cannot precede closing date"):
+@pytest.mark.parametrize("due_date", [date(2026, 7, 13), date(2026, 7, 14)])
+def test_validate_confirmed_statement_input_rejects_due_not_after_closing(
+    due_date: date,
+) -> None:
+    with pytest.raises(ValueError, match="due date must be after closing date"):
         CreditCardStatementRepository._validate_confirmed_statement_input(
             statement_balance=Decimal("100.00"),
             closing_date=date(2026, 7, 14),
-            due_date=date(2026, 7, 13),
+            due_date=due_date,
             minimum_payment_due=Decimal("10.00"),
         )
+
+
+def test_confirmed_statement_accepts_issuer_specific_short_due_window() -> None:
+    CreditCardStatementRepository._validate_confirmed_statement_input(
+        statement_balance=Decimal("100.00"),
+        closing_date=date(2026, 7, 14),
+        due_date=date(2026, 7, 15),
+        minimum_payment_due=Decimal("10.00"),
+    )
 
 
 def test_timeline_state_marks_latest_closed_statement_active() -> None:
@@ -342,20 +493,52 @@ def _persisted_statement_row(
     )
 
 
-def test_is_stale_derived_flags_old_closing_not_in_current_cycle_set() -> None:
-    # After a statement-day change the old closing date no longer matches any
-    # current cycle -> the derived snapshot is stale and must be pruned.
+def test_is_stale_derived_preserves_closed_history_after_schedule_change() -> None:
+    # A statement-day change is forward-effective. A cycle that already closed
+    # remains an accounting snapshot even when its day no longer matches the
+    # current schedule.
     repo = CreditCardStatementRepository()
     row = _persisted_statement_row(date(2026, 5, 12))
     current = {date(2026, 5, 16), date(2026, 4, 16)}
-    assert repo._is_stale_derived(row, current) is True
+    assert repo._is_stale_derived(row, current, as_of=date(2026, 5, 31)) is False
+
+
+def test_is_stale_derived_prunes_only_superseded_open_cycle() -> None:
+    repo = CreditCardStatementRepository()
+    row = _persisted_statement_row(date(2026, 6, 12))
+    current = {date(2026, 6, 16)}
+
+    assert repo._is_stale_derived(row, current, as_of=date(2026, 5, 31)) is True
+
+
+def test_stale_derived_preserves_projection_with_payment_history() -> None:
+    repo = CreditCardStatementRepository()
+    row = _persisted_statement_row(date(2026, 6, 12))
+
+    assert (
+        repo._is_stale_derived(
+            row,
+            {date(2026, 6, 16)},
+            as_of=date(2026, 5, 31),
+            has_payments=True,
+        )
+        is False
+    )
+    assert (
+        repo._is_superseded_open_projection(
+            row,
+            {date(2026, 6, 16)},
+            as_of=date(2026, 5, 31),
+        )
+        is True
+    )
 
 
 def test_is_stale_derived_keeps_current_cycle_row() -> None:
     repo = CreditCardStatementRepository()
     row = _persisted_statement_row(date(2026, 5, 16))
     current = {date(2026, 5, 16)}
-    assert repo._is_stale_derived(row, current) is False
+    assert repo._is_stale_derived(row, current, as_of=date(2026, 5, 31)) is False
 
 
 def test_is_stale_derived_keeps_confirmed_snapshot_even_when_orphaned() -> None:
@@ -364,4 +547,40 @@ def test_is_stale_derived_keeps_confirmed_snapshot_even_when_orphaned() -> None:
         date(2026, 5, 12), source="reconciled", is_confirmed=True
     )
     current = {date(2026, 5, 16)}
-    assert repo._is_stale_derived(row, current) is False
+    assert repo._is_stale_derived(row, current, as_of=date(2026, 5, 31)) is False
+
+
+def test_closed_statement_from_previous_schedule_becomes_forward_anchor() -> None:
+    row = _persisted_statement_row(
+        date(2026, 5, 16),
+        due_date=date(2026, 6, 8),
+    )
+    profile = CreditCardProfileModel(statement_day=28, payment_due_day=25)
+
+    assert CreditCardStatementRepository._row_matches_profile_schedule(
+        row,
+        profile,
+    ) is False
+
+
+def test_latest_previous_schedule_row_is_selected_as_transition_anchor() -> None:
+    newest_current = _persisted_statement_row(
+        date(2026, 7, 28),
+        due_date=date(2026, 8, 25),
+    )
+    last_previous = _persisted_statement_row(
+        date(2026, 7, 16),
+        due_date=date(2026, 8, 8),
+    )
+    older_previous = _persisted_statement_row(
+        date(2026, 6, 16),
+        due_date=date(2026, 7, 8),
+    )
+    profile = CreditCardProfileModel(statement_day=28, payment_due_day=25)
+
+    anchor = CreditCardStatementRepository._select_schedule_anchor(
+        [newest_current, last_previous, older_previous],
+        profile,
+    )
+
+    assert anchor is last_previous

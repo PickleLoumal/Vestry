@@ -112,6 +112,9 @@ const dispatchRuntimeEvent = (
     case 'phase':
       handlers.onPhase?.(event)
       break
+    case 'work_update':
+      handlers.onWorkUpdate?.(event)
+      break
     case 'retrieval':
       handlers.onRetrieval?.(event)
       break
@@ -135,6 +138,15 @@ const dispatchRuntimeEvent = (
       break
     case 'reasoning':
       handlers.onReasoning?.(event)
+      break
+    case 'assistant_message_started':
+      handlers.onAssistantMessageStarted?.(event)
+      break
+    case 'assistant_message_delta':
+      handlers.onAssistantMessageDelta?.(event)
+      break
+    case 'assistant_message':
+      handlers.onAssistantMessage?.(event)
       break
     case 'answer_delta':
       handlers.onAnswerDelta?.(event)
@@ -312,16 +324,16 @@ export class ChatWsClient {
       case 'event': {
         const seq = typeof message.seq === 'number' ? message.seq : 0
         if (seq <= this.lastSeq) return
-        this.lastSeq = seq
-        if (this.sessionId) {
-          this.lastSeqBySession.set(this.sessionId, this.lastSeq)
-        }
         const parsed = RuntimeStreamEventSchema.safeParse(message.data)
         if (!parsed.success) {
           if (import.meta.env?.DEV) {
             console.warn('[ChatWs] event validation failed', parsed.error.format(), message.data)
           }
           return
+        }
+        this.lastSeq = seq
+        if (this.sessionId) {
+          this.lastSeqBySession.set(this.sessionId, this.lastSeq)
         }
         dispatchRuntimeEvent(parsed.data, this.handlers, seq)
         break

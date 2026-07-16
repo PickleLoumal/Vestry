@@ -66,6 +66,10 @@ class Transaction:
     fx_fee_amount: Decimal | None = None
     fx_fee_currency: str | None = None
     fx_rate_source: str | None = None
+    reference_fx_rate: Decimal | None = None
+    reference_fx_rate_source: str | None = None
+    fx_gain_loss_amount: Decimal | None = None
+    fx_gain_loss_currency: str | None = None
     exclude_from_budget: bool = False
     exclude_from_ei: bool = False
     created_at: datetime | None = None
@@ -123,6 +127,10 @@ class Transaction:
             fx_fee_amount=self.fx_fee_amount,
             fx_fee_currency=self.fx_fee_currency,
             fx_rate_source=self.fx_rate_source,
+            reference_fx_rate=self.reference_fx_rate,
+            reference_fx_rate_source=self.reference_fx_rate_source,
+            fx_gain_loss_amount=self.fx_gain_loss_amount,
+            fx_gain_loss_currency=self.fx_gain_loss_currency,
             exclude_from_budget=self.exclude_from_budget,
             exclude_from_ei=self.exclude_from_ei,
             created_at=self.created_at,

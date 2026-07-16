@@ -8,13 +8,14 @@ user/assistant turn pairs, so replay can rebuild the exact prompt stream.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Literal
+from typing import Annotated, Literal, TypeAlias
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
 from vestry.runtime.contracts import PreservedText, RuntimeModel
 
 ModelMessageRole = Literal["system", "user", "assistant"]
+ModelMessagePhase = Literal["commentary", "final_answer"]
 
 
 class ModelResponseItem(RuntimeModel):
@@ -25,7 +26,44 @@ class ModelResponseItem(RuntimeModel):
     content: PreservedText = Field(min_length=1)
     run_id: str | None = Field(default=None, min_length=1)
     response_id: str | None = Field(default=None, min_length=1)
-    phase: str | None = Field(default=None, min_length=1)
+    phase: ModelMessagePhase | None = None
+    item_id: str | None = Field(default=None, min_length=1)
+    output_index: int | None = Field(default=None, ge=0)
+    provider_turn: int | None = Field(default=None, ge=0)
+
+
+class ModelFunctionCallItem(RuntimeModel):
+    """One canonical provider-visible function call."""
+
+    type: Literal["function_call"] = "function_call"
+    call_id: str = Field(min_length=1)
+    tool_name: str = Field(min_length=1)
+    arguments: PreservedText = Field(min_length=1)
+    run_id: str | None = Field(default=None, min_length=1)
+    response_id: str | None = Field(default=None, min_length=1)
+    item_id: str | None = Field(default=None, min_length=1)
+    output_index: int | None = Field(default=None, ge=0)
+    provider_turn: int | None = Field(default=None, ge=0)
+
+
+class ModelFunctionCallOutputItem(RuntimeModel):
+    """One canonical provider-visible output paired to a function call."""
+
+    type: Literal["function_call_output"] = "function_call_output"
+    call_id: str = Field(min_length=1)
+    output: PreservedText = Field(min_length=1)
+    run_id: str | None = Field(default=None, min_length=1)
+    response_id: str | None = Field(default=None, min_length=1)
+    item_id: str | None = Field(default=None, min_length=1)
+    output_index: int | None = Field(default=None, ge=0)
+    provider_turn: int | None = Field(default=None, ge=0)
+
+
+ModelRolloutItem: TypeAlias = Annotated[
+    ModelResponseItem | ModelFunctionCallItem | ModelFunctionCallOutputItem,
+    Field(discriminator="type"),
+]
+_ROLLOUT_ITEM_ADAPTER = TypeAdapter(ModelRolloutItem)
 
 
 class ContextCheckpointItem(RuntimeModel):
@@ -33,7 +71,7 @@ class ContextCheckpointItem(RuntimeModel):
 
     type: Literal["context_checkpoint"] = "context_checkpoint"
     message: PreservedText = Field(min_length=1)
-    replacement_history: list[ModelResponseItem]
+    replacement_history: list[ModelRolloutItem]
     original_item_count: int = Field(ge=0)
     reason: str = Field(min_length=1)
     trigger: str = Field(min_length=1)
@@ -46,7 +84,10 @@ def response_item_from_message(
     content: str,
     run_id: str | None = None,
     response_id: str | None = None,
-    phase: str | None = None,
+    phase: ModelMessagePhase | None = None,
+    item_id: str | None = None,
+    output_index: int | None = None,
+    provider_turn: int | None = None,
 ) -> ModelResponseItem:
     """Build a strict rollout message from provider-ready role content."""
 
@@ -56,21 +97,127 @@ def response_item_from_message(
         run_id=run_id,
         response_id=response_id,
         phase=phase,
+        item_id=item_id,
+        output_index=output_index,
+        provider_turn=provider_turn,
     )
 
 
-def messages_from_response_items(
-    items: Iterable[ModelResponseItem],
-) -> list[dict[str, str]]:
-    """Project rollout response items into Responses-loop role messages."""
+def response_item_from_function_call(
+    *,
+    call_id: str,
+    tool_name: str,
+    arguments: str,
+    run_id: str | None = None,
+    response_id: str | None = None,
+    item_id: str | None = None,
+    output_index: int | None = None,
+    provider_turn: int | None = None,
+) -> ModelFunctionCallItem:
+    """Build a lossless canonical function-call transcript item."""
 
-    return [{"role": item.role, "content": item.content} for item in items]
+    return ModelFunctionCallItem(
+        call_id=call_id,
+        tool_name=tool_name,
+        arguments=arguments,
+        run_id=run_id,
+        response_id=response_id,
+        item_id=item_id,
+        output_index=output_index,
+        provider_turn=provider_turn,
+    )
+
+
+def response_item_from_function_call_output(
+    *,
+    call_id: str,
+    output: str,
+    run_id: str | None = None,
+    response_id: str | None = None,
+    item_id: str | None = None,
+    output_index: int | None = None,
+    provider_turn: int | None = None,
+) -> ModelFunctionCallOutputItem:
+    """Build a canonical function-call-output transcript item."""
+
+    return ModelFunctionCallOutputItem(
+        call_id=call_id,
+        output=output,
+        run_id=run_id,
+        response_id=response_id,
+        item_id=item_id,
+        output_index=output_index,
+        provider_turn=provider_turn,
+    )
+
+
+def validate_response_item(value: object) -> ModelRolloutItem:
+    """Validate one persisted transcript item through the discriminated union."""
+
+    return _ROLLOUT_ITEM_ADAPTER.validate_python(value)
+
+
+def messages_from_response_items(
+    items: Iterable[ModelRolloutItem],
+) -> list[dict[str, str]]:
+    """Project only message items for legacy role/content consumers."""
+
+    return [
+        {"role": item.role, "content": item.content}
+        for item in items
+        if isinstance(item, ModelResponseItem)
+    ]
+
+
+def provider_input_from_response_items(
+    items: Iterable[ModelRolloutItem],
+) -> list[dict[str, object]]:
+    """Project typed rollout items into the canonical Responses input shape."""
+
+    provider_input: list[dict[str, object]] = []
+    for item in items:
+        if isinstance(item, ModelResponseItem):
+            message: dict[str, object] = {
+                "type": "message",
+                "role": item.role,
+                "content": item.content,
+            }
+            if item.phase is not None:
+                message["phase"] = item.phase
+            provider_input.append(message)
+            continue
+        if isinstance(item, ModelFunctionCallItem):
+            provider_input.append(
+                {
+                    "type": "function_call",
+                    "call_id": item.call_id,
+                    "name": item.tool_name,
+                    "arguments": item.arguments,
+                }
+            )
+            continue
+        provider_input.append(
+            {
+                "type": "function_call_output",
+                "call_id": item.call_id,
+                "output": item.output,
+            }
+        )
+    return provider_input
 
 
 __all__ = [
     "ContextCheckpointItem",
+    "ModelFunctionCallItem",
+    "ModelFunctionCallOutputItem",
+    "ModelMessagePhase",
     "ModelMessageRole",
     "ModelResponseItem",
+    "ModelRolloutItem",
     "messages_from_response_items",
+    "provider_input_from_response_items",
+    "response_item_from_function_call",
+    "response_item_from_function_call_output",
     "response_item_from_message",
+    "validate_response_item",
 ]

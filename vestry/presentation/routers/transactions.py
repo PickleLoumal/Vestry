@@ -12,6 +12,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from vestry.application.services.ledger_reads import LedgerReadService
+from vestry.application.services.transaction_defaults_suggestion import (
+    TransactionDefaultsSuggestionService,
+)
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
@@ -35,6 +38,8 @@ from vestry.presentation.schemas.transactions import (
     TransactionCategoryBreakdownResponse,
     TransactionCreateRequest,
     TransactionCreateResponse,
+    TransactionDefaultsSuggestionRequest,
+    TransactionDefaultsSuggestionResponse,
     TransactionDeleteResponse,
     TransactionListResponse,
     TransactionParseRequest,
@@ -57,6 +62,11 @@ def _get_write_service() -> TransactionWriteService:
     return TransactionWriteService()
 
 
+def _get_defaults_service() -> TransactionDefaultsSuggestionService:
+    """Get the safe GLM-backed bookkeeping-defaults service."""
+    return TransactionDefaultsSuggestionService()
+
+
 def _normalize_tag(tag: str | None) -> str | None:
     normalized = (tag or "").strip()
     if not normalized or normalized.lower() == "all":
@@ -72,6 +82,23 @@ def _map_request_type(tx_type: str) -> str:
         "transfer": "transfer",
     }
     return mapping.get(tx_type, "withdrawal")
+
+
+_TRANSACTION_MUTATION_CONFLICT_MARKERS = (
+    "immutable source evidence for an installment contract",
+    "managed by a domain workflow",
+)
+
+
+def _transaction_mutation_http_exception(exc: ValueError) -> HTTPException:
+    """Map write validation separately from immutable accounting conflicts."""
+    detail = str(exc)
+    normalized_detail = detail.casefold()
+    is_conflict = any(
+        marker in normalized_detail
+        for marker in _TRANSACTION_MUTATION_CONFLICT_MARKERS
+    )
+    return HTTPException(status_code=409 if is_conflict else 400, detail=detail)
 
 
 # =============================================================================
@@ -255,6 +282,18 @@ async def list_transactions(
                     ),
                     fx_fee_currency=tx.fx_fee_currency,
                     fx_rate_source=tx.fx_rate_source,
+                    reference_fx_rate=(
+                        float(tx.reference_fx_rate)
+                        if tx.reference_fx_rate is not None
+                        else None
+                    ),
+                    reference_fx_rate_source=tx.reference_fx_rate_source,
+                    fx_gain_loss_amount=(
+                        float(tx.fx_gain_loss_amount)
+                        if tx.fx_gain_loss_amount is not None
+                        else None
+                    ),
+                    fx_gain_loss_currency=tx.fx_gain_loss_currency,
                     description=tx.description,
                     transaction_date=tx.date,
                     source_account=tx.source_account or "",
@@ -373,6 +412,28 @@ async def parse_transaction(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.post(
+    "/suggest-defaults",
+    response_model=TransactionDefaultsSuggestionResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def suggest_transaction_defaults(
+    request: TransactionDefaultsSuggestionRequest,
+) -> TransactionDefaultsSuggestionResponse:
+    """Suggest validated defaults with GLM 5.2 and thinking disabled."""
+    try:
+        result = await _get_defaults_service().suggest(
+            query=request.query,
+            amount=request.amount,
+            transaction_type=request.transaction_type,
+        )
+        return TransactionDefaultsSuggestionResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.post("", dependencies=[Depends(get_current_user)])
 async def create_transaction(
     request: TransactionCreateRequest,
@@ -425,7 +486,7 @@ async def update_transaction(
             result["message"] = "Transaction updated successfully"
         return TransactionCreateResponse.model_validate(result, strict=False)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise _transaction_mutation_http_exception(exc) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -453,6 +514,8 @@ async def delete_transaction(
             if success
             else "Failed to delete transaction",
         )
+    except ValueError as exc:
+        raise _transaction_mutation_http_exception(exc) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

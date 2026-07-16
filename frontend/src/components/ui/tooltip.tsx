@@ -8,6 +8,39 @@ type TooltipContextValue = {
   setOpen: (open: boolean) => void
 }
 
+type TooltipSide = 'top' | 'right' | 'bottom' | 'left'
+type TooltipAlign = 'start' | 'center' | 'end'
+
+const tooltipSideClassName: Record<TooltipSide, string> = {
+  top: 'bottom-full mb-2',
+  right: 'left-full ml-2',
+  bottom: 'top-full mt-2',
+  left: 'right-full mr-2',
+}
+
+const tooltipAlignClassName: Record<TooltipSide, Record<TooltipAlign, string>> = {
+  top: {
+    start: 'left-0',
+    center: 'left-1/2 -translate-x-1/2',
+    end: 'right-0',
+  },
+  right: {
+    start: 'top-0',
+    center: 'top-1/2 -translate-y-1/2',
+    end: 'bottom-0',
+  },
+  bottom: {
+    start: 'left-0',
+    center: 'left-1/2 -translate-x-1/2',
+    end: 'right-0',
+  },
+  left: {
+    start: 'top-0',
+    center: 'top-1/2 -translate-y-1/2',
+    end: 'bottom-0',
+  },
+}
+
 const TooltipContext = React.createContext<TooltipContextValue | null>(null)
 
 function TooltipProvider({
@@ -19,13 +52,13 @@ function TooltipProvider({
   return <>{children}</>
 }
 
-function Tooltip({ children }: { children: React.ReactNode }) {
+function Tooltip({ children, className }: { children: React.ReactNode; className?: string }) {
   const [open, setOpen] = React.useState(false)
   const contentId = React.useId()
 
   return (
     <TooltipContext.Provider value={{ contentId, open, setOpen }}>
-      <span className="relative inline-flex">{children}</span>
+      <span className={cn('relative inline-flex', className)}>{children}</span>
     </TooltipContext.Provider>
   )
 }
@@ -78,10 +111,12 @@ function TooltipTrigger({
 function TooltipContent({
   className,
   side = 'top',
+  align = 'center',
   children,
 }: {
   className?: string
-  side?: 'top' | 'right' | 'bottom' | 'left'
+  side?: TooltipSide
+  align?: TooltipAlign
   children: React.ReactNode
 }) {
   const context = React.useContext(TooltipContext)
@@ -95,10 +130,8 @@ function TooltipContent({
       role="tooltip"
       className={cn(
         'pointer-events-none absolute z-50 max-w-xs whitespace-nowrap rounded-md border border-border bg-popover px-3 py-2 text-[13px] leading-snug text-popover-foreground shadow-md',
-        side === 'top' && 'bottom-full left-1/2 mb-2 -translate-x-1/2',
-        side === 'bottom' && 'left-1/2 top-full mt-2 -translate-x-1/2',
-        side === 'left' && 'right-full top-1/2 mr-2 -translate-y-1/2',
-        side === 'right' && 'left-full top-1/2 ml-2 -translate-y-1/2',
+        tooltipSideClassName[side],
+        tooltipAlignClassName[side][align],
         className
       )}
     >

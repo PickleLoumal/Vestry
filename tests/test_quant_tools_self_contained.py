@@ -270,6 +270,80 @@ async def test_quant_get_goals_impl_lists_active_goals(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_quant_get_goals_impl_preserves_savings_goal_account_progress(
+    monkeypatch,
+) -> None:
+    from vestry.agents.quant import tools as qt
+
+    repo = _StubGoalRepo([
+        {
+            "id": "g-save-1",
+            "title": "Japan trip",
+            "kind": "savings",
+            "status": "active",
+            "priority": "standard",
+            "scope_type": "account",
+            "primary_metric": None,
+            "target_date": None,
+            "savings": {
+                "funding_mode": "virtual",
+                "funding_account": {
+                    "id": "account-goal-jpy",
+                    "name": "Japan trip savings",
+                    "currency_code": "JPY",
+                    "is_virtual": True,
+                    "current_balance": 19000,
+                },
+                "target_amount": 500000,
+                "current_amount": 19000,
+                "percentage": 3.8,
+                "funded": False,
+                "source_breakdown": [
+                    {
+                        "source_id": "funding-source-1",
+                        "account_id": "hsbc-hkd",
+                        "account_name": "HSBC Savings",
+                        "contributed_amount": 1000,
+                        "outstanding_amount": 1000,
+                    }
+                ],
+            },
+        },
+    ])
+    monkeypatch.setattr(qt, "LedgerGoalRepository", lambda *a, **k: repo)
+    monkeypatch.setattr(qt, "get_runtime_user_id", lambda: "user-1")
+
+    out = await qt.quant_get_goals_impl(agent=object())
+
+    goal = out["goals"][0]
+    assert goal["kind"] == "savings"
+    assert goal["current_status"] == "in_progress"
+    assert goal["savings"] == {
+        "funding_mode": "virtual",
+        "funding_account": {
+            "id": "account-goal-jpy",
+            "name": "Japan trip savings",
+            "currency_code": "JPY",
+            "is_virtual": True,
+            "current_balance": 19000,
+        },
+        "target_amount": 500000,
+        "current_amount": 19000,
+        "percentage": 3.8,
+        "funded": False,
+        "source_breakdown": [
+            {
+                "source_id": "funding-source-1",
+                "account_id": "hsbc-hkd",
+                "account_name": "HSBC Savings",
+                "contributed_amount": 1000,
+                "outstanding_amount": 1000,
+            }
+        ],
+    }
+
+
+@pytest.mark.asyncio
 async def test_quant_get_goals_impl_reports_no_active_goals(monkeypatch) -> None:
     from vestry.agents.quant import tools as qt
 

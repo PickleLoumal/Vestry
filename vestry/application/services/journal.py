@@ -4,9 +4,14 @@ Pure journal/money contracts plus journal-entry construction helpers.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+
+from vestry.ledger.currencies import (
+    normalize_currency_code,
+    validate_currency_amount_precision,
+)
 
 DEFAULT_BUDGET_COMPARISON_POLICY = "fixed_at_create"
 
@@ -38,10 +43,7 @@ def _to_decimal(value: Decimal | float | int | str) -> Decimal:
 
 
 def _normalize_currency(currency: str) -> str:
-    normalized = (currency or "").strip().upper()
-    if len(normalized) != 3:
-        raise ValueError("currency must be a 3-letter code")
-    return normalized
+    return normalize_currency_code(currency)
 
 
 @dataclass(frozen=True)
@@ -50,8 +52,13 @@ class Money:
     currency: str
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "amount", _to_decimal(self.amount))
-        object.__setattr__(self, "currency", _normalize_currency(self.currency))
+        currency = _normalize_currency(self.currency)
+        amount = validate_currency_amount_precision(
+            _to_decimal(self.amount),
+            currency,
+        )
+        object.__setattr__(self, "amount", amount)
+        object.__setattr__(self, "currency", currency)
 
 
 @dataclass(frozen=True)
@@ -82,6 +89,10 @@ class FxExecutionSpec:
     fee_amount: Decimal | None = None
     fee_currency: str | None = None
     source: str | None = None
+    reference_rate: Decimal | None = None
+    reference_rate_source: str | None = None
+    gain_loss_amount: Decimal | None = None
+    gain_loss_currency: str | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +127,9 @@ class JournalCommand:
     source_id: str | None
     external_ref: str | None
     status: str = "posted"
+    reference_fx_rate: Decimal | None = None
+    reference_fx_rate_source: str | None = None
+    fx_gain_loss_money: Money | None = None
 
     def __post_init__(self) -> None:
         entry_kind = (self.entry_kind or "").strip().lower()
@@ -125,6 +139,10 @@ class JournalCommand:
         object.__setattr__(self, "description", (self.description or "").strip())
         if self.executed_fx_rate is not None:
             object.__setattr__(self, "executed_fx_rate", _to_decimal(self.executed_fx_rate))
+        if self.reference_fx_rate is not None:
+            object.__setattr__(
+                self, "reference_fx_rate", _to_decimal(self.reference_fx_rate)
+            )
         object.__setattr__(self, "status", (self.status or "posted").strip().lower())
 
 
@@ -144,17 +162,6 @@ def build_budget_comparison_snapshot(
         comparison_policy=normalized_policy,
         comparison_fx_rate_id=comparison_fx_rate_id,
     )
-
-
-def validate_piggy_bank_target_currency(
-    *,
-    funding_account_currency: str,
-    target_currency: str,
-) -> None:
-    funding_currency = _normalize_currency(funding_account_currency)
-    normalized_target = _normalize_currency(target_currency)
-    if funding_currency != normalized_target:
-        raise ValueError("target_currency must match the funding account default currency")
 
 
 def build_journal_spec(
@@ -275,6 +282,21 @@ def _build_transfer_like_spec(
         ),
     ]
 
+    if command.fx_fee_money is not None:
+        _assert_currency_matches_account(
+            account_currency=source_currency,
+            posting_currency=command.fx_fee_money.currency,
+        )
+        postings.append(
+            PostingSpec(
+                account_id=command.source_account_id,
+                posting_role="transfer_fee",
+                amount_signed=-command.fx_fee_money.amount,
+                currency=command.fx_fee_money.currency,
+                category_id=command.fx_fee_category_id,
+            )
+        )
+
     fx_execution = _build_fx_execution(command)
     return JournalSpec(
         entry_kind=command.entry_kind,
@@ -307,6 +329,18 @@ def _build_fx_execution(command: JournalCommand) -> FxExecutionSpec | None:
         fee_amount=command.fx_fee_money.amount if command.fx_fee_money is not None else None,
         fee_currency=command.fx_fee_money.currency if command.fx_fee_money is not None else None,
         source=command.fx_rate_source or command.source_type,
+        reference_rate=command.reference_fx_rate,
+        reference_rate_source=command.reference_fx_rate_source,
+        gain_loss_amount=(
+            command.fx_gain_loss_money.amount
+            if command.fx_gain_loss_money is not None
+            else None
+        ),
+        gain_loss_currency=(
+            command.fx_gain_loss_money.currency
+            if command.fx_gain_loss_money is not None
+            else None
+        ),
     )
 
 

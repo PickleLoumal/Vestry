@@ -248,7 +248,19 @@ def grouped_tool_result(
     summary: str,
 ) -> dict[str, Any]:
     """LLM/tool output for grouped proposal approvals."""
+    group_id = document.group_id
+    answer_token = f"{{{{PROPOSAL:{group_id}}}}}"
     return {
         "summary": summary,
         "proposal_group": document_to_proposal_group_api(document),
+        "answer_part": {
+            "type": "proposal_ref",
+            "group_id": group_id,
+        },
+        "answer_token": answer_token,
+        "render_contract": (
+            "Place answer_token exactly once in the final answer at the semantic "
+            "position where the proposal card belongs. Relative language such as "
+            "above or below must agree with the token's actual position."
+        ),
     }

@@ -10,7 +10,10 @@ from uuid import UUID
 from celery.utils.log import get_task_logger
 
 from vestry.application.services.transaction_write import TransactionWriteService
-from vestry.imports.ai_runtime import analyze_csv_with_configured_ai
+from vestry.imports.ai_runtime import (
+    analyze_csv_semantics_with_configured_ai,
+    analyze_csv_with_configured_ai,
+)
 from vestry.imports.analysis import CsvImportAnalysisService
 from vestry.imports.celery_app import celery_app
 from vestry.imports.commit import CsvImportCommitService
@@ -67,6 +70,7 @@ def analyze_import_session(
                     store=store,
                     context_provider=load_csv_import_analysis_context,
                     ai_mapping_analyzer=analyze_csv_with_configured_ai,
+                    semantic_analyzer=analyze_csv_semantics_with_configured_ai,
                 ).analyze_import(
                     session_id=UUID(session_id),
                     owner_user_id=owner_user_id,

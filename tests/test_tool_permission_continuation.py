@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -15,9 +16,14 @@ from vestry.orchestrator.langgraph.types import (
     ResolvedProvider,
     thaw_json_value,
 )
-from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+from vestry.orchestrator.tool_contract import (
+    ToolDef,
+    ToolDisplaySpec,
+    ToolSemanticsSpec,
+)
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
+    PendingToolInvocation,
     PendingToolPermission,
 )
 from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
@@ -80,7 +86,8 @@ class _FakeRuntimeService:
 
 
 @pytest.mark.asyncio
-async def test_detached_permission_resume_executes_remember_tool() -> None:
+async def test_detached_permission_resume_preserves_multiple_blockers_and_deferred_calls(
+) -> None:
     permission_store = InMemoryToolPermissionStore()
     permission_store.put(
         PendingToolPermission(
@@ -93,19 +100,133 @@ async def test_detached_permission_resume_executes_remember_tool() -> None:
                 "title": "花呗逾期",
                 "body": "花呗到期日为 2026-04-08, 应还 CNY 3,075.66。",
             },
+            item_id="fc-remember",
+            output_index=0,
+            provider_turn=1,
+            raw_arguments='{"memory_type":"financial_state"}',
             previous_response_id="resp_pending_memory",
             provider="xai",
             provider_model="grok-test",
+            continuation_state={
+                "schema_version": 1,
+                "provider": "xai_sdk",
+                "messages": [{"role": "assistant", "tool_calls": ["call_remember_1"]}],
+            },
             prepared_outputs=(),
+            deferred_calls=(
+                PendingToolInvocation(
+                    index=1,
+                    call_id="call_second_approval",
+                    tool_name="second_approval",
+                    arguments={"amount": 12.5},
+                    item_id="fc-second",
+                    output_index=1,
+                    provider_turn=1,
+                    raw_arguments='{"amount":12.5}',
+                ),
+                PendingToolInvocation(
+                    index=2,
+                    call_id="call_read_after_remember",
+                    tool_name="read_after_remember",
+                    arguments={"scope": "memory"},
+                    item_id="fc-read",
+                    output_index=2,
+                    provider_turn=1,
+                    raw_arguments='{"scope":"memory"}',
+                ),
+            ),
             collected_facts=(),
             original_query="记住我的花呗仍逾期",
             run_id="run-original-memory-1",
+            runtime_metadata={
+                "turn_resume_schema_version": 1,
+                "session_id": "sess-memory-1",
+                "actor": "dev-token",
+                "user_id": "tenant-1",
+                "surface": "agents.ws.edit",
+                "provider": "xai",
+                "provider_model": "grok-test",
+                "provider_options": {"reasoning_effort": "high"},
+                "current_route": "/accounts",
+                "active_ledger_id": "ledger-1",
+                "mentions": [
+                    {
+                        "type": "account",
+                        "id": "account-1",
+                        "label_snapshot": "Checking",
+                    }
+                ],
+                "mentioned_account_ids": ["account-1"],
+                "native_web_search_enabled": True,
+                "parent_interaction_id": "parent-1",
+                "branch_id": "branch-1",
+                "branch_origin_id": "origin-1",
+                "original_query": "记住我的花呗仍逾期",
+            },
+            loop_state={
+                "schema_version": 2,
+                "emitted_source_urls": ["https://example.com/source"],
+                "emitted_source_count": 1,
+                "accumulated_usage": {
+                    "input_tokens": 20,
+                    "output_tokens": 10,
+                    "reasoning_tokens": 5,
+                },
+                "executed_tool_call_count": 3,
+                "turn_index": 2,
+                "onboarding_text_only_closeout": False,
+                "resolved_max_tool_calls": 8,
+                "accumulated_facts": [],
+                "response_items": [
+                    {
+                        "type": "function_call",
+                        "call_id": "call_remember_1",
+                        "tool_name": "remember",
+                        "arguments": '{"memory_type":"financial_state"}',
+                        "run_id": "run-original-memory-1",
+                        "response_id": "resp_pending_memory",
+                        "item_id": "fc-remember",
+                        "output_index": 0,
+                        "provider_turn": 1,
+                    },
+                    {
+                        "type": "function_call",
+                        "call_id": "call_second_approval",
+                        "tool_name": "second_approval",
+                        "arguments": '{"amount":12.5}',
+                        "run_id": "run-original-memory-1",
+                        "response_id": "resp_pending_memory",
+                        "item_id": "fc-second",
+                        "output_index": 1,
+                        "provider_turn": 1,
+                    },
+                    {
+                        "type": "function_call",
+                        "call_id": "call_read_after_remember",
+                        "tool_name": "read_after_remember",
+                        "arguments": '{"scope":"memory"}',
+                        "run_id": "run-original-memory-1",
+                        "response_id": "resp_pending_memory",
+                        "item_id": "fc-read",
+                        "output_index": 2,
+                        "provider_turn": 1,
+                    },
+                ],
+            },
         )
     )
     remember_calls: list[dict[str, object]] = []
+    second_approval_calls: list[dict[str, object]] = []
+    read_calls: list[dict[str, object]] = []
+    handler_started = asyncio.Event()
+    release_handler = asyncio.Event()
+    checkpoint_started = asyncio.Event()
+    release_checkpoint = asyncio.Event()
 
     async def remember_handler(arguments: dict[str, object]) -> dict[str, object]:
         remember_calls.append(arguments)
+        handler_started.set()
+        await release_handler.wait()
         return {
             "ok": True,
             "op": "create",
@@ -115,9 +236,25 @@ async def test_detached_permission_resume_executes_remember_tool() -> None:
             "message": "Updating Memory",
         }
 
+    async def read_after_remember_handler(
+        arguments: dict[str, object],
+    ) -> dict[str, object]:
+        read_calls.append(arguments)
+        return {"summary": "Read after remember", "scope": arguments["scope"]}
+
+    async def second_approval_handler(
+        arguments: dict[str, object],
+    ) -> dict[str, object]:
+        second_approval_calls.append(arguments)
+        return {"summary": "Second action complete", "amount": arguments["amount"]}
+
     registry = ResponseToolRegistry(
         tools=[],
-        custom_tool_handlers={"remember": remember_handler},
+        custom_tool_handlers={
+            "remember": remember_handler,
+            "second_approval": second_approval_handler,
+            "read_after_remember": read_after_remember_handler,
+        },
         tool_defs=(
             ToolDef(
                 name="remember",
@@ -125,6 +262,34 @@ async def test_detached_permission_resume_executes_remember_tool() -> None:
                 handler=remember_handler,
                 description_builder="Save a long-term curated memory.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
+                display=ToolDisplaySpec(
+                    user_facing_name="Remember",
+                    capability_kind="action",
+                    interaction_kind="permission",
+                ),
+            ),
+            ToolDef(
+                name="second_approval",
+                input_schema={"type": "object", "properties": {}},
+                handler=second_approval_handler,
+                description_builder="Run a second approved action.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+                display=ToolDisplaySpec(
+                    user_facing_name="Second approval",
+                    capability_kind="action",
+                    interaction_kind="permission",
+                ),
+            ),
+            ToolDef(
+                name="read_after_remember",
+                input_schema={"type": "object", "properties": {}},
+                handler=read_after_remember_handler,
+                description_builder="Read data after saving memory.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=False),
+                display=ToolDisplaySpec(
+                    user_facing_name="Read memory",
+                    capability_kind="read",
+                ),
             ),
         ),
         request_ctx=build_langgraph_tool_pool_request(
@@ -133,7 +298,18 @@ async def test_detached_permission_resume_executes_remember_tool() -> None:
         ),
     )
     runtime = _FakeRuntimeService()
-    memory = SimpleNamespace(store_interaction=AsyncMock())
+
+    async def persist_tool_continuation(**_kwargs: object) -> None:
+        checkpoint_started.set()
+        await release_checkpoint.wait()
+
+    memory = SimpleNamespace(
+        persist_tool_continuation=AsyncMock(
+            side_effect=persist_tool_continuation,
+        ),
+        complete_tool_continuation=AsyncMock(return_value=True),
+        store_interaction=AsyncMock(),
+    )
     service = LangGraphChatService(
         runtime_service=runtime,  # type: ignore[arg-type]
         memory_service=memory,  # type: ignore[arg-type]
@@ -141,24 +317,89 @@ async def test_detached_permission_resume_executes_remember_tool() -> None:
         tool_registry_factory=lambda _request_ctx: registry,
     )
 
-    events = [
-        event
-        async for event in service.stream_tool_permission_continuation(
-            session_id="sess-memory-1",
-            call_id="call_remember_1",
-            approved=True,
-            actor="dev-token",
-            user_id="dev-token",
-        )
-    ]
+    event_stream = service.stream_tool_permission_continuation(
+        session_id="sess-memory-1",
+        call_id="call_remember_1",
+        approved=True,
+        actor="dev-token",
+        user_id="tenant-1",
+    )
+    resolved_event = await anext(event_stream)
+    tool_call_event = await asyncio.wait_for(anext(event_stream), timeout=0.5)
+    assert resolved_event.event == "tool_permission_resolved"
+    assert tool_call_event.event == "tool_call"
+    assert resolved_event.item_id == "fc-remember"
+    assert resolved_event.output_index == 0
+    assert resolved_event.provider_turn == 1
+    assert tool_call_event.item_id == "fc-remember"
+    await asyncio.wait_for(handler_started.wait(), timeout=0.5)
+    assert not release_handler.is_set()
 
-    assert [event.event for event in events] == [
+    release_handler.set()
+    tool_result_event = await asyncio.wait_for(anext(event_stream), timeout=0.5)
+    next_permission_task = asyncio.create_task(anext(event_stream))
+    await asyncio.wait_for(checkpoint_started.wait(), timeout=0.5)
+    # This is the click -> next-blocker crash window.  The public permission
+    # event must remain unavailable until its durable checkpoint commits.
+    assert not next_permission_task.done()
+    release_checkpoint.set()
+    next_permission_event = await asyncio.wait_for(
+        next_permission_task,
+        timeout=0.5,
+    )
+    first_completion = memory.complete_tool_continuation.await_args_list[0].kwargs
+    assert first_completion["call_id"] == "call_remember_1"
+    first_events = [
+        resolved_event,
+        tool_call_event,
+        tool_result_event,
+        next_permission_event,
+    ]
+    with pytest.raises(StopAsyncIteration):
+        await anext(event_stream)
+
+    assert [event.event for event in first_events] == [
         "tool_permission_resolved",
         "tool_call",
         "tool_result",
+        "tool_permission_request",
+    ]
+    assert {event.run_id for event in first_events} == {"run-original-memory-1"}
+    assert tool_result_event.item_id == "fc-remember"
+    assert next_permission_event.item_id == "fc-second"
+    assert next_permission_event.output_index == 1
+    assert next_permission_event.provider_turn == 1
+    assert runtime.requests == []
+    next_pending = permission_store.get(
+        session_id="sess-memory-1",
+        call_id="call_second_approval",
+        actor="dev-token",
+    )
+    assert [output["call_id"] for output in next_pending.prepared_outputs] == [
+        "call_remember_1"
+    ]
+    assert [call.call_id for call in next_pending.deferred_calls] == [
+        "call_read_after_remember"
+    ]
+
+    second_events = [
+        event
+        async for event in service.stream_tool_permission_continuation(
+            session_id="sess-memory-1",
+            call_id="call_second_approval",
+            approved=True,
+            actor="dev-token",
+            user_id="tenant-1",
+        )
+    ]
+    assert [event.event for event in second_events] == [
+        "tool_permission_resolved",
+        "tool_call",
+        "tool_call",
+        "tool_result",
+        "tool_result",
         "run_completed",
     ]
-    assert {event.run_id for event in events} == {"run-original-memory-1"}
     assert runtime.requests[0].run_id == "run-original-memory-1"
     assert remember_calls == [
         {
@@ -167,19 +408,65 @@ async def test_detached_permission_resume_executes_remember_tool() -> None:
             "body": "花呗到期日为 2026-04-08, 应还 CNY 3,075.66。",
         }
     ]
+    assert second_approval_calls == [{"amount": 12.5}]
+    assert read_calls == [{"scope": "memory"}]
     resume = thaw_json_value(runtime.requests[0].metadata["tool_permission_resume"])
     assert resume["previous_response_id"] == "resp_pending_memory"
-    function_output = resume["prepared_outputs"][0]
-    assert function_output["call_id"] == "call_remember_1"
-    assert json.loads(function_output["output"])["ok"] is True
+    assert resume["continuation_state"] == {
+        "schema_version": 1,
+        "provider": "xai_sdk",
+        "messages": [{"role": "assistant", "tool_calls": ["call_remember_1"]}],
+    }
+    assert [
+        function_output["call_id"]
+        for function_output in resume["prepared_outputs"]
+    ] == [
+        "call_remember_1",
+        "call_second_approval",
+        "call_read_after_remember",
+    ]
+    assert json.loads(resume["prepared_outputs"][0]["output"])["ok"] is True
+    assert resume["loop_state"]["turn_index"] == 2
+    assert [
+        item["type"] for item in resume["loop_state"]["response_items"]
+    ] == [
+        "function_call",
+        "function_call",
+        "function_call",
+        "function_call_output",
+        "function_call_output",
+        "function_call_output",
+    ]
+    assert [
+        item["call_id"]
+        for item in resume["loop_state"]["response_items"]
+        if item["type"] == "function_call_output"
+    ] == [
+        "call_remember_1",
+        "call_second_approval",
+        "call_read_after_remember",
+    ]
+    request_metadata = thaw_json_value(runtime.requests[0].metadata)
+    assert request_metadata["provider_options"] == {"reasoning_effort": "high"}
+    assert request_metadata["user_id"] == "tenant-1"
+    assert request_metadata["surface"] == "agents.ws.edit"
+    assert request_metadata["active_ledger_id"] == "ledger-1"
+    assert request_metadata["mentioned_account_ids"] == ["account-1"]
+    assert request_metadata["native_web_search_enabled"] is True
+    assert request_metadata["parent_interaction_id"] == "parent-1"
+    assert request_metadata["branch_id"] == "branch-1"
+    assert request_metadata["branch_origin_id"] == "origin-1"
     with pytest.raises(KeyError):
         permission_store.get(
             session_id="sess-memory-1",
             call_id="call_remember_1",
             actor="dev-token",
         )
-    memory.store_interaction.assert_awaited_once()
-    stored = memory.store_interaction.await_args.args[0]
+    assert memory.store_interaction.await_count == 2
+    stored = memory.store_interaction.await_args_list[-1].args[0]
     assert stored.session_id == "sess-memory-1"
     assert stored.query == "记住我的花呗仍逾期"
-    assert stored.tools_used == ["remember"]
+    assert stored.tools_used == ["second_approval", "read_after_remember"]
+    assert stored.parent_interaction_id == "parent-1"
+    assert stored.branch_id == "branch-1"
+    assert stored.branch_origin_id == "origin-1"

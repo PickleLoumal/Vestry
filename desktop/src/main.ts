@@ -1,11 +1,14 @@
 import {
   BrowserWindow,
+  Menu,
   app,
   dialog,
   ipcMain,
   session,
   shell,
 } from 'electron'
+import * as Sentry from '@sentry/electron/main'
+import * as fs from 'node:fs'
 import * as path from 'node:path'
 import {
   clearSecret,
@@ -17,10 +20,92 @@ import {
 import { buildDesktopCsp } from './csp'
 import { currentStatus, validateOnline } from './license'
 import { loadAppConfig, resolveRuntimePaths } from './paths'
+import {
+  type DesktopTelemetryPreferences,
+  normalizeTelemetryPreferences,
+  scrubSentryEvent,
+} from './sentry-scrub'
 import { SidecarManager } from './sidecar'
 
 const runtimePaths = resolveRuntimePaths()
 const appConfig = loadAppConfig(runtimePaths.appConfigFile)
+
+function boundedPositiveInteger(value: unknown, fallback: number, maximum: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(maximum, Math.max(1, Math.floor(value)))
+    : fallback
+}
+
+function telemetryPreferencesFile(): string {
+  return path.join(app.getPath('userData'), 'telemetry-preferences.json')
+}
+
+function readTelemetryPreferences(): DesktopTelemetryPreferences {
+  try {
+    return normalizeTelemetryPreferences(
+      JSON.parse(fs.readFileSync(telemetryPreferencesFile(), 'utf-8'))
+    )
+  } catch {
+    return normalizeTelemetryPreferences(null)
+  }
+}
+
+function writeTelemetryPreferences(preferences: DesktopTelemetryPreferences): void {
+  const normalized = normalizeTelemetryPreferences(preferences)
+  fs.mkdirSync(path.dirname(telemetryPreferencesFile()), { recursive: true })
+  fs.writeFileSync(telemetryPreferencesFile(), JSON.stringify(normalized, null, 2), {
+    mode: 0o600,
+  })
+}
+
+let sentryInitialized = false
+const DISALLOWED_SENTRY_INTEGRATIONS = new Set([
+  'ChildProcess',
+  'ContextLines',
+  'ElectronMinidump',
+  'LocalVariables',
+  'MainProcessSession',
+  'PreloadInjection',
+  'RendererEventLoopBlock',
+  'Screenshots',
+  'SentryMinidump',
+])
+
+function initializeDesktopSentry(): void {
+  if (
+    sentryInitialized ||
+    !readTelemetryPreferences().crashReports ||
+    !appConfig.sentry?.enabled ||
+    !appConfig.sentry.desktopDsn
+  ) {
+    return
+  }
+  Sentry.init({
+    dsn: appConfig.sentry.desktopDsn,
+    environment: appConfig.sentry.environment ?? 'beta',
+    release: `com.vestry.desktop@${app.getVersion()}`,
+    enableLogs: false,
+    profilesSampleRate: 0,
+    sendClientReports: false,
+    sendDefaultPii: false,
+    tracesSampleRate: 0,
+    attachScreenshot: false,
+    skipOpenTelemetrySetup: true,
+    transport: Sentry.makeElectronTransport,
+    integrations: (integrations) =>
+      integrations.filter(
+        (integration) => !DISALLOWED_SENTRY_INTEGRATIONS.has(integration.name)
+      ),
+    beforeSend: (event, hint) => {
+      if (hint) hint.attachments = []
+      if (!readTelemetryPreferences().crashReports) return null
+      return scrubSentryEvent(
+        event as unknown as Record<string, unknown>
+      ) as unknown as typeof event
+    },
+  })
+  sentryInitialized = true
+}
 
 let mainWindow: BrowserWindow | null = null
 let sidecar: SidecarManager | null = null
@@ -112,6 +197,14 @@ function createWindow(): BrowserWindow {
       if (url.startsWith('http')) void shell.openExternal(url)
     }
   })
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (readTelemetryPreferences().crashReports) {
+      Sentry.captureMessage('Renderer process exited', {
+        level: 'error',
+        tags: { reason: details.reason, exit_code: String(details.exitCode) },
+      })
+    }
+  })
 
   return win
 }
@@ -179,7 +272,7 @@ function registerIpc(): void {
   ipcMain.handle('backend:status', () => sidecar?.getStatus() ?? null)
   ipcMain.handle('backend:restart', async () => {
     if (!sidecar) return null
-    await sidecar.restart(decryptSecretsForEnv())
+    await sidecar.restart(sidecarEnvironment())
     return sidecar.getStatus()
   })
 
@@ -210,8 +303,120 @@ function registerIpc(): void {
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
     platform: process.platform,
+    architecture: process.arch,
     packaged: app.isPackaged,
+    feedback: {
+      enabled: appConfig.feedback?.enabled !== false,
+      maxQueuedItems: boundedPositiveInteger(appConfig.feedback?.maxQueuedItems, 20, 20),
+      queueTtlDays: boundedPositiveInteger(appConfig.feedback?.queueTtlDays, 7, 7),
+    },
   }))
+
+  ipcMain.handle('telemetry:preferences:get', () => readTelemetryPreferences())
+  ipcMain.handle('telemetry:preferences:set', async (_event, value: unknown) => {
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      !('crashReports' in value) ||
+      typeof value.crashReports !== 'boolean' ||
+      !('consentGranted' in value) ||
+      typeof value.consentGranted !== 'boolean'
+    ) {
+      throw new Error('Invalid telemetry preferences')
+    }
+    const previousPreferences = readTelemetryPreferences()
+    const nextPreferences = normalizeTelemetryPreferences({
+      crashReports: value.crashReports,
+      consentGranted: value.consentGranted,
+    })
+    writeTelemetryPreferences(nextPreferences)
+    initializeDesktopSentry()
+    if (
+      sidecar &&
+      appConfig.sentry?.sidecarDsn &&
+      previousPreferences.crashReports !== nextPreferences.crashReports
+    ) {
+      await sidecar.restart(sidecarEnvironment())
+    }
+  })
+
+  ipcMain.handle('session-context-menu:show', (event, options: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || window.isDestroyed()) return null
+
+    const canModify =
+      typeof options === 'object' &&
+      options !== null &&
+      'canModify' in options &&
+      options.canModify === true
+    const isPinned =
+      typeof options === 'object' &&
+      options !== null &&
+      'isPinned' in options &&
+      options.isPinned === true
+
+    type SessionMenuAction = 'open' | 'rename' | 'pin' | 'unpin' | 'archive' | 'delete'
+
+    return new Promise<SessionMenuAction | null>((resolve) => {
+      let resolved = false
+      const finish = (action: SessionMenuAction | null) => {
+        if (resolved) return
+        resolved = true
+        resolve(action)
+      }
+
+      const menu = Menu.buildFromTemplate([
+        { label: 'Open chat', click: () => finish('open') },
+        { label: 'Rename', enabled: canModify, click: () => finish('rename') },
+        { type: 'separator' },
+        {
+          label: isPinned ? 'Unpin' : 'Pin',
+          enabled: canModify,
+          click: () => finish(isPinned ? 'unpin' : 'pin'),
+        },
+        { label: 'Archive', enabled: canModify, click: () => finish('archive') },
+        { type: 'separator' },
+        { label: 'Delete', enabled: canModify, click: () => finish('delete') },
+      ])
+      menu.popup({ window, callback: () => finish(null) })
+    })
+  })
+}
+
+function sidecarEnvironment(): Record<string, string | undefined> {
+  return {
+    ...decryptSecretsForEnv(),
+    SENTRY_DSN:
+      appConfig.sentry?.enabled && readTelemetryPreferences().crashReports
+        ? appConfig.sentry.sidecarDsn
+        : undefined,
+    SENTRY_ENVIRONMENT: appConfig.sentry?.environment ?? 'beta',
+    SENTRY_RELEASE: `com.vestry.desktop@${app.getVersion()}`,
+  }
+}
+
+function openFeedback(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('feedback:open')
+    mainWindow.show()
+    mainWindow.focus()
+  }
+}
+
+function installApplicationMenu(): void {
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(process.platform === 'darwin'
+      ? [{ label: app.name, submenu: [{ role: 'about' as const }, { type: 'separator' as const }, { role: 'quit' as const }] }]
+      : []),
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+    {
+      role: 'help',
+      submenu: [{ label: 'Report a problem…', click: openFeedback }],
+    },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 // ---------------------------------------------------------------------------
@@ -219,8 +424,10 @@ function registerIpc(): void {
 // ---------------------------------------------------------------------------
 
 async function boot(): Promise<void> {
+  initializeDesktopSentry()
   installCsp()
   registerIpc()
+  installApplicationMenu()
 
   if (app.isPackaged && appConfig.updates?.enabled) {
     try {
@@ -252,7 +459,7 @@ async function boot(): Promise<void> {
     },
     path.join(app.getPath('logs'), 'vestry-backend.log')
   )
-  sidecar.start(decryptSecretsForEnv())
+  sidecar.start(sidecarEnvironment())
 
   try {
     const status = await sidecar.waitUntilReady()
@@ -266,6 +473,9 @@ async function boot(): Promise<void> {
     await mainWindow?.loadURL(appUrl)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    if (readTelemetryPreferences().crashReports) {
+      Sentry.captureException(error, { tags: { stage: 'desktop_boot' } })
+    }
     dialog.showErrorBox(
       'Vestry failed to start',
       `${message}\n\nLog file: ${path.join(app.getPath('logs'), 'vestry-backend.log')}`

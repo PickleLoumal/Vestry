@@ -17,6 +17,8 @@ from vestry.runtime.chat_run_events import (
 )
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
+    response_item_from_function_call,
+    response_item_from_function_call_output,
     response_item_from_message,
 )
 
@@ -230,6 +232,17 @@ def test_chat_run_events_store_prefers_response_item_rollout():
     ]
 
 
+def test_chat_run_events_store_ignores_uncommitted_response_items():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _response_item("orphan", "user", "response-u"),
+            _response_item("orphan", "assistant", "response-a"),
+        )
+    )
+
+    assert store.history_pairs() == []
+
+
 def test_chat_run_events_store_mixes_legacy_runs_with_response_item_runs():
     store = ChatRunEventsTranscriptStore(
         records=(
@@ -257,6 +270,10 @@ def test_context_manager_keeps_financial_anxiety_context_for_budget_follow_up():
                 "assistant",
                 "先把财务焦虑拆成现金流、固定支出、缓冲金和可控消费。",
             ),
+            _completed(
+                "r1",
+                "先把财务焦虑拆成现金流、固定支出、缓冲金和可控消费。",
+            ),
         )
     )
     cm = ContextManager(
@@ -276,6 +293,80 @@ def test_context_manager_keeps_financial_anxiety_context_for_budget_follow_up():
             "role": "user",
             "content": "很好 现在再结合我的真实历史开支 给我一份合理的六月预算",
         },
+    ]
+
+
+def test_context_manager_replays_typed_tool_history_in_provider_order() -> None:
+    typed_items = (
+        response_item_from_message(
+            role="user",
+            content="晚餐 128",
+            run_id="r1",
+        ),
+        response_item_from_function_call(
+            call_id="call-1",
+            tool_name="transaction_match",
+            arguments='{"amount":128}',
+            run_id="r1",
+            item_id="fc-1",
+            output_index=0,
+            provider_turn=0,
+        ),
+        response_item_from_function_call_output(
+            call_id="call-1",
+            output='{"matched":true}',
+            run_id="r1",
+            item_id="fc-1:output",
+            output_index=0,
+            provider_turn=0,
+        ),
+        response_item_from_message(
+            role="assistant",
+            content="已匹配。",
+            run_id="r1",
+            phase="final_answer",
+        ),
+    )
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            *[
+                _rec(
+                    "r1",
+                    ITEM_KIND_RESPONSE_ITEM,
+                    item.model_dump(mode="json", exclude_none=True),
+                )
+                for item in typed_items
+            ],
+            _completed("r1", "已匹配。"),
+        )
+    )
+
+    loop_input = ContextManager(
+        system_prompt="SYS",
+        query="继续",
+        transcript_store=store,
+    ).build_loop_input()
+
+    assert loop_input == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "晚餐 128"},
+        {
+            "type": "function_call",
+            "call_id": "call-1",
+            "name": "transaction_match",
+            "arguments": '{"amount":128}',
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "call-1",
+            "output": '{"matched":true}',
+        },
+        {
+            "role": "assistant",
+            "content": "已匹配。",
+            "phase": "final_answer",
+        },
+        {"role": "user", "content": "继续"},
     ]
 
 

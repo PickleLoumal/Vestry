@@ -11,9 +11,6 @@ struct MoreView: View {
                     NavigationLink(destination: Text("Budgets")) {
                         Label("Budgets", systemImage: "chart.pie.fill")
                     }
-                    NavigationLink(destination: Text("Piggy Banks")) {
-                        Label("Piggy Banks", systemImage: "archivebox.fill")
-                    }
                 }
                 
                 Section(header: Text("Infrastructure")) {

@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { GoalKind } from './goalKind'
 import type { GoalStatus } from './goalStatus'
 import type { GoalPriority } from './goalPriority'
 import type { GoalScopeType } from './goalScopeType'
@@ -13,7 +14,7 @@ import type { GoalResponseScopeValue } from './goalResponseScopeValue'
 import type { GoalResponsePrimaryMetric } from './goalResponsePrimaryMetric'
 import type { GoalGuardrail } from './goalGuardrail'
 import type { GoalResponseTargetDate } from './goalResponseTargetDate'
-import type { GoalResponseLinkedPiggyBankId } from './goalResponseLinkedPiggyBankId'
+import type { GoalResponseSavings } from './goalResponseSavings'
 import type { GoalResponseMetadata } from './goalResponseMetadata'
 import type { GoalResponseLatestSnapshot } from './goalResponseLatestSnapshot'
 
@@ -23,6 +24,7 @@ import type { GoalResponseLatestSnapshot } from './goalResponseLatestSnapshot'
 export interface GoalResponse {
   id: string
   title: string
+  kind?: GoalKind
   template_id: string
   status: GoalStatus
   priority: GoalPriority
@@ -32,7 +34,7 @@ export interface GoalResponse {
   primary_metric?: GoalResponsePrimaryMetric
   guardrails?: GoalGuardrail[]
   target_date?: GoalResponseTargetDate
-  linked_piggy_bank_id?: GoalResponseLinkedPiggyBankId
+  savings?: GoalResponseSavings
   metadata?: GoalResponseMetadata
   latest_snapshot?: GoalResponseLatestSnapshot
   created_at: string

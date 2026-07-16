@@ -1099,6 +1099,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcileOpeningRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2766,6 +2776,82 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TransactionParseResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions/suggest-defaults": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Suggest Transaction Defaults",
+        "description": "Suggest validated defaults with GLM 5.2 and thinking disabled.",
+        "operationId": "suggest_transaction_defaults_transactions_suggest_defaults_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionDefaultsSuggestionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionDefaultsSuggestionResponse"
                 }
               }
             }
@@ -4623,6 +4709,82 @@
         }
       }
     },
+    "/categories/bulk-delete": {
+      "post": {
+        "tags": [
+          "Categories"
+        ],
+        "summary": "Bulk Delete Categories",
+        "description": "Delete a category selection only when the full operation is valid.",
+        "operationId": "bulk_delete_categories_categories_bulk_delete_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryBulkDeleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryBulkDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/categories/{category_id}": {
       "get": {
         "tags": [
@@ -4843,699 +5005,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CategoryDeleteResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/piggy-banks/list": {
-      "get": {
-        "tags": [
-          "Piggy Banks"
-        ],
-        "summary": "List Piggy Banks",
-        "description": "List all piggy banks.\n\nReturns all virtual savings goals with their current progress.",
-        "operationId": "list_piggy_banks_piggy_banks_list_get",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PiggyBankListResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/piggy-banks/{piggy_bank_id}": {
-      "get": {
-        "tags": [
-          "Piggy Banks"
-        ],
-        "summary": "Get Piggy Bank",
-        "description": "Get a single piggy bank by ID.",
-        "operationId": "get_piggy_bank_piggy_banks__piggy_bank_id__get",
-        "parameters": [
-          {
-            "name": "piggy_bank_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Piggy Bank Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PiggyBankResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "Piggy Banks"
-        ],
-        "summary": "Update Piggy Bank",
-        "description": "Update an existing piggy bank.\n\nOnly provided fields will be updated.",
-        "operationId": "update_piggy_bank_piggy_banks__piggy_bank_id__put",
-        "parameters": [
-          {
-            "name": "piggy_bank_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Piggy Bank Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PiggyBankUpdateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PiggyBankCreateResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Piggy Banks"
-        ],
-        "summary": "Delete Piggy Bank",
-        "description": "Delete a piggy bank.\n\nThis only removes the savings goal - it does not affect\nthe actual account balance.",
-        "operationId": "delete_piggy_bank_piggy_banks__piggy_bank_id__delete",
-        "parameters": [
-          {
-            "name": "piggy_bank_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Piggy Bank Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PiggyBankDeleteResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/piggy-banks/account/{account_id}": {
-      "get": {
-        "tags": [
-          "Piggy Banks"
-        ],
-        "summary": "Get Piggy Banks For Account",
-        "description": "Get all piggy banks linked to a specific account.",
-        "operationId": "get_piggy_banks_for_account_piggy_banks_account__account_id__get",
-        "parameters": [
-          {
-            "name": "account_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Account Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PiggyBankListResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/piggy-banks/{piggy_bank_id}/events": {
-      "get": {
-        "tags": [
-          "Piggy Banks"
-        ],
-        "summary": "Get Piggy Bank Events",
-        "description": "Get the event history for a piggy bank.\n\nShows all deposits and withdrawals for this savings goal.",
-        "operationId": "get_piggy_bank_events_piggy_banks__piggy_bank_id__events_get",
-        "parameters": [
-          {
-            "name": "piggy_bank_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Piggy Bank Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PiggyBankEventsResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/piggy-banks": {
-      "post": {
-        "tags": [
-          "Piggy Banks"
-        ],
-        "summary": "Create Piggy Bank",
-        "description": "Create a new piggy bank (savings goal).\n\nThe piggy bank will be linked to the specified asset account.\nInitial amount defaults to 0 if not specified.",
-        "operationId": "create_piggy_bank_piggy_banks_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PiggyBankCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PiggyBankCreateResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/piggy-banks/{piggy_bank_id}/add": {
-      "post": {
-        "tags": [
-          "Piggy Banks"
-        ],
-        "summary": "Add Money To Piggy Bank",
-        "description": "Deposit into a goal: posts a ledger transfer from ``from_account_id`` to\n``to_account_id``. The destination must be one of the goal's linked accounts.",
-        "operationId": "add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post",
-        "parameters": [
-          {
-            "name": "piggy_bank_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Piggy Bank Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PiggyBankMoneyRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PiggyBankCreateResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/piggy-banks/{piggy_bank_id}/remove": {
-      "post": {
-        "tags": [
-          "Piggy Banks"
-        ],
-        "summary": "Remove Money From Piggy Bank",
-        "description": "Withdraw from a goal: posts a transfer from a linked account\n(``from_account_id``) to ``to_account_id``, and reduces the goal virtual balance.",
-        "operationId": "remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post",
-        "parameters": [
-          {
-            "name": "piggy_bank_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Piggy Bank Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PiggyBankMoneyRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PiggyBankCreateResponse"
                 }
               }
             }
@@ -6587,6 +6056,25 @@
             "description": "Budget month in YYYY-MM format"
           },
           {
+            "name": "as_of_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "User-local date used for pacing and spend cut-off",
+              "title": "As Of Date"
+            },
+            "description": "User-local date used for pacing and spend cut-off"
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -7193,6 +6681,508 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/GoalUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/contributions/preview": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Preview Goal Contribution",
+        "operationId": "preview_goal_contribution_goals__goal_id__contributions_preview_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalContributionPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalFundsPreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/contributions": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Contribute To Goal",
+        "operationId": "contribute_to_goal_goals__goal_id__contributions_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalContributionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalFundsMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/releases/preview": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Preview Goal Release",
+        "operationId": "preview_goal_release_goals__goal_id__releases_preview_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalReleasePreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalFundsPreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/releases": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Release From Goal",
+        "operationId": "release_from_goal_goals__goal_id__releases_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalReleaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalFundsMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/archive/preview": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Preview Savings Goal Archive",
+        "operationId": "preview_savings_goal_archive_goals__goal_id__archive_preview_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalArchivePreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalArchivePreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/archive": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Archive Savings Goal",
+        "operationId": "archive_savings_goal_goals__goal_id__archive_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalArchiveRequest"
               }
             }
           }
@@ -9384,6 +9374,16 @@
             }
           },
           {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archived"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -9427,6 +9427,176 @@
                     "$ref": "#/components/schemas/SessionSummary"
                   },
                   "title": "Response Get Sessions Agents Sessions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/read-state": {
+      "put": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Update Session Read State",
+        "description": "Advance the authenticated user's cursor through rendered session activity.",
+        "operationId": "update_session_read_state_agents_sessions__session_id__read_state_put",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionReadStateUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionReadStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/organization": {
+      "put": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Update Session Organization",
+        "description": "Update pinned/archive state for an owner-scoped chat session.",
+        "operationId": "update_session_organization_agents_sessions__session_id__organization_put",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionOrganizationUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOrganizationResponse"
                 }
               }
             }
@@ -11765,6 +11935,81 @@
         }
       }
     },
+    "/onboarding/welcome": {
+      "put": {
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Save Onboarding Welcome",
+        "operationId": "save_onboarding_welcome_onboarding_welcome_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingWelcomeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/onboarding/stages/{step}/draft": {
       "put": {
         "tags": [
@@ -11831,6 +12076,229 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OnboardingStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/onboarding/stages/{step}/review": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Review Onboarding Stage",
+        "operationId": "review_onboarding_stage_onboarding_stages__step__review_post",
+        "parameters": [
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OnboardingStep"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingConfirmRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStageReviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/onboarding/review": {
+      "get": {
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Get Onboarding Review Projection",
+        "operationId": "get_onboarding_review_projection_onboarding_review_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingReviewProjectionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/onboarding/complete": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Complete Onboarding",
+        "operationId": "complete_onboarding_onboarding_complete_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingCompleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingCompleteResponse"
                 }
               }
             }
@@ -13070,6 +13538,10 @@
           },
           "account_type": {
             "type": "string",
+            "enum": [
+              "asset",
+              "liability"
+            ],
             "title": "Account Type",
             "description": "Account type",
             "default": "asset"
@@ -13082,6 +13554,7 @@
                   "checking",
                   "savings",
                   "cash",
+                  "e_wallet",
                   "credit_card",
                   "loan",
                   "line_of_credit"
@@ -13105,6 +13578,18 @@
             "type": "number",
             "title": "Opening Balance",
             "default": 0.0
+          },
+          "opening_balance_as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Balance As Of"
           },
           "include_net_worth": {
             "type": "boolean",
@@ -13401,6 +13886,8 @@
                   "checking",
                   "savings",
                   "cash",
+                  "e_wallet",
+                  "goal_savings",
                   "credit_card",
                   "loan",
                   "line_of_credit"
@@ -13447,6 +13934,18 @@
             "title": "Reporting Currency",
             "description": "Ledger reporting currency used for current_balance_reporting."
           },
+          "opening_balance_as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Balance As Of"
+          },
           "account_role": {
             "anyOf": [
               {
@@ -13463,6 +13962,24 @@
             "type": "boolean",
             "title": "Include Net Worth",
             "description": "Include in net worth"
+          },
+          "is_system": {
+            "type": "boolean",
+            "title": "Is System",
+            "description": "Whether this account is managed by a Vestry system workflow",
+            "default": false
+          },
+          "system_purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Purpose",
+            "description": "System workflow that owns this account, when applicable"
           },
           "notes": {
             "anyOf": [
@@ -13566,7 +14083,11 @@
           "account_role": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "asset",
+                  "liability"
+                ]
               },
               {
                 "type": "null"
@@ -13637,6 +14158,7 @@
                   "checking",
                   "savings",
                   "cash",
+                  "e_wallet",
                   "credit_card",
                   "loan",
                   "line_of_credit"
@@ -14487,6 +15009,46 @@
             "type": "string",
             "title": "Group"
           },
+          "capability_kind": {
+            "type": "string",
+            "enum": [
+              "skill",
+              "read",
+              "search",
+              "command",
+              "analysis",
+              "action"
+            ],
+            "title": "Capability Kind"
+          },
+          "interaction_kind": {
+            "type": "string",
+            "enum": [
+              "none",
+              "question",
+              "permission",
+              "proposal"
+            ],
+            "title": "Interaction Kind"
+          },
+          "activity_surface": {
+            "type": "string",
+            "enum": [
+              "work",
+              "interaction",
+              "answer_body"
+            ],
+            "title": "Activity Surface"
+          },
+          "result_surface": {
+            "type": "string",
+            "enum": [
+              "work",
+              "interaction",
+              "answer_body"
+            ],
+            "title": "Result Surface"
+          },
           "is_read_only": {
             "type": "boolean",
             "title": "Is Read Only"
@@ -14506,6 +15068,10 @@
           "display_name",
           "description",
           "group",
+          "capability_kind",
+          "interaction_kind",
+          "activity_surface",
+          "result_surface",
           "is_read_only",
           "requires_user_interaction",
           "is_executable"
@@ -14644,6 +15210,19 @@
             "title": "File",
             "description": "Cookie CSV file"
           },
+          "owner_user_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Owner User Id",
+            "description": "Owner user ID for the exact ledger being reset"
+          },
+          "ledger_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ledger Id",
+            "description": "Exact owned ledger ID to reset"
+          },
           "apply": {
             "type": "boolean",
             "title": "Apply",
@@ -14653,7 +15232,9 @@
         },
         "type": "object",
         "required": [
-          "file"
+          "file",
+          "owner_user_id",
+          "ledger_id"
         ],
         "title": "Body_admin_reset_run_admin_reset_run_post"
       },
@@ -15324,13 +15905,12 @@
           },
           "month": {
             "type": "string",
-            "maxLength": 7,
-            "minLength": 7,
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
             "title": "Month"
           },
           "total_amount": {
             "type": "number",
-            "minimum": 0.0,
+            "exclusiveMinimum": 0.0,
             "title": "Total Amount"
           },
           "currency": {
@@ -15544,9 +16124,9 @@
           },
           "period_value": {
             "type": "string",
-            "maxLength": 16,
-            "minLength": 4,
-            "title": "Period Value"
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Period Value",
+            "description": "Budget month in YYYY-MM format"
           },
           "amount": {
             "type": "number",
@@ -15761,6 +16341,49 @@
         ],
         "title": "CashFlowItem",
         "description": "Single month cash flow entry."
+      },
+      "CategoryBulkDeleteRequest": {
+        "properties": {
+          "category_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Category Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category_ids"
+        ],
+        "title": "CategoryBulkDeleteRequest",
+        "description": "Delete a validated category selection atomically."
+      },
+      "CategoryBulkDeleteResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "deleted_count": {
+            "type": "integer",
+            "title": "Deleted Count"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "deleted_count",
+          "message"
+        ],
+        "title": "CategoryBulkDeleteResponse",
+        "description": "Result of an atomic category selection deletion."
       },
       "CategoryCreateRequest": {
         "properties": {
@@ -16566,6 +17189,47 @@
               }
             ],
             "title": "Default Funding Account Id"
+          },
+          "repayment_behavior": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "minimum",
+                  "custom"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repayment Behavior"
+          },
+          "apr": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apr"
+          },
+          "planned_monthly_payment": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Monthly Payment"
           }
         },
         "type": "object",
@@ -16690,6 +17354,47 @@
               }
             ],
             "title": "Default Funding Account Id"
+          },
+          "repayment_behavior": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "minimum",
+                  "custom"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repayment Behavior"
+          },
+          "apr": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apr"
+          },
+          "planned_monthly_payment": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Monthly Payment"
           },
           "installment_outstanding_amount": {
             "anyOf": [
@@ -16927,12 +17632,19 @@
               }
             ],
             "title": "Over Under Decision"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
           }
         },
         "type": "object",
         "required": [
           "mode",
-          "funding_account_id"
+          "funding_account_id",
+          "idempotency_key"
         ],
         "title": "CreditCardStatementPaymentRequest"
       },
@@ -17013,6 +17725,21 @@
           "paid_amount": {
             "type": "number",
             "title": "Paid Amount"
+          },
+          "cash_paid_amount": {
+            "type": "number",
+            "title": "Cash Paid Amount",
+            "default": 0
+          },
+          "statement_credit_amount": {
+            "type": "number",
+            "title": "Statement Credit Amount",
+            "default": 0
+          },
+          "remaining_due": {
+            "type": "number",
+            "title": "Remaining Due",
+            "default": 0
           },
           "payment_progress_label": {
             "type": "string",
@@ -17157,6 +17884,11 @@
               }
             ],
             "title": "Manual Close Updated At"
+          },
+          "manual_close_actionable": {
+            "type": "boolean",
+            "title": "Manual Close Actionable",
+            "default": false
           },
           "notes": {
             "anyOf": [
@@ -17792,10 +18524,41 @@
               }
             ]
           },
+          "counter_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CsvImportRowEntityResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "category": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/CsvImportRowEntityResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transaction_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Type"
+          },
+          "semantic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CsvImportRowSemanticResponse"
               },
               {
                 "type": "null"
@@ -17855,7 +18618,10 @@
           "amount",
           "currency",
           "account",
+          "counter_account",
           "category",
+          "transaction_type",
+          "semantic",
           "decision",
           "duplicate_status",
           "confidence",
@@ -17863,6 +18629,69 @@
           "raw"
         ],
         "title": "CsvImportRowResponse"
+      },
+      "CsvImportRowSemanticResponse": {
+        "properties": {
+          "layer": {
+            "type": "integer",
+            "title": "Layer"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "classification": {
+            "type": "string",
+            "title": "Classification"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "related_row_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Related Row Numbers"
+          },
+          "source_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account"
+          },
+          "destination_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Account"
+          }
+        },
+        "type": "object",
+        "required": [
+          "layer",
+          "status",
+          "classification",
+          "confidence",
+          "reason",
+          "related_row_numbers"
+        ],
+        "title": "CsvImportRowSemanticResponse"
       },
       "CsvImportSessionResponse": {
         "properties": {
@@ -18767,6 +19596,317 @@
         "title": "FinancialStructure",
         "description": "Financial structure analysis from ledger-derived metrics."
       },
+      "GoalArchiveFxOverride": {
+        "properties": {
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
+          },
+          "executed_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Fx Rate"
+          }
+        },
+        "type": "object",
+        "title": "GoalArchiveFxOverride",
+        "description": "Bank-confirmed settlement for one source-return leg."
+      },
+      "GoalArchivePreviewRequest": {
+        "properties": {
+          "replacement_account_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Replacement Account Ids"
+          }
+        },
+        "type": "object",
+        "title": "GoalArchivePreviewRequest"
+      },
+      "GoalArchivePreviewResponse": {
+        "properties": {
+          "funding_mode": {
+            "$ref": "#/components/schemas/GoalFundingMode"
+          },
+          "current_amount": {
+            "type": "number",
+            "title": "Current Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "can_archive": {
+            "type": "boolean",
+            "title": "Can Archive"
+          },
+          "return_legs": {
+            "items": {
+              "$ref": "#/components/schemas/GoalArchiveReturnLegResponse"
+            },
+            "type": "array",
+            "title": "Return Legs"
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Blockers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "funding_mode",
+          "current_amount",
+          "currency",
+          "can_archive"
+        ],
+        "title": "GoalArchivePreviewResponse"
+      },
+      "GoalArchiveRequest": {
+        "properties": {
+          "replacement_account_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Replacement Account Ids"
+          },
+          "fx_overrides": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GoalArchiveFxOverride"
+            },
+            "type": "object",
+            "title": "Fx Overrides"
+          }
+        },
+        "type": "object",
+        "title": "GoalArchiveRequest"
+      },
+      "GoalArchiveReturnLegResponse": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "original_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Account Id"
+          },
+          "original_account_name": {
+            "type": "string",
+            "title": "Original Account Name"
+          },
+          "destination_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Account Id"
+          },
+          "destination_account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Account Name"
+          },
+          "source_amount": {
+            "type": "number",
+            "title": "Source Amount"
+          },
+          "source_currency": {
+            "type": "string",
+            "title": "Source Currency"
+          },
+          "destination_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Currency"
+          },
+          "system_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Fx Rate"
+          },
+          "estimated_settled_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Settled Amount"
+          },
+          "is_cross_currency": {
+            "type": "boolean",
+            "title": "Is Cross Currency",
+            "default": false
+          },
+          "requires_replacement": {
+            "type": "boolean",
+            "title": "Requires Replacement",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "original_account_name",
+          "source_amount",
+          "source_currency"
+        ],
+        "title": "GoalArchiveReturnLegResponse"
+      },
+      "GoalContributionPreviewRequest": {
+        "properties": {
+          "source_account_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source Account Id"
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Amount",
+            "description": "Amount debited from the source account, in its currency."
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_account_id",
+          "amount"
+        ],
+        "title": "GoalContributionPreviewRequest",
+        "description": "Quote a transfer from a real account into a savings Goal account."
+      },
+      "GoalContributionRequest": {
+        "properties": {
+          "source_account_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source Account Id"
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Amount"
+          },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
+          },
+          "executed_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Fx Rate"
+          },
+          "fx_fee_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Amount"
+          },
+          "fx_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Currency"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_account_id",
+          "amount",
+          "idempotency_key"
+        ],
+        "title": "GoalContributionRequest"
+      },
       "GoalCreateRequest": {
         "properties": {
           "title": {
@@ -18774,6 +19914,10 @@
             "maxLength": 255,
             "minLength": 1,
             "title": "Title"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GoalKind",
+            "default": "quantified"
           },
           "template_id": {
             "type": "string",
@@ -18846,17 +19990,15 @@
             ],
             "title": "Target Date"
           },
-          "linked_piggy_bank_id": {
+          "savings": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 128
+                "$ref": "#/components/schemas/GoalSavingsProfile"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Linked Piggy Bank Id"
+            ]
           },
           "metadata": {
             "additionalProperties": true,
@@ -18965,6 +20107,200 @@
         ],
         "title": "GoalEvaluationSnapshotResponse"
       },
+      "GoalFundingAccountResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "currency_code": {
+            "type": "string",
+            "title": "Currency Code"
+          },
+          "is_virtual": {
+            "type": "boolean",
+            "title": "Is Virtual"
+          },
+          "current_balance": {
+            "type": "number",
+            "title": "Current Balance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "currency_code",
+          "is_virtual",
+          "current_balance"
+        ],
+        "title": "GoalFundingAccountResponse"
+      },
+      "GoalFundingMode": {
+        "type": "string",
+        "enum": [
+          "existing",
+          "virtual"
+        ],
+        "title": "GoalFundingMode"
+      },
+      "GoalFundingSourceResponse": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "contributed_amount": {
+            "type": "number",
+            "title": "Contributed Amount"
+          },
+          "outstanding_amount": {
+            "type": "number",
+            "title": "Outstanding Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "account_name",
+          "contributed_amount",
+          "outstanding_amount"
+        ],
+        "title": "GoalFundingSourceResponse"
+      },
+      "GoalFundsDirection": {
+        "type": "string",
+        "enum": [
+          "contribution",
+          "release"
+        ],
+        "title": "GoalFundsDirection"
+      },
+      "GoalFundsMutationResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "goal": {
+            "$ref": "#/components/schemas/GoalResponse"
+          },
+          "transaction": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Transaction"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "goal",
+          "transaction",
+          "message"
+        ],
+        "title": "GoalFundsMutationResponse"
+      },
+      "GoalFundsPreviewResponse": {
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/GoalFundsDirection"
+          },
+          "source_account_id": {
+            "type": "string",
+            "title": "Source Account Id"
+          },
+          "source_account_name": {
+            "type": "string",
+            "title": "Source Account Name"
+          },
+          "source_currency": {
+            "type": "string",
+            "title": "Source Currency"
+          },
+          "destination_account_id": {
+            "type": "string",
+            "title": "Destination Account Id"
+          },
+          "destination_account_name": {
+            "type": "string",
+            "title": "Destination Account Name"
+          },
+          "destination_currency": {
+            "type": "string",
+            "title": "Destination Currency"
+          },
+          "source_amount": {
+            "type": "number",
+            "title": "Source Amount"
+          },
+          "system_fx_rate": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "System Fx Rate",
+            "description": "System reference quote from source to destination currency. The confirmation request may override executed_fx_rate and settled_amount."
+          },
+          "estimated_settled_amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Estimated Settled Amount",
+            "description": "Estimated destination credit. Send this or the actual received amount as settled_amount when confirming a cross-currency transfer."
+          },
+          "is_cross_currency": {
+            "type": "boolean",
+            "title": "Is Cross Currency"
+          },
+          "requires_settlement_confirmation": {
+            "type": "boolean",
+            "title": "Requires Settlement Confirmation",
+            "description": "True when confirmation must include settled_amount; the user may replace the estimate with the bank's actual received amount."
+          },
+          "rate_source": {
+            "type": "string",
+            "title": "Rate Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "direction",
+          "source_account_id",
+          "source_account_name",
+          "source_currency",
+          "destination_account_id",
+          "destination_account_name",
+          "destination_currency",
+          "source_amount",
+          "system_fx_rate",
+          "estimated_settled_amount",
+          "is_cross_currency",
+          "requires_settlement_confirmation",
+          "rate_source"
+        ],
+        "title": "GoalFundsPreviewResponse",
+        "description": "System FX quote used to populate, but not lock, transfer confirmation."
+      },
       "GoalGuardrail": {
         "properties": {
           "metric_id": {
@@ -19018,6 +20354,85 @@
         ],
         "title": "GoalGuardrail",
         "description": "Secondary diagnostic or guardrail metric for a goal."
+      },
+      "GoalInitialContribution": {
+        "properties": {
+          "source_account_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source Account Id"
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Amount"
+          },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
+          },
+          "executed_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Fx Rate"
+          },
+          "fx_fee_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Amount"
+          },
+          "fx_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Currency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_account_id",
+          "amount"
+        ],
+        "title": "GoalInitialContribution",
+        "description": "Optional first posted transfer into a newly-created virtual Goal account."
+      },
+      "GoalKind": {
+        "type": "string",
+        "enum": [
+          "quantified",
+          "savings"
+        ],
+        "title": "GoalKind"
       },
       "GoalListResponse": {
         "properties": {
@@ -19135,6 +20550,106 @@
         ],
         "title": "GoalPriority"
       },
+      "GoalReleasePreviewRequest": {
+        "properties": {
+          "destination_account_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Destination Account Id"
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Amount",
+            "description": "Amount debited from the Goal account, in its currency."
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination_account_id",
+          "amount"
+        ],
+        "title": "GoalReleasePreviewRequest",
+        "description": "Quote a transfer from a savings Goal account into a real account."
+      },
+      "GoalReleaseRequest": {
+        "properties": {
+          "destination_account_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Destination Account Id"
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Amount"
+          },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
+          },
+          "executed_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Fx Rate"
+          },
+          "fx_fee_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Amount"
+          },
+          "fx_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Currency"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination_account_id",
+          "amount",
+          "idempotency_key"
+        ],
+        "title": "GoalReleaseRequest"
+      },
       "GoalResponse": {
         "properties": {
           "id": {
@@ -19144,6 +20659,10 @@
           "title": {
             "type": "string",
             "title": "Title"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GoalKind",
+            "default": "quantified"
           },
           "template_id": {
             "type": "string",
@@ -19209,16 +20728,15 @@
             ],
             "title": "Target Date"
           },
-          "linked_piggy_bank_id": {
+          "savings": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/GoalSavingsResponse"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Linked Piggy Bank Id"
+            ]
           },
           "metadata": {
             "additionalProperties": true,
@@ -19262,14 +20780,146 @@
         "title": "GoalResponse",
         "description": "API projection of a goal definition."
       },
+      "GoalSavingsProfile": {
+        "properties": {
+          "funding_mode": {
+            "$ref": "#/components/schemas/GoalFundingMode"
+          },
+          "existing_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Account Id"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "target_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Amount"
+          },
+          "initial_contribution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalInitialContribution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "funding_mode"
+        ],
+        "title": "GoalSavingsProfile",
+        "description": "Creation contract for an account-backed savings Goal."
+      },
+      "GoalSavingsResponse": {
+        "properties": {
+          "funding_mode": {
+            "$ref": "#/components/schemas/GoalFundingMode"
+          },
+          "funding_account": {
+            "$ref": "#/components/schemas/GoalFundingAccountResponse"
+          },
+          "target_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Amount"
+          },
+          "current_amount": {
+            "type": "number",
+            "title": "Current Amount"
+          },
+          "percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage"
+          },
+          "funded": {
+            "type": "boolean",
+            "title": "Funded",
+            "default": false
+          },
+          "source_breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/GoalFundingSourceResponse"
+            },
+            "type": "array",
+            "title": "Source Breakdown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "funding_mode",
+          "funding_account",
+          "current_amount"
+        ],
+        "title": "GoalSavingsResponse"
+      },
+      "GoalSavingsUpdate": {
+        "properties": {
+          "target_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Amount"
+          }
+        },
+        "type": "object",
+        "title": "GoalSavingsUpdate"
+      },
       "GoalScopeType": {
         "type": "string",
         "enum": [
           "ledger",
           "account",
           "category",
-          "tag",
-          "piggy_bank"
+          "tag"
         ],
         "title": "GoalScopeType"
       },
@@ -19389,17 +21039,15 @@
             ],
             "title": "Target Date"
           },
-          "linked_piggy_bank_id": {
+          "savings": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 128
+                "$ref": "#/components/schemas/GoalSavingsUpdate"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Linked Piggy Bank Id"
+            ]
           },
           "metadata": {
             "anyOf": [
@@ -19995,6 +21643,12 @@
             "exclusiveMinimum": 0.0,
             "title": "Installments Total"
           },
+          "installments_paid": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Installments Paid",
+            "default": 0
+          },
           "installment_amount": {
             "type": "number",
             "exclusiveMinimum": 0.0,
@@ -20104,6 +21758,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "onboarding_idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onboarding Idempotency Key"
           }
         },
         "type": "object",
@@ -20172,20 +21838,9 @@
               }
             ],
             "title": "Payment Date"
-          },
-          "next_due_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Due Date"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "InstallmentPayRequest",
         "description": "Request payload for paying an installment."
@@ -21081,183 +22736,6 @@
             ],
             "title": "Name"
           },
-          "total_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total Amount"
-          },
-          "original_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Original Amount"
-          },
-          "currency": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 3,
-                "minLength": 3
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Currency"
-          },
-          "frequency": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "weekly",
-                  "monthly",
-                  "yearly"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Frequency"
-          },
-          "installments_total": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 600.0,
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Installments Total"
-          },
-          "installment_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Installment Amount"
-          },
-          "fee_total": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fee Total"
-          },
-          "fee_per_period": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fee Per Period"
-          },
-          "next_due_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Due Date"
-          },
-          "account_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Id"
-          },
-          "category_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category Id"
-          },
-          "tags": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tags"
-          },
-          "source_transaction_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Transaction Id"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "active",
-                  "completed",
-                  "cancelled"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          },
           "auto_post": {
             "anyOf": [
               {
@@ -21268,28 +22746,6 @@
               }
             ],
             "title": "Auto Post"
-          },
-          "exclude_from_budget": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exclude From Budget"
-          },
-          "exclude_from_ei": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exclude From Ei"
           },
           "notes": {
             "anyOf": [
@@ -21303,9 +22759,10 @@
             "title": "Notes"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "InstallmentUpdateRequest",
-        "description": "Request payload for updating an installment plan."
+        "description": "Mutable operating metadata for an immutable installment contract."
       },
       "InteractionFeedbackRequest": {
         "properties": {
@@ -22739,6 +24196,59 @@
         ],
         "title": "NetWorth"
       },
+      "OnboardingCompleteRequest": {
+        "properties": {
+          "stage_versions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/OnboardingStep"
+            },
+            "type": "object",
+            "title": "Stage Versions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage_versions"
+        ],
+        "title": "OnboardingCompleteRequest"
+      },
+      "OnboardingCompleteResponse": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/OnboardingStateResponse"
+          },
+          "entity_ids_by_type": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Entity Ids By Type"
+          },
+          "health_snapshot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Health Snapshot"
+          },
+          "idempotent_retry": {
+            "type": "boolean",
+            "title": "Idempotent Retry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "entity_ids_by_type",
+          "health_snapshot",
+          "idempotent_retry"
+        ],
+        "title": "OnboardingCompleteResponse"
+      },
       "OnboardingConfirmRequest": {
         "properties": {
           "expected_version": {
@@ -22802,6 +24312,146 @@
         ],
         "title": "OnboardingDraftReplaceRequest"
       },
+      "OnboardingFormFieldProgressResponse": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "step": {
+            "$ref": "#/components/schemas/OnboardingStep"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "current",
+              "pending",
+              "locked"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "step",
+          "status"
+        ],
+        "title": "OnboardingFormFieldProgressResponse"
+      },
+      "OnboardingFormProgressResponse": {
+        "properties": {
+          "current_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Field"
+          },
+          "completed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Completed"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total"
+          },
+          "current_step_index": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step Index"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/OnboardingFormFieldProgressResponse"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_field",
+          "completed",
+          "total",
+          "fields"
+        ],
+        "title": "OnboardingFormProgressResponse"
+      },
+      "OnboardingProfileFocus": {
+        "type": "string",
+        "enum": [
+          "about_me",
+          "style",
+          "goals",
+          "profile_ready"
+        ],
+        "title": "OnboardingProfileFocus"
+      },
+      "OnboardingReviewProjectionResponse": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/OnboardingStateResponse"
+          },
+          "stage_versions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/OnboardingStep"
+            },
+            "type": "object",
+            "title": "Stage Versions"
+          },
+          "drafts": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/OnboardingStep"
+            },
+            "type": "object",
+            "title": "Drafts"
+          },
+          "health_preview": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Health Preview"
+          },
+          "warnings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "stage_versions",
+          "drafts",
+          "health_preview",
+          "warnings"
+        ],
+        "title": "OnboardingReviewProjectionResponse"
+      },
       "OnboardingStageResponse": {
         "properties": {
           "step": {
@@ -22837,11 +24487,33 @@
         ],
         "title": "OnboardingStageResponse"
       },
+      "OnboardingStageReviewResponse": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/OnboardingStateResponse"
+          },
+          "reviewed_step": {
+            "$ref": "#/components/schemas/OnboardingStep"
+          },
+          "idempotent_retry": {
+            "type": "boolean",
+            "title": "Idempotent Retry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "reviewed_step",
+          "idempotent_retry"
+        ],
+        "title": "OnboardingStageReviewResponse"
+      },
       "OnboardingStageStatus": {
         "type": "string",
         "enum": [
           "pending",
           "draft",
+          "reviewed",
           "confirmed"
         ],
         "title": "OnboardingStageStatus"
@@ -22914,6 +24586,58 @@
               }
             ],
             "title": "Completed At"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "welcome_completed": {
+            "type": "boolean",
+            "title": "Welcome Completed",
+            "default": false
+          },
+          "profile_focus": {
+            "$ref": "#/components/schemas/OnboardingProfileFocus",
+            "default": "about_me"
+          },
+          "section_completion": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Section Completion"
+          },
+          "form_progress": {
+            "$ref": "#/components/schemas/OnboardingFormProgressResponse"
+          },
+          "completion_entity_ids_by_type": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Completion Entity Ids By Type"
+          },
+          "initial_health_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Health Snapshot"
           }
         },
         "type": "object",
@@ -22921,7 +24645,8 @@
           "status",
           "current_step",
           "session_id",
-          "steps"
+          "steps",
+          "form_progress"
         ],
         "title": "OnboardingStateResponse"
       },
@@ -22937,723 +24662,39 @@
       "OnboardingStep": {
         "type": "string",
         "enum": [
+          "baseline",
+          "profile",
           "profile_goals",
           "accounts",
           "categories",
-          "budget"
+          "budget",
+          "review"
         ],
         "title": "OnboardingStep"
       },
-      "PiggyBankCreateRequest": {
+      "OnboardingWelcomeRequest": {
         "properties": {
-          "name": {
+          "locale": {
             "type": "string",
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Name",
-            "description": "Savings goal name"
-          },
-          "account_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "en",
+              "zh-Hans",
+              "zh-Hant",
+              "es",
+              "fr",
+              "de",
+              "pt",
+              "ja",
+              "ko"
             ],
-            "title": "Account Ids",
-            "description": "One or more asset account IDs (must share the same currency). Each account may be linked to at most one savings goal."
-          },
-          "account_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Id",
-            "description": "Legacy single account id; merged with account_ids when both are sent"
-          },
-          "target_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Amount",
-            "description": "Target amount to save (optional)"
-          },
-          "target_currency": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 3,
-                "minLength": 3
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Currency",
-            "description": "Target currency; must match the funding account currency in v1"
-          },
-          "current_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Amount",
-            "description": "Initial amount (default 0)"
-          },
-          "start_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Start Date",
-            "description": "When to start saving (optional)"
-          },
-          "target_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Date",
-            "description": "Target date to reach the goal (optional)"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 2000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes",
-            "description": "Additional notes"
-          },
-          "object_group_title": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Object Group Title",
-            "description": "Group name for organizing piggy banks"
-          },
-          "include_ledger_balance_by_account_id": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "boolean"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Include Ledger Balance By Account Id",
-            "description": "Optional map account_id -> count that account's ledger balance toward progress. When omitted: single linked account defaults to True, multiple default to False."
+            "title": "Locale"
           }
         },
         "type": "object",
         "required": [
-          "name"
+          "locale"
         ],
-        "title": "PiggyBankCreateRequest",
-        "description": "Request schema for creating a piggy bank."
-      },
-      "PiggyBankCreateResponse": {
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "title": "Success"
-          },
-          "piggy_bank": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PiggyBankResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          }
-        },
-        "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
-        "title": "PiggyBankCreateResponse",
-        "description": "Response schema for piggy bank creation."
-      },
-      "PiggyBankDeleteResponse": {
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "title": "Success"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          }
-        },
-        "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
-        "title": "PiggyBankDeleteResponse",
-        "description": "Response schema for piggy bank deletion."
-      },
-      "PiggyBankEventResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "amount": {
-            "type": "number",
-            "title": "Amount"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "date": {
-            "type": "string",
-            "format": "date",
-            "title": "Date"
-          },
-          "piggy_bank_id": {
-            "type": "string",
-            "title": "Piggy Bank Id"
-          },
-          "piggy_bank_name": {
-            "type": "string",
-            "title": "Piggy Bank Name"
-          },
-          "transaction_journal_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Transaction Journal Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "amount",
-          "currency",
-          "date",
-          "piggy_bank_id",
-          "piggy_bank_name"
-        ],
-        "title": "PiggyBankEventResponse",
-        "description": "Response schema for a piggy bank event."
-      },
-      "PiggyBankEventsResponse": {
-        "properties": {
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/PiggyBankEventResponse"
-            },
-            "type": "array",
-            "title": "Events"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "events",
-          "total"
-        ],
-        "title": "PiggyBankEventsResponse",
-        "description": "Response schema for piggy bank events list."
-      },
-      "PiggyBankLinkedAccountResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "include_ledger_balance": {
-            "type": "boolean",
-            "title": "Include Ledger Balance",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "PiggyBankLinkedAccountResponse",
-        "description": "One funding account linked to a savings goal."
-      },
-      "PiggyBankListResponse": {
-        "properties": {
-          "piggy_banks": {
-            "items": {
-              "$ref": "#/components/schemas/PiggyBankResponse"
-            },
-            "type": "array",
-            "title": "Piggy Banks"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          },
-          "reporting_currency": {
-            "type": "string",
-            "title": "Reporting Currency",
-            "default": "HKD"
-          },
-          "total_current_reporting": {
-            "type": "number",
-            "title": "Total Current Reporting",
-            "default": 0.0
-          },
-          "total_target_reporting": {
-            "type": "number",
-            "title": "Total Target Reporting",
-            "default": 0.0
-          },
-          "percentage_reporting": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Percentage Reporting"
-          }
-        },
-        "type": "object",
-        "required": [
-          "piggy_banks",
-          "total"
-        ],
-        "title": "PiggyBankListResponse",
-        "description": "Response schema for piggy bank list."
-      },
-      "PiggyBankMoneyRequest": {
-        "properties": {
-          "amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              }
-            ],
-            "title": "Amount",
-            "description": "Amount to add/remove (positive)"
-          },
-          "from_account_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "From Account Id",
-            "description": "Transfer source asset account id"
-          },
-          "to_account_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "To Account Id",
-            "description": "Transfer destination asset account id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "amount",
-          "from_account_id",
-          "to_account_id"
-        ],
-        "title": "PiggyBankMoneyRequest",
-        "description": "Body for goal deposit/withdraw: always books a ledger transfer."
-      },
-      "PiggyBankResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "account_id": {
-            "type": "string",
-            "title": "Account Id"
-          },
-          "account_name": {
-            "type": "string",
-            "title": "Account Name"
-          },
-          "linked_accounts": {
-            "items": {
-              "$ref": "#/components/schemas/PiggyBankLinkedAccountResponse"
-            },
-            "type": "array",
-            "title": "Linked Accounts"
-          },
-          "currency_code": {
-            "type": "string",
-            "title": "Currency Code"
-          },
-          "target_currency": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Currency"
-          },
-          "current_amount": {
-            "type": "number",
-            "title": "Current Amount"
-          },
-          "target_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Amount"
-          },
-          "percentage": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Percentage",
-            "description": "Progress 0-100%"
-          },
-          "left_to_save": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Left To Save"
-          },
-          "save_per_month": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Save Per Month"
-          },
-          "start_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Start Date"
-          },
-          "target_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Date"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "active": {
-            "type": "boolean",
-            "title": "Active",
-            "default": true
-          },
-          "order": {
-            "type": "integer",
-            "title": "Order",
-            "default": 0
-          },
-          "object_group_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Object Group Id"
-          },
-          "object_group_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Object Group Title"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "account_id",
-          "account_name",
-          "currency_code",
-          "current_amount"
-        ],
-        "title": "PiggyBankResponse",
-        "description": "Response schema for a single piggy bank."
-      },
-      "PiggyBankUpdateRequest": {
-        "properties": {
-          "name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "target_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Amount"
-          },
-          "target_currency": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 3,
-                "minLength": 3
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Currency"
-          },
-          "current_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Amount"
-          },
-          "start_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Start Date"
-          },
-          "target_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Date"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Active"
-          },
-          "object_group_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Object Group Title"
-          },
-          "account_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Ids",
-            "description": "When set, replaces all linked funding accounts (same currency)"
-          },
-          "include_ledger_balance_by_account_id": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "boolean"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Include Ledger Balance By Account Id",
-            "description": "When account_ids is set, per-account balance inclusion for the new set; when only this field is set, updates flags on existing links."
-          }
-        },
-        "type": "object",
-        "title": "PiggyBankUpdateRequest",
-        "description": "Request schema for updating a piggy bank."
+        "title": "OnboardingWelcomeRequest"
       },
       "ProposalApproveAllRequest": {
         "properties": {
@@ -24260,6 +25301,38 @@
         ],
         "title": "RebalancingTarget"
       },
+      "ReconcileOpeningRequest": {
+        "properties": {
+          "owner_user_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Owner User Id"
+          },
+          "ledger_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ledger Id"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/ReconcileOpeningTarget"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Targets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "owner_user_id",
+          "ledger_id",
+          "targets"
+        ],
+        "title": "ReconcileOpeningRequest",
+        "description": "Tenant-scoped request for changing account opening balances."
+      },
       "ReconcileOpeningResponse": {
         "properties": {
           "updated": {
@@ -24285,6 +25358,41 @@
         ],
         "title": "ReconcileOpeningResponse",
         "description": "Response for opening-balance reconciliation."
+      },
+      "ReconcileOpeningTarget": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "amount",
+          "currency"
+        ],
+        "title": "ReconcileOpeningTarget",
+        "description": "One explicit account target for opening-balance reconciliation."
       },
       "ReconciliationRecordResponse": {
         "properties": {
@@ -24371,6 +25479,29 @@
           "dry_run": {
             "type": "boolean",
             "title": "Dry Run"
+          },
+          "owner_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner User Id"
+          },
+          "ledger_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Id"
           },
           "rows_total": {
             "type": "integer",
@@ -24575,6 +25706,123 @@
         "title": "SessionDeleteResponse",
         "description": "Response for DELETE /agents/sessions/{session_id}."
       },
+      "SessionOrganizationResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "is_pinned": {
+            "type": "boolean",
+            "title": "Is Pinned"
+          },
+          "is_archived": {
+            "type": "boolean",
+            "title": "Is Archived"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "is_pinned",
+          "is_archived"
+        ],
+        "title": "SessionOrganizationResponse",
+        "description": "Persisted list organization for one owner-scoped session."
+      },
+      "SessionOrganizationUpdate": {
+        "properties": {
+          "is_pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Pinned"
+          },
+          "is_archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Archived"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SessionOrganizationUpdate",
+        "description": "Change the authenticated user's list organization for one session."
+      },
+      "SessionReadStateResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "last_read_global_seq": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Last Read Global Seq"
+          },
+          "latest_attention_global_seq": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Latest Attention Global Seq"
+          },
+          "is_unread": {
+            "type": "boolean",
+            "title": "Is Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "last_read_global_seq",
+          "latest_attention_global_seq",
+          "is_unread"
+        ],
+        "title": "SessionReadStateResponse",
+        "description": "Durable read state for one event-sourced session."
+      },
+      "SessionReadStateUpdate": {
+        "properties": {
+          "through_global_seq": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through Global Seq"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SessionReadStateUpdate",
+        "description": "Advance a session's read cursor through an already-rendered event."
+      },
       "SessionSummary": {
         "properties": {
           "session_id": {
@@ -24722,6 +25970,27 @@
             "type": "boolean",
             "title": "Automation Deleted",
             "default": false
+          },
+          "is_unread": {
+            "type": "boolean",
+            "title": "Is Unread",
+            "default": false
+          },
+          "is_pinned": {
+            "type": "boolean",
+            "title": "Is Pinned",
+            "default": false
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           }
         },
         "type": "object",
@@ -25685,6 +26954,46 @@
             "type": "string",
             "title": "User Facing Name"
           },
+          "capability_kind": {
+            "type": "string",
+            "enum": [
+              "skill",
+              "read",
+              "search",
+              "command",
+              "analysis",
+              "action"
+            ],
+            "title": "Capability Kind"
+          },
+          "interaction_kind": {
+            "type": "string",
+            "enum": [
+              "none",
+              "question",
+              "permission",
+              "proposal"
+            ],
+            "title": "Interaction Kind"
+          },
+          "activity_surface": {
+            "type": "string",
+            "enum": [
+              "work",
+              "interaction",
+              "answer_body"
+            ],
+            "title": "Activity Surface"
+          },
+          "result_surface": {
+            "type": "string",
+            "enum": [
+              "work",
+              "interaction",
+              "answer_body"
+            ],
+            "title": "Result Surface"
+          },
           "collapse_kind": {
             "type": "string",
             "title": "Collapse Kind"
@@ -25742,6 +27051,10 @@
           "description",
           "group",
           "user_facing_name",
+          "capability_kind",
+          "interaction_kind",
+          "activity_surface",
+          "result_surface",
           "collapse_kind",
           "result_kind",
           "is_native",
@@ -26274,6 +27587,20 @@
             ],
             "title": "Notes",
             "description": "Optional notes"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key",
+            "description": "Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected."
           }
         },
         "additionalProperties": false,
@@ -26316,6 +27643,430 @@
         ],
         "title": "TransactionCreateResponse",
         "description": "Response schema for transaction creation."
+      },
+      "TransactionDefaultsAccountSuggestion": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "title": "TransactionDefaultsAccountSuggestion",
+        "description": "Canonical account candidate selected from safe ledger choices."
+      },
+      "TransactionDefaultsCategorySuggestion": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "path",
+          "count"
+        ],
+        "title": "TransactionDefaultsCategorySuggestion",
+        "description": "Canonical leaf-category candidate selected from safe ledger choices."
+      },
+      "TransactionDefaultsRecentMatch": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "source_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account Id"
+          },
+          "source_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Path"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Terms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "description",
+          "amount",
+          "currency",
+          "date"
+        ],
+        "title": "TransactionDefaultsRecentMatch",
+        "description": "Compact evidence row supporting a deterministic bookkeeping suggestion."
+      },
+      "TransactionDefaultsSuggestionRequest": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Query"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "transaction_type": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income",
+              "transfer"
+            ],
+            "title": "Transaction Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query",
+          "transaction_type"
+        ],
+        "title": "TransactionDefaultsSuggestionRequest",
+        "description": "Sensitive manual-entry text sent to the GLM-backed suggestion service."
+      },
+      "TransactionDefaultsSuggestionResponse": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Confidence"
+          },
+          "top_account_confidence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Top Account Confidence"
+          },
+          "top_category_confidence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Top Category Confidence"
+          },
+          "match_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Match Count"
+          },
+          "match_basis": {
+            "type": "string",
+            "enum": [
+              "none",
+              "text_similarity",
+              "tag_similarity",
+              "amount_only_fallback",
+              "amount_only",
+              "category_profile",
+              "glm_rerank"
+            ],
+            "title": "Match Basis"
+          },
+          "top_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionDefaultsAccountSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "top_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionDefaultsCategorySuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "top_accounts": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionDefaultsAccountSuggestion"
+            },
+            "type": "array",
+            "title": "Top Accounts"
+          },
+          "top_categories": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionDefaultsCategorySuggestion"
+            },
+            "type": "array",
+            "title": "Top Categories"
+          },
+          "suggested_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Suggested Tags"
+          },
+          "recent_matches": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionDefaultsRecentMatch"
+            },
+            "type": "array",
+            "title": "Recent Matches"
+          },
+          "description_signal": {
+            "type": "string",
+            "title": "Description Signal"
+          },
+          "match_strategy": {
+            "type": "string",
+            "enum": [
+              "none",
+              "text_similarity",
+              "tag_similarity",
+              "amount_only_fallback",
+              "amount_only",
+              "category_profile",
+              "glm_rerank"
+            ],
+            "title": "Match Strategy"
+          },
+          "overall_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Score"
+          },
+          "top_account_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Account Score"
+          },
+          "top_category_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Category Score"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Terms"
+          },
+          "candidate_source": {
+            "type": "string",
+            "enum": [
+              "none",
+              "recent_rows",
+              "expanded_history",
+              "category_profile",
+              "glm_canonical"
+            ],
+            "title": "Candidate Source"
+          },
+          "tag_confidence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Tag Confidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "confidence",
+          "top_account_confidence",
+          "top_category_confidence",
+          "match_count",
+          "match_basis",
+          "description_signal",
+          "match_strategy",
+          "candidate_source",
+          "tag_confidence"
+        ],
+        "title": "TransactionDefaultsSuggestionResponse",
+        "description": "Validated GLM defaults with deterministic ledger-history fallback."
       },
       "TransactionDeleteResponse": {
         "properties": {
@@ -26673,6 +28424,50 @@
               }
             ],
             "title": "Fx Rate Source"
+          },
+          "reference_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Fx Rate"
+          },
+          "reference_fx_rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Fx Rate Source"
+          },
+          "fx_gain_loss_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Gain Loss Amount"
+          },
+          "fx_gain_loss_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Gain Loss Currency"
           },
           "description": {
             "type": "string",
@@ -27653,6 +29448,8 @@
           "confidence": {
             "anyOf": [
               {
+                "maximum": 1.0,
+                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -27728,17 +29525,15 @@
       },
       "AnalysisTextPart": {
         "additionalProperties": false,
-        "description": "Flat text fragment for the simplified analysis stream.",
+        "description": "Literal answer text retained verbatim between structured references.",
         "properties": {
           "type": {
             "const": "text",
             "default": "text",
-            "description": "Inline analysis part discriminator",
             "title": "Type",
             "type": "string"
           },
           "text": {
-            "description": "Natural-language text fragment",
             "title": "Text",
             "type": "string"
           }
@@ -27751,17 +29546,15 @@
       },
       "AnalysisRefPart": {
         "additionalProperties": false,
-        "description": "Structured fact reference for the simplified analysis stream.",
+        "description": "Inline reference to a fact emitted by the same run.",
         "properties": {
           "type": {
             "const": "ref",
             "default": "ref",
-            "description": "Inline analysis part discriminator",
             "title": "Type",
             "type": "string"
           },
           "fact_id": {
-            "description": "FactRow.id already emitted to the client",
             "minLength": 1,
             "title": "Fact Id",
             "type": "string"
@@ -27775,17 +29568,15 @@
       },
       "AnalysisArtifactRefPart": {
         "additionalProperties": false,
-        "description": "Structured inline artifact reference for rendered answer blocks.",
+        "description": "Inline anchor for an artifact emitted by the same run.",
         "properties": {
           "type": {
             "const": "artifact_ref",
             "default": "artifact_ref",
-            "description": "Inline analysis part discriminator",
             "title": "Type",
             "type": "string"
           },
           "artifact_id": {
-            "description": "ArtifactPayload.artifact_id already emitted to the client",
             "minLength": 1,
             "title": "Artifact Id",
             "type": "string"
@@ -27795,6 +29586,28 @@
           "artifact_id"
         ],
         "title": "AnalysisArtifactRefPart",
+        "type": "object"
+      },
+      "AnalysisProposalRefPart": {
+        "additionalProperties": false,
+        "description": "Inline anchor for the latest hydrated proposal-group snapshot.",
+        "properties": {
+          "type": {
+            "const": "proposal_ref",
+            "default": "proposal_ref",
+            "title": "Type",
+            "type": "string"
+          },
+          "group_id": {
+            "minLength": 1,
+            "title": "Group Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id"
+        ],
+        "title": "AnalysisProposalRefPart",
         "type": "object"
       },
       "SourceRow": {
@@ -28071,6 +29884,194 @@
           "data"
         ],
         "title": "ArtifactPayload",
+        "type": "object"
+      },
+      "AssistantMessageDeltaEvent": {
+        "additionalProperties": false,
+        "description": "Incremental visible text for one identified commentary item.",
+        "properties": {
+          "event": {
+            "const": "assistant_message_delta",
+            "default": "assistant_message_delta",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "item_id": {
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "phase": {
+            "const": "commentary",
+            "title": "Phase",
+            "type": "string"
+          },
+          "output_index": {
+            "minimum": 0,
+            "title": "Output Index",
+            "type": "integer"
+          },
+          "delta": {
+            "title": "Delta",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "item_id",
+          "phase",
+          "output_index",
+          "delta"
+        ],
+        "title": "AssistantMessageDeltaEvent",
+        "type": "object"
+      },
+      "AssistantMessageEvent": {
+        "additionalProperties": false,
+        "description": "Completed user-visible assistant message item within an active run.\n\nCommentary is intentionally distinct from provider reasoning. It is safe to\nrender in the conversation between tool lifecycle items and is persisted as\nan ordinary runtime event for replay. Final answer text is deliberately not\naccepted here: it must continue through verification and ``AnswerDeltaEvent``.",
+        "properties": {
+          "event": {
+            "const": "assistant_message",
+            "default": "assistant_message",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "item_id": {
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "phase": {
+            "const": "commentary",
+            "title": "Phase",
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "output_index": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Output Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "item_id",
+          "phase",
+          "text"
+        ],
+        "title": "AssistantMessageEvent",
+        "type": "object"
+      },
+      "AssistantMessageStartedEvent": {
+        "additionalProperties": false,
+        "description": "Lifecycle start for one user-visible commentary item.",
+        "properties": {
+          "event": {
+            "const": "assistant_message_started",
+            "default": "assistant_message_started",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "item_id": {
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "phase": {
+            "const": "commentary",
+            "title": "Phase",
+            "type": "string"
+          },
+          "output_index": {
+            "minimum": 0,
+            "title": "Output Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "item_id",
+          "phase",
+          "output_index"
+        ],
+        "title": "AssistantMessageStartedEvent",
         "type": "object"
       },
       "EvidencePayload": {
@@ -28752,6 +30753,36 @@
           "answer": {
             "$ref": "#/components/schemas/AnswerPayload"
           },
+          "parts": {
+            "description": "Canonical ordered answer parts; references render at their exact position.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "artifact_ref": "#/components/schemas/AnalysisArtifactRefPart",
+                  "proposal_ref": "#/components/schemas/AnalysisProposalRefPart",
+                  "ref": "#/components/schemas/AnalysisRefPart",
+                  "text": "#/components/schemas/AnalysisTextPart"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/AnalysisTextPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AnalysisRefPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AnalysisArtifactRefPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AnalysisProposalRefPart"
+                }
+              ]
+            },
+            "title": "Parts",
+            "type": "array"
+          },
           "evidence": {
             "$ref": "#/components/schemas/EvidencePayload"
           },
@@ -29015,6 +31046,45 @@
             "title": "Tool Name",
             "type": "string"
           },
+          "item_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Item Id"
+          },
+          "output_index": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Index"
+          },
+          "provider_turn": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Turn"
+          },
           "arguments": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
@@ -29026,6 +31096,17 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ToolDisplayPayload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "execution_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolExecutionGroup"
               },
               {
                 "type": "null"
@@ -29047,6 +31128,15 @@
         "additionalProperties": false,
         "description": "Structured UI metadata for tool lifecycle events.",
         "properties": {
+          "schema_version": {
+            "default": 1,
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Schema Version",
+            "type": "integer"
+          },
           "user_facing_name": {
             "minLength": 1,
             "title": "User Facing Name",
@@ -29057,13 +31147,86 @@
             "title": "Group",
             "type": "string"
           },
+          "capability_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "skill",
+                  "read",
+                  "search",
+                  "command",
+                  "analysis",
+                  "action"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Capability Kind"
+          },
+          "interaction_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "question",
+                  "permission",
+                  "proposal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Interaction Kind"
+          },
+          "activity_surface": {
+            "anyOf": [
+              {
+                "enum": [
+                  "work",
+                  "interaction",
+                  "answer_body"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Activity Surface"
+          },
+          "result_surface": {
+            "anyOf": [
+              {
+                "enum": [
+                  "work",
+                  "interaction",
+                  "answer_body"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Result Surface"
+          },
           "collapse_kind": {
             "default": "default",
             "enum": [
               "default",
               "search",
               "read",
-              "list"
+              "list",
+              "skill"
             ],
             "title": "Collapse Kind",
             "type": "string"
@@ -29154,6 +31317,43 @@
         "title": "ToolDisplayPayload",
         "type": "object"
       },
+      "ToolExecutionGroup": {
+        "additionalProperties": false,
+        "description": "Scheduler-authored identity for one parallel or sequential tool batch.",
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "parallel",
+              "sequential"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "index": {
+            "minimum": 0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "size": {
+            "minimum": 1,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "mode",
+          "index",
+          "size"
+        ],
+        "title": "ToolExecutionGroup",
+        "type": "object"
+      },
       "ToolPermissionRequestEvent": {
         "additionalProperties": false,
         "description": "Permission prompt envelope for a tool that cannot execute yet.",
@@ -29196,6 +31396,45 @@
             "minLength": 1,
             "title": "Tool Name",
             "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Item Id"
+          },
+          "output_index": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Index"
+          },
+          "provider_turn": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Turn"
           },
           "arguments": {
             "additionalProperties": {
@@ -29291,6 +31530,45 @@
             "minLength": 1,
             "title": "Tool Name",
             "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Item Id"
+          },
+          "output_index": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Index"
+          },
+          "provider_turn": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Turn"
           },
           "decision": {
             "enum": [
@@ -29391,6 +31669,45 @@
             "title": "Tool Name",
             "type": "string"
           },
+          "item_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Item Id"
+          },
+          "output_index": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Index"
+          },
+          "provider_turn": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Turn"
+          },
           "status": {
             "enum": [
               "success",
@@ -29460,6 +31777,17 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ToolDisplayPayload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "execution_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolExecutionGroup"
               },
               {
                 "type": "null"
@@ -29691,11 +32019,92 @@
         "title": "VerifiedClaim",
         "type": "object"
       },
+      "WorkUpdateEvent": {
+        "additionalProperties": false,
+        "description": "Deterministic runtime status emitted when model commentary is absent.\n\nWork updates are product state, not assistant-authored prose.  They are\nreplayable UI events and are intentionally excluded from model-visible\ntranscripts.",
+        "properties": {
+          "event": {
+            "const": "work_update",
+            "default": "work_update",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "item_id": {
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "provider_turn": {
+            "minimum": 0,
+            "title": "Provider Turn",
+            "type": "integer"
+          },
+          "state": {
+            "const": "working",
+            "default": "working",
+            "title": "State",
+            "type": "string"
+          },
+          "label_key": {
+            "const": "working",
+            "default": "working",
+            "title": "Label Key",
+            "type": "string"
+          },
+          "related_call_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Related Call Ids",
+            "type": "array"
+          },
+          "source": {
+            "const": "runtime_policy",
+            "default": "runtime_policy",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "item_id",
+          "provider_turn"
+        ],
+        "title": "WorkUpdateEvent",
+        "type": "object"
+      },
       "RuntimeStreamEvent": {
         "discriminator": {
           "mapping": {
             "answer_delta": "#/components/schemas/AnswerDeltaEvent",
             "artifact": "#/components/schemas/ArtifactEvent",
+            "assistant_message": "#/components/schemas/AssistantMessageEvent",
+            "assistant_message_delta": "#/components/schemas/AssistantMessageDeltaEvent",
+            "assistant_message_started": "#/components/schemas/AssistantMessageStartedEvent",
             "phase": "#/components/schemas/PhaseEvent",
             "reasoning": "#/components/schemas/ReasoningEvent",
             "reasoning_delta": "#/components/schemas/ReasoningDeltaEvent",
@@ -29707,7 +32116,8 @@
             "tool_permission_request": "#/components/schemas/ToolPermissionRequestEvent",
             "tool_permission_resolved": "#/components/schemas/ToolPermissionResolvedEvent",
             "tool_result": "#/components/schemas/ToolResultEvent",
-            "verification": "#/components/schemas/VerificationEvent"
+            "verification": "#/components/schemas/VerificationEvent",
+            "work_update": "#/components/schemas/WorkUpdateEvent"
           },
           "propertyName": "event"
         },
@@ -29717,6 +32127,9 @@
           },
           {
             "$ref": "#/components/schemas/PhaseEvent"
+          },
+          {
+            "$ref": "#/components/schemas/WorkUpdateEvent"
           },
           {
             "$ref": "#/components/schemas/RetrievalEvent"
@@ -29741,6 +32154,15 @@
           },
           {
             "$ref": "#/components/schemas/ReasoningEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AssistantMessageStartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AssistantMessageDeltaEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AssistantMessageEvent"
           },
           {
             "$ref": "#/components/schemas/AnswerDeltaEvent"

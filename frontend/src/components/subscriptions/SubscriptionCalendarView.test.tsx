@@ -1,4 +1,4 @@
-import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { SubscriptionCalendarView } from './SubscriptionCalendarView'
@@ -24,14 +24,24 @@ function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): Subsc
 }
 
 describe('SubscriptionCalendarView', () => {
-  it('shows charges on a monthly calendar and opens a preview from the selected day', () => {
-    const onPreview = vi.fn()
+  it('shows charges on a monthly calendar and opens editing from the selected day', () => {
+    const onEdit = vi.fn()
+    const account: AccountOption = {
+      id: 'acct_1',
+      name: 'Daily card',
+      type: 'expense',
+      currency_code: 'HKD',
+      current_balance: 0,
+      card_network: 'mastercard',
+      card_last4: '8899',
+    }
 
     render(
       <SubscriptionCalendarView
         today={new Date('2026-05-24T00:00:00')}
         baseCurrency="HKD"
-        onEdit={onPreview}
+        accountsById={new Map([[account.id, account]])}
+        onEdit={onEdit}
         subscriptions={[
           buildSubscription(),
           buildSubscription({
@@ -56,11 +66,13 @@ describe('SubscriptionCalendarView', () => {
     expect(screen.getByRole('button', { name: /24 May, 2 charges/ })).toBeInTheDocument()
     expect(screen.getByText('Netflix')).toBeInTheDocument()
     expect(screen.getByText('iCloud')).toBeInTheDocument()
+    expect(screen.getAllByText('Daily card').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('•••• 8899').length).toBeGreaterThan(0)
     expect(screen.queryByText('Paused service')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open Netflix preview' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Netflix subscription' }))
 
-    expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ name: 'Netflix' }))
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Netflix' }))
   })
 
   it('converts selected-day totals to the reporting currency while preserving row currencies', () => {
@@ -95,11 +107,14 @@ describe('SubscriptionCalendarView', () => {
       />
     )
 
-    expect(screen.getAllByText('HK$312').length).toBeGreaterThan(0)
+    expect(screen.getAllByLabelText('311.92 HKD').length).toBeGreaterThan(0)
     expect(
       screen.queryByText('2 charges clearing HK$312 converted to HKD.')
     ).not.toBeInTheDocument()
-    expect(screen.getAllByText('US$')).toHaveLength(2)
+    expect(screen.getByLabelText('20 USD')).toBeInTheDocument()
+    expect(screen.getByLabelText('156 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('19.99 USD')).toBeInTheDocument()
+    expect(screen.getByLabelText('155.92 HKD')).toBeInTheDocument()
   })
 
   it('projects calendar marks from the billing anchor instead of the computed next due date', () => {

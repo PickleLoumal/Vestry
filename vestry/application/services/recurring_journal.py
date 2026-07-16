@@ -1,6 +1,4 @@
-"""
-Payload builders that route recurring/planning objects through the journal write service.
-"""
+"""Journal payload builders for recurring and planning objects."""
 
 from __future__ import annotations
 
@@ -98,6 +96,48 @@ def build_installment_charge_payload(
     return payload
 
 
+def build_installment_fee_payload(
+    *,
+    installment_id: str,
+    name: str,
+    payment_number: int,
+    installments_total: int,
+    fee_amount: Decimal,
+    contract_currency: str,
+    settlement_account_id: str,
+    settlement_currency: str,
+    posted_date: date,
+    settled_amount: Decimal | None = None,
+    executed_fx_rate: Decimal | None = None,
+    fx_rate_source: str | None = None,
+) -> dict[str, object]:
+    """Build the separately identifiable finance-fee portion of a payment."""
+
+    return _base_expense_payload(
+        source_type="installment_fee",
+        source_id=installment_id,
+        entry_kind="adjustment",
+        description=(
+            f"Installment fee: {name} ({payment_number}/{installments_total})"
+        ),
+        external_ref=f"installment_fee:{installment_id}:{payment_number}",
+        amount=fee_amount,
+        original_currency=contract_currency,
+        settlement_account_id=settlement_account_id,
+        settlement_currency=settlement_currency,
+        category_id=None,
+        posted_date=posted_date,
+        settled_amount=settled_amount,
+        executed_fx_rate=executed_fx_rate,
+        fx_fee_amount=None,
+        fx_fee_currency=None,
+        fx_rate_source=fx_rate_source,
+        tags=[],
+        exclude_from_budget=False,
+        exclude_from_ei=False,
+    )
+
+
 def build_installment_adjustment_payload(
     *,
     installment_id: str,
@@ -112,7 +152,7 @@ def build_installment_adjustment_payload(
         "type": "transfer",
         "amount": total_amount,
         "currency": currency.upper(),
-        "entry_kind": "installment_adjustment",
+        "entry_kind": "transfer",
         "description": f"Installment adjustment: {name}",
         "date": posted_date.isoformat(),
         "transaction_date": posted_date.isoformat(),
@@ -120,36 +160,8 @@ def build_installment_adjustment_payload(
         "destination_account_id": card_account_id,
         "source_type": "installment",
         "source_id": installment_id,
-        "external_ref": f"installment_adjustment:{installment_id}:{posted_date.isoformat()}",
-        "exclude_from_budget": True,
-        "exclude_from_ei": True,
-        "tags": normalize_transaction_tags_for_write([]),
-    }
-
-
-def build_installment_creation_adjustment_payload(
-    *,
-    installment_id: str,
-    name: str,
-    total_amount: Decimal,
-    currency: str,
-    card_account_id: str,
-    posted_date: date,
-) -> dict[str, object]:
-    return {
-        "type": "income",
-        "amount": total_amount,
-        "currency": currency.upper(),
-        "entry_kind": "income",
-        "description": f"Installment adjustment: {name}",
-        "date": posted_date.isoformat(),
-        "transaction_date": posted_date.isoformat(),
-        "source_account_id": card_account_id,
-        "source_type": "installment",
-        "source_id": installment_id,
         "external_ref": (
-            f"installment_creation_adjustment:{installment_id}:"
-            f"{posted_date.isoformat()}"
+            f"installment_adjustment:{installment_id}:{posted_date.isoformat()}"
         ),
         "exclude_from_budget": True,
         "exclude_from_ei": True,
@@ -199,9 +211,15 @@ def _base_expense_payload(
         "exclude_from_ei": exclude_from_ei,
     }
 
-    if normalized_original_currency != normalized_settlement_currency or settled_amount is not None:
+    if (
+        normalized_original_currency != normalized_settlement_currency
+        or settled_amount is not None
+    ):
         if settled_amount is None or executed_fx_rate is None:
-            raise ValueError("Cross-currency recurring charges require settled_amount and executed_fx_rate")
+            raise ValueError(
+                "Cross-currency recurring charges require settled_amount and "
+                "executed_fx_rate"
+            )
         payload.update(
             {
                 "original_amount": amount,
@@ -215,6 +233,8 @@ def _base_expense_payload(
 
     if fx_fee_amount is not None:
         payload["fx_fee_amount"] = fx_fee_amount
-        payload["fx_fee_currency"] = (fx_fee_currency or normalized_settlement_currency).upper()
+        payload["fx_fee_currency"] = (
+            fx_fee_currency or normalized_settlement_currency
+        ).upper()
 
     return payload

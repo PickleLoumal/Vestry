@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Callable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from vestry.orchestrator.ask_user_question import (
@@ -11,11 +12,13 @@ from vestry.orchestrator.ask_user_question import (
     normalize_ask_user_question_arguments,
 )
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
     prepare_tool_result,
+    project_model_output,
 )
 from vestry.orchestrator.tool_runtime_context import (
     reset_active_tool_runtime_state,
@@ -37,6 +40,10 @@ class BufferedToolCall:
     is_concurrent_safe: bool | None = None
     interrupt_behavior: Literal["cancel", "block"] | None = None
     deadline_seconds: float | None = None
+    item_id: str | None = None
+    output_index: int | None = None
+    provider_turn: int = 0
+    raw_arguments: str | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +53,13 @@ class SchedulerPermissionResolved:
     decision: str
     reason: str | None = None
     matched_rule: str | None = None
+    # Preserve the immutable registry contract chosen when the provider call was
+    # buffered. Downstream runtime projection must not re-classify the tool from
+    # its name after a permission continuation or registry refresh.
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +69,10 @@ class SchedulerPermissionRequest:
     arguments: dict[str, Any]
     reason: str | None = None
     matched_rule: str | None = None
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +80,11 @@ class SchedulerToolStart:
     call_id: str
     tool_name: str
     arguments: dict[str, Any]
+    execution_group: SchedulerExecutionGroup | None = None
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +96,21 @@ class SchedulerToolResult:
     model_output: Any
     duration_ms: int
     facts: list[dict[str, Any]] | None = None
+    execution_group: SchedulerExecutionGroup | None = None
+    tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    item_id: str | None = field(default=None, compare=False)
+    output_index: int | None = field(default=None, compare=False)
+    provider_turn: int = field(default=0, compare=False)
+
+
+@dataclass(frozen=True, slots=True)
+class SchedulerExecutionGroup:
+    """Stable scheduler-owned grouping metadata for one execution batch."""
+
+    id: str
+    mode: Literal["parallel", "sequential"]
+    index: int
+    size: int
 
 
 SchedulerEvent = (
@@ -81,6 +119,18 @@ SchedulerEvent = (
     | SchedulerToolStart
     | SchedulerToolResult
 )
+SchedulerEventSink = Callable[[SchedulerEvent], None]
+
+
+def _emit_scheduler_event(
+    ordered_events: list[SchedulerEvent],
+    event: SchedulerEvent,
+    *,
+    event_sink: SchedulerEventSink | None,
+) -> None:
+    ordered_events.append(event)
+    if event_sink is not None:
+        event_sink(event)
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +138,7 @@ class ScheduledTurnResult:
     events: tuple[SchedulerEvent, ...]
     pending_tool_outputs: tuple[dict[str, Any], ...]
     pending_permission_requests: tuple[dict[str, Any], ...]
+    deferred_calls: tuple[BufferedToolCall, ...]
     turn_result_chars: int
 
 
@@ -96,6 +147,7 @@ class _RawToolExecution:
     call: BufferedToolCall
     output: Any
     duration_ms: int
+    execution_group: SchedulerExecutionGroup | None = None
 
 
 class ToolSchedulerV2:
@@ -121,10 +173,15 @@ class ToolSchedulerV2:
         calls: tuple[BufferedToolCall, ...],
         *,
         session_id: str | None,
+        event_sink: SchedulerEventSink | None = None,
     ) -> ScheduledTurnResult:
         cv_token = set_active_tool_runtime_state(self._tool_runtime_state)
         try:
-            return await self._execute_turn_body(calls, session_id=session_id)
+            return await self._execute_turn_body(
+                calls,
+                session_id=session_id,
+                event_sink=event_sink,
+            )
         finally:
             reset_active_tool_runtime_state(cv_token)
 
@@ -133,28 +190,70 @@ class ToolSchedulerV2:
         calls: tuple[BufferedToolCall, ...],
         *,
         session_id: str | None,
+        event_sink: SchedulerEventSink | None,
     ) -> ScheduledTurnResult:
         pending_output_map: dict[str, dict[str, Any]] = {}
         pending_permission_requests: list[dict[str, Any]] = []
+        deferred_calls: list[BufferedToolCall] = []
         ordered_events: list[SchedulerEvent] = []
         turn_result_chars = 0
         index = 0
         while index < len(calls):
             call = calls[index]
             if _should_defer_proposal_until_after_ask(call, calls[index + 1 :]):
+                _emit_scheduler_event(
+                    ordered_events,
+                    SchedulerToolStart(
+                        call_id=call.call_id,
+                        tool_name=call.tool_name,
+                        arguments=dict(call.arguments),
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
+                    ),
+                    event_sink=event_sink,
+                )
+                turn_result_chars = self._record_raw_result(
+                    _RawToolExecution(
+                        call=call,
+                        output={
+                            "kind": "tool_deferred",
+                            "status": "not_executed",
+                            "tool_name": call.tool_name,
+                            "reason": "requires_clarification",
+                            "summary": (
+                                f"{call.tool_name} was deferred until the "
+                                "requested clarification is answered."
+                            ),
+                        },
+                        duration_ms=0,
+                    ),
+                    ordered_events=ordered_events,
+                    output_map=pending_output_map,
+                    session_id=session_id,
+                    current_turn_chars=turn_result_chars,
+                    event_sink=event_sink,
+                )
                 index += 1
                 continue
             permission = call.permission
 
             if permission is not None and permission.decision == "deny":
-                ordered_events.append(
+                _emit_scheduler_event(
+                    ordered_events,
                     SchedulerPermissionResolved(
                         call_id=call.call_id,
                         tool_name=call.tool_name,
                         decision="deny",
                         reason=permission.reason,
                         matched_rule=permission.rule_id,
-                    )
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
+                    ),
+                    event_sink=event_sink,
                 )
                 pending_output_map[call.call_id] = (
                     ToolOutcomeAdapter.function_call_output(
@@ -172,12 +271,18 @@ class ToolSchedulerV2:
                 try:
                     request_arguments = _normalize_permission_request_arguments(call)
                 except Exception as exc:
-                    ordered_events.append(
+                    _emit_scheduler_event(
+                        ordered_events,
                         SchedulerToolStart(
                             call_id=call.call_id,
                             tool_name=call.tool_name,
                             arguments=dict(call.arguments),
-                        )
+                            tool_def=call.tool_def,
+                            item_id=call.item_id,
+                            output_index=call.output_index,
+                            provider_turn=call.provider_turn,
+                        ),
+                        event_sink=event_sink,
                     )
                     turn_result_chars = self._record_raw_result(
                         _RawToolExecution(
@@ -189,6 +294,7 @@ class ToolSchedulerV2:
                         output_map=pending_output_map,
                         session_id=session_id,
                         current_turn_chars=turn_result_chars,
+                        event_sink=event_sink,
                     )
                     index += 1
                     continue
@@ -199,16 +305,30 @@ class ToolSchedulerV2:
                     "reason": permission.reason,
                     "matched_rule": permission.rule_id,
                 }
+                if call.item_id is not None:
+                    request["item_id"] = call.item_id
+                    request["provider_turn"] = call.provider_turn
+                if call.output_index is not None:
+                    request["output_index"] = call.output_index
+                if call.raw_arguments is not None:
+                    request["raw_arguments"] = call.raw_arguments
                 pending_permission_requests.append(request)
-                ordered_events.append(
+                _emit_scheduler_event(
+                    ordered_events,
                     SchedulerPermissionRequest(
                         call_id=call.call_id,
                         tool_name=call.tool_name,
                         arguments=request_arguments,
                         reason=permission.reason,
                         matched_rule=permission.rule_id,
-                    )
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
+                    ),
+                    event_sink=event_sink,
                 )
+                deferred_calls.extend(calls[index + 1 :])
                 break
 
             group = [call]
@@ -240,6 +360,7 @@ class ToolSchedulerV2:
                 session_id=session_id,
                 current_turn_chars=turn_result_chars,
                 has_permission_interrupt=has_upcoming_ask,
+                event_sink=event_sink,
             )
             ordered_events.extend(group_events)
             pending_output_map.update(group_outputs)
@@ -254,6 +375,7 @@ class ToolSchedulerV2:
             events=tuple(ordered_events),
             pending_tool_outputs=tuple(ordered_outputs),
             pending_permission_requests=tuple(pending_permission_requests),
+            deferred_calls=tuple(deferred_calls),
             turn_result_chars=turn_result_chars,
         )
 
@@ -264,39 +386,70 @@ class ToolSchedulerV2:
         session_id: str | None,
         current_turn_chars: int,
         has_permission_interrupt: bool,
+        event_sink: SchedulerEventSink | None,
     ) -> tuple[list[SchedulerEvent], dict[str, dict[str, Any]], int]:
         ordered_events: list[SchedulerEvent] = []
         output_map: dict[str, dict[str, Any]] = {}
+        execution_groups = {
+            call.call_id: _execution_group_for_call(group, call)
+            for call in group
+        }
 
         if group and _is_concurrent_safe(group[0]):
             for call in group:
                 permission = call.permission
                 if permission is not None and permission.decision == "passthrough":
-                    ordered_events.append(
+                    _emit_scheduler_event(
+                        ordered_events,
                         SchedulerPermissionResolved(
                             call_id=call.call_id,
                             tool_name=call.tool_name,
                             decision="passthrough",
                             reason=permission.reason,
                             matched_rule=permission.rule_id,
-                        )
+                            tool_def=call.tool_def,
+                            item_id=call.item_id,
+                            output_index=call.output_index,
+                            provider_turn=call.provider_turn,
+                        ),
+                        event_sink=event_sink,
                     )
             for call in group:
-                ordered_events.append(
+                _emit_scheduler_event(
+                    ordered_events,
                     SchedulerToolStart(
                         call_id=call.call_id,
                         tool_name=call.tool_name,
                         arguments=dict(call.arguments),
-                    )
+                        execution_group=execution_groups[call.call_id],
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
+                    ),
+                    event_sink=event_sink,
                 )
-            raw_results = await self._execute_parallel_group(
+            raw_results_by_call_id: dict[str, _RawToolExecution] = {}
+            async for raw_result in self._stream_parallel_group(
                 group,
                 has_permission_interrupt=has_permission_interrupt,
-            )
-            for raw_result in raw_results:
-                current_turn_chars = self._record_raw_result(
+                execution_groups=execution_groups,
+            ):
+                raw_results_by_call_id[raw_result.call.call_id] = raw_result
+                self._emit_raw_result_event(
                     raw_result,
                     ordered_events=ordered_events,
+                    session_id=session_id,
+                    event_sink=event_sink,
+                )
+
+            # UI lifecycle follows actual completion time. Provider outputs and
+            # aggregate-result budgeting remain deterministic in the model's
+            # original call order.
+            for call in sorted(group, key=lambda candidate: candidate.index):
+                raw_result = raw_results_by_call_id[call.call_id]
+                current_turn_chars = self._prepare_raw_result_output(
+                    raw_result,
                     output_map=output_map,
                     session_id=session_id,
                     current_turn_chars=current_turn_chars,
@@ -306,27 +459,41 @@ class ToolSchedulerV2:
         for call in group:
             permission = call.permission
             if permission is not None and permission.decision == "passthrough":
-                ordered_events.append(
+                _emit_scheduler_event(
+                    ordered_events,
                     SchedulerPermissionResolved(
                         call_id=call.call_id,
                         tool_name=call.tool_name,
                         decision="passthrough",
                         reason=permission.reason,
                         matched_rule=permission.rule_id,
-                    )
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
+                    ),
+                    event_sink=event_sink,
                 )
-            ordered_events.append(
+            _emit_scheduler_event(
+                ordered_events,
                 SchedulerToolStart(
                     call_id=call.call_id,
                     tool_name=call.tool_name,
                     arguments=dict(call.arguments),
-                )
+                    execution_group=execution_groups[call.call_id],
+                    tool_def=call.tool_def,
+                    item_id=call.item_id,
+                    output_index=call.output_index,
+                    provider_turn=call.provider_turn,
+                ),
+                event_sink=event_sink,
             )
             raw_result = await self._execute_call(
                 call,
                 cancel_on_interrupt=(
                     has_permission_interrupt and _interrupt_behavior(call) == "cancel"
                 ),
+                execution_group=execution_groups[call.call_id],
             )
             current_turn_chars = self._record_raw_result(
                 raw_result,
@@ -334,6 +501,7 @@ class ToolSchedulerV2:
                 output_map=output_map,
                 session_id=session_id,
                 current_turn_chars=current_turn_chars,
+                event_sink=event_sink,
             )
 
         return ordered_events, output_map, current_turn_chars
@@ -346,7 +514,29 @@ class ToolSchedulerV2:
         output_map: dict[str, dict[str, Any]],
         session_id: str | None,
         current_turn_chars: int,
+        event_sink: SchedulerEventSink | None,
     ) -> int:
+        self._emit_raw_result_event(
+            raw_result,
+            ordered_events=ordered_events,
+            session_id=session_id,
+            event_sink=event_sink,
+        )
+        return self._prepare_raw_result_output(
+            raw_result,
+            output_map=output_map,
+            session_id=session_id,
+            current_turn_chars=current_turn_chars,
+        )
+
+    def _emit_raw_result_event(
+        self,
+        raw_result: _RawToolExecution,
+        *,
+        ordered_events: list[SchedulerEvent],
+        session_id: str | None,
+        event_sink: SchedulerEventSink | None,
+    ) -> None:
         output = raw_result.output
         if self._record_discovered_tool_names is not None:
             self._record_discovered_tool_names(output)
@@ -356,6 +546,78 @@ class ToolSchedulerV2:
             raw_result.output,
         )
         facts = ToolOutcomeAdapter.facts(raw_result.output)
+        event_output = raw_result.output
+        event_model_output = raw_result.output
+        results = (
+            raw_result.call.tool_def.results
+            if raw_result.call.tool_def is not None
+            else None
+        )
+        persist_above_chars = (
+            results.persist_above_chars if results is not None else None
+        )
+        if (
+            persist_above_chars is not None
+            and self._tool_result_store is not None
+            and len(
+                json.dumps(
+                    project_model_output(
+                        raw_result.output,
+                        results.model_view if results is not None else "full",
+                    ),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    default=str,
+                )
+            )
+            > persist_above_chars
+        ):
+            live_prepared = prepare_tool_result(
+                call_id=raw_result.call.call_id,
+                tool_name=raw_result.call.tool_name,
+                output=raw_result.output,
+                tool_def=raw_result.call.tool_def,
+                tool_result_store=self._tool_result_store,
+                tool_runtime_state=self._tool_runtime_state,
+                session_id=session_id,
+                current_turn_chars=0,
+                aggregate_budget_chars=None,
+                summary=summary,
+            )
+            event_output = live_prepared.model_output
+            event_model_output = live_prepared.model_output
+        result_event = SchedulerToolResult(
+            call_id=raw_result.call.call_id,
+            tool_name=raw_result.call.tool_name,
+            summary=summary,
+            output=event_output,
+            model_output=event_model_output,
+            duration_ms=raw_result.duration_ms,
+            facts=facts,
+            execution_group=raw_result.execution_group,
+            tool_def=raw_result.call.tool_def,
+            item_id=raw_result.call.item_id,
+            output_index=raw_result.call.output_index,
+            provider_turn=raw_result.call.provider_turn,
+        )
+        _emit_scheduler_event(
+            ordered_events,
+            result_event,
+            event_sink=event_sink,
+        )
+
+    def _prepare_raw_result_output(
+        self,
+        raw_result: _RawToolExecution,
+        *,
+        output_map: dict[str, dict[str, Any]],
+        session_id: str | None,
+        current_turn_chars: int,
+    ) -> int:
+        summary = ToolOutcomeAdapter.summary(
+            raw_result.call.tool_name,
+            raw_result.output,
+        )
         prepared_output = prepare_tool_result(
             call_id=raw_result.call.call_id,
             tool_name=raw_result.call.tool_name,
@@ -369,29 +631,19 @@ class ToolSchedulerV2:
             summary=summary,
         )
         next_turn_chars = current_turn_chars + prepared_output.model_char_count
-        ordered_events.append(
-            SchedulerToolResult(
-                call_id=raw_result.call.call_id,
-                tool_name=raw_result.call.tool_name,
-                summary=summary,
-                output=prepared_output.event_output,
-                model_output=prepared_output.model_output,
-                duration_ms=raw_result.duration_ms,
-                facts=facts,
-            )
-        )
         output_map[raw_result.call.call_id] = ToolOutcomeAdapter.function_call_output(
             call_id=raw_result.call.call_id,
             output=prepared_output.model_output,
         )
         return next_turn_chars
 
-    async def _execute_parallel_group(
+    async def _stream_parallel_group(
         self,
         group: tuple[BufferedToolCall, ...],
         *,
         has_permission_interrupt: bool,
-    ) -> list[_RawToolExecution]:
+        execution_groups: Mapping[str, SchedulerExecutionGroup | None],
+    ) -> AsyncIterator[_RawToolExecution]:
         semaphore = asyncio.Semaphore(self._max_concurrency)
 
         async def _run(call: BufferedToolCall) -> _RawToolExecution:
@@ -402,15 +654,25 @@ class ToolSchedulerV2:
                         has_permission_interrupt
                         and _interrupt_behavior(call) == "cancel"
                     ),
+                    execution_group=execution_groups[call.call_id],
                 )
 
-        return list(await asyncio.gather(*(_run(call) for call in group)))
+        tasks = [asyncio.create_task(_run(call)) for call in group]
+        try:
+            for completed in asyncio.as_completed(tasks):
+                yield await completed
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _execute_call(
         self,
         call: BufferedToolCall,
         *,
         cancel_on_interrupt: bool,
+        execution_group: SchedulerExecutionGroup | None = None,
     ) -> _RawToolExecution:
         started_at = time.perf_counter()
 
@@ -433,6 +695,7 @@ class ToolSchedulerV2:
                     state=self._tool_runtime_state,
                 ),
                 duration_ms=duration_ms,
+                execution_group=execution_group,
             )
         effective_arguments = (
             decision.modified_args
@@ -460,6 +723,7 @@ class ToolSchedulerV2:
                         state=self._tool_runtime_state,
                     ),
                     duration_ms=duration_ms,
+                    execution_group=execution_group,
                 )
             except Exception as exc:
                 duration_ms = int((time.perf_counter() - started_at) * 1000)
@@ -471,6 +735,7 @@ class ToolSchedulerV2:
                         state=self._tool_runtime_state,
                     ),
                     duration_ms=duration_ms,
+                    execution_group=execution_group,
                 )
             duration_ms = int((time.perf_counter() - started_at) * 1000)
             return _RawToolExecution(
@@ -481,6 +746,7 @@ class ToolSchedulerV2:
                     state=self._tool_runtime_state,
                 ),
                 duration_ms=duration_ms,
+                execution_group=execution_group,
             )
 
         try:
@@ -506,7 +772,43 @@ class ToolSchedulerV2:
                 state=self._tool_runtime_state,
             ),
             duration_ms=duration_ms,
+            execution_group=execution_group,
         )
+
+
+def _execution_group_for_call(
+    group: tuple[BufferedToolCall, ...],
+    call: BufferedToolCall,
+) -> SchedulerExecutionGroup | None:
+    """Describe the user-visible batch without counting hidden runtime calls."""
+
+    if not group:
+        raise ValueError("execution group cannot be empty")
+    visible_group = tuple(
+        candidate
+        for candidate in group
+        if not is_user_hidden_tool_call(
+            tool_name=candidate.tool_name,
+            arguments=candidate.arguments,
+        )
+    )
+    if len(visible_group) <= 1:
+        return None
+    try:
+        index = visible_group.index(call)
+    except ValueError as exc:  # pragma: no cover - internal invariant guard
+        if call in group:
+            return None
+        raise ValueError("tool call does not belong to execution group") from exc
+    is_parallel = len(group) > 1 and _is_concurrent_safe(group[0])
+    if not is_parallel:
+        return None
+    return SchedulerExecutionGroup(
+        id=f"tool-group:{visible_group[0].call_id}",
+        mode="parallel",
+        index=index,
+        size=len(visible_group),
+    )
 
 
 def _timeout_output(tool_name: str, deadline_seconds: float | None) -> dict[str, Any]:
@@ -561,7 +863,10 @@ def _skill_block_output(*, tool_name: str, reason: str | None) -> dict[str, Any]
 
 def _normalize_permission_request_arguments(call: BufferedToolCall) -> dict[str, Any]:
     if call.tool_name == ASK_USER_QUESTION_TOOL_NAME:
-        return normalize_ask_user_question_arguments(call.arguments)
+        return normalize_ask_user_question_arguments(
+            call.arguments,
+            request_id=call.call_id,
+        )
     if call.tool_def is not None:
         prepare = call.tool_def.permissions.prepare_permission_matcher
         if prepare is not None:
@@ -585,12 +890,10 @@ def _should_defer_proposal_until_after_ask(
 
 
 def _is_proposal_call(call: BufferedToolCall) -> bool:
-    if call.tool_def is not None:
-        if call.tool_def.display.group == "proposal":
-            return True
-        if call.tool_def.display.result_kind == "approval":
-            return True
-    return call.tool_name.startswith("propose_")
+    return bool(
+        call.tool_def is not None
+        and call.tool_def.display.interaction_kind == "proposal"
+    )
 
 
 def _is_concurrent_safe(call: BufferedToolCall) -> bool:
@@ -621,6 +924,8 @@ __all__ = [
     "BufferedToolCall",
     "ScheduledTurnResult",
     "SchedulerEvent",
+    "SchedulerEventSink",
+    "SchedulerExecutionGroup",
     "SchedulerPermissionRequest",
     "SchedulerPermissionResolved",
     "SchedulerToolResult",

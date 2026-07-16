@@ -1,9 +1,13 @@
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { compareMonthlySnapshots } from '@/components/dashboard/NetWorthTrendChart'
-import type { PiggyBank } from '@/components/savings'
+import type { Goal } from '@/components/goals/api'
+import {
+  aggregateSavingsGoalKpi,
+  savingsGoalKpiUnavailableText,
+} from '@/components/goals/savingsTotals'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { CompactTabs } from '@/components/ui/compact-tabs'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { ExpenseMtdMonthComparison } from '@/shared/api/generated/model/expenseMtdMonthComparison'
@@ -575,30 +579,6 @@ function clamp01(x: number): number {
   return Math.min(1, Math.max(0, x))
 }
 
-function aggregatePiggyKpi(
-  banks: PiggyBank[] | undefined,
-  summary?: {
-    total_current_reporting?: number
-    total_target_reporting?: number
-    percentage_reporting?: number | null
-  }
-): {
-  savingsTotal: number
-  savingsTargetTotal: number
-} {
-  const list = banks ?? []
-  const savingsTotal =
-    summary?.total_current_reporting ?? list.reduce((sum, pb) => sum + pb.current_amount, 0)
-  const savingsTargetTotal =
-    summary?.total_target_reporting ??
-    list.reduce((sum, pb) => {
-      const t = pb.target_amount
-      if (t == null || !Number.isFinite(t) || t <= 0) return sum
-      return sum + t
-    }, 0)
-  return { savingsTotal, savingsTargetTotal }
-}
-
 function expenseBudgetStrip(
   budgetPlan: BudgetPlanResponse | null | undefined,
   reportingCurrency: string,
@@ -993,46 +973,19 @@ function KpiPeriodTabs({
   onValueChange: (v: IncomeKpiWindow) => void
   ariaLabel: string
 }) {
-  const activeIndex = value === 'month' ? 0 : value === 'quarter' ? 1 : 2
-
   return (
-    <Tabs
+    <CompactTabs
       value={value}
       onValueChange={(v) => {
         if (v === 'month' || v === 'quarter' || v === 'year') onValueChange(v)
       }}
-      className="w-full sm:w-auto"
-      aria-label={ariaLabel}
-    >
-      <TabsList className="relative flex h-8 overflow-hidden rounded-[10px] border-0 bg-[#F7F7F7] p-0.5 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]">
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0.5 left-0.5 w-16 rounded-[8px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
-          style={{ transform: `translateX(${activeIndex * 4}rem)` }}
-        />
-        <TabsTrigger
-          value="month"
-          aria-label="Monthly"
-          className="relative z-10 min-h-7 min-w-16 rounded-[8px] px-2.5 text-[11px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
-        >
-          Month
-        </TabsTrigger>
-        <TabsTrigger
-          value="quarter"
-          aria-label="Quarterly"
-          className="relative z-10 min-h-7 min-w-16 rounded-[8px] px-2.5 text-[11px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
-        >
-          Quarter
-        </TabsTrigger>
-        <TabsTrigger
-          value="year"
-          aria-label="Yearly"
-          className="relative z-10 min-h-7 min-w-16 rounded-[8px] px-2.5 text-[11px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
-        >
-          Year
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
+      ariaLabel={ariaLabel}
+      options={[
+        { value: 'month', label: 'Month', ariaLabel: 'Monthly' },
+        { value: 'quarter', label: 'Quarter', ariaLabel: 'Quarterly' },
+        { value: 'year', label: 'Year', ariaLabel: 'Yearly' },
+      ]}
+    />
   )
 }
 
@@ -1190,8 +1143,7 @@ function KpiPeriodNavigator({
 export function OverviewKpiRow({
   report,
   isLoading,
-  piggyBanks,
-  piggySummary,
+  savingsGoals,
   kpiWindow,
   onKpiWindowChange,
   periodAnchorDate,
@@ -1201,13 +1153,8 @@ export function OverviewKpiRow({
 }: {
   report: QuantReport | null | undefined
   isLoading: boolean
-  /** From GET /piggy-banks/list — drives Total savings KPI */
-  piggyBanks?: PiggyBank[] | undefined
-  piggySummary?: {
-    total_current_reporting?: number
-    total_target_reporting?: number
-    percentage_reporting?: number | null
-  }
+  /** Savings goals own the accounts included in the Total savings KPI. */
+  savingsGoals?: Goal[] | undefined
   kpiWindow: IncomeKpiWindow
   onKpiWindowChange: (window: IncomeKpiWindow) => void
   periodAnchorDate: Date
@@ -1235,7 +1182,11 @@ export function OverviewKpiRow({
     const nw = metrics?.net_worth
     const cf = metrics?.cash_flow ?? []
     const snaps = [...(metrics?.monthly_snapshots ?? [])].sort(compareMonthlySnapshots)
-    const { savingsTotal, savingsTargetTotal } = aggregatePiggyKpi(piggyBanks, piggySummary)
+    const reportingCurrency = nw?.reporting_currency ?? 'HKD'
+    const { savingsTotal, savingsTargetTotal, unavailableReason } = aggregateSavingsGoalKpi(
+      savingsGoals,
+      reportingCurrency
+    )
 
     const balance = nw?.net_worth ?? 0
     const prevSnap = snaps[snaps.length - 2]?.net_worth
@@ -1255,8 +1206,6 @@ export function OverviewKpiRow({
     )
     const momSavings: MomDisplay = { mode: 'dash' }
 
-    const reportingCurrency = nw?.reporting_currency ?? 'HKD'
-
     return {
       currency: reportingCurrency,
       balance,
@@ -1268,12 +1217,13 @@ export function OverviewKpiRow({
       expenseCompareSuffix: expenseKpiUi.compareSuffix,
       savings: savingsTotal,
       savingsTargetTotal,
+      savingsUnavailableText: savingsGoalKpiUnavailableText(unavailableReason),
       momBalance,
       momIncome: incomeKpi.mom,
       momExpense: expenseKpiUi.mom,
       momSavings,
     }
-  }, [report, piggyBanks, piggySummary, kpiWindow, periodAnchorDate])
+  }, [report, savingsGoals, kpiWindow, periodAnchorDate])
 
   if (isLoading) {
     return (
@@ -1297,9 +1247,8 @@ export function OverviewKpiRow({
           {KPI_LOADING_CARD_KEYS.map((key) => (
             <MetricCard
               key={key}
+              layout="kpi"
               label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
-              headerClassName="px-3"
-              contentClassName="flex h-[82px] flex-col justify-between p-3"
             >
               <Skeleton className="h-12 w-full rounded-lg" />
             </MetricCard>
@@ -1320,7 +1269,7 @@ export function OverviewKpiRow({
       amount: model.savings,
       mom: model.momSavings,
       savingsDetail:
-        model.savingsTargetTotal > 0
+        model.savings !== null && model.savingsTargetTotal !== null && model.savingsTargetTotal > 0
           ? {
               saved: model.savings,
               goal: model.savingsTargetTotal,
@@ -1328,6 +1277,7 @@ export function OverviewKpiRow({
               pct: (model.savings / model.savingsTargetTotal) * 100,
             }
           : undefined,
+      unavailableText: model.savingsUnavailableText,
     },
     {
       title: model.incomeTitle,
@@ -1362,19 +1312,20 @@ export function OverviewKpiRow({
         className={cn('grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4', cardGridClassName)}
       >
         {cards.map((c) => {
+          const unavailableText = 'unavailableText' in c ? c.unavailableText : null
           return (
-            <MetricCard
-              key={c.title}
-              label={c.title}
-              className="relative"
-              headerClassName="px-3"
-              contentClassName="flex h-[82px] flex-col justify-between p-3"
-            >
+            <MetricCard key={c.title} layout="kpi" label={c.title} className="relative">
               <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
-                <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
+                {c.amount === null ? (
+                  <span aria-label={unavailableText ?? 'Total unavailable'}>—</span>
+                ) : (
+                  <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
+                )}
               </p>
               <p className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
-                {'savingsDetail' in c && c.savingsDetail ? (
+                {unavailableText ? (
+                  <span className="text-muted-foreground">{unavailableText}</span>
+                ) : 'savingsDetail' in c && c.savingsDetail ? (
                   <>
                     <span
                       className={cn(

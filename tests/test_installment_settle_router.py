@@ -22,15 +22,19 @@ def _payload() -> dict[str, object]:
         "account_id": "account-1",
         "category_id": "category-1",
         "currency": "HKD",
-        "total_amount": 6888.51,
+        "total_amount": 3013.59,
+        "original_amount": 2963.80,
         "installments_total": 6,
-        "installment_amount": 1184.57,
+        "installment_amount": 502.27,
+        "fee_total": 49.79,
+        "fee_per_period": 8.30,
         "frequency": "monthly",
         "settle_date": "2026-03-16",
         "first_due_date": "2026-03-15",
         "first_payment_date": "2026-03-16",
         "auto_post": False,
         "notes": "Converted from card installment",
+        "conversion_context": {"statement_amount": 2963.80},
     }
 
 
@@ -40,7 +44,9 @@ def _use_dev_auth(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_settle_request_schemas_include_frequency_and_dates():
-    preview_request = getattr(installment_schemas, "InstallmentSettlePreviewRequest", None)
+    preview_request = getattr(
+        installment_schemas, "InstallmentSettlePreviewRequest", None
+    )
     settle_request = getattr(installment_schemas, "InstallmentSettleRequest", None)
 
     assert preview_request is not None
@@ -61,7 +67,9 @@ def test_settle_request_schemas_include_frequency_and_dates():
 
 
 def test_settle_response_schemas_include_timeline_and_confirmation():
-    preview_response = getattr(installment_schemas, "InstallmentSettlePreviewResponse", None)
+    preview_response = getattr(
+        installment_schemas, "InstallmentSettlePreviewResponse", None
+    )
     settle_response = getattr(installment_schemas, "InstallmentSettleResponse", None)
     confirmation_response = getattr(
         installment_schemas, "InstallmentConfirmationSnapshotResponse", None
@@ -80,6 +88,45 @@ def test_installment_response_schema_includes_frequency():
     assert "frequency" in installment_schemas.InstallmentResponse.model_fields
 
 
+def test_create_schema_derives_next_due_date_from_first_due_anchor() -> None:
+    payload = {
+        "name": "Imported plan",
+        "account_id": "account-1",
+        "currency": "HKD",
+        "total_amount": 1200,
+        "original_amount": 1200,
+        "installments_total": 12,
+        "installments_paid": 2,
+        "installment_amount": 100,
+        "frequency": "monthly",
+        "start_date": "2026-01-31",
+    }
+
+    request = installment_schemas.InstallmentCreateRequest.model_validate(payload)
+    assert request.next_due_date.isoformat() == "2026-03-31"
+
+    payload["next_due_date"] = "2026-03-28"
+    with pytest.raises(ValidationError, match="immutable installment schedule"):
+        installment_schemas.InstallmentCreateRequest.model_validate(payload)
+
+
+def test_update_schema_only_allows_non_financial_contract_metadata() -> None:
+    allowed = installment_schemas.InstallmentUpdateRequest.model_validate(
+        {"name": "Renamed", "notes": "Issuer ref", "auto_post": False}
+    )
+    assert allowed.name == "Renamed"
+
+    with pytest.raises(ValidationError):
+        installment_schemas.InstallmentUpdateRequest.model_validate(
+            {"installment_amount": 1, "status": "cancelled"}
+        )
+
+    with pytest.raises(ValidationError):
+        installment_schemas.InstallmentPayRequest.model_validate(
+            {"next_due_date": "2026-08-01"}
+        )
+
+
 def test_settle_request_rejects_non_preset_tenor_and_inconsistent_fee_inputs():
     payload = _payload()
     payload["installments_total"] = 5
@@ -92,13 +139,57 @@ def test_settle_request_rejects_non_preset_tenor_and_inconsistent_fee_inputs():
     inconsistent_payload["fee_per_period"] = 21
 
     with pytest.raises(ValidationError):
-        installment_schemas.InstallmentSettleRequest.model_validate(inconsistent_payload)
+        installment_schemas.InstallmentSettleRequest.model_validate(
+            inconsistent_payload
+        )
+
+
+def test_settle_request_rejects_amounts_that_do_not_form_one_cash_contract() -> None:
+    payload = _payload()
+    payload.update(
+        {
+            "total_amount": 3000,
+            "original_amount": 3000,
+            "installment_amount": 1033,
+            "fee_total": 99,
+            "fee_per_period": 16.5,
+        }
+    )
+
+    with pytest.raises(
+        ValidationError,
+        match="total_amount must equal original_amount plus fee_total",
+    ):
+        installment_schemas.InstallmentSettleRequest.model_validate(payload)
+
+
+def test_settle_request_requires_a_quantified_source_or_statement() -> None:
+    payload = _payload()
+    payload.update(
+        {
+            "total_amount": 3099,
+            "original_amount": 3000,
+            "installments_total": 3,
+            "installment_amount": 1033,
+            "fee_total": 99,
+            "fee_per_period": 33,
+            "conversion_context": {"statement_note": "March statement"},
+        }
+    )
+
+    with pytest.raises(ValidationError, match="statement_amount is required"):
+        installment_schemas.InstallmentSettleRequest.model_validate(payload)
+
+    payload.pop("conversion_context")
+    with pytest.raises(
+        ValidationError,
+        match="source_transaction_id or conversion_context is required",
+    ):
+        installment_schemas.InstallmentSettleRequest.model_validate(payload)
 
 
 def test_installment_schemas_accept_one_cent_fee_rounding_difference():
     settle_payload = _payload()
-    settle_payload["fee_total"] = 49.79
-    settle_payload["fee_per_period"] = 8.3
 
     settle_request = installment_schemas.InstallmentSettleRequest.model_validate(
         settle_payload
@@ -113,12 +204,13 @@ def test_installment_schemas_accept_one_cent_fee_rounding_difference():
             "account_id": "account-1",
             "category_id": "category-1",
             "currency": "HKD",
-            "total_amount": 2963.8,
+            "total_amount": 3013.59,
+            "original_amount": 2963.8,
             "installments_total": 6,
             "installment_amount": 502.27,
             "frequency": "monthly",
             "start_date": "2026-06-18",
-            "next_due_date": "2026-07-18",
+            "next_due_date": "2026-06-18",
             "fee_total": 49.79,
             "fee_per_period": 8.3,
         }
@@ -153,7 +245,7 @@ def test_settle_preview_returns_confirmation_payload(monkeypatch):
                     {
                         "sequence": 1,
                         "due_date": "2026-03-15",
-                        "amount": 1184.57,
+                        "amount": 502.27,
                         "currency": "HKD",
                         "recorded_at_settle": True,
                     }
@@ -248,7 +340,7 @@ def test_create_installment_passes_frequency_to_repository(monkeypatch):
                 "currency": kwargs["currency"],
                 "frequency": kwargs["frequency"],
                 "installments_total": kwargs["installments_total"],
-                "installments_paid": 0,
+                "installments_paid": kwargs["installments_paid"],
                 "installment_amount": float(kwargs["installment_amount"]),
                 "fee_total": 0.0,
                 "fee_per_period": 0.0,
@@ -277,14 +369,18 @@ def test_create_installment_passes_frequency_to_repository(monkeypatch):
             "currency": "HKD",
             "total_amount": 1200,
             "installments_total": 12,
+            "installments_paid": 2,
             "installment_amount": 100,
             "frequency": "yearly",
             "start_date": "2026-04-15",
-            "next_due_date": "2026-05-15",
+            "next_due_date": "2028-04-15",
             "auto_post": False,
+            "onboarding_idempotency_key": "import-installment-001",
         },
         headers={"Authorization": "Bearer dev-token"},
     )
 
     assert response.status_code == 200
     assert captured["frequency"] == "yearly"
+    assert captured["installments_paid"] == 2
+    assert captured["onboarding_idempotency_key"] == "import-installment-001"

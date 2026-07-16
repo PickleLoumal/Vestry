@@ -1,6 +1,22 @@
-import { describe, expect, it } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { computeShimmerSpread } from '../shimmer'
+import { Shimmer, computeShimmerSpread } from '../shimmer'
+
+beforeAll(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  })
+  Object.defineProperty(HTMLElement.prototype, 'animate', {
+    configurable: true,
+    value: vi.fn(() => ({ cancel: vi.fn() })),
+  })
+})
 
 describe('computeShimmerSpread', () => {
   it('keeps short labels proportional', () => {
@@ -14,5 +30,19 @@ describe('computeShimmerSpread', () => {
         2
       )
     ).toBe(72)
+  })
+})
+
+describe('Shimmer', () => {
+  it('keeps its transparent text rendering contract when callers provide a text color', () => {
+    render(
+      <Shimmer as="span" className="text-zinc-400">
+        Loading
+      </Shimmer>
+    )
+
+    const shimmer = screen.getByText('Loading')
+    expect(shimmer).toHaveClass('text-transparent')
+    expect(shimmer).not.toHaveClass('text-zinc-400')
   })
 })

@@ -22,11 +22,22 @@ vi.mock('./api', () => ({
 
 const inProgressState: OnboardingState = {
   status: 'in_progress',
-  currentStep: 'profile_goals',
+  currentStep: 'baseline',
   sessionId: 'onboarding-session-1',
+  locale: null,
+  welcomeCompleted: false,
+  profileFocus: 'about_me',
+  sectionCompletion: {
+    about_me: 0,
+    style: 0,
+    goals: 0,
+    accounts: 0,
+    categories: 0,
+    budget: 0,
+  },
   steps: [
     {
-      step: 'profile_goals',
+      step: 'baseline',
       status: 'pending',
       draft: null,
       version: 0,
@@ -53,7 +64,7 @@ function PauseHarness() {
         navigate('/chat')
       }}
     >
-      Pause setup
+      pause setup
     </button>
   )
 }
@@ -107,10 +118,10 @@ describe('OnboardingGate', () => {
   it('lets an unfinished user pause setup for the current browser session', async () => {
     renderGate('/onboarding', <PauseHarness />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Pause setup' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'pause setup' }))
 
     expect(await screen.findByTestId('location')).toHaveTextContent('/chat')
-    fireEvent.click(screen.getByRole('button', { name: 'Continue setup' }))
-    expect(await screen.findByRole('button', { name: 'Pause setup' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'continue setup' }))
+    expect(await screen.findByRole('button', { name: 'pause setup' })).toBeInTheDocument()
   })
 })

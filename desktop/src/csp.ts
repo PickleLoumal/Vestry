@@ -15,7 +15,7 @@ interface DesktopCspOptions {
 }
 
 export function buildDesktopCsp(
-  appConfig: Pick<AppConfig, 'supabaseUrl'> = {},
+  appConfig: Pick<AppConfig, 'supabaseUrl' | 'posthog' | 'sentry'> = {},
   options: DesktopCspOptions = {}
 ): string {
   const connectSources = [
@@ -27,6 +27,23 @@ export function buildDesktopCsp(
     ...REMOTE_ICON_CONNECT_SOURCES,
   ]
   if (appConfig.supabaseUrl) connectSources.push(appConfig.supabaseUrl)
+  if (appConfig.posthog?.enabled && appConfig.posthog.host) {
+    try {
+      connectSources.push(new URL(appConfig.posthog.host).origin)
+    } catch {
+      // Invalid optional telemetry hosts stay blocked by CSP.
+    }
+  }
+  if (appConfig.sentry?.enabled) {
+    for (const dsn of [appConfig.sentry.desktopDsn, appConfig.sentry.sidecarDsn]) {
+      if (!dsn) continue
+      try {
+        connectSources.push(new URL(dsn).origin)
+      } catch {
+        // Invalid optional DSNs stay blocked by CSP.
+      }
+    }
+  }
 
   const scriptSources = ["'self'"]
   if (options.allowViteDev) {

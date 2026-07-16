@@ -305,7 +305,15 @@ class FileToolResultStore:
 
 def project_model_output(output: Any, model_view: str) -> Any:
     """Restrict what the model sees. event_output stays full upstream."""
-    if model_view != "facts_only" or not isinstance(output, dict):
+    if not isinstance(output, dict):
+        return output
+    if model_view == "interaction_ref":
+        return {
+            key: output[key]
+            for key in ("summary", "answer_part", "answer_token", "render_contract")
+            if key in output
+        }
+    if model_view != "facts_only":
         return output
     projected: dict[str, Any] = {}
     tool_name = output.get("tool_name")

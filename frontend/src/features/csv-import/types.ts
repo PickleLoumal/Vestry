@@ -136,6 +136,17 @@ export interface CsvImportRowEntity {
   path?: string[] | null
 }
 
+export interface CsvImportRowSemantic {
+  layer: number
+  status: string
+  classification: string
+  confidence: number
+  reason: string
+  related_row_numbers: number[]
+  source_account?: string | null
+  destination_account?: string | null
+}
+
 export interface CsvImportRow {
   id: string
   row_number: number
@@ -144,7 +155,10 @@ export interface CsvImportRow {
   amount?: number | null
   currency?: string | null
   account?: CsvImportRowEntity | null
+  counter_account?: CsvImportRowEntity | null
   category?: CsvImportRowEntity | null
+  transaction_type?: string | null
+  semantic?: CsvImportRowSemantic | null
   decision: CsvImportRowDecision
   duplicate_status: CsvImportDuplicateStatus
   confidence: number
