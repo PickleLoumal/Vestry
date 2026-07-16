@@ -13,18 +13,18 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select, update
 
+from vestry.config import settings
 from vestry.ledger.db import initialize_ledger_engine, session_scope
 from vestry.ledger.models import (
     AccountModel,
-    BudgetModel,
+    Base,
     CategoryModel,
-    InstallmentModel,
+    CreditCardProfileModel,
+    CreditCardStatementModel,
+    CreditCardStatementPaymentModel,
     LedgerModel,
-    PiggyBankEventModel,
-    PiggyBankModel,
-    SubscriptionModel,
     TransactionModel,
 )
 
@@ -275,21 +275,51 @@ def _compute_net(
     return dict(nets)
 
 
-async def _nuke_all(session) -> dict[str, int]:
+async def _delete_ledger_contents(
+    session,
+    *,
+    ledger_id: uuid.UUID,
+) -> dict[str, int]:
+    """Delete one ledger's contents without deleting the ledger or another tenant."""
     counts: dict[str, int] = {}
-    for model, name in [
-        (PiggyBankEventModel, "piggy_bank_events"),
-        (PiggyBankModel, "piggy_banks"),
-        (InstallmentModel, "installments"),
-        (SubscriptionModel, "subscriptions"),
-        (BudgetModel, "budgets"),
-        (TransactionModel, "transactions"),
-        (CategoryModel, "categories"),
-        (AccountModel, "accounts"),
-        (LedgerModel, "ledgers"),
-    ]:
-        result = await session.execute(delete(model))
-        counts[name] = int(result.rowcount or 0)
+    account_ids = select(AccountModel.id).where(
+        AccountModel.ledger_id == ledger_id
+    )
+    statement_ids = select(CreditCardStatementModel.id).where(
+        CreditCardStatementModel.ledger_id == ledger_id
+    )
+    indirect_children = (
+        (
+            CreditCardStatementPaymentModel.__table__,
+            CreditCardStatementPaymentModel.statement_id.in_(statement_ids),
+        ),
+        (
+            CreditCardProfileModel.__table__,
+            CreditCardProfileModel.account_id.in_(account_ids),
+        ),
+    )
+    for table, predicate in indirect_children:
+        result = await session.execute(delete(table).where(predicate))
+        counts[table.name] = int(result.rowcount or 0)
+
+    await session.execute(
+        update(AccountModel)
+        .where(AccountModel.ledger_id == ledger_id)
+        .values(linked_account_id=None)
+    )
+    await session.execute(
+        update(CategoryModel)
+        .where(CategoryModel.ledger_id == ledger_id)
+        .values(parent_id=None)
+    )
+
+    for table in reversed(Base.metadata.sorted_tables):
+        if "ledger_id" not in table.c:
+            continue
+        result = await session.execute(
+            delete(table).where(table.c.ledger_id == ledger_id)
+        )
+        counts[table.name] = int(result.rowcount or 0)
     return counts
 
 
@@ -300,12 +330,29 @@ def _month_stats(rows: list[dict[str, Any]]) -> dict[str, int]:
     return dict(sorted(out.items()))
 
 
-async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any]:
+async def reset_from_cookie_csv(
+    csv_path: Path,
+    *,
+    apply: bool,
+    owner_user_id: str,
+    ledger_id: str,
+) -> dict[str, Any]:
     """
     Reset ledger from Cookie CSV.
 
     If apply=False, returns dry-run summary.
     """
+    if apply and not settings.admin_destructive_reset_enabled:
+        raise PermissionError("Destructive ledger reset is disabled")
+
+    owner = owner_user_id.strip()
+    if not owner:
+        raise ValueError("owner_user_id is required")
+    try:
+        ledger_uuid = uuid.UUID(str(ledger_id))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("ledger_id must be a valid UUID") from exc
+
     await initialize_ledger_engine()
 
     all_rows = _load_2026_from_csv(csv_path)
@@ -324,6 +371,8 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
 
     dry_run_summary = {
         "dry_run": not apply,
+        "owner_user_id": owner,
+        "ledger_id": str(ledger_uuid),
         "rows_total": len(all_rows),
         "month_counts": _month_stats(all_rows),
         "normal_transactions": len(normal_txs),
@@ -343,25 +392,34 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
         },
     }
 
-    if not apply:
-        return dry_run_summary
-
     async with session_scope() as session:
-        deleted_counts = await _nuke_all(session)
+        ledger = await session.scalar(
+            select(LedgerModel)
+            .where(
+                LedgerModel.id == ledger_uuid,
+                LedgerModel.owner_user_id == owner,
+            )
+            .with_for_update()
+        )
+        if ledger is None:
+            raise ValueError("Ledger not found for owner")
+        if not apply:
+            return dry_run_summary
 
-        ledger = LedgerModel(name=PRIMARY_LEDGER_NAME, reporting_currency="HKD")
-        session.add(ledger)
-        await session.flush()
-        ledger_id = ledger.id
+        deleted_counts = await _delete_ledger_contents(
+            session,
+            ledger_id=ledger_uuid,
+        )
 
         account_map: dict[str, uuid.UUID] = {}
         for idx, (name, (_target, ccy, atype)) in enumerate(TARGET_BALANCES.items()):
             account = AccountModel(
-                ledger_id=ledger_id,
+                ledger_id=ledger_uuid,
                 name=name,
                 type=atype,
                 currency=ccy,
                 opening_balance=opening_balances[name],
+                opening_balance_as_of=date(2026, 1, 1),
                 include_in_net_worth=True,
                 display_order=idx,
             )
@@ -372,7 +430,7 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
         category_map: dict[tuple[str, str], uuid.UUID] = {}
         for cname, ctype in sorted(cat_set):
             cat = CategoryModel(
-                ledger_id=ledger_id,
+                ledger_id=ledger_uuid,
                 name=cname,
                 type=ctype,
                 is_budgetable=ctype == "expense",
@@ -393,7 +451,7 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
             cat_id = category_map.get((tx["category"], tx_type))
 
             txm = TransactionModel(
-                ledger_id=ledger_id,
+                ledger_id=ledger_uuid,
                 account_id=acc_id,
                 counter_account_id=None,
                 category_id=cat_id,
@@ -415,7 +473,7 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
                 continue
 
             txm = TransactionModel(
-                ledger_id=ledger_id,
+                ledger_id=ledger_uuid,
                 account_id=src_id,
                 counter_account_id=dst_id,
                 amount=tx["amount"],
@@ -434,7 +492,7 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
         **dry_run_summary,
         "dry_run": False,
         "deleted_counts": deleted_counts,
-        "ledger_created": PRIMARY_LEDGER_NAME,
+        "ledger_created": None,
         "accounts_created": len(TARGET_BALANCES),
         "categories_created": len(cat_set),
         "transactions_inserted": inserted,

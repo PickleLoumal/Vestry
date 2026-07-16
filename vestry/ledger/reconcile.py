@@ -8,52 +8,24 @@ from __future__ import annotations
 
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import and_, func, select
 
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, LedgerModel, TransactionModel
 
-# Same real account, different display names in Cookie/export
-ACCOUNT_CANONICAL: dict[str, str] = {
-    "汇丰One": "汇丰One(3197)",
-}
 
-# Cookie app screenshot → Vestry account name mapping
-COOKIE_LEDGER_TARGET_BALANCES: dict[str, tuple[Decimal, str]] = {
-    "人民币现金": (Decimal("1600"), "CNY"),
-    "港纸": (Decimal("370.38"), "HKD"),
-    "招商银行": (Decimal("2161"), "CNY"),
-    "汇丰One(3197)": (Decimal("53526.25"), "HKD"),
-    "工商银行": (Decimal("108.82"), "CNY"),
-    "花呗": (Decimal("49.83"), "CNY"),
-    "京东白条": (Decimal("0"), "CNY"),
-    "汇财金卡(7486)": (Decimal("-5006.69"), "HKD"),
-    "香港滙豐投资账户": (Decimal("5532.66"), "HKD"),
-    "香港滙豐定期存款": (Decimal("20000"), "HKD"),
-}
-
-
-def _match_account(
-    target_names: dict[str, tuple[Decimal, str]],
-    acc_name: str,
-    used_targets: set[str],
-) -> tuple[Decimal, str] | None:
-    """Match account to target: exact first, then prefix. Skip if target already used."""
-    if acc_name in target_names and acc_name not in used_targets:
-        return target_names[acc_name]
-    for key, val in target_names.items():
-        if key in used_targets:
-            continue
-        if key in acc_name or acc_name in key:
-            return val
-    return None
-
-
-async def _net_for_account(session, account_id: Any) -> Decimal:
+async def _net_for_account(
+    session,
+    *,
+    ledger_id: UUID,
+    account_id: Any,
+) -> Decimal:
     income = await session.scalar(
         select(func.coalesce(func.sum(TransactionModel.amount), 0)).where(
             and_(
+                TransactionModel.ledger_id == ledger_id,
                 TransactionModel.account_id == account_id,
                 TransactionModel.type == "income",
             )
@@ -62,6 +34,7 @@ async def _net_for_account(session, account_id: Any) -> Decimal:
     expense = await session.scalar(
         select(func.coalesce(func.sum(TransactionModel.amount), 0)).where(
             and_(
+                TransactionModel.ledger_id == ledger_id,
                 TransactionModel.account_id == account_id,
                 TransactionModel.type == "expense",
             )
@@ -70,6 +43,7 @@ async def _net_for_account(session, account_id: Any) -> Decimal:
     out = await session.scalar(
         select(func.coalesce(func.sum(TransactionModel.amount), 0)).where(
             and_(
+                TransactionModel.ledger_id == ledger_id,
                 TransactionModel.account_id == account_id,
                 TransactionModel.type == "transfer",
             )
@@ -78,6 +52,7 @@ async def _net_for_account(session, account_id: Any) -> Decimal:
     incoming = await session.scalar(
         select(func.coalesce(func.sum(TransactionModel.amount), 0)).where(
             and_(
+                TransactionModel.ledger_id == ledger_id,
                 TransactionModel.counter_account_id == account_id,
                 TransactionModel.type == "transfer",
             )
@@ -91,73 +66,90 @@ async def _net_for_account(session, account_id: Any) -> Decimal:
 
 async def reconcile_opening_balances(
     target_balances: dict[str, tuple[Decimal, str]] | None = None,
+    *,
+    owner_user_id: str,
+    ledger_id: str,
 ) -> dict[str, Any]:
-    """Set opening_balance so current_balance matches target. Returns update report.
+    """Set opening balances for explicitly targeted accounts in one owned ledger."""
+    if target_balances is None:
+        raise ValueError("target_balances is required")
+    owner = owner_user_id.strip()
+    if not owner:
+        raise ValueError("owner_user_id is required")
+    if not str(ledger_id).strip():
+        raise ValueError("ledger_id is required")
 
-    target_balances: { account_name: (amount, currency) }. If None, uses COOKIE_LEDGER_TARGET_BALANCES.
-    Same account name in multiple ledgers: total_net = sum(net per copy), opening set on 默认's copy.
-    """
-    targets = (
-        COOKIE_LEDGER_TARGET_BALANCES
-        if target_balances is None
-        else target_balances
-    )
+    targets = target_balances
     updates: list[dict[str, Any]] = []
     errors: list[str] = []
     if not targets:
         return {"updated": updates, "errors": errors}
 
+    try:
+        ledger_uuid = UUID(str(ledger_id))
+        normalized_targets = {
+            UUID(str(account_id)): (Decimal(amount), str(currency).strip().upper())
+            for account_id, (amount, currency) in targets.items()
+        }
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "ledger_id and target account IDs must be valid UUIDs"
+        ) from exc
+
     async with session_scope() as session:
-        all_accounts = (
+        ledger = await session.scalar(
+            select(LedgerModel).where(
+                LedgerModel.id == ledger_uuid,
+                LedgerModel.owner_user_id == owner,
+            )
+        )
+        if ledger is None:
+            raise ValueError("Ledger not found for owner")
+
+        accounts = (
             await session.execute(
                 select(AccountModel)
-                .join(LedgerModel, AccountModel.ledger_id == LedgerModel.id)
-                .order_by(LedgerModel.name.asc(), AccountModel.name.asc())
+                .where(
+                    AccountModel.ledger_id == ledger_uuid,
+                    AccountModel.id.in_(normalized_targets),
+                )
+                .with_for_update()
             )
         ).scalars().all()
+        accounts_by_id = {account.id: account for account in accounts}
 
-        name_to_target = {k: v for k, v in targets.items()}
-        grouped: dict[str, list[AccountModel]] = {}
-        for acc in all_accounts:
-            key = ACCOUNT_CANONICAL.get(acc.name, acc.name)
-            grouped.setdefault(key, []).append(acc)
-
-        used_targets: set[str] = set()
-        for acc_name, copies in grouped.items():
-            target_tuple = _match_account(name_to_target, acc_name, used_targets)
-            if target_tuple is None:
+        for account_id, (target_amt, target_ccy) in normalized_targets.items():
+            account = accounts_by_id.get(account_id)
+            if account is None:
+                errors.append(f"Account not found in owned ledger: {account_id}")
                 continue
-            target_amt, target_ccy = target_tuple
-            best_key = acc_name if acc_name in name_to_target else next(
-                (k for k in name_to_target if k in acc_name or acc_name in k), acc_name
+            if account.currency.upper() != target_ccy:
+                errors.append(
+                    f"Currency mismatch for account {account_id}: "
+                    f"expected {account.currency.upper()}, received {target_ccy}"
+                )
+                continue
+
+            total_net = await _net_for_account(
+                session,
+                ledger_id=ledger_uuid,
+                account_id=account.id,
             )
-            used_targets.add(best_key)
-            total_net = Decimal("0")
-            for c in copies:
-                total_net += await _net_for_account(session, c.id)
-            opening = Decimal(target_amt) - total_net
-            default_copy = None
-            for c in copies:
-                ledger_row = await session.get(LedgerModel, c.ledger_id)
-                if ledger_row and ledger_row.name == "默认":
-                    default_copy = c
-                    break
-            if default_copy is None:
-                default_copy = copies[0]
-            ledger_row = await session.get(LedgerModel, default_copy.ledger_id)
-            ledger_name = ledger_row.name if ledger_row else str(default_copy.ledger_id)
-            default_copy.opening_balance = opening
-            for c in copies:
-                if c.id != default_copy.id:
-                    c.opening_balance = Decimal("0")
-            updates.append({
-                "name": acc_name,
-                "ledger": ledger_name,
-                "target": float(target_amt),
-                "currency": target_ccy,
-                "total_net_from_tx": float(total_net),
-                "opening_balance_set": float(opening),
-            })
-        await session.flush()
+            opening = target_amt - total_net
+            account.opening_balance = opening
+            updates.append(
+                {
+                    "account_id": str(account.id),
+                    "name": account.name,
+                    "ledger_id": str(ledger.id),
+                    "ledger": ledger.name,
+                    "target": float(target_amt),
+                    "currency": target_ccy,
+                    "total_net_from_tx": float(total_net),
+                    "opening_balance_set": float(opening),
+                }
+            )
+        if updates:
+            await session.flush()
 
     return {"updated": updates, "errors": errors}

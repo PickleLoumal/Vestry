@@ -46,6 +46,7 @@ from vestry.presentation.schemas.admin import (
     EditCuratedRequest,
     EditCuratedResponse,
     ImportCookieResponse,
+    ReconcileOpeningRequest,
     ReconcileOpeningResponse,
     ResetLedgerResponse,
     SupersedeChainResponse,
@@ -96,8 +97,21 @@ def _persist_upload_to_temp(upload: UploadFile) -> Path:
     response_model=ReconcileOpeningResponse,
     dependencies=[Depends(require_csrf_header)],
 )
-async def admin_reconcile_opening() -> ReconcileOpeningResponse:
-    payload = await reconcile_opening_balances()
+async def admin_reconcile_opening(
+    request: ReconcileOpeningRequest,
+) -> ReconcileOpeningResponse:
+    target_balances = {
+        str(target.account_id): (target.amount, target.currency)
+        for target in request.targets
+    }
+    try:
+        payload = await reconcile_opening_balances(
+            target_balances,
+            owner_user_id=request.owner_user_id,
+            ledger_id=str(request.ledger_id),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ReconcileOpeningResponse.model_validate(payload)
 
 
@@ -130,6 +144,13 @@ async def admin_import_cookie(
 )
 async def admin_reset_run(
     file: UploadFile = File(..., description="Cookie CSV file"),
+    owner_user_id: str = Form(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="Owner user ID for the exact ledger being reset",
+    ),
+    ledger_id: UUID = Form(..., description="Exact owned ledger ID to reset"),
     apply: bool = Form(False, description="Set true to execute destructive reset"),
     confirm_header: str | None = Header(
         default=None,
@@ -137,6 +158,15 @@ async def admin_reset_run(
         description="Must be RESET when apply=true",
     ),
 ) -> ResetLedgerResponse:
+    if not _settings.admin_destructive_reset_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Destructive ledger reset is disabled. Set "
+                "VESTRY_ADMIN_DESTRUCTIVE_RESET_ENABLED=true only for an "
+                "explicitly supervised maintenance window."
+            ),
+        )
     if apply and confirm_header != "RESET":
         raise HTTPException(
             status_code=400,
@@ -151,8 +181,15 @@ async def admin_reset_run(
 
     temp_path = _persist_upload_to_temp(file)
     try:
-        result = await reset_from_cookie_csv(temp_path, apply=apply)
+        result = await reset_from_cookie_csv(
+            temp_path,
+            apply=apply,
+            owner_user_id=owner_user_id,
+            ledger_id=str(ledger_id),
+        )
         return ResetLedgerResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     finally:

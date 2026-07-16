@@ -27,18 +27,14 @@ from pathlib import Path
 import typer
 from rich.console import Console
 from rich.table import Table
-from sqlalchemy import delete, select
 
+from vestry.cli._runner import echo_json, fail, require_confirmation
+from vestry.config import settings
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
-    BudgetModel,
     CategoryModel,
-    InstallmentModel,
     LedgerModel,
-    PiggyBankEventModel,
-    PiggyBankModel,
-    SubscriptionModel,
     TransactionModel,
 )
 
@@ -138,7 +134,7 @@ def _parse_transfer_destination(memo: str, cat_1: str, account: str) -> str | No
 def _load_2026_from_csv(csv_path: Path) -> list[dict]:
     """Parse Cookie CSV, return only 2026 rows as dicts."""
     rows: list[dict] = []
-    with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
+    with open(csv_path, encoding="utf-8-sig", newline="") as f:
         reader = csv.reader(f)
         header = None
         for r in reader:
@@ -300,21 +296,10 @@ def _compute_net(normal_txs: list[dict], transfer_txs: list[dict]) -> dict[str, 
 
 
 async def _nuke_all(session) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for model, name in [
-        (PiggyBankEventModel, "piggy_bank_events"),
-        (PiggyBankModel, "piggy_banks"),
-        (InstallmentModel, "installments"),
-        (SubscriptionModel, "subscriptions"),
-        (BudgetModel, "budgets"),
-        (TransactionModel, "transactions"),
-        (CategoryModel, "categories"),
-        (AccountModel, "accounts"),
-        (LedgerModel, "ledgers"),
-    ]:
-        result = await session.execute(delete(model))
-        counts[name] = result.rowcount
-    return counts
+    del session
+    raise RuntimeError(
+        "Legacy global ledger nuke is disabled; use the tenant-scoped reset service"
+    )
 
 
 async def _run_reset(csv_path: Path, apply: bool) -> None:
@@ -343,9 +328,7 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
     # Show Jan stats
     jan_normal = [t for t in normal_txs if t["date"].month == 1]
     jan_transfers = [t for t in transfer_txs if t["date"].month == 1]
-    jan_exp = sum(t["amount"] for t in jan_normal if t["flow"] == "支出")
-    jan_inc = sum(t["amount"] for t in jan_normal if t["flow"] == "收入")
-    console.print(f"\n  January 2026 breakdown:")
+    console.print("\n  January 2026 breakdown:")
     console.print(f"    Expenses (non-transfer): [red]{len([t for t in jan_normal if t['flow'] == '支出'])}[/] rows")
     console.print(f"    Income (non-transfer):   [green]{len([t for t in jan_normal if t['flow'] == '收入'])}[/] rows")
     console.print(f"    Transfers:               [blue]{len(jan_transfers)}[/] rows")
@@ -358,10 +341,10 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
             jan_exp_by_ccy[t["currency"]] += t["amount"]
         else:
             jan_inc_by_ccy[t["currency"]] += t["amount"]
-    console.print(f"    Expense by currency:")
+    console.print("    Expense by currency:")
     for ccy, amt in sorted(jan_exp_by_ccy.items()):
         console.print(f"      {ccy}: {amt:,.2f}")
-    console.print(f"    Income by currency:")
+    console.print("    Income by currency:")
     for ccy, amt in sorted(jan_inc_by_ccy.items()):
         console.print(f"      {ccy}: {amt:,.2f}")
 
@@ -514,13 +497,70 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
         console.print(f"  Transactions: {inserted}")
 
 
+async def _run_scoped_reset(
+    csv_path: Path,
+    *,
+    apply: bool,
+    owner_user_id: str,
+    ledger_id: str,
+) -> dict:
+    from vestry.application.admin.reset_ledger import reset_from_cookie_csv
+
+    return await reset_from_cookie_csv(
+        csv_path,
+        apply=apply,
+        owner_user_id=owner_user_id,
+        ledger_id=ledger_id,
+    )
+
+
 @app.command("run")
 def run(
     csv_path: Path = typer.Argument(..., help="Path to Cookie CSV file"),
-    apply: bool = typer.Option(False, "--apply", help="Actually execute (destructive!)"),
+    owner_user_id: str = typer.Option(
+        ...,
+        "--owner-user-id",
+        help="Owner user ID for the exact ledger being reset.",
+    ),
+    ledger_id: str = typer.Option(
+        ...,
+        "--ledger-id",
+        help="Exact owned ledger ID to reset.",
+    ),
+    apply: bool = typer.Option(
+        False,
+        "--apply",
+        help="Actually execute (destructive!).",
+    ),
+    yes: bool = typer.Option(
+        False,
+        "--yes",
+        help="Skip the interactive confirmation when --apply is used.",
+    ),
 ) -> None:
-    """Reset ledger to clean 2026 state from Cookie CSV."""
+    """Reset one explicitly owned ledger from a Cookie CSV."""
     if not csv_path.exists():
         console.print(f"[red]File not found: {csv_path}[/]")
         raise typer.Exit(1)
-    asyncio.run(_run_reset(csv_path, apply=apply))
+    if not settings.admin_destructive_reset_enabled:
+        fail(
+            "Destructive ledger reset is disabled.",
+            details=(
+                "Set VESTRY_ADMIN_DESTRUCTIVE_RESET_ENABLED=true only for an "
+                "explicitly supervised maintenance window."
+            ),
+        )
+    if apply:
+        require_confirmation(
+            yes=yes,
+            action=f"Reset ledger {ledger_id} owned by {owner_user_id}",
+        )
+    result = asyncio.run(
+        _run_scoped_reset(
+            csv_path,
+            apply=apply,
+            owner_user_id=owner_user_id,
+            ledger_id=ledger_id,
+        )
+    )
+    echo_json(result)
