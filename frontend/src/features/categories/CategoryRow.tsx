@@ -146,7 +146,7 @@ export function CategoryRow({
                 selectedAbove ? 'rounded-t-none' : 'rounded-t-[10px]',
                 selectedBelow ? 'rounded-b-none' : 'rounded-b-[10px]',
               ]
-            : 'rounded-[10px] group-hover:bg-[#504B04]/[0.05]',
+            : 'rounded-[10px] group-hover:bg-zinc-100/80',
           isDragging && 'bg-white'
         )}
       />

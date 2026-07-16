@@ -198,8 +198,8 @@ export function BudgetingPage() {
 
   function validateDrafts(): boolean {
     const total = parseBudgetDraft(totalDraft)
-    if (total == null || total < 0 || Object.is(total, -0)) {
-      toast.error('Enter a valid non-negative global monthly budget.')
+    if (total == null || total <= 0 || Object.is(total, -0)) {
+      toast.error('Enter a valid positive global monthly budget.')
       return false
     }
     for (const category of plan?.categories ?? []) {

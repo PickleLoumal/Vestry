@@ -19,6 +19,7 @@ import {
   toggleCategoryTreeSelection,
 } from '@/features/categories/categoryTree'
 import {
+  useBulkDeleteCategories,
   useCategories,
   useCreateCategory,
   useDeleteCategory,
@@ -55,6 +56,7 @@ export function CategoriesPage() {
   const createCategory = useCreateCategory()
   const updateCategory = useUpdateCategory()
   const deleteCategory = useDeleteCategory()
+  const bulkDeleteCategories = useBulkDeleteCategories()
   const reorderCategories = useReorderCategories()
 
   const { data: ledgersRes } = useListLedgersLedgersGet()
@@ -159,11 +161,9 @@ export function CategoriesPage() {
     if (!confirm(`Delete ${ids.length} categor${ids.length === 1 ? 'y' : 'ies'}?`)) return
     setBulkDeleting(true)
     try {
-      for (const id of ids) {
-        await deleteCategory.mutateAsync(id)
-      }
+      const deletedCount = await bulkDeleteCategories.mutateAsync(ids)
       setSelectedIds(new Set())
-      toast.success('Selected categories deleted')
+      toast.success(`${deletedCount} categor${deletedCount === 1 ? 'y' : 'ies'} deleted`)
     } catch (error) {
       toast.error('Could not delete selection', { description: getErrorMessage(error) })
     } finally {
@@ -175,20 +175,27 @@ export function CategoriesPage() {
     const ids = [...selectedIds]
     setBulkDeleting(true)
     try {
-      for (const id of ids) {
+      const changes = ids.map((id) => {
         const item = items.find((row) => row.id === id)
-        if (!item) continue
-        if (parentId === id) continue
+        if (!item) throw new Error('A selected category no longer exists')
+        if (parentId === id) throw new Error('A category cannot be moved into itself')
         if (parentId) {
           const parent = items.find((row) => row.id === parentId)
-          if (!parent || parent.parent_id || parent.type !== item.type) continue
+          if (!parent || parent.parent_id || parent.type !== item.type) {
+            throw new Error('Every selected category must match the destination group type')
+          }
           if (item.parent_id == null && tree.some((node) => node.id === id && node.isGroup)) {
-            continue
+            throw new Error('Move child labels before moving a category group')
           }
         }
-        await updateCategory.mutateAsync({ id, input: { parent_id: parentId } })
-      }
-      toast.success('Group updated')
+        return {
+          id,
+          parent_id: parentId,
+          sort_order: item.sort_order ?? 0,
+        }
+      })
+      await reorderCategories.mutateAsync(changes)
+      toast.success(`${changes.length} categor${changes.length === 1 ? 'y' : 'ies'} moved`)
     } catch (error) {
       toast.error('Could not change group', { description: getErrorMessage(error) })
     } finally {
@@ -346,9 +353,9 @@ export function CategoriesPage() {
               {(deleteTarget?.transaction_count ?? 0) > 0
                 ? `This category is used by ${deleteTarget?.transaction_count} transaction${
                     deleteTarget?.transaction_count === 1 ? '' : 's'
-                  }. Those transactions will keep their history with an empty category.`
-                : 'This category is not used by any transactions.'}{' '}
-              Groups with child labels cannot be deleted until children are moved or removed.
+                  } and cannot be deleted because its financial history must be preserved.`
+                : 'This category can be deleted only when it has no budget, installment, subscription, journal, or transaction history.'}{' '}
+              Groups with child labels cannot be deleted until every child is included or moved.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -361,6 +368,7 @@ export function CategoriesPage() {
               <Button
                 type="button"
                 className="bg-zinc-900 text-white hover:bg-zinc-800"
+                disabled={(deleteTarget?.transaction_count ?? 0) > 0}
                 onClick={() => void confirmDelete()}
               >
                 Delete

@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  bulkDeleteCategories,
   createCategory,
   deleteCategory,
   listCategories,
@@ -11,6 +12,27 @@ import type { CategoryCreateInput, CategoryReorderItem, CategoryUpdateInput } fr
 export const categoryKeys = {
   all: ['/categories'] as const,
   list: () => [...categoryKeys.all, 'list'] as const,
+}
+
+const categoryDerivedPaths = [
+  '/categories',
+  '/transactions',
+  '/budgets',
+  '/quant',
+  '/subscriptions',
+  '/installments',
+] as const
+
+export async function invalidateCategoryDerivedQueries(queryClient: QueryClient): Promise<void> {
+  await queryClient.invalidateQueries({
+    predicate: ({ queryKey }) => {
+      const path = queryKey[0]
+      return (
+        typeof path === 'string' &&
+        categoryDerivedPaths.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
+      )
+    },
+  })
 }
 
 export function useCategories() {
@@ -25,7 +47,7 @@ export function useCreateCategory() {
   return useMutation({
     mutationFn: (input: CategoryCreateInput) => createCategory(input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: categoryKeys.all })
+      await invalidateCategoryDerivedQueries(queryClient)
     },
   })
 }
@@ -36,7 +58,7 @@ export function useUpdateCategory() {
     mutationFn: ({ id, input }: { id: string; input: CategoryUpdateInput }) =>
       updateCategory(id, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: categoryKeys.all })
+      await invalidateCategoryDerivedQueries(queryClient)
     },
   })
 }
@@ -46,7 +68,17 @@ export function useDeleteCategory() {
   return useMutation({
     mutationFn: (id: string) => deleteCategory(id),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: categoryKeys.all })
+      await invalidateCategoryDerivedQueries(queryClient)
+    },
+  })
+}
+
+export function useBulkDeleteCategories() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ids: string[]) => bulkDeleteCategories(ids),
+    onSuccess: async () => {
+      await invalidateCategoryDerivedQueries(queryClient)
     },
   })
 }
@@ -56,7 +88,7 @@ export function useReorderCategories() {
   return useMutation({
     mutationFn: (items: CategoryReorderItem[]) => reorderCategories(items),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: categoryKeys.all })
+      await invalidateCategoryDerivedQueries(queryClient)
     },
   })
 }

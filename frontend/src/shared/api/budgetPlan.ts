@@ -105,8 +105,17 @@ export function getBudgetPlanQueryKey(month: string, asOfDate?: string | null) {
     : (['/budgets/plan', month] as const)
 }
 
-export function getBudgetPlan(month: string, options?: RequestInit) {
-  return customFetch<BudgetPlanResponse>(`/budgets/plan?month=${encodeURIComponent(month)}`, {
+function localIsoDate(value = new Date()): string {
+  const year = value.getFullYear()
+  const month = String(value.getMonth() + 1).padStart(2, '0')
+  const day = String(value.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+export function getBudgetPlan(month: string, asOfDate?: string | null, options?: RequestInit) {
+  const query = new URLSearchParams({ month })
+  if (asOfDate) query.set('as_of_date', asOfDate)
+  return customFetch<BudgetPlanResponse>(`/budgets/plan?${query.toString()}`, {
     ...options,
     method: 'GET',
   })
@@ -122,9 +131,10 @@ export function saveBudgetPlan(payload: BudgetPlanSaveRequest, options?: Request
 }
 
 export function useBudgetPlan(month: string, options?: { asOfDate?: string | null }) {
+  const asOfDate = options?.asOfDate ?? localIsoDate()
   return useQuery({
-    queryKey: getBudgetPlanQueryKey(month, options?.asOfDate),
-    queryFn: ({ signal }) => getBudgetPlan(month, { signal }),
+    queryKey: getBudgetPlanQueryKey(month, asOfDate),
+    queryFn: ({ signal }) => getBudgetPlan(month, asOfDate, { signal }),
   })
 }
 

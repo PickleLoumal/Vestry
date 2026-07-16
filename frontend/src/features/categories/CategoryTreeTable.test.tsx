@@ -160,8 +160,14 @@ describe('CategoryTreeTable', () => {
       '-left-[72px]',
       '-right-16',
       'rounded-[10px]',
-      'group-hover:bg-[#504B04]/[0.05]'
+      'group-hover:bg-zinc-100/80'
     )
+    expect(
+      screen
+        .getByDisplayValue('Housing')
+        .closest('[data-category-row]')
+        ?.querySelector('[data-category-row-background]')
+    ).not.toHaveClass('group-hover:bg-[#504B04]/[0.05]')
     const rentSelection = screen
       .getByDisplayValue('Rent')
       .closest('[data-category-row]')
