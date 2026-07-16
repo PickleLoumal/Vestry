@@ -14,6 +14,7 @@ export type AccountResponseSubtype =
   | 'savings'
   | 'cash'
   | 'e_wallet'
+  | 'goal_savings'
   | 'credit_card'
   | 'loan'
   | 'line_of_credit'

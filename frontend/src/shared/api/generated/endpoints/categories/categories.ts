@@ -22,6 +22,8 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
+  CategoryBulkDeleteRequest,
+  CategoryBulkDeleteResponse,
   CategoryCreateRequest,
   CategoryDeleteResponse,
   CategoryListResponse,
@@ -397,6 +399,119 @@ export const useReorderCategoriesCategoriesReorderPatch = <
   TContext
 > => {
   const mutationOptions = getReorderCategoriesCategoriesReorderPatchMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Delete a category selection only when the full operation is valid.
+ * @summary Bulk Delete Categories
+ */
+export type bulkDeleteCategoriesCategoriesBulkDeletePostResponse200 = {
+  data: CategoryBulkDeleteResponse
+  status: 200
+}
+
+export type bulkDeleteCategoriesCategoriesBulkDeletePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type bulkDeleteCategoriesCategoriesBulkDeletePostResponseSuccess =
+  bulkDeleteCategoriesCategoriesBulkDeletePostResponse200 & {
+    headers: Headers
+  }
+export type bulkDeleteCategoriesCategoriesBulkDeletePostResponseError =
+  bulkDeleteCategoriesCategoriesBulkDeletePostResponse422 & {
+    headers: Headers
+  }
+
+export type bulkDeleteCategoriesCategoriesBulkDeletePostResponse =
+  | bulkDeleteCategoriesCategoriesBulkDeletePostResponseSuccess
+  | bulkDeleteCategoriesCategoriesBulkDeletePostResponseError
+
+export const getBulkDeleteCategoriesCategoriesBulkDeletePostUrl = () => {
+  return `/categories/bulk-delete`
+}
+
+export const bulkDeleteCategoriesCategoriesBulkDeletePost = async (
+  categoryBulkDeleteRequest: CategoryBulkDeleteRequest,
+  options?: RequestInit
+): Promise<bulkDeleteCategoriesCategoriesBulkDeletePostResponse> => {
+  return customFetch<bulkDeleteCategoriesCategoriesBulkDeletePostResponse>(
+    getBulkDeleteCategoriesCategoriesBulkDeletePostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(categoryBulkDeleteRequest),
+    }
+  )
+}
+
+export const getBulkDeleteCategoriesCategoriesBulkDeletePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof bulkDeleteCategoriesCategoriesBulkDeletePost>>,
+    TError,
+    { data: CategoryBulkDeleteRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof bulkDeleteCategoriesCategoriesBulkDeletePost>>,
+  TError,
+  { data: CategoryBulkDeleteRequest },
+  TContext
+> => {
+  const mutationKey = ['bulkDeleteCategoriesCategoriesBulkDeletePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof bulkDeleteCategoriesCategoriesBulkDeletePost>>,
+    { data: CategoryBulkDeleteRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return bulkDeleteCategoriesCategoriesBulkDeletePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type BulkDeleteCategoriesCategoriesBulkDeletePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof bulkDeleteCategoriesCategoriesBulkDeletePost>>
+>
+export type BulkDeleteCategoriesCategoriesBulkDeletePostMutationBody = CategoryBulkDeleteRequest
+export type BulkDeleteCategoriesCategoriesBulkDeletePostMutationError = HTTPValidationError
+
+/**
+ * @summary Bulk Delete Categories
+ */
+export const useBulkDeleteCategoriesCategoriesBulkDeletePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof bulkDeleteCategoriesCategoriesBulkDeletePost>>,
+      TError,
+      { data: CategoryBulkDeleteRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof bulkDeleteCategoriesCategoriesBulkDeletePost>>,
+  TError,
+  { data: CategoryBulkDeleteRequest },
+  TContext
+> => {
+  const mutationOptions = getBulkDeleteCategoriesCategoriesBulkDeletePostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

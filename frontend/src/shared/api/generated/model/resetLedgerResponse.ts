@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { ResetLedgerResponseOwnerUserId } from './resetLedgerResponseOwnerUserId'
+import type { ResetLedgerResponseLedgerId } from './resetLedgerResponseLedgerId'
 import type { ResetLedgerResponseMonthCounts } from './resetLedgerResponseMonthCounts'
 import type { ResetLedgerResponseOpeningBalances } from './resetLedgerResponseOpeningBalances'
 import type { ResetLedgerResponseDeletedCounts } from './resetLedgerResponseDeletedCounts'
@@ -19,6 +21,8 @@ import type { ResetLedgerResponseTransactionsSkipped } from './resetLedgerRespon
  */
 export interface ResetLedgerResponse {
   dry_run: boolean
+  owner_user_id?: ResetLedgerResponseOwnerUserId
+  ledger_id?: ResetLedgerResponseLedgerId
   rows_total: number
   month_counts: ResetLedgerResponseMonthCounts
   normal_transactions: number

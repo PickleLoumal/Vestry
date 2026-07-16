@@ -20,6 +20,7 @@ import type { TransactionCreateRequestFxRateSource } from './transactionCreateRe
 import type { TransactionCreateRequestDestinationAccountId } from './transactionCreateRequestDestinationAccountId'
 import type { TransactionCreateRequestCategoryId } from './transactionCreateRequestCategoryId'
 import type { TransactionCreateRequestNotes } from './transactionCreateRequestNotes'
+import type { TransactionCreateRequestIdempotencyKey } from './transactionCreateRequestIdempotencyKey'
 
 /**
  * Request schema for creating a transaction.
@@ -67,4 +68,6 @@ export interface TransactionCreateRequest {
   exclude_from_ei?: boolean
   /** Optional notes */
   notes?: TransactionCreateRequestNotes
+  /** Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected. */
+  idempotency_key?: TransactionCreateRequestIdempotencyKey
 }

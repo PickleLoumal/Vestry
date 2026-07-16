@@ -10,6 +10,7 @@ import type { AccountResponseCurrentBalanceReporting } from './accountResponseCu
 import type { AccountResponseReportingCurrency } from './accountResponseReportingCurrency'
 import type { AccountResponseOpeningBalanceAsOf } from './accountResponseOpeningBalanceAsOf'
 import type { AccountResponseAccountRole } from './accountResponseAccountRole'
+import type { AccountResponseSystemPurpose } from './accountResponseSystemPurpose'
 import type { AccountResponseNotes } from './accountResponseNotes'
 import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
 import type { AccountResponseCardLast4 } from './accountResponseCardLast4'
@@ -41,6 +42,10 @@ export interface AccountResponse {
   account_role?: AccountResponseAccountRole
   /** Include in net worth */
   include_net_worth: boolean
+  /** Whether this account is managed by a Vestry system workflow */
+  is_system?: boolean
+  /** System workflow that owns this account, when applicable */
+  system_purpose?: AccountResponseSystemPurpose
   /** Account notes */
   notes?: AccountResponseNotes
   /** Payment card brand for UI (visa, mastercard, unionpay, generic) */

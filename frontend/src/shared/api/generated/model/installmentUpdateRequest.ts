@@ -6,46 +6,14 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { InstallmentUpdateRequestName } from './installmentUpdateRequestName'
-import type { InstallmentUpdateRequestTotalAmount } from './installmentUpdateRequestTotalAmount'
-import type { InstallmentUpdateRequestOriginalAmount } from './installmentUpdateRequestOriginalAmount'
-import type { InstallmentUpdateRequestCurrency } from './installmentUpdateRequestCurrency'
-import type { InstallmentUpdateRequestFrequency } from './installmentUpdateRequestFrequency'
-import type { InstallmentUpdateRequestInstallmentsTotal } from './installmentUpdateRequestInstallmentsTotal'
-import type { InstallmentUpdateRequestInstallmentAmount } from './installmentUpdateRequestInstallmentAmount'
-import type { InstallmentUpdateRequestFeeTotal } from './installmentUpdateRequestFeeTotal'
-import type { InstallmentUpdateRequestFeePerPeriod } from './installmentUpdateRequestFeePerPeriod'
-import type { InstallmentUpdateRequestNextDueDate } from './installmentUpdateRequestNextDueDate'
-import type { InstallmentUpdateRequestAccountId } from './installmentUpdateRequestAccountId'
-import type { InstallmentUpdateRequestCategoryId } from './installmentUpdateRequestCategoryId'
-import type { InstallmentUpdateRequestTags } from './installmentUpdateRequestTags'
-import type { InstallmentUpdateRequestSourceTransactionId } from './installmentUpdateRequestSourceTransactionId'
-import type { InstallmentUpdateRequestStatus } from './installmentUpdateRequestStatus'
 import type { InstallmentUpdateRequestAutoPost } from './installmentUpdateRequestAutoPost'
-import type { InstallmentUpdateRequestExcludeFromBudget } from './installmentUpdateRequestExcludeFromBudget'
-import type { InstallmentUpdateRequestExcludeFromEi } from './installmentUpdateRequestExcludeFromEi'
 import type { InstallmentUpdateRequestNotes } from './installmentUpdateRequestNotes'
 
 /**
- * Request payload for updating an installment plan.
+ * Mutable operating metadata for an immutable installment contract.
  */
 export interface InstallmentUpdateRequest {
   name?: InstallmentUpdateRequestName
-  total_amount?: InstallmentUpdateRequestTotalAmount
-  original_amount?: InstallmentUpdateRequestOriginalAmount
-  currency?: InstallmentUpdateRequestCurrency
-  frequency?: InstallmentUpdateRequestFrequency
-  installments_total?: InstallmentUpdateRequestInstallmentsTotal
-  installment_amount?: InstallmentUpdateRequestInstallmentAmount
-  fee_total?: InstallmentUpdateRequestFeeTotal
-  fee_per_period?: InstallmentUpdateRequestFeePerPeriod
-  next_due_date?: InstallmentUpdateRequestNextDueDate
-  account_id?: InstallmentUpdateRequestAccountId
-  category_id?: InstallmentUpdateRequestCategoryId
-  tags?: InstallmentUpdateRequestTags
-  source_transaction_id?: InstallmentUpdateRequestSourceTransactionId
-  status?: InstallmentUpdateRequestStatus
   auto_post?: InstallmentUpdateRequestAutoPost
-  exclude_from_budget?: InstallmentUpdateRequestExcludeFromBudget
-  exclude_from_ei?: InstallmentUpdateRequestExcludeFromEi
   notes?: InstallmentUpdateRequestNotes
 }

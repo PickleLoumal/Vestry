@@ -14,4 +14,9 @@ export interface CreditCardStatementPaymentRequest {
   custom_amount?: CreditCardStatementPaymentRequestCustomAmount
   funding_account_id: string
   over_under_decision?: CreditCardStatementPaymentRequestOverUnderDecision
+  /**
+   * @minLength 8
+   * @maxLength 255
+   */
+  idempotency_key: string
 }

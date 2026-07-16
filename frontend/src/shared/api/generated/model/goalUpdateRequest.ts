@@ -14,7 +14,7 @@ import type { GoalUpdateRequestScopeValue } from './goalUpdateRequestScopeValue'
 import type { GoalUpdateRequestPrimaryMetric } from './goalUpdateRequestPrimaryMetric'
 import type { GoalUpdateRequestGuardrails } from './goalUpdateRequestGuardrails'
 import type { GoalUpdateRequestTargetDate } from './goalUpdateRequestTargetDate'
-import type { GoalUpdateRequestLinkedPiggyBankId } from './goalUpdateRequestLinkedPiggyBankId'
+import type { GoalUpdateRequestSavings } from './goalUpdateRequestSavings'
 import type { GoalUpdateRequestMetadata } from './goalUpdateRequestMetadata'
 
 /**
@@ -30,6 +30,6 @@ export interface GoalUpdateRequest {
   primary_metric?: GoalUpdateRequestPrimaryMetric
   guardrails?: GoalUpdateRequestGuardrails
   target_date?: GoalUpdateRequestTargetDate
-  linked_piggy_bank_id?: GoalUpdateRequestLinkedPiggyBankId
+  savings?: GoalUpdateRequestSavings
   metadata?: GoalUpdateRequestMetadata
 }

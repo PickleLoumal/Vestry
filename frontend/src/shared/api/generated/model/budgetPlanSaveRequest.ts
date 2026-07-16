@@ -14,12 +14,9 @@ import type { BudgetPlanTagAllocation } from './budgetPlanTagAllocation'
  */
 export interface BudgetPlanSaveRequest {
   scope: BudgetPlanSaveRequestScope
-  /**
-   * @minLength 7
-   * @maxLength 7
-   */
+  /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
   month: string
-  /** @minimum 0 */
+  /** */
   total_amount: number
   /**
    * @minLength 3

@@ -9,4 +9,4 @@
 /**
  * Account role (for example: asset, savings, wallet, card)
  */
-export type AccountUpdateRequestAccountRole = string | null
+export type AccountUpdateRequestAccountRole = 'asset' | 'liability' | null

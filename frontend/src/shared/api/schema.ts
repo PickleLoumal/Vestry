@@ -976,6 +976,26 @@ export interface paths {
         patch: operations["reorder_categories_categories_reorder_patch"];
         trace?: never;
     };
+    "/categories/bulk-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Delete Categories
+         * @description Delete a category selection only when the full operation is valid.
+         */
+        post: operations["bulk_delete_categories_categories_bulk_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/categories/{category_id}": {
         parameters: {
             query?: never;
@@ -1002,168 +1022,6 @@ export interface paths {
          * @description Update a category, including parent relationship.
          */
         patch: operations["update_category_categories__category_id__patch"];
-        trace?: never;
-    };
-    "/piggy-banks/list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Piggy Banks
-         * @description List all piggy banks.
-         *
-         *     Returns all virtual savings goals with their current progress.
-         */
-        get: operations["list_piggy_banks_piggy_banks_list_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/piggy-banks/{piggy_bank_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Piggy Bank
-         * @description Get a single piggy bank by ID.
-         */
-        get: operations["get_piggy_bank_piggy_banks__piggy_bank_id__get"];
-        /**
-         * Update Piggy Bank
-         * @description Update an existing piggy bank.
-         *
-         *     Only provided fields will be updated.
-         */
-        put: operations["update_piggy_bank_piggy_banks__piggy_bank_id__put"];
-        post?: never;
-        /**
-         * Delete Piggy Bank
-         * @description Delete a piggy bank.
-         *
-         *     This only removes the savings goal - it does not affect
-         *     the actual account balance.
-         */
-        delete: operations["delete_piggy_bank_piggy_banks__piggy_bank_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/piggy-banks/account/{account_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Piggy Banks For Account
-         * @description Get all piggy banks linked to a specific account.
-         */
-        get: operations["get_piggy_banks_for_account_piggy_banks_account__account_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/piggy-banks/{piggy_bank_id}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Piggy Bank Events
-         * @description Get the event history for a piggy bank.
-         *
-         *     Shows all deposits and withdrawals for this savings goal.
-         */
-        get: operations["get_piggy_bank_events_piggy_banks__piggy_bank_id__events_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/piggy-banks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Piggy Bank
-         * @description Create a new piggy bank (savings goal).
-         *
-         *     The piggy bank will be linked to the specified asset account.
-         *     Initial amount defaults to 0 if not specified.
-         */
-        post: operations["create_piggy_bank_piggy_banks_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/piggy-banks/{piggy_bank_id}/add": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Add Money To Piggy Bank
-         * @description Deposit into a goal: posts a ledger transfer from ``from_account_id`` to
-         *     ``to_account_id``. The destination must be one of the goal's linked accounts.
-         */
-        post: operations["add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/piggy-banks/{piggy_bank_id}/remove": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Remove Money From Piggy Bank
-         * @description Withdraw from a goal: posts a transfer from a linked account
-         *     (``from_account_id``) to ``to_account_id``, and reduces the goal virtual balance.
-         */
-        post: operations["remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/ledgers": {
@@ -1392,6 +1250,108 @@ export interface paths {
         head?: never;
         /** Update Goal */
         patch: operations["update_goal_goals__goal_id__patch"];
+        trace?: never;
+    };
+    "/goals/{goal_id}/contributions/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Goal Contribution */
+        post: operations["preview_goal_contribution_goals__goal_id__contributions_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goal_id}/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Contribute To Goal */
+        post: operations["contribute_to_goal_goals__goal_id__contributions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goal_id}/releases/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Goal Release */
+        post: operations["preview_goal_release_goals__goal_id__releases_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goal_id}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release From Goal */
+        post: operations["release_from_goal_goals__goal_id__releases_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goal_id}/archive/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Savings Goal Archive */
+        post: operations["preview_savings_goal_archive_goals__goal_id__archive_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goal_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Savings Goal */
+        post: operations["archive_savings_goal_goals__goal_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/goals/evaluate": {
@@ -2798,8 +2758,9 @@ export interface components {
              * Account Type
              * @description Account type
              * @default asset
+             * @enum {string}
              */
-            account_type: string;
+            account_type: "asset" | "liability";
             /**
              * Subtype
              * @description Optional semantic subtype for the account
@@ -2968,7 +2929,7 @@ export interface components {
              * Subtype
              * @description Optional semantic subtype for the account
              */
-            subtype?: ("checking" | "savings" | "cash" | "e_wallet" | "credit_card" | "loan" | "line_of_credit") | null;
+            subtype?: ("checking" | "savings" | "cash" | "e_wallet" | "goal_savings" | "credit_card" | "loan" | "line_of_credit") | null;
             /**
              * Currency Code
              * @description Currency code
@@ -3001,6 +2962,17 @@ export interface components {
              * @description Include in net worth
              */
             include_net_worth: boolean;
+            /**
+             * Is System
+             * @description Whether this account is managed by a Vestry system workflow
+             * @default false
+             */
+            is_system: boolean;
+            /**
+             * System Purpose
+             * @description System workflow that owns this account, when applicable
+             */
+            system_purpose?: string | null;
             /**
              * Notes
              * @description Account notes
@@ -3044,7 +3016,7 @@ export interface components {
              * Account Role
              * @description Account role (for example: asset, savings, wallet, card)
              */
-            account_role?: string | null;
+            account_role?: ("asset" | "liability") | null;
             /**
              * Include Net Worth
              * @description Whether to include this account in net worth calculation
@@ -3463,6 +3435,17 @@ export interface components {
              */
             file: string;
             /**
+             * Owner User Id
+             * @description Owner user ID for the exact ledger being reset
+             */
+            owner_user_id: string;
+            /**
+             * Ledger Id
+             * Format: uuid
+             * @description Exact owned ledger ID to reset
+             */
+            ledger_id: string;
+            /**
              * Apply
              * @description Set true to execute destructive reset
              * @default false
@@ -3827,7 +3810,10 @@ export interface components {
              * @constant
              */
             period_type: "month";
-            /** Period Value */
+            /**
+             * Period Value
+             * @description Budget month in YYYY-MM format
+             */
             period_value: string;
             /** Amount */
             amount: number;
@@ -3952,6 +3938,26 @@ export interface components {
              * @description Net cash flow (income - expense)
              */
             net: number;
+        };
+        /**
+         * CategoryBulkDeleteRequest
+         * @description Delete a validated category selection atomically.
+         */
+        CategoryBulkDeleteRequest: {
+            /** Category Ids */
+            category_ids: string[];
+        };
+        /**
+         * CategoryBulkDeleteResponse
+         * @description Result of an atomic category selection deletion.
+         */
+        CategoryBulkDeleteResponse: {
+            /** Success */
+            success: boolean;
+            /** Deleted Count */
+            deleted_count: number;
+            /** Message */
+            message: string;
         };
         /**
          * CategoryCreateRequest
@@ -4388,6 +4394,8 @@ export interface components {
             funding_account_id: string;
             /** Over Under Decision */
             over_under_decision?: ("carry" | "overpay" | "reconcile") | null;
+            /** Idempotency Key */
+            idempotency_key: string;
         };
         /** CreditCardStatementPaymentResponse */
         CreditCardStatementPaymentResponse: {
@@ -4432,6 +4440,21 @@ export interface components {
             minimum_payment_due: number;
             /** Paid Amount */
             paid_amount: number;
+            /**
+             * Cash Paid Amount
+             * @default 0
+             */
+            cash_paid_amount: number;
+            /**
+             * Statement Credit Amount
+             * @default 0
+             */
+            statement_credit_amount: number;
+            /**
+             * Remaining Due
+             * @default 0
+             */
+            remaining_due: number;
             /** Payment Progress Label */
             payment_progress_label: string;
             /**
@@ -5126,12 +5149,119 @@ export interface components {
             diagnosis_tags: string[];
         };
         /**
+         * GoalArchiveFxOverride
+         * @description Bank-confirmed settlement for one source-return leg.
+         */
+        GoalArchiveFxOverride: {
+            /** Settled Amount */
+            settled_amount?: number | null;
+            /** Executed Fx Rate */
+            executed_fx_rate?: number | null;
+        };
+        /** GoalArchivePreviewRequest */
+        GoalArchivePreviewRequest: {
+            /** Replacement Account Ids */
+            replacement_account_ids?: {
+                [key: string]: string;
+            };
+        };
+        /** GoalArchivePreviewResponse */
+        GoalArchivePreviewResponse: {
+            funding_mode: components["schemas"]["GoalFundingMode"];
+            /** Current Amount */
+            current_amount: number;
+            /** Currency */
+            currency: string;
+            /** Can Archive */
+            can_archive: boolean;
+            /** Return Legs */
+            return_legs?: components["schemas"]["GoalArchiveReturnLegResponse"][];
+            /** Blockers */
+            blockers?: string[];
+        };
+        /** GoalArchiveRequest */
+        GoalArchiveRequest: {
+            /** Replacement Account Ids */
+            replacement_account_ids?: {
+                [key: string]: string;
+            };
+            /** Fx Overrides */
+            fx_overrides?: {
+                [key: string]: components["schemas"]["GoalArchiveFxOverride"];
+            };
+        };
+        /** GoalArchiveReturnLegResponse */
+        GoalArchiveReturnLegResponse: {
+            /** Source Id */
+            source_id: string;
+            /** Original Account Id */
+            original_account_id?: string | null;
+            /** Original Account Name */
+            original_account_name: string;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
+            /** Destination Account Name */
+            destination_account_name?: string | null;
+            /** Source Amount */
+            source_amount: number;
+            /** Source Currency */
+            source_currency: string;
+            /** Destination Currency */
+            destination_currency?: string | null;
+            /** System Fx Rate */
+            system_fx_rate?: number | null;
+            /** Estimated Settled Amount */
+            estimated_settled_amount?: number | null;
+            /**
+             * Is Cross Currency
+             * @default false
+             */
+            is_cross_currency: boolean;
+            /**
+             * Requires Replacement
+             * @default false
+             */
+            requires_replacement: boolean;
+        };
+        /**
+         * GoalContributionPreviewRequest
+         * @description Quote a transfer from a real account into a savings Goal account.
+         */
+        GoalContributionPreviewRequest: {
+            /** Source Account Id */
+            source_account_id: string;
+            /**
+             * Amount
+             * @description Amount debited from the source account, in its currency.
+             */
+            amount: number;
+        };
+        /** GoalContributionRequest */
+        GoalContributionRequest: {
+            /** Source Account Id */
+            source_account_id: string;
+            /** Amount */
+            amount: number;
+            /** Settled Amount */
+            settled_amount?: number | null;
+            /** Executed Fx Rate */
+            executed_fx_rate?: number | null;
+            /** Fx Fee Amount */
+            fx_fee_amount?: number | null;
+            /** Fx Fee Currency */
+            fx_fee_currency?: string | null;
+            /** Idempotency Key */
+            idempotency_key: string;
+        };
+        /**
          * GoalCreateRequest
          * @description Request body for creating a quantified goal draft or active guardrail.
          */
         GoalCreateRequest: {
             /** Title */
             title: string;
+            /** @default quantified */
+            kind: components["schemas"]["GoalKind"];
             /** Template Id */
             template_id: string;
             /** @default draft */
@@ -5149,8 +5279,7 @@ export interface components {
             guardrails?: components["schemas"]["GoalGuardrail"][];
             /** Target Date */
             target_date?: string | null;
-            /** Linked Piggy Bank Id */
-            linked_piggy_bank_id?: string | null;
+            savings?: components["schemas"]["GoalSavingsProfile"] | null;
             /** Metadata */
             metadata?: {
                 [key: string]: unknown;
@@ -5200,6 +5329,94 @@ export interface components {
              */
             created_at: string;
         };
+        /** GoalFundingAccountResponse */
+        GoalFundingAccountResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Currency Code */
+            currency_code: string;
+            /** Is Virtual */
+            is_virtual: boolean;
+            /** Current Balance */
+            current_balance: number;
+        };
+        /**
+         * GoalFundingMode
+         * @enum {string}
+         */
+        GoalFundingMode: "existing" | "virtual";
+        /** GoalFundingSourceResponse */
+        GoalFundingSourceResponse: {
+            /** Source Id */
+            source_id: string;
+            /** Account Id */
+            account_id?: string | null;
+            /** Account Name */
+            account_name: string;
+            /** Contributed Amount */
+            contributed_amount: number;
+            /** Outstanding Amount */
+            outstanding_amount: number;
+        };
+        /**
+         * GoalFundsDirection
+         * @enum {string}
+         */
+        GoalFundsDirection: "contribution" | "release";
+        /** GoalFundsMutationResponse */
+        GoalFundsMutationResponse: {
+            /** Success */
+            success: boolean;
+            goal: components["schemas"]["GoalResponse"];
+            /** Transaction */
+            transaction: {
+                [key: string]: unknown;
+            };
+            /** Message */
+            message: string;
+        };
+        /**
+         * GoalFundsPreviewResponse
+         * @description System FX quote used to populate, but not lock, transfer confirmation.
+         */
+        GoalFundsPreviewResponse: {
+            direction: components["schemas"]["GoalFundsDirection"];
+            /** Source Account Id */
+            source_account_id: string;
+            /** Source Account Name */
+            source_account_name: string;
+            /** Source Currency */
+            source_currency: string;
+            /** Destination Account Id */
+            destination_account_id: string;
+            /** Destination Account Name */
+            destination_account_name: string;
+            /** Destination Currency */
+            destination_currency: string;
+            /** Source Amount */
+            source_amount: number;
+            /**
+             * System Fx Rate
+             * @description System reference quote from source to destination currency. The confirmation request may override executed_fx_rate and settled_amount.
+             */
+            system_fx_rate: number;
+            /**
+             * Estimated Settled Amount
+             * @description Estimated destination credit. Send this or the actual received amount as settled_amount when confirming a cross-currency transfer.
+             */
+            estimated_settled_amount: number;
+            /** Is Cross Currency */
+            is_cross_currency: boolean;
+            /**
+             * Requires Settlement Confirmation
+             * @description True when confirmation must include settled_amount; the user may replace the estimate with the bank's actual received amount.
+             */
+            requires_settlement_confirmation: boolean;
+            /** Rate Source */
+            rate_source: string;
+        };
         /**
          * GoalGuardrail
          * @description Secondary diagnostic or guardrail metric for a goal.
@@ -5221,6 +5438,29 @@ export interface components {
              */
             enabled: boolean;
         };
+        /**
+         * GoalInitialContribution
+         * @description Optional first posted transfer into a newly-created virtual Goal account.
+         */
+        GoalInitialContribution: {
+            /** Source Account Id */
+            source_account_id: string;
+            /** Amount */
+            amount: number;
+            /** Settled Amount */
+            settled_amount?: number | null;
+            /** Executed Fx Rate */
+            executed_fx_rate?: number | null;
+            /** Fx Fee Amount */
+            fx_fee_amount?: number | null;
+            /** Fx Fee Currency */
+            fx_fee_currency?: string | null;
+        };
+        /**
+         * GoalKind
+         * @enum {string}
+         */
+        GoalKind: "quantified" | "savings";
         /** GoalListResponse */
         GoalListResponse: {
             /** Goals */
@@ -5263,6 +5503,36 @@ export interface components {
          */
         GoalPriority: "critical" | "standard" | "aspirational";
         /**
+         * GoalReleasePreviewRequest
+         * @description Quote a transfer from a savings Goal account into a real account.
+         */
+        GoalReleasePreviewRequest: {
+            /** Destination Account Id */
+            destination_account_id: string;
+            /**
+             * Amount
+             * @description Amount debited from the Goal account, in its currency.
+             */
+            amount: number;
+        };
+        /** GoalReleaseRequest */
+        GoalReleaseRequest: {
+            /** Destination Account Id */
+            destination_account_id: string;
+            /** Amount */
+            amount: number;
+            /** Settled Amount */
+            settled_amount?: number | null;
+            /** Executed Fx Rate */
+            executed_fx_rate?: number | null;
+            /** Fx Fee Amount */
+            fx_fee_amount?: number | null;
+            /** Fx Fee Currency */
+            fx_fee_currency?: string | null;
+            /** Idempotency Key */
+            idempotency_key: string;
+        };
+        /**
          * GoalResponse
          * @description API projection of a goal definition.
          */
@@ -5271,6 +5541,8 @@ export interface components {
             id: string;
             /** Title */
             title: string;
+            /** @default quantified */
+            kind: components["schemas"]["GoalKind"];
             /** Template Id */
             template_id: string;
             status: components["schemas"]["GoalStatus"];
@@ -5285,8 +5557,7 @@ export interface components {
             guardrails?: components["schemas"]["GoalGuardrail"][];
             /** Target Date */
             target_date?: string | null;
-            /** Linked Piggy Bank Id */
-            linked_piggy_bank_id?: string | null;
+            savings?: components["schemas"]["GoalSavingsResponse"] | null;
             /** Metadata */
             metadata?: {
                 [key: string]: unknown;
@@ -5307,10 +5578,47 @@ export interface components {
             updated_at: string;
         };
         /**
+         * GoalSavingsProfile
+         * @description Creation contract for an account-backed savings Goal.
+         */
+        GoalSavingsProfile: {
+            funding_mode: components["schemas"]["GoalFundingMode"];
+            /** Existing Account Id */
+            existing_account_id?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Target Amount */
+            target_amount?: number | null;
+            initial_contribution?: components["schemas"]["GoalInitialContribution"] | null;
+        };
+        /** GoalSavingsResponse */
+        GoalSavingsResponse: {
+            funding_mode: components["schemas"]["GoalFundingMode"];
+            funding_account: components["schemas"]["GoalFundingAccountResponse"];
+            /** Target Amount */
+            target_amount?: number | null;
+            /** Current Amount */
+            current_amount: number;
+            /** Percentage */
+            percentage?: number | null;
+            /**
+             * Funded
+             * @default false
+             */
+            funded: boolean;
+            /** Source Breakdown */
+            source_breakdown?: components["schemas"]["GoalFundingSourceResponse"][];
+        };
+        /** GoalSavingsUpdate */
+        GoalSavingsUpdate: {
+            /** Target Amount */
+            target_amount?: number | null;
+        };
+        /**
          * GoalScopeType
          * @enum {string}
          */
-        GoalScopeType: "ledger" | "account" | "category" | "tag" | "piggy_bank";
+        GoalScopeType: "ledger" | "account" | "category" | "tag";
         /**
          * GoalStatus
          * @enum {string}
@@ -5335,8 +5643,7 @@ export interface components {
             guardrails?: components["schemas"]["GoalGuardrail"][] | null;
             /** Target Date */
             target_date?: string | null;
-            /** Linked Piggy Bank Id */
-            linked_piggy_bank_id?: string | null;
+            savings?: components["schemas"]["GoalSavingsUpdate"] | null;
             /** Metadata */
             metadata?: {
                 [key: string]: unknown;
@@ -5756,8 +6063,6 @@ export interface components {
         InstallmentPayRequest: {
             /** Payment Date */
             payment_date?: string | null;
-            /** Next Due Date */
-            next_due_date?: string | null;
         };
         /**
          * InstallmentPayResponse
@@ -6110,45 +6415,13 @@ export interface components {
         };
         /**
          * InstallmentUpdateRequest
-         * @description Request payload for updating an installment plan.
+         * @description Mutable operating metadata for an immutable installment contract.
          */
         InstallmentUpdateRequest: {
             /** Name */
             name?: string | null;
-            /** Total Amount */
-            total_amount?: number | null;
-            /** Original Amount */
-            original_amount?: number | null;
-            /** Currency */
-            currency?: string | null;
-            /** Frequency */
-            frequency?: ("weekly" | "monthly" | "yearly") | null;
-            /** Installments Total */
-            installments_total?: number | null;
-            /** Installment Amount */
-            installment_amount?: number | null;
-            /** Fee Total */
-            fee_total?: number | null;
-            /** Fee Per Period */
-            fee_per_period?: number | null;
-            /** Next Due Date */
-            next_due_date?: string | null;
-            /** Account Id */
-            account_id?: string | null;
-            /** Category Id */
-            category_id?: string | null;
-            /** Tags */
-            tags?: string[] | null;
-            /** Source Transaction Id */
-            source_transaction_id?: string | null;
-            /** Status */
-            status?: ("active" | "completed" | "cancelled") | null;
             /** Auto Post */
             auto_post?: boolean | null;
-            /** Exclude From Budget */
-            exclude_from_budget?: boolean | null;
-            /** Exclude From Ei */
-            exclude_from_ei?: boolean | null;
             /** Notes */
             notes?: string | null;
         };
@@ -6819,275 +7092,6 @@ export interface components {
             locale: "en" | "zh-Hans" | "zh-Hant" | "es" | "fr" | "de" | "pt" | "ja" | "ko";
         };
         /**
-         * PiggyBankCreateRequest
-         * @description Request schema for creating a piggy bank.
-         */
-        PiggyBankCreateRequest: {
-            /**
-             * Name
-             * @description Savings goal name
-             */
-            name: string;
-            /**
-             * Account Ids
-             * @description One or more asset account IDs (must share the same currency). Each account may be linked to at most one savings goal.
-             */
-            account_ids?: string[] | null;
-            /**
-             * Account Id
-             * @description Legacy single account id; merged with account_ids when both are sent
-             */
-            account_id?: string | null;
-            /**
-             * Target Amount
-             * @description Target amount to save (optional)
-             */
-            target_amount?: number | string | null;
-            /**
-             * Target Currency
-             * @description Target currency; must match the funding account currency in v1
-             */
-            target_currency?: string | null;
-            /**
-             * Current Amount
-             * @description Initial amount (default 0)
-             */
-            current_amount?: number | string | null;
-            /**
-             * Start Date
-             * @description When to start saving (optional)
-             */
-            start_date?: string | null;
-            /**
-             * Target Date
-             * @description Target date to reach the goal (optional)
-             */
-            target_date?: string | null;
-            /**
-             * Notes
-             * @description Additional notes
-             */
-            notes?: string | null;
-            /**
-             * Object Group Title
-             * @description Group name for organizing piggy banks
-             */
-            object_group_title?: string | null;
-            /**
-             * Include Ledger Balance By Account Id
-             * @description Optional map account_id -> count that account's ledger balance toward progress. When omitted: single linked account defaults to True, multiple default to False.
-             */
-            include_ledger_balance_by_account_id?: {
-                [key: string]: boolean;
-            } | null;
-        };
-        /**
-         * PiggyBankCreateResponse
-         * @description Response schema for piggy bank creation.
-         */
-        PiggyBankCreateResponse: {
-            /** Success */
-            success: boolean;
-            piggy_bank?: components["schemas"]["PiggyBankResponse"] | null;
-            /** Message */
-            message: string;
-        };
-        /**
-         * PiggyBankDeleteResponse
-         * @description Response schema for piggy bank deletion.
-         */
-        PiggyBankDeleteResponse: {
-            /** Success */
-            success: boolean;
-            /** Message */
-            message: string;
-        };
-        /**
-         * PiggyBankEventResponse
-         * @description Response schema for a piggy bank event.
-         */
-        PiggyBankEventResponse: {
-            /** Id */
-            id: string;
-            /** Amount */
-            amount: number;
-            /** Currency */
-            currency: string;
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /** Piggy Bank Id */
-            piggy_bank_id: string;
-            /** Piggy Bank Name */
-            piggy_bank_name: string;
-            /** Transaction Journal Id */
-            transaction_journal_id?: string | null;
-        };
-        /**
-         * PiggyBankEventsResponse
-         * @description Response schema for piggy bank events list.
-         */
-        PiggyBankEventsResponse: {
-            /** Events */
-            events: components["schemas"]["PiggyBankEventResponse"][];
-            /** Total */
-            total: number;
-        };
-        /**
-         * PiggyBankLinkedAccountResponse
-         * @description One funding account linked to a savings goal.
-         */
-        PiggyBankLinkedAccountResponse: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /**
-             * Include Ledger Balance
-             * @default false
-             */
-            include_ledger_balance: boolean;
-        };
-        /**
-         * PiggyBankListResponse
-         * @description Response schema for piggy bank list.
-         */
-        PiggyBankListResponse: {
-            /** Piggy Banks */
-            piggy_banks: components["schemas"]["PiggyBankResponse"][];
-            /** Total */
-            total: number;
-            /**
-             * Reporting Currency
-             * @default HKD
-             */
-            reporting_currency: string;
-            /**
-             * Total Current Reporting
-             * @default 0
-             */
-            total_current_reporting: number;
-            /**
-             * Total Target Reporting
-             * @default 0
-             */
-            total_target_reporting: number;
-            /** Percentage Reporting */
-            percentage_reporting?: number | null;
-        };
-        /**
-         * PiggyBankMoneyRequest
-         * @description Body for goal deposit/withdraw: always books a ledger transfer.
-         */
-        PiggyBankMoneyRequest: {
-            /**
-             * Amount
-             * @description Amount to add/remove (positive)
-             */
-            amount: number | string;
-            /**
-             * From Account Id
-             * @description Transfer source asset account id
-             */
-            from_account_id: string;
-            /**
-             * To Account Id
-             * @description Transfer destination asset account id
-             */
-            to_account_id: string;
-        };
-        /**
-         * PiggyBankResponse
-         * @description Response schema for a single piggy bank.
-         */
-        PiggyBankResponse: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Account Id */
-            account_id: string;
-            /** Account Name */
-            account_name: string;
-            /** Linked Accounts */
-            linked_accounts?: components["schemas"]["PiggyBankLinkedAccountResponse"][];
-            /** Currency Code */
-            currency_code: string;
-            /** Target Currency */
-            target_currency?: string | null;
-            /** Current Amount */
-            current_amount: number;
-            /** Target Amount */
-            target_amount?: number | null;
-            /**
-             * Percentage
-             * @description Progress 0-100%
-             */
-            percentage?: number | null;
-            /** Left To Save */
-            left_to_save?: number | null;
-            /** Save Per Month */
-            save_per_month?: number | null;
-            /** Start Date */
-            start_date?: string | null;
-            /** Target Date */
-            target_date?: string | null;
-            /** Notes */
-            notes?: string | null;
-            /**
-             * Active
-             * @default true
-             */
-            active: boolean;
-            /**
-             * Order
-             * @default 0
-             */
-            order: number;
-            /** Object Group Id */
-            object_group_id?: string | null;
-            /** Object Group Title */
-            object_group_title?: string | null;
-        };
-        /**
-         * PiggyBankUpdateRequest
-         * @description Request schema for updating a piggy bank.
-         */
-        PiggyBankUpdateRequest: {
-            /** Name */
-            name?: string | null;
-            /** Target Amount */
-            target_amount?: number | string | null;
-            /** Target Currency */
-            target_currency?: string | null;
-            /** Current Amount */
-            current_amount?: number | string | null;
-            /** Start Date */
-            start_date?: string | null;
-            /** Target Date */
-            target_date?: string | null;
-            /** Notes */
-            notes?: string | null;
-            /** Active */
-            active?: boolean | null;
-            /** Object Group Title */
-            object_group_title?: string | null;
-            /**
-             * Account Ids
-             * @description When set, replaces all linked funding accounts (same currency)
-             */
-            account_ids?: string[] | null;
-            /**
-             * Include Ledger Balance By Account Id
-             * @description When account_ids is set, per-account balance inclusion for the new set; when only this field is set, updates flags on existing links.
-             */
-            include_ledger_balance_by_account_id?: {
-                [key: string]: boolean;
-            } | null;
-        };
-        /**
          * ProposalApproveAllRequest
          * @description Request body for batch-approving all pending rows in a proposal group.
          */
@@ -7332,6 +7336,21 @@ export interface components {
             amount: number;
         };
         /**
+         * ReconcileOpeningRequest
+         * @description Tenant-scoped request for changing account opening balances.
+         */
+        ReconcileOpeningRequest: {
+            /** Owner User Id */
+            owner_user_id: string;
+            /**
+             * Ledger Id
+             * Format: uuid
+             */
+            ledger_id: string;
+            /** Targets */
+            targets: components["schemas"]["ReconcileOpeningTarget"][];
+        };
+        /**
          * ReconcileOpeningResponse
          * @description Response for opening-balance reconciliation.
          */
@@ -7342,6 +7361,21 @@ export interface components {
             }[];
             /** Errors */
             errors: string[];
+        };
+        /**
+         * ReconcileOpeningTarget
+         * @description One explicit account target for opening-balance reconciliation.
+         */
+        ReconcileOpeningTarget: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Amount */
+            amount: number | string;
+            /** Currency */
+            currency: string;
         };
         /** ReconciliationRecordResponse */
         ReconciliationRecordResponse: {
@@ -7377,6 +7411,10 @@ export interface components {
         ResetLedgerResponse: {
             /** Dry Run */
             dry_run: boolean;
+            /** Owner User Id */
+            owner_user_id?: string | null;
+            /** Ledger Id */
+            ledger_id?: string | null;
             /** Rows Total */
             rows_total: number;
             /** Month Counts */
@@ -8245,6 +8283,11 @@ export interface components {
              * @description Optional notes
              */
             notes?: string | null;
+            /**
+             * Idempotency Key
+             * @description Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected.
+             */
+            idempotency_key?: string | null;
         };
         /**
          * TransactionCreateResponse
@@ -10653,7 +10696,11 @@ export interface operations {
                 vestry_admin_session?: string | null;
             };
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReconcileOpeningRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -12151,6 +12198,43 @@ export interface operations {
             };
         };
     };
+    bulk_delete_categories_categories_bulk_delete_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryBulkDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryBulkDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_category_categories__category_id__get: {
         parameters: {
             query?: never;
@@ -12250,333 +12334,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CategoryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_piggy_banks_piggy_banks_list_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PiggyBankListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_piggy_bank_piggy_banks__piggy_bank_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                piggy_bank_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PiggyBankResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_piggy_bank_piggy_banks__piggy_bank_id__put: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                piggy_bank_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PiggyBankUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PiggyBankCreateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_piggy_bank_piggy_banks__piggy_bank_id__delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                piggy_bank_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PiggyBankDeleteResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_piggy_banks_for_account_piggy_banks_account__account_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                account_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PiggyBankListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_piggy_bank_events_piggy_banks__piggy_bank_id__events_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                piggy_bank_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PiggyBankEventsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_piggy_bank_piggy_banks_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PiggyBankCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PiggyBankCreateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                piggy_bank_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PiggyBankMoneyRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PiggyBankCreateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                piggy_bank_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PiggyBankMoneyRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PiggyBankCreateResponse"];
                 };
             };
             /** @description Validation Error */
@@ -13044,6 +12801,8 @@ export interface operations {
             query: {
                 /** @description Budget month in YYYY-MM format */
                 month: string;
+                /** @description User-local date used for pacing and spend cut-off */
+                as_of_date?: string | null;
             };
             header?: {
                 authorization?: string | null;
@@ -13314,6 +13073,240 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["GoalUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_goal_contribution_goals__goal_id__contributions_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalContributionPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalFundsPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    contribute_to_goal_goals__goal_id__contributions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalContributionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalFundsMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_goal_release_goals__goal_id__releases_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalReleasePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalFundsPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_from_goal_goals__goal_id__releases_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalFundsMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_savings_goal_archive_goals__goal_id__archive_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GoalArchivePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalArchivePreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_savings_goal_goals__goal_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GoalArchiveRequest"];
             };
         };
         responses: {

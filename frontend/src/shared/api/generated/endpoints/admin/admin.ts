@@ -44,6 +44,7 @@ import type {
   ImportCookieResponse,
   ListAccessRequestsAdminLandingAccessRequestsGetParams,
   LoginRequest,
+  ReconcileOpeningRequest,
   ReconcileOpeningResponse,
   ResetLedgerResponse,
   SupersedeChainResponse,
@@ -427,6 +428,7 @@ export const getAdminReconcileOpeningAdminAccountsReconcileOpeningPostUrl = () =
 }
 
 export const adminReconcileOpeningAdminAccountsReconcileOpeningPost = async (
+  reconcileOpeningRequest: ReconcileOpeningRequest,
   options?: RequestInit
 ): Promise<adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse> => {
   return customFetch<adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse>(
@@ -434,6 +436,8 @@ export const adminReconcileOpeningAdminAccountsReconcileOpeningPost = async (
     {
       ...options,
       method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(reconcileOpeningRequest),
     }
   )
 }
@@ -445,13 +449,13 @@ export const getAdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationOp
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>,
     TError,
-    void,
+    { data: ReconcileOpeningRequest },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>,
   TError,
-  void,
+  { data: ReconcileOpeningRequest },
   TContext
 > => {
   const mutationKey = ['adminReconcileOpeningAdminAccountsReconcileOpeningPost']
@@ -463,9 +467,11 @@ export const getAdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationOp
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>,
-    void
-  > = () => {
-    return adminReconcileOpeningAdminAccountsReconcileOpeningPost()
+    { data: ReconcileOpeningRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return adminReconcileOpeningAdminAccountsReconcileOpeningPost(data)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -474,7 +480,8 @@ export const getAdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationOp
 export type AdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationResult = NonNullable<
   Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>
 >
-
+export type AdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationBody =
+  ReconcileOpeningRequest
 export type AdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationError =
   HTTPValidationError
 
@@ -489,7 +496,7 @@ export const useAdminReconcileOpeningAdminAccountsReconcileOpeningPost = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>,
       TError,
-      void,
+      { data: ReconcileOpeningRequest },
       TContext
     >
   },
@@ -497,7 +504,7 @@ export const useAdminReconcileOpeningAdminAccountsReconcileOpeningPost = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>,
   TError,
-  void,
+  { data: ReconcileOpeningRequest },
   TContext
 > => {
   const mutationOptions =
@@ -656,6 +663,8 @@ export const adminResetRunAdminResetRunPost = async (
 ): Promise<adminResetRunAdminResetRunPostResponse> => {
   const formData = new FormData()
   formData.append(`file`, bodyAdminResetRunAdminResetRunPost.file)
+  formData.append(`owner_user_id`, bodyAdminResetRunAdminResetRunPost.owner_user_id)
+  formData.append(`ledger_id`, bodyAdminResetRunAdminResetRunPost.ledger_id)
   if (bodyAdminResetRunAdminResetRunPost.apply !== undefined) {
     formData.append(`apply`, bodyAdminResetRunAdminResetRunPost.apply.toString())
   }

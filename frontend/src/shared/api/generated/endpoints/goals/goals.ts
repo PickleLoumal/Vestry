@@ -22,10 +22,19 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
+  GoalArchivePreviewRequest,
+  GoalArchivePreviewResponse,
+  GoalArchiveRequest,
+  GoalContributionPreviewRequest,
+  GoalContributionRequest,
   GoalCreateRequest,
   GoalEvaluationResponse,
+  GoalFundsMutationResponse,
+  GoalFundsPreviewResponse,
   GoalListResponse,
   GoalMutationResponse,
+  GoalReleasePreviewRequest,
+  GoalReleaseRequest,
   GoalResponse,
   GoalUpdateRequest,
   HTTPValidationError,
@@ -543,6 +552,693 @@ export const useUpdateGoalGoalsGoalIdPatch = <TError = HTTPValidationError, TCon
   TContext
 > => {
   const mutationOptions = getUpdateGoalGoalsGoalIdPatchMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Preview Goal Contribution
+ */
+export type previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse200 = {
+  data: GoalFundsPreviewResponse
+  status: 200
+}
+
+export type previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseSuccess =
+  previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse200 & {
+    headers: Headers
+  }
+export type previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseError =
+  previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse422 & {
+    headers: Headers
+  }
+
+export type previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse =
+  | previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseSuccess
+  | previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseError
+
+export const getPreviewGoalContributionGoalsGoalIdContributionsPreviewPostUrl = (
+  goalId: string
+) => {
+  return `/goals/${goalId}/contributions/preview`
+}
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPost = async (
+  goalId: string,
+  goalContributionPreviewRequest: GoalContributionPreviewRequest,
+  options?: RequestInit
+): Promise<previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse> => {
+  return customFetch<previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse>(
+    getPreviewGoalContributionGoalsGoalIdContributionsPreviewPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalContributionPreviewRequest),
+    }
+  )
+}
+
+export const getPreviewGoalContributionGoalsGoalIdContributionsPreviewPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewGoalContributionGoalsGoalIdContributionsPreviewPost>>,
+    TError,
+    { goalId: string; data: GoalContributionPreviewRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewGoalContributionGoalsGoalIdContributionsPreviewPost>>,
+  TError,
+  { goalId: string; data: GoalContributionPreviewRequest },
+  TContext
+> => {
+  const mutationKey = ['previewGoalContributionGoalsGoalIdContributionsPreviewPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewGoalContributionGoalsGoalIdContributionsPreviewPost>>,
+    { goalId: string; data: GoalContributionPreviewRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return previewGoalContributionGoalsGoalIdContributionsPreviewPost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PreviewGoalContributionGoalsGoalIdContributionsPreviewPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewGoalContributionGoalsGoalIdContributionsPreviewPost>>
+>
+export type PreviewGoalContributionGoalsGoalIdContributionsPreviewPostMutationBody =
+  GoalContributionPreviewRequest
+export type PreviewGoalContributionGoalsGoalIdContributionsPreviewPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Preview Goal Contribution
+ */
+export const usePreviewGoalContributionGoalsGoalIdContributionsPreviewPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof previewGoalContributionGoalsGoalIdContributionsPreviewPost>>,
+      TError,
+      { goalId: string; data: GoalContributionPreviewRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof previewGoalContributionGoalsGoalIdContributionsPreviewPost>>,
+  TError,
+  { goalId: string; data: GoalContributionPreviewRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getPreviewGoalContributionGoalsGoalIdContributionsPreviewPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Contribute To Goal
+ */
+export type contributeToGoalGoalsGoalIdContributionsPostResponse200 = {
+  data: GoalFundsMutationResponse
+  status: 200
+}
+
+export type contributeToGoalGoalsGoalIdContributionsPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type contributeToGoalGoalsGoalIdContributionsPostResponseSuccess =
+  contributeToGoalGoalsGoalIdContributionsPostResponse200 & {
+    headers: Headers
+  }
+export type contributeToGoalGoalsGoalIdContributionsPostResponseError =
+  contributeToGoalGoalsGoalIdContributionsPostResponse422 & {
+    headers: Headers
+  }
+
+export type contributeToGoalGoalsGoalIdContributionsPostResponse =
+  | contributeToGoalGoalsGoalIdContributionsPostResponseSuccess
+  | contributeToGoalGoalsGoalIdContributionsPostResponseError
+
+export const getContributeToGoalGoalsGoalIdContributionsPostUrl = (goalId: string) => {
+  return `/goals/${goalId}/contributions`
+}
+
+export const contributeToGoalGoalsGoalIdContributionsPost = async (
+  goalId: string,
+  goalContributionRequest: GoalContributionRequest,
+  options?: RequestInit
+): Promise<contributeToGoalGoalsGoalIdContributionsPostResponse> => {
+  return customFetch<contributeToGoalGoalsGoalIdContributionsPostResponse>(
+    getContributeToGoalGoalsGoalIdContributionsPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalContributionRequest),
+    }
+  )
+}
+
+export const getContributeToGoalGoalsGoalIdContributionsPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof contributeToGoalGoalsGoalIdContributionsPost>>,
+    TError,
+    { goalId: string; data: GoalContributionRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof contributeToGoalGoalsGoalIdContributionsPost>>,
+  TError,
+  { goalId: string; data: GoalContributionRequest },
+  TContext
+> => {
+  const mutationKey = ['contributeToGoalGoalsGoalIdContributionsPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof contributeToGoalGoalsGoalIdContributionsPost>>,
+    { goalId: string; data: GoalContributionRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return contributeToGoalGoalsGoalIdContributionsPost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ContributeToGoalGoalsGoalIdContributionsPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof contributeToGoalGoalsGoalIdContributionsPost>>
+>
+export type ContributeToGoalGoalsGoalIdContributionsPostMutationBody = GoalContributionRequest
+export type ContributeToGoalGoalsGoalIdContributionsPostMutationError = HTTPValidationError
+
+/**
+ * @summary Contribute To Goal
+ */
+export const useContributeToGoalGoalsGoalIdContributionsPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof contributeToGoalGoalsGoalIdContributionsPost>>,
+      TError,
+      { goalId: string; data: GoalContributionRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof contributeToGoalGoalsGoalIdContributionsPost>>,
+  TError,
+  { goalId: string; data: GoalContributionRequest },
+  TContext
+> => {
+  const mutationOptions = getContributeToGoalGoalsGoalIdContributionsPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Preview Goal Release
+ */
+export type previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse200 = {
+  data: GoalFundsPreviewResponse
+  status: 200
+}
+
+export type previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseSuccess =
+  previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse200 & {
+    headers: Headers
+  }
+export type previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseError =
+  previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse422 & {
+    headers: Headers
+  }
+
+export type previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse =
+  | previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseSuccess
+  | previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseError
+
+export const getPreviewGoalReleaseGoalsGoalIdReleasesPreviewPostUrl = (goalId: string) => {
+  return `/goals/${goalId}/releases/preview`
+}
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPost = async (
+  goalId: string,
+  goalReleasePreviewRequest: GoalReleasePreviewRequest,
+  options?: RequestInit
+): Promise<previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse> => {
+  return customFetch<previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse>(
+    getPreviewGoalReleaseGoalsGoalIdReleasesPreviewPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalReleasePreviewRequest),
+    }
+  )
+}
+
+export const getPreviewGoalReleaseGoalsGoalIdReleasesPreviewPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewGoalReleaseGoalsGoalIdReleasesPreviewPost>>,
+    TError,
+    { goalId: string; data: GoalReleasePreviewRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewGoalReleaseGoalsGoalIdReleasesPreviewPost>>,
+  TError,
+  { goalId: string; data: GoalReleasePreviewRequest },
+  TContext
+> => {
+  const mutationKey = ['previewGoalReleaseGoalsGoalIdReleasesPreviewPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewGoalReleaseGoalsGoalIdReleasesPreviewPost>>,
+    { goalId: string; data: GoalReleasePreviewRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return previewGoalReleaseGoalsGoalIdReleasesPreviewPost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PreviewGoalReleaseGoalsGoalIdReleasesPreviewPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewGoalReleaseGoalsGoalIdReleasesPreviewPost>>
+>
+export type PreviewGoalReleaseGoalsGoalIdReleasesPreviewPostMutationBody = GoalReleasePreviewRequest
+export type PreviewGoalReleaseGoalsGoalIdReleasesPreviewPostMutationError = HTTPValidationError
+
+/**
+ * @summary Preview Goal Release
+ */
+export const usePreviewGoalReleaseGoalsGoalIdReleasesPreviewPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof previewGoalReleaseGoalsGoalIdReleasesPreviewPost>>,
+      TError,
+      { goalId: string; data: GoalReleasePreviewRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof previewGoalReleaseGoalsGoalIdReleasesPreviewPost>>,
+  TError,
+  { goalId: string; data: GoalReleasePreviewRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getPreviewGoalReleaseGoalsGoalIdReleasesPreviewPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Release From Goal
+ */
+export type releaseFromGoalGoalsGoalIdReleasesPostResponse200 = {
+  data: GoalFundsMutationResponse
+  status: 200
+}
+
+export type releaseFromGoalGoalsGoalIdReleasesPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type releaseFromGoalGoalsGoalIdReleasesPostResponseSuccess =
+  releaseFromGoalGoalsGoalIdReleasesPostResponse200 & {
+    headers: Headers
+  }
+export type releaseFromGoalGoalsGoalIdReleasesPostResponseError =
+  releaseFromGoalGoalsGoalIdReleasesPostResponse422 & {
+    headers: Headers
+  }
+
+export type releaseFromGoalGoalsGoalIdReleasesPostResponse =
+  | releaseFromGoalGoalsGoalIdReleasesPostResponseSuccess
+  | releaseFromGoalGoalsGoalIdReleasesPostResponseError
+
+export const getReleaseFromGoalGoalsGoalIdReleasesPostUrl = (goalId: string) => {
+  return `/goals/${goalId}/releases`
+}
+
+export const releaseFromGoalGoalsGoalIdReleasesPost = async (
+  goalId: string,
+  goalReleaseRequest: GoalReleaseRequest,
+  options?: RequestInit
+): Promise<releaseFromGoalGoalsGoalIdReleasesPostResponse> => {
+  return customFetch<releaseFromGoalGoalsGoalIdReleasesPostResponse>(
+    getReleaseFromGoalGoalsGoalIdReleasesPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalReleaseRequest),
+    }
+  )
+}
+
+export const getReleaseFromGoalGoalsGoalIdReleasesPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof releaseFromGoalGoalsGoalIdReleasesPost>>,
+    TError,
+    { goalId: string; data: GoalReleaseRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof releaseFromGoalGoalsGoalIdReleasesPost>>,
+  TError,
+  { goalId: string; data: GoalReleaseRequest },
+  TContext
+> => {
+  const mutationKey = ['releaseFromGoalGoalsGoalIdReleasesPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof releaseFromGoalGoalsGoalIdReleasesPost>>,
+    { goalId: string; data: GoalReleaseRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return releaseFromGoalGoalsGoalIdReleasesPost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ReleaseFromGoalGoalsGoalIdReleasesPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof releaseFromGoalGoalsGoalIdReleasesPost>>
+>
+export type ReleaseFromGoalGoalsGoalIdReleasesPostMutationBody = GoalReleaseRequest
+export type ReleaseFromGoalGoalsGoalIdReleasesPostMutationError = HTTPValidationError
+
+/**
+ * @summary Release From Goal
+ */
+export const useReleaseFromGoalGoalsGoalIdReleasesPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof releaseFromGoalGoalsGoalIdReleasesPost>>,
+      TError,
+      { goalId: string; data: GoalReleaseRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof releaseFromGoalGoalsGoalIdReleasesPost>>,
+  TError,
+  { goalId: string; data: GoalReleaseRequest },
+  TContext
+> => {
+  const mutationOptions = getReleaseFromGoalGoalsGoalIdReleasesPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Preview Savings Goal Archive
+ */
+export type previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse200 = {
+  data: GoalArchivePreviewResponse
+  status: 200
+}
+
+export type previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseSuccess =
+  previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse200 & {
+    headers: Headers
+  }
+export type previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseError =
+  previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse422 & {
+    headers: Headers
+  }
+
+export type previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse =
+  | previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseSuccess
+  | previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseError
+
+export const getPreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostUrl = (goalId: string) => {
+  return `/goals/${goalId}/archive/preview`
+}
+
+export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost = async (
+  goalId: string,
+  goalArchivePreviewRequest: GoalArchivePreviewRequest,
+  options?: RequestInit
+): Promise<previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse> => {
+  return customFetch<previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse>(
+    getPreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalArchivePreviewRequest),
+    }
+  )
+}
+
+export const getPreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>,
+    TError,
+    { goalId: string; data: GoalArchivePreviewRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>,
+  TError,
+  { goalId: string; data: GoalArchivePreviewRequest },
+  TContext
+> => {
+  const mutationKey = ['previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>,
+    { goalId: string; data: GoalArchivePreviewRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>
+>
+export type PreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationBody =
+  GoalArchivePreviewRequest
+export type PreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Preview Savings Goal Archive
+ */
+export const usePreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>,
+      TError,
+      { goalId: string; data: GoalArchivePreviewRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>,
+  TError,
+  { goalId: string; data: GoalArchivePreviewRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getPreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Archive Savings Goal
+ */
+export type archiveSavingsGoalGoalsGoalIdArchivePostResponse200 = {
+  data: GoalMutationResponse
+  status: 200
+}
+
+export type archiveSavingsGoalGoalsGoalIdArchivePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type archiveSavingsGoalGoalsGoalIdArchivePostResponseSuccess =
+  archiveSavingsGoalGoalsGoalIdArchivePostResponse200 & {
+    headers: Headers
+  }
+export type archiveSavingsGoalGoalsGoalIdArchivePostResponseError =
+  archiveSavingsGoalGoalsGoalIdArchivePostResponse422 & {
+    headers: Headers
+  }
+
+export type archiveSavingsGoalGoalsGoalIdArchivePostResponse =
+  | archiveSavingsGoalGoalsGoalIdArchivePostResponseSuccess
+  | archiveSavingsGoalGoalsGoalIdArchivePostResponseError
+
+export const getArchiveSavingsGoalGoalsGoalIdArchivePostUrl = (goalId: string) => {
+  return `/goals/${goalId}/archive`
+}
+
+export const archiveSavingsGoalGoalsGoalIdArchivePost = async (
+  goalId: string,
+  goalArchiveRequest: GoalArchiveRequest,
+  options?: RequestInit
+): Promise<archiveSavingsGoalGoalsGoalIdArchivePostResponse> => {
+  return customFetch<archiveSavingsGoalGoalsGoalIdArchivePostResponse>(
+    getArchiveSavingsGoalGoalsGoalIdArchivePostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalArchiveRequest),
+    }
+  )
+}
+
+export const getArchiveSavingsGoalGoalsGoalIdArchivePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>,
+    TError,
+    { goalId: string; data: GoalArchiveRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>,
+  TError,
+  { goalId: string; data: GoalArchiveRequest },
+  TContext
+> => {
+  const mutationKey = ['archiveSavingsGoalGoalsGoalIdArchivePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>,
+    { goalId: string; data: GoalArchiveRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return archiveSavingsGoalGoalsGoalIdArchivePost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ArchiveSavingsGoalGoalsGoalIdArchivePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>
+>
+export type ArchiveSavingsGoalGoalsGoalIdArchivePostMutationBody = GoalArchiveRequest
+export type ArchiveSavingsGoalGoalsGoalIdArchivePostMutationError = HTTPValidationError
+
+/**
+ * @summary Archive Savings Goal
+ */
+export const useArchiveSavingsGoalGoalsGoalIdArchivePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>,
+      TError,
+      { goalId: string; data: GoalArchiveRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>,
+  TError,
+  { goalId: string; data: GoalArchiveRequest },
+  TContext
+> => {
+  const mutationOptions = getArchiveSavingsGoalGoalsGoalIdArchivePostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

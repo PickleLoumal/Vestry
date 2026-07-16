@@ -14,5 +14,4 @@ export const GoalScopeType = {
   account: 'account',
   category: 'category',
   tag: 'tag',
-  piggy_bank: 'piggy_bank',
 } as const

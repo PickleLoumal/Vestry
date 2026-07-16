@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { GoalKind } from './goalKind'
 import type { GoalStatus } from './goalStatus'
 import type { GoalPriority } from './goalPriority'
 import type { GoalScopeType } from './goalScopeType'
@@ -13,7 +14,7 @@ import type { GoalCreateRequestScopeValue } from './goalCreateRequestScopeValue'
 import type { GoalCreateRequestPrimaryMetric } from './goalCreateRequestPrimaryMetric'
 import type { GoalGuardrail } from './goalGuardrail'
 import type { GoalCreateRequestTargetDate } from './goalCreateRequestTargetDate'
-import type { GoalCreateRequestLinkedPiggyBankId } from './goalCreateRequestLinkedPiggyBankId'
+import type { GoalCreateRequestSavings } from './goalCreateRequestSavings'
 import type { GoalCreateRequestMetadata } from './goalCreateRequestMetadata'
 
 /**
@@ -25,6 +26,7 @@ export interface GoalCreateRequest {
    * @maxLength 255
    */
   title: string
+  kind?: GoalKind
   /**
    * @minLength 1
    * @maxLength 128
@@ -38,6 +40,6 @@ export interface GoalCreateRequest {
   primary_metric?: GoalCreateRequestPrimaryMetric
   guardrails?: GoalGuardrail[]
   target_date?: GoalCreateRequestTargetDate
-  linked_piggy_bank_id?: GoalCreateRequestLinkedPiggyBankId
+  savings?: GoalCreateRequestSavings
   metadata?: GoalCreateRequestMetadata
 }
