@@ -19,13 +19,15 @@ The user's latest explicit instruction always wins. When a rule below conflicts 
 11. [Transaction date selection](#transaction-date-selection)
 12. [Transaction journal rows and filtering](#transaction-journal-rows-and-filtering)
 13. [Compact pills and suggestion candidates](#compact-pills-and-suggestion-candidates)
-14. [Account detail and financial tables](#account-detail-and-financial-tables)
-15. [Beta feedback and diagnostics settings](#beta-feedback-and-diagnostics-settings)
-16. [Vestry intelligence motion](#vestry-intelligence-motion)
-17. [Settings and profile decisions](#settings-and-profile-decisions)
-18. [Shared-component rules](#shared-component-rules)
-19. [Implementation workflow](#implementation-workflow)
-20. [Validation checklist](#validation-checklist)
+14. [Prefill and add-value pills](#prefill-and-add-value-pills)
+15. [CSV import review workspace](#csv-import-review-workspace)
+16. [Account detail and financial tables](#account-detail-and-financial-tables)
+17. [Beta feedback and diagnostics settings](#beta-feedback-and-diagnostics-settings)
+18. [Vestry intelligence motion](#vestry-intelligence-motion)
+19. [Settings and profile decisions](#settings-and-profile-decisions)
+20. [Shared-component rules](#shared-component-rules)
+21. [Implementation workflow](#implementation-workflow)
+22. [Validation checklist](#validation-checklist)
 
 ## Design Posture
 
@@ -37,7 +39,8 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Use color to communicate state or category identity, not to decorate large containers.
 - Preserve a strong information hierarchy: page shell -> section -> row -> direct action.
 - Match a reference screenshot's geometry and interaction relationship; do not copy its theme, dark mode, or incidental color literally.
-- Reuse an existing Vestry or onboarding pattern when the user names it. Do not create a visually similar second implementation.
+- Reuse an existing Vestry or onboarding pattern when the user names it. Do not create a visually similar second implementation. “Categories 1:1” means the real Categories selection/header/gutter implementation, not a lookalike.
+- Prefer inline field fixes over routing the user into a blank secondary page. File setup, dialogs, and wizards exist for file-level or multi-step work, not as a dump for every unresolved row issue.
 - Avoid drive-by spacing or shell changes outside the node the user identified.
 
 ## Page Architecture
@@ -727,6 +730,186 @@ four independent layers. Do not shrink everything together.
   `source_type/source_id`; never render those operational markers as Ledger-tag
   options or suggestion candidates.
 
+## Prefill and Add-Value Pills
+
+Use one shared dashed-pill language whenever a value is suggested but not yet
+committed, or when a required value is still missing. Do not invent a second
+“soft suggestion” chrome.
+
+### Prefill pill (suggested, unconfirmed)
+
+| Property | Baseline |
+| --- | --- |
+| Shell | `h-6`, white background, `border border-dashed border-zinc-300` |
+| Content | existing value (flag + ISO, account name, amount, …) at normal size |
+| Trailing actions | confirm (`Tick02Icon`) then dismiss (`Cancel01Icon`) |
+| After confirm | becomes the committed control (solid/ring language of that field) |
+| After dismiss | becomes an empty dashed selector for the same field |
+
+- Confirm commits the suggested value. Dismiss clears the suggestion and leaves
+  the user in an explicit choose/add state.
+- The whole pill remains the selector surface after dismiss; keep the dashed
+  outline. Do not swap to a solid grey chip.
+- Lower shell height by changing outer padding only. Do not shrink flag, text,
+  or trailing icons just to make the pill look shorter.
+
+### Add-value pill (missing value)
+
+| Property | Baseline |
+| --- | --- |
+| Shell | `h-6`, white background, dashed zinc border (same as prefill) |
+| Label | short action copy such as `Add currency`, `Add account`, `Add category`, `Choose leaf category`, `Add received amount` |
+| Leading mark | when the field is currency, always show `CurrencyFlag` (empty code = grey placeholder circle) |
+
+- Never use a solid grey fill for these empty states.
+- Reuse one shared `AddValuePill` / `PrefillPill` primitive across CSV review,
+  transfer settlement, and any future meta editors. Do not restyle each call
+  site independently.
+
+### Currency pill selector
+
+- Prefer the shared `CurrencyPicker` `pill` variant with optional `dashed`.
+- Empty state copy is `Add currency`, not `CCY` or a bare ISO placeholder.
+- Always render the flag slot, even when no currency is selected.
+
+## CSV Import Review Workspace
+
+CSV import is a dense management surface that reuses Categories selection
+geometry and Linear-style detail chrome. When the user says “use the category
+page 1:1”, read the real Categories table implementation and reuse its
+selection/header/gutter language; do not approximate with a similar-looking
+table.
+
+### Journey and chrome
+
+- Shell breadcrumb owns session context: `CSV imports > filename` and, when
+  open, `> Mapping`. Do not add a second in-workspace title header that
+  repeats filename, row count, or status badge.
+- Session stats (`To review` / `Included` / `Excluded` / `Duplicates`) live in
+  the workspace header’s right slot, not in the review overview body.
+- Account matching overview is a single horizontal pill row, not a vertical
+  source→target list.
+- Guided setup order (product invariant): **Accounts confirm → Categories
+  confirm → Transaction review**. Do not send the user into transaction editing
+  before accounts and categories are confirmed.
+- Categories without a CSV category column offer named strategy trees with
+  expandable previews. Categories present in the CSV open a confirm/edit tree
+  step. Do not revive long keyword/character-extraction auto-categorization as
+  a silent path.
+
+### Review queue
+
+- Match Categories selection behavior: hover-reveal checkbox gutter, row click,
+  multi-select, select-all, and bulk floating action bar.
+- CSV review checkbox gutter is tighter than Categories: outer
+  `pl-6 pr-6 lg:pr-8` (right edge aligns with the filter-bar collapse
+  button), table `pl-10`, checkbox at `-left-8`, hover `-left-11 right-0`
+  so the highlight covers the checkbox gutter but stops at the Include
+  column (does not bleed into the right page margin). Bottom uses `pb-28`
+  so the last rows clear the floating pills.
+- Column order for the review queue: **Row → Confidence (bars only, no %) →
+  Transaction → Account → Amount → Status → Include**. Account cells reuse
+  `AccountCardPill` (`variant="account"`, `size="xs"`); transfers show source →
+  destination pills.
+- **Status** is readiness: a small progress ring plus `done/total` for checklist
+  items satisfied vs remaining (date, amount, currency, account, type,
+  **category for non-transfers**, transfer destination / FX when applicable,
+  open review issues). WeChat-style files often have no category column — Status
+  must still count missing category as incomplete. It is not the include/exclude
+  gate.
+- **Include** is the yes/no import gate only: `include` → check, `exclude` →
+  minus, unset → blank (no amber dot / no Status semantics).
+- **To review** tab + header count = Status incomplete and not excluded
+  (`attention=incomplete` / `counts.to_review`). It is not `decision=pending`.
+- Hide the queue/detail scrollbars visually (`scrollbar-hide`); keep scroll.
+- The whole row is the click target for opening detail. Do not require clicking
+  only the transaction name.
+- Let the queue table fill the available column width (`w-full`, no
+  `max-w-[1500px]` cap). Constrain individual column tracks so the full queue
+  remains readable; allow horizontal scroll when needed rather than blowing out
+  a single column.
+
+### Persistent detail sidebar
+
+- The row detail panel is a **persistent right sidebar**, not a floating
+  overlay card. No in-panel close control. Collapse/expand via the toolbar
+  sidebar button on the right of the row filters; place `Mapping` immediately
+  to its left. Animate width like the app sidebar (`duration-300 ease-in-out`);
+  keep the panel mounted while collapsed (`w-0` + `aria-hidden`) so the queue
+  can grow full-width. Selecting a queue row while collapsed re-opens the
+  sidebar. Empty state: `No row selected`. When collapsed, keep the
+  approve/continue pill on the queue column.
+- Prefer Linear-style property chrome: small section titles, icon + label/value
+  rows, no bordered property table, full-width primary actions.
+- Do not show the CSV row number in Properties; the queue Row column already
+  owns that identity. Keep the detail header as confidence bars (no %, left of
+  title) + title + readiness ring; do not also list Confidence as a Properties
+  row.
+- Status beside the title is the same readiness ring as the queue Status column;
+  do not also list it as a Properties row. Include/exclude stays in the decision
+  actions, not as a title glyph.
+- Transfer accounts render as one Properties row labeled `Accounts`, with source
+  and destination on one line separated by a sharp arrow icon. Resolved accounts
+  use `AccountCardPill` (same as the queue Account column). Do not stack
+  `From account` / `To account` as two heavy rows.
+- Category is its own section below Properties for non-transfers. Render the
+  path with `CategoryTreeMarker` / `CategoryTreeChildConnector` so parent and
+  leaf are visually separated. When a leaf is still required, place the shared
+  dashed `Choose leaf category` pill as the leaf slot beside the subtree.
+- Related / duplicate matches get their own bottom `Related` section, only when
+  relevant. Each item must name the concrete match (CSV row number and/or
+  ledger transaction summary). Do not stop at “Possible match”.
+
+### Review section is display-only
+
+- Every fixable issue’s action entry lives on the field itself in Properties /
+  Category / settlement meta (dashed add/prefill pills, currency picker,
+  account/category assign).
+- The Review list shows unresolved issue text only. **No buttons on the right
+  of Review rows.**
+- After the owning field is fixed, that review item disappears automatically.
+- Do not redirect row-level fixes (set currency, map received amount, change
+  account/category) into a blank or generic File setup page. File setup is for
+  file-level mapping only.
+
+### Floating action pills
+
+Pagination, bulk actions, and approve/continue are floating pills:
+
+- Outer shell: soft layered shadow, no heavy `border-zinc-200` frame.
+- Inner controls: thin `0.5px border-black/[0.08]` edges, not thick grey borders.
+- Bulk Actions icon stays small (`~10px`).
+- Bulk menu covers: edit category, edit account, bulk include/exclude. Empty
+  option lists should guide the user to add accounts/categories, and CSV create
+  proposals appear as selectable options (with a quiet `New` badge) when the
+  ledger is empty.
+
+### Mapping canvas
+
+- Column mapping is the page-centered hero of Mapping: large title, short
+  supporting line, and the mapping grid vertically/horizontally centered in the
+  scrollport (`min-h-full` flex column + `flex-1 justify-center`). Do not nest
+  it inside the secondary `max-w-3xl`/`max-w-4xl` questions strip.
+- Center of the canvas: editable Vestry field pills (one per source column).
+- Below: uploaded file preview of the first five rows, fading out toward the
+  bottom.
+- Each source column has a quiet vertical hairline connecting preview → Vestry
+  field (line only, no arrowhead).
+- The preview header underline is one continuous rule across the canvas, not a
+  per-column border segment.
+- Users remap by changing the Vestry field pill above a column. Keep required
+  questions / FX settlement controls in a quiet strip above the canvas; do not
+  bury mapping in a dense unlabeled select list only.
+- Do not repeat a second in-body `Mapping` title when the breadcrumb already
+  shows Mapping; the hero heading is `Column mapping`. The approve-pill entry
+  and breadcrumb label are `Mapping` (not `File setup`).
+
+### Assignment options
+
+- Account and category pickers in review/bulk must include CSV-derived create
+  proposals (`proposal_key`) as first-class options when the ledger has no
+  matching entities. Do not leave the menu empty on a fresh ledger.
+
 ## Account Detail and Financial Tables
 
 Account pages should share one financial table language across asset types.
@@ -859,8 +1042,16 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Preserve the original source surface while extracting. The first consumer and
   the new consumer must render through the same shared component after the
   change; leaving the original on copied local markup defeats the extraction.
-- Reuse `CategoryTreeBranch` primitives between onboarding and category management.
-- Reuse shared currency flag/picker primitives across Profile, onboarding, and financial settings.
+- Reuse `CategoryTreeBranch` primitives between onboarding, category management,
+  and CSV import category previews. Parent/leaf separation must use the curved
+  connector language, not a flat path string alone.
+- Directional arrows across the product import from
+  `frontend/src/components/common/sharpArrowIcons.ts`. Do not use rounded
+  Hugeicons arrow icons for chevrons, transfer connectors, mapping arrows, or
+  breadcrumb/select affordances.
+- Reuse shared currency flag/picker primitives across Profile, onboarding,
+  financial settings, and CSV review. The `CurrencyPicker` `pill` + `dashed`
+  variants own empty-state `Add currency` copy and the flag placeholder.
 - Keep shared settings shell/header/footer behavior centralized when pages use the Archived chats language.
 - Centralize transaction popover event containment so every long picker keeps
   wheel and touch scrolling inside the open surface.
@@ -985,9 +1176,17 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Clicking a suggestion accepts only the intended field, while touched fields are never overwritten by later matching results.
 - [ ] Matching uses the Vestry fragment animation and text shimmer only during the real request; no generic rotating logo was introduced.
 - [ ] The transaction footer has no redundant Cancel action, separator, or persistent required-fields helper copy.
+- [ ] Prefill values use dashed white pills with confirm/dismiss; dismissed or missing values use the shared add-value dashed pill (`h-6`, no solid grey fill).
+- [ ] Currency pill empty state shows `CurrencyFlag` placeholder + `Add currency`.
+- [ ] CSV review reuses Categories selection/gutter language 1:1; queue columns stay Row → Confidence (bars) → Transaction → Account (`AccountCardPill`) → Amount → Status → Include.
+- [ ] CSV detail is a persistent right sidebar (toolbar collapse only; no floating overlay/in-panel close); Review is display-only; field pills own the fixes.
+- [ ] Transfer accounts share one Properties row with a sharp arrow; Category uses the curved tree; Related names the concrete match.
+- [ ] Floating CSV pills use soft shadow + `0.5px` inner edges; File setup uses preview-below / Vestry-fields-above mapping canvas.
+- [ ] Account/category pickers include CSV create proposals when the ledger is empty.
+- [ ] Directional arrows use `sharpArrowIcons`, not rounded Hugeicons arrows.
 - [ ] Ordinary asset tables follow the polished credit-card table language and render financial values through `MoneyParts`.
 - [ ] Beta feedback/diagnostics copy is user-facing, vendor-free, concise, and explicit about excluded private content.
 - [ ] Beta setting switches have no heavy black outer frame and are not separated by redundant top/bottom rules.
 - [ ] Copy is short, sentence-cased, and user-facing.
-- [ ] New or touched icons use Hugeicons.
+- [ ] New or touched icons use Hugeicons (arrows via `sharpArrowIcons`).
 - [ ] Targeted tests cover state and behavior; presentational-only changes receive proportionate validation.

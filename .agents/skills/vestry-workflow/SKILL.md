@@ -125,6 +125,13 @@ import { HugeiconsIcon } from '@hugeicons/react'
 
 Do not introduce new `lucide-react` icon imports. If a touched component already uses lucide icons, migrate the icons touched by the current change to Hugeicons unless the user explicitly asks to preserve a specific existing icon. Existing legacy lucide usage can remain outside the current slice, but do not expand it.
 
+**Sharp arrows exception:** directional arrows (chevron left/right/up/down,
+left-right, reload, up-right, down-left) must use the sharp-cornered icons in
+`frontend/src/components/common/sharpArrowIcons.ts` instead of the rounded
+Hugeicons arrow set. Keep the same export names and `HugeiconsIcon` wrapper;
+only the SVG geometry changes. Do not reintroduce rounded Hugeicons arrows for
+navigation, transfer connectors, mapping canvas arrows, or select chevrons.
+
 ## Frontend Title Casing
 
 For frontend UI titles, headings, card titles, tab labels, and section titles,
