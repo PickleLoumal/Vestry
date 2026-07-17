@@ -1,6 +1,8 @@
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { MetricCard } from '@/components/ui/MetricCard'
-import { cn, formatCurrency } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
+import type { ReactNode } from 'react'
 
 /** Sentinel from the backend meaning "income-stable, non-depleting" runway. */
 const RUNWAY_STABLE_THRESHOLD = 9000
@@ -10,23 +12,15 @@ function KpiCard({
   meta,
   value,
   sub,
-  tone = 'neutral',
 }: {
   label: string
   meta?: string
-  value: string
+  value: ReactNode
   sub?: { text: string; tone?: 'neutral' | 'positive' | 'negative' }
-  tone?: 'neutral' | 'positive' | 'negative'
 }) {
   return (
     <MetricCard layout="kpi" label={label} meta={meta}>
-      <p
-        className={cn(
-          'min-w-0 truncate text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground',
-          tone === 'positive' && 'text-emerald-600',
-          tone === 'negative' && 'text-red-600'
-        )}
-      >
+      <p className="min-w-0 truncate text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
         {value}
       </p>
       {sub ? (
@@ -56,11 +50,6 @@ export interface AccountsSummaryKpiRowProps {
 }
 
 type Tone = 'neutral' | 'positive' | 'negative'
-
-function netTone(netWorth: number | null): Tone {
-  if (netWorth == null || netWorth === 0) return 'neutral'
-  return netWorth > 0 ? 'positive' : 'negative'
-}
 
 function formatRunway(runwayMonths: number | null): string {
   if (runwayMonths == null) return '—'
@@ -112,25 +101,28 @@ export function AccountsSummaryKpiRow({
   runwayStatus,
   momChange,
 }: AccountsSummaryKpiRowProps) {
-  const formatMoney = (value: number) =>
-    formatCurrency(value, reportingCurrency, currencyMoneyOptions(reportingCurrency))
+  const moneyValue = (amount: number, sign = '') => (
+    <MoneyParts
+      amount={amount}
+      currency={reportingCurrency}
+      sign={sign}
+      options={currencyMoneyOptions(reportingCurrency)}
+      currencyClassName="text-[0.58em] text-zinc-400"
+      minorClassName="text-[0.72em] text-zinc-500"
+    />
+  )
 
-  const netValue = netWorth == null ? '—' : formatMoney(netWorth)
-  const cashValue = liquidAssets == null ? '—' : formatMoney(liquidAssets)
+  const netValue = netWorth == null ? '—' : moneyValue(netWorth)
+  const cashValue = liquidAssets == null ? '—' : moneyValue(liquidAssets)
   const burnValue =
-    burnRate == null || burnRate <= 0 ? formatMoney(0) : `-${formatMoney(Math.abs(burnRate))}`
+    burnRate == null || burnRate <= 0 ? moneyValue(0) : moneyValue(Math.abs(burnRate), '−')
 
   return (
     <section
       aria-label="Accounts summary"
       className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4"
     >
-      <KpiCard
-        label="Net worth"
-        value={netValue}
-        tone={netTone(netWorth)}
-        sub={momSubModel(momChange)}
-      />
+      <KpiCard label="Net worth" value={netValue} sub={momSubModel(momChange)} />
       <KpiCard
         label="Cash"
         meta="Liquid"

@@ -2,11 +2,14 @@ import type { CategoryMatrixResponse, CategoryMatrixRow } from '@/components/tra
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { InformationCircleIcon } from '@hugeicons/core-free-icons'
+import {
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+  InformationCircleIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 const VISIBLE_MONTHS = 6
@@ -265,7 +268,7 @@ export function CategoryMatrixTable({
             onClick={() => setWindowStart(Math.max(0, start - 1))}
             className="flex size-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:opacity-30 disabled:hover:bg-transparent"
           >
-            <ChevronLeft className="size-4" aria-hidden />
+            <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.7} aria-hidden />
           </button>
           <button
             type="button"
@@ -274,7 +277,7 @@ export function CategoryMatrixTable({
             onClick={() => setWindowStart(Math.min(maxStart, start + 1))}
             className="flex size-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:opacity-30 disabled:hover:bg-transparent"
           >
-            <ChevronRight className="size-4" aria-hidden />
+            <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.7} aria-hidden />
           </button>
         </div>
       </div>
@@ -769,9 +772,12 @@ function CategoryDataRow({
               title={row.category_path}
             >
               <span className="min-w-0 truncate">{row.category_name}</span>
-              <ChevronRight
+              <HugeiconsIcon
+                icon={ArrowRight01Icon}
+                size={12}
+                strokeWidth={1.7}
                 className={cn(
-                  'size-3 shrink-0 text-zinc-400 transition-transform',
+                  'shrink-0 text-zinc-400 transition-transform',
                   expanded && 'rotate-90'
                 )}
                 aria-hidden
@@ -850,7 +856,8 @@ function CategoryCellButton({
         formatted ? 'text-zinc-700' : 'text-zinc-300',
         drillable && 'cursor-pointer hover:bg-zinc-100/80 active:bg-zinc-200/70',
         !drillable && 'cursor-default',
-        isSelected && 'bg-zinc-900 text-white hover:bg-zinc-900 active:bg-zinc-900'
+        isSelected &&
+          'bg-[#504B04] text-white hover:bg-[#504B04] active:bg-[#504B04] focus-visible:ring-[#504B04]/25'
       )}
     >
       <AccountingAmount value={value} currency={currency} showSymbol={showCurrencySymbol} />

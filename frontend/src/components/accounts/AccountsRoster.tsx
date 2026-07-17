@@ -1,8 +1,10 @@
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { MetricCard } from '@/components/ui/MetricCard'
-import { cn, formatCurrency } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import { ChevronRight } from 'lucide-react'
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -14,10 +16,6 @@ const ACCOUNT_TYPE_CONFIG = [
 ] as const
 
 type AccountTypeKey = (typeof ACCOUNT_TYPE_CONFIG)[number]['value']
-
-function formatMoney(amount: number, currencyCode: string): string {
-  return formatCurrency(amount, currencyCode, currencyMoneyOptions(currencyCode))
-}
 
 function accountReportingBalance(account: AccountResponse): number {
   return typeof account.current_balance_reporting === 'number' &&
@@ -64,18 +62,29 @@ function AccountRosterListRow({
 
         <div className="min-w-0 text-right">
           <div className="whitespace-nowrap text-[13px] font-medium tracking-tight text-zinc-900 tabular-nums">
-            {formatMoney(mainBalance, reportingCurrency)}
+            <MoneyParts
+              amount={mainBalance}
+              currency={reportingCurrency}
+              options={currencyMoneyOptions(reportingCurrency)}
+              currencyClassName="text-zinc-400"
+            />
           </div>
           {showOriginalBalance ? (
             <div className="mt-0.5 whitespace-nowrap text-[10px] text-zinc-400 tabular-nums">
-              {formatMoney(account.current_balance, originalCurrency)}
+              <MoneyParts
+                amount={account.current_balance}
+                currency={originalCurrency}
+                options={currencyMoneyOptions(originalCurrency)}
+              />
             </div>
           ) : null}
         </div>
 
-        <ChevronRight
-          className="size-3.5 shrink-0 text-zinc-300 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-600"
-          strokeWidth={1.5}
+        <HugeiconsIcon
+          icon={ArrowRight01Icon}
+          size={14}
+          strokeWidth={1.6}
+          className="shrink-0 text-zinc-300 transition-[color,transform] group-hover:translate-x-0.5 group-hover:text-zinc-600"
           aria-hidden
         />
       </Link>
@@ -109,7 +118,11 @@ function GroupPanel({
       headerEnd={
         group.length > 0 ? (
           <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-            {formatMoney(subtotal, reportingCurrency)}
+            <MoneyParts
+              amount={subtotal}
+              currency={reportingCurrency}
+              options={currencyMoneyOptions(reportingCurrency)}
+            />
           </span>
         ) : null
       }

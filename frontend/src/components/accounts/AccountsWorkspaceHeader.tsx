@@ -26,6 +26,7 @@ type HeaderIcon = ComponentProps<typeof HugeiconsIcon>['icon']
 interface BreadcrumbItem {
   label: string
   to?: string
+  onClick?: () => void
   icon?: HeaderIcon
 }
 
@@ -53,6 +54,44 @@ const WORKSPACE_HEADER_ICONS: Array<{ label: string; icon: HeaderIcon }> = [
   { label: 'Ask Vestry', icon: PencilEdit02Icon },
 ]
 
+const INTERACTIVE_BREADCRUMB_CLASS =
+  'electron-no-drag flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
+
+function BreadcrumbControl({
+  item,
+  isLast,
+  children,
+}: {
+  item: BreadcrumbItem
+  isLast: boolean
+  children: ReactNode
+}) {
+  if (item.to && !isLast) {
+    return (
+      <Link to={item.to} className={INTERACTIVE_BREADCRUMB_CLASS}>
+        {children}
+      </Link>
+    )
+  }
+  if (item.onClick && !isLast) {
+    return (
+      <button type="button" onClick={item.onClick} className={INTERACTIVE_BREADCRUMB_CLASS}>
+        {children}
+      </button>
+    )
+  }
+  return (
+    <span
+      className={cn(
+        'flex cursor-default items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] transition-colors hover:bg-zinc-100',
+        isLast ? 'text-zinc-900' : 'text-zinc-500 hover:text-zinc-900'
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
 export function AccountsWorkspaceHeader({
   breadcrumbs,
   actions,
@@ -78,7 +117,7 @@ export function AccountsWorkspaceHeader({
 
             const content = (
               <>
-                {isFirst && firstIcon ? (
+                {isFirst && firstIcon && !item.onClick ? (
                   <HugeiconsIcon
                     icon={firstIcon}
                     size={15}
@@ -93,23 +132,9 @@ export function AccountsWorkspaceHeader({
 
             return (
               <div key={`${item.label}-${index}`} className="flex min-w-0 items-center gap-1">
-                {item.to && !isLast ? (
-                  <Link
-                    to={item.to}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
-                  >
-                    {content}
-                  </Link>
-                ) : (
-                  <span
-                    className={cn(
-                      'flex cursor-default items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] transition-colors hover:bg-zinc-100',
-                      isLast ? 'text-zinc-900' : 'text-zinc-500 hover:text-zinc-900'
-                    )}
-                  >
-                    {content}
-                  </span>
-                )}
+                <BreadcrumbControl item={item} isLast={isLast}>
+                  {content}
+                </BreadcrumbControl>
                 {!isLast ? (
                   <ChevronRightIcon className="size-3 shrink-0 text-zinc-400" aria-hidden />
                 ) : null}

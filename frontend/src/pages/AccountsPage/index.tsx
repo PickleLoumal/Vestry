@@ -8,7 +8,6 @@ import {
 } from '@/components/accounts/CategoryMatrixTable'
 import { useCategoryMatrix, useQuantDeepscan } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import {
   Select,
@@ -51,7 +50,8 @@ import {
   currencyMinorUnits,
   formatCurrencyAmountForWire,
 } from '@/shared/currencyMoney'
-import { CardStackIcon, PlusIcon, TokensIcon } from '@radix-ui/react-icons'
+import { Database01Icon, PlusSignIcon, WalletCardsIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useId, useMemo, useState } from 'react'
 
@@ -243,12 +243,13 @@ export function AccountsPage() {
         actions={
           !canonicalLedger ? (
             <Button type="button" size="sm" onClick={handleInitializeSystem}>
-              <TokensIcon className="mr-1.5 size-4" aria-hidden />
-              Initialize System
+              <HugeiconsIcon icon={Database01Icon} size={14} strokeWidth={1.7} aria-hidden />
+              Initialize system
             </Button>
           ) : (
             <Button type="button" size="sm" onClick={() => setAccountModal('create')}>
-              <PlusIcon className="mr-1.5 size-4" aria-hidden /> New account
+              <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+              New account
             </Button>
           )
         }
@@ -259,32 +260,57 @@ export function AccountsPage() {
           className="flex w-full max-w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Accounts workspace"
         >
+          <h1 className="sr-only">Accounts</h1>
+
           {!canonicalLedger ? (
-            <Card className="border-dashed">
-              <CardContent className="flex flex-col items-center p-12 text-center">
-                <TokensIcon className="mb-4 size-8 text-muted-foreground" aria-hidden />
-                <h3 className="mb-1 text-sm font-medium">System Not Initialized</h3>
-                <p className="text-sm text-muted-foreground">
+            <div className="flex flex-col items-center gap-4 py-20 text-center">
+              <div className="flex size-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
+                <HugeiconsIcon
+                  icon={Database01Icon}
+                  size={20}
+                  strokeWidth={1.6}
+                  className="text-zinc-500"
+                  aria-hidden
+                />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-sm font-medium text-zinc-900">System not initialized</h2>
+                <p className="max-w-sm text-[13px] text-zinc-500">
                   Please initialize the system to start creating accounts.
                 </p>
-              </CardContent>
-            </Card>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={handleInitializeSystem}>
+                <HugeiconsIcon icon={Database01Icon} size={14} strokeWidth={1.7} aria-hidden />
+                Initialize system
+              </Button>
+            </div>
           ) : accounts.length === 0 ? (
-            <Card className="border-dashed">
-              <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-                <CardStackIcon className="size-8 text-muted-foreground" aria-hidden />
-                <div className="space-y-1">
-                  <h3 className="text-sm font-medium">No accounts yet</h3>
-                  <p className="text-sm text-muted-foreground">
-                    Create your first account to start building the overview.
-                  </p>
-                </div>
-                <Button type="button" size="sm" onClick={() => setAccountModal('create')}>
-                  <PlusIcon className="mr-1.5 size-4" aria-hidden />
-                  New account
-                </Button>
-              </CardContent>
-            </Card>
+            <div className="flex flex-col items-center gap-4 py-20 text-center">
+              <div className="flex size-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
+                <HugeiconsIcon
+                  icon={WalletCardsIcon}
+                  size={20}
+                  strokeWidth={1.6}
+                  className="text-zinc-500"
+                  aria-hidden
+                />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-sm font-medium text-zinc-900">No accounts yet</h2>
+                <p className="max-w-sm text-[13px] text-zinc-500">
+                  Create your first account to start building the overview.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setAccountModal('create')}
+              >
+                <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+                Create account
+              </Button>
+            </div>
           ) : (
             <>
               <AccountsSummaryKpiRow
@@ -762,7 +788,7 @@ export function AccountForm({
           <Separator className="bg-zinc-100" />
 
           <div>
-            <h3 className="text-sm font-semibold text-zinc-950">Credit Card Profile</h3>
+            <h3 className="text-sm font-medium text-zinc-950">Credit card profile</h3>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -923,7 +949,7 @@ export function AccountForm({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:col-span-2">
                 <div className="sm:col-span-2">
                   <Separator className="bg-zinc-100 my-2" />
-                  <h4 className="text-sm font-semibold text-zinc-950 mt-2">Previous statement</h4>
+                  <h4 className="mt-2 text-sm font-medium text-zinc-950">Previous statement</h4>
                 </div>
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="credit-card-seed-balance">Statement balance</Label>
@@ -1043,13 +1069,13 @@ export function AccountForm({
           htmlFor={includeNetWorthId}
           className="cursor-pointer font-normal text-sm text-zinc-600"
         >
-          Include in Net Worth calculation
+          Include in net worth calculation
         </Label>
       </div>
 
       <div className="flex flex-col gap-2">
         <Label htmlFor={notesInputId}>
-          Notes <span className="font-normal text-muted-foreground">(Optional)</span>
+          Notes <span className="font-normal text-muted-foreground">(optional)</span>
         </Label>
         <Textarea
           id={notesInputId}

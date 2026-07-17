@@ -107,8 +107,8 @@ describe('AccountsPage currency display', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getAllByText(/10\.123/).length).toBeGreaterThan(0)
-    expect(screen.getByText(/1\.2345/)).toBeInTheDocument()
+    expect(screen.getAllByLabelText('10.123 KWD').length).toBeGreaterThan(0)
+    expect(screen.getByLabelText('1.2345 CLF')).toBeInTheDocument()
   })
 
   it('uses reporting-currency precision in account summary KPIs', () => {
@@ -124,8 +124,8 @@ describe('AccountsPage currency display', () => {
       />
     )
 
-    expect(screen.getByText(/1\.234/)).toBeInTheDocument()
-    expect(screen.getByText(/0\.123/)).toBeInTheDocument()
-    expect(screen.getByText(/0\.001/)).toBeInTheDocument()
+    expect(screen.getByLabelText('1.234 KWD')).toBeInTheDocument()
+    expect(screen.getByLabelText('0.123 KWD')).toBeInTheDocument()
+    expect(screen.getByLabelText('−0.001 KWD')).toBeInTheDocument()
   })
 })
