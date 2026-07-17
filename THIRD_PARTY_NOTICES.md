@@ -33,6 +33,7 @@ project accordingly.
 
 | Package | License |
 |---------|---------|
+| CleverCSV | MIT |
 | FastAPI, uvicorn, pydantic | MIT |
 | SQLAlchemy, asyncpg, alembic | MIT / PostgreSQL-style |
 | Riskfolio-Lib | BSD-3-Clause |
@@ -42,6 +43,20 @@ project accordingly.
 | LangChain / LangGraph | MIT |
 | React, Vite, TanStack Query | MIT |
 | electron-builder, electron-updater | MIT |
+
+## CSV import design references
+
+Vestry's CSV import pipeline uses the following open-source projects as
+documented design references. Source-specific code is not embedded in the
+generic parser; provider differences are represented as data mappings or
+isolated adapters.
+
+| Project | License | Referenced design |
+|---------|---------|-------------------|
+| Actual Budget | MIT | Initial field-role suggestions, persisted per-account import mappings, date and inflow/outflow modes |
+| Firefly III Data Importer | AGPL-3.0 | Staged raw-row, typed-column, transaction conversion and validation pipeline |
+| hledger | GPL-3.0 | Source-independent CSV rules engine with declarative conditional mappings |
+| Beangulp | GPL-2.0 | Importer protocol boundary and non-destructive duplicate marking |
 
 ## API services (not bundled; user-provided credentials)
 
