@@ -1084,17 +1084,8 @@ class TransactionWriteService(LedgerRepositoryBase):
         if row.type != category_type:
             raise ValueError("Category type does not match transaction type")
 
-        child_id = await session.scalar(
-            select(CategoryModel.id)
-            .where(
-                CategoryModel.ledger_id == ledger_id,
-                CategoryModel.parent_id == row.id,
-            )
-            .limit(1)
-        )
-        if child_id is not None:
-            raise ValueError("Transactions must use a leaf category")
-
+        # Non-leaf categories are allowed: posting to a parent simply rolls up
+        # with its children in analytics. Leaf assignment is preferred, not required.
         return self._uuid_str(row.id)
 
     async def _ensure_named_category(

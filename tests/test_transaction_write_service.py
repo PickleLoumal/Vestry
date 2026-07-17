@@ -1174,7 +1174,8 @@ async def test_resolve_expense_category_uses_expense_type(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_resolve_expense_category_rejects_non_leaf_category() -> None:
+async def test_resolve_expense_category_accepts_non_leaf_category() -> None:
+    """Parent (non-leaf) categories are allowed; leaf assignment is optional."""
     ledger_id = uuid4()
     category_id = uuid4()
 
@@ -1189,9 +1190,9 @@ async def test_resolve_expense_category_rejects_non_leaf_category() -> None:
 
     service = TransactionWriteService()
 
-    with pytest.raises(ValueError, match="leaf category"):
-        await service.resolve_expense_category_id(
-            session=_Session(),
-            ledger_id=ledger_id,
-            category_id=str(category_id),
-        )
+    out = await service.resolve_expense_category_id(
+        session=_Session(),
+        ledger_id=ledger_id,
+        category_id=str(category_id),
+    )
+    assert out == str(category_id)

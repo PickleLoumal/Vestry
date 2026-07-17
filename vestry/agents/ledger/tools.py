@@ -1681,6 +1681,7 @@ async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, A
                 if str(resolved_arguments.get("type") or "").lower() == "income"
                 else "expense"
             ),
+            require_leaf=False,
         )
     date.fromisoformat(
         str(
@@ -3394,6 +3395,7 @@ def create_ledger_proposal_tools(
                     if str(resolved_arguments.get("type") or "").lower() == "income"
                     else "expense"
                 ),
+                require_leaf=False,
             )
         date.fromisoformat(
             str(
