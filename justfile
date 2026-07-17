@@ -283,6 +283,11 @@ vestry-import-data:
 reset-onboarding *args:
     . venv/bin/activate && python scripts/reset_onboarding.py --user-id "c119c043-2f16-45a2-886c-4d8d6cf48f6d" {{args}}
 
+# Reset the dedicated CSV-import test account while preserving its user/ledger shell.
+# Preview first: just reset-csv --dry-run
+reset-csv *args:
+    . venv/bin/activate && python scripts/reset_csv.py {{args}}
+
 start:
     ./start.sh all
 
