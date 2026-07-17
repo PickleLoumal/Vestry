@@ -151,10 +151,11 @@ async def test_realistic_runtime_journey_reviews_each_stage_once_without_errors(
                             "credit_limit": 5000,
                             "statement_day": 13,
                             "payment_due_day": 8,
-                            "repayment_behavior": "full",
                         }
                     ],
                     "installments": [],
+                    "has_subscriptions": False,
+                    "subscriptions": [],
                 },
                 "expected_version": state.stage(OnboardingStep.ACCOUNTS).version,
             },
@@ -173,6 +174,7 @@ async def test_realistic_runtime_journey_reviews_each_stage_once_without_errors(
                 arguments={
                     "step": "accounts",
                     "expected_version": state.stage(OnboardingStep.ACCOUNTS).version,
+                    "user_confirmed_next": True,
                 },
                 facade_factory=lambda: service,
             )
@@ -187,6 +189,7 @@ async def test_realistic_runtime_journey_reviews_each_stage_once_without_errors(
                     "expected_version": state.stage(
                         OnboardingStep.CATEGORIES
                     ).version,
+                    "user_confirmed_next": True,
                 },
                 facade_factory=lambda: service,
             )

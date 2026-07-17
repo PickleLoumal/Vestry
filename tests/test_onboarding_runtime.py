@@ -129,12 +129,27 @@ async def test_prompt_encodes_fixed_stage_order_and_no_early_formal_writes() -> 
     prompt = render_onboarding_system_prompt(prepared)
 
     assert prompt is not None
+    assert prepared.provider == "xai"
+    assert prepared.provider_model == "grok-4.5"
+    assert prepared.provider_options == {
+        "thinking": False,
+        "reasoning_effort": "low",
+    }
     assert "baseline → profile → accounts → categories → budget → review" in prompt
     assert "bank-displayed total exposure" in prompt
+    assert "Never ask whether it is checking, savings, cash, or an e-wallet" in prompt
+    assert "Visa, Mastercard, UnionPay, or Other" in prompt
+    assert "always ask for the last four digits" in prompt
+    assert "Do not ask about repayment behavior" in prompt
+    assert "recurring subscriptions" in prompt
+    assert "repeat-until-next stages" in prompt
+    assert "A stage transition does not end the user turn" in prompt
+    assert "present the complete dynamic review" in prompt
+    assert "Asset loop first, then the Credit Card loop" in prompt
+    assert "Never combine those phases into one prompt" in prompt
     assert "Do not ask the user for a balance date" in prompt
     assert "June 14 close with due day 8 means July 8" in prompt
     assert "never impose a universal 21-day minimum" in prompt
-    assert "does not initiate an external bank payment" in prompt
     assert "writes no formal object" in prompt
     assert "Never call Skill" in prompt
 
@@ -155,7 +170,7 @@ async def test_profile_prompt_collects_chat_only_recommendation_inputs_in_order(
     housing = prompt.index("housing status as a single-select")
     assert household < assets < housing
     assert "recommendation_inputs_version is 1" in prompt
-    assert "do not add them to form progress" in prompt
+    assert "project them into the live form" in prompt
     assert "Never infer student, retired, or family categories from age" in prompt
 
 
@@ -243,9 +258,7 @@ def test_runtime_schemas_match_strict_profile_account_and_budget_contracts() -> 
         "minimum": 1,
         "maximum": 1,
     }
-    assert profile["properties"]["household_responsibilities"]["items"][
-        "enum"
-    ] == [
+    assert profile["properties"]["household_responsibilities"]["items"]["enum"] == [
         "dependent_children",
         "adult_dependents",
         "recurring_family_support",
@@ -271,9 +284,8 @@ def test_runtime_schemas_match_strict_profile_account_and_budget_contracts() -> 
     cash = accounts["properties"]["cash_accounts"]["items"]
     card = accounts["properties"]["credit_cards"]["items"]
     assert cash["additionalProperties"] is False
-    assert {"draft_id", "subtype", "currency_code", "balance"} <= set(
-        cash["properties"]
-    )
+    assert {"draft_id", "currency_code", "balance"} <= set(cash["properties"])
+    assert "subtype" not in cash["properties"]
     assert "balance_as_of" not in cash["properties"]
     assert card["additionalProperties"] is False
     assert {
@@ -282,13 +294,18 @@ def test_runtime_schemas_match_strict_profile_account_and_budget_contracts() -> 
         "bank_total_exposure",
         "credit_limit",
         "payment_due_day",
-        "repayment_behavior",
     } <= set(card["properties"])
-    assert card["properties"]["repayment_behavior"]["enum"] == [
-        "full",
-        "minimum",
-        "custom",
-    ]
+    assert "repayment_behavior" not in card["properties"]
+    assert {"card_network", "card_last4"} <= set(card["required"])
+    subscription = accounts["properties"]["subscriptions"]["items"]
+    assert {
+        "name",
+        "amount",
+        "currency",
+        "frequency",
+        "billing_anchor_date",
+        "account_draft_id",
+    } <= set(subscription["required"])
 
     budget = definitions[ONBOARDING_BUDGET_DRAFT_UPDATE_TOOL_NAME].input_schema[
         "properties"
@@ -302,9 +319,9 @@ def test_runtime_schemas_match_strict_profile_account_and_budget_contracts() -> 
         for definition in definitions.values()
         if definition.name == "onboarding_categories_draft_update"
     ).input_schema["properties"]["draft"]
-    assert "semantic_id" in categories["properties"]["categories"]["items"][
-        "properties"
-    ]
+    assert (
+        "semantic_id" in categories["properties"]["categories"]["items"]["properties"]
+    )
 
 
 @pytest.mark.asyncio
@@ -425,8 +442,9 @@ async def test_runtime_partial_patch_preserves_existing_stage_fields() -> None:
 
 
 @pytest.mark.asyncio
-async def test_account_patch_normalizes_aliases_but_never_invents_missing_facts(
-) -> None:
+async def test_account_patch_normalizes_aliases_but_never_invents_missing_facts() -> (
+    None
+):
     facade = _Facade("accounts")
     with set_runtime_identity(
         user_id="user-1",
@@ -455,10 +473,11 @@ async def test_account_patch_normalizes_aliases_but_never_invents_missing_facts(
                             "limit": 5000,
                             "statement_day": 13,
                             "due_day": 8,
-                            "repayment_behavior": "full_payment",
                         }
                     ],
                     "installments": [],
+                    "has_subscriptions": False,
+                    "subscriptions": [],
                 },
                 "expected_version": 0,
             },
@@ -473,7 +492,6 @@ async def test_account_patch_normalizes_aliases_but_never_invents_missing_facts(
     assert card["bank_total_exposure"] == 1000
     assert card["credit_limit"] == 5000
     assert card["payment_due_day"] == 8
-    assert card["repayment_behavior"] == "full"
     assert "card_last4" not in card
     assert result["review_readiness"]["ready"] is False
     error_locations = {
@@ -484,8 +502,9 @@ async def test_account_patch_normalizes_aliases_but_never_invents_missing_facts(
 
 
 @pytest.mark.asyncio
-async def test_invalid_review_returns_actionable_validation_instead_of_tool_failure(
-) -> None:
+async def test_invalid_review_returns_actionable_validation_instead_of_tool_failure() -> (
+    None
+):
     class _InvalidReviewFacade(_Facade):
         async def review_stage(self, **_kwargs):
             raise InvalidStageDraftError(
@@ -506,7 +525,11 @@ async def test_invalid_review_returns_actionable_validation_instead_of_tool_fail
         current_route="/onboarding",
     ):
         result = await review_onboarding_stage_for_runtime(
-            arguments={"step": "accounts", "expected_version": 0},
+            arguments={
+                "step": "accounts",
+                "expected_version": 0,
+                "user_confirmed_next": True,
+            },
             facade_factory=lambda: _InvalidReviewFacade("accounts"),
         )
 
@@ -516,8 +539,26 @@ async def test_invalid_review_returns_actionable_validation_instead_of_tool_fail
 
 
 @pytest.mark.asyncio
-async def test_completion_uses_server_owned_versions_and_simple_permission_args(
-) -> None:
+@pytest.mark.parametrize("step", ["accounts", "categories"])
+async def test_repeatable_stage_cannot_advance_without_explicit_next(step: str) -> None:
+    with (
+        set_runtime_identity(
+            user_id="user-1",
+            session_id="onboarding-session-1",
+            current_route="/onboarding",
+        ),
+        pytest.raises(ValueError, match="user explicitly chooses next"),
+    ):
+        await review_onboarding_stage_for_runtime(
+            arguments={"step": step, "expected_version": 0},
+            facade_factory=lambda: _Facade(step),
+        )
+
+
+@pytest.mark.asyncio
+async def test_completion_uses_server_owned_versions_and_simple_permission_args() -> (
+    None
+):
     versions = {
         "baseline": 6,
         "profile": 3,

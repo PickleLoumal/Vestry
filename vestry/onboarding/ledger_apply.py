@@ -19,6 +19,7 @@ from vestry.ledger.repositories.category import LedgerCategoryRepository
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.onboarding.models import OnboardingStep
 
@@ -54,6 +55,9 @@ class LedgerOnboardingCompletionApplier:
         ),
         category_repository_factory: Callable[..., Any] = LedgerCategoryRepository,
         budget_repository_factory: Callable[..., Any] = LedgerBudgetRepository,
+        subscription_repository_factory: Callable[..., Any] = (
+            LedgerSubscriptionRepository
+        ),
     ) -> None:
         self._curated_memory = curated_memory
         self._ledger_repository_factory = ledger_repository_factory
@@ -61,6 +65,7 @@ class LedgerOnboardingCompletionApplier:
         self._installment_repository_factory = installment_repository_factory
         self._category_repository_factory = category_repository_factory
         self._budget_repository_factory = budget_repository_factory
+        self._subscription_repository_factory = subscription_repository_factory
 
     async def apply_all(
         self,
@@ -96,6 +101,11 @@ class LedgerOnboardingCompletionApplier:
                 owner_user_id=owner_user_id,
                 draft=categories,
             )
+            subscription_ids = await self._apply_subscriptions(
+                owner_user_id=owner_user_id,
+                draft=accounts,
+                account_by_draft=account_by_draft,
+            )
             budget_ids = await self._apply_budget(
                 owner_user_id=owner_user_id,
                 draft=budget,
@@ -112,6 +122,7 @@ class LedgerOnboardingCompletionApplier:
             "financial_baselines": baseline_ids,
             "accounts": list(account_by_draft.values()),
             "installments": installment_ids,
+            "subscriptions": subscription_ids,
             "categories": list(category_by_draft.values()),
             "budgets": budget_ids,
             "memory_outbox": memory_ids,
@@ -313,6 +324,63 @@ class LedgerOnboardingCompletionApplier:
                 )
             result[card["draft_id"]] = str(row["id"])
         return result
+
+    async def _apply_subscriptions(
+        self,
+        *,
+        owner_user_id: str,
+        draft: dict[str, Any],
+        account_by_draft: dict[str, str],
+    ) -> list[str]:
+        subscriptions = list(draft.get("subscriptions") or [])
+        if not subscriptions:
+            return []
+        repo = self._subscription_repository_factory(owner_user_id=owner_user_id)
+        existing_rows = await repo.list(active_only=False)
+
+        def identity(row: dict[str, Any]) -> tuple[Any, ...]:
+            return (
+                str(row.get("name") or "").strip().casefold(),
+                str(row.get("account_id") or ""),
+                str(row.get("amount") or ""),
+                str(row.get("currency") or "").upper(),
+                str(row.get("frequency") or "monthly"),
+                str(row.get("billing_anchor_date") or ""),
+            )
+
+        existing_by_identity = {identity(row): row for row in existing_rows}
+        ids: list[str] = []
+        for subscription in subscriptions:
+            account_id = account_by_draft[subscription["account_draft_id"]]
+            payload = {
+                "name": subscription["name"],
+                "amount": Decimal(str(subscription["amount"])),
+                "currency": subscription["currency"],
+                "frequency": subscription["frequency"],
+                "billing_anchor_date": date.fromisoformat(
+                    str(subscription["billing_anchor_date"])
+                ),
+                "category_id": None,
+                "account_id": account_id,
+                "tags": [],
+                "auto_post": bool(subscription.get("auto_post", False)),
+                "active": True,
+                "source_url": subscription.get("source_url"),
+            }
+            existing = existing_by_identity.get(
+                identity(
+                    {
+                        **payload,
+                        "amount": subscription["amount"],
+                        "billing_anchor_date": subscription["billing_anchor_date"],
+                    }
+                )
+            )
+            if existing is None:
+                existing = await repo.create(**payload)
+                existing_by_identity[identity(existing)] = existing
+            ids.append(str(existing["id"]))
+        return ids
 
     async def _apply_installments(
         self,
