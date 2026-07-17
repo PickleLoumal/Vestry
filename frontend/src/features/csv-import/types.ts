@@ -41,6 +41,9 @@ export type CsvImportCanonicalField =
   | 'date'
   | 'description'
   | 'amount'
+  | 'settled_amount'
+  | 'settled_currency'
+  | 'executed_fx_rate'
   | 'debit'
   | 'credit'
   | 'currency'
@@ -65,6 +68,7 @@ export interface CsvImportMapping {
   default_currency?: string | null
   default_account_id?: string | null
   answers?: Record<string, string>
+  requires_historical_fx_input?: boolean
 }
 
 export type CsvImportEntityResolution = 'reuse' | 'create' | 'unresolved'
@@ -106,6 +110,8 @@ export interface CsvImportSession {
   id: string
   status: CsvImportStatus
   version: number
+  ai_enabled: boolean
+  ai_used: boolean
   filename: string
   file_size?: number | null
   row_count?: number | null
@@ -154,6 +160,8 @@ export interface CsvImportRow {
   description?: string | null
   amount?: number | null
   currency?: string | null
+  settled_amount?: number | null
+  settled_currency?: string | null
   account?: CsvImportRowEntity | null
   counter_account?: CsvImportRowEntity | null
   category?: CsvImportRowEntity | null

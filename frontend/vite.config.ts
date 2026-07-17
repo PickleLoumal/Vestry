@@ -81,6 +81,7 @@ export default defineConfig({
       '/categories': apiProxy,
       '/context': apiProxy,
       '/goals': apiProxy,
+      '/imports': apiProxy,
       '/installments': apiProxy,
       '/landing': apiProxy,
       '/ledgers': apiProxy,

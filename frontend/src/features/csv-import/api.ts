@@ -9,9 +9,14 @@ import type {
   CsvImportSession,
 } from './types'
 
-export function uploadCsvImport(file: File, signal?: AbortSignal): Promise<CsvImportSession> {
+export function uploadCsvImport(
+  file: File,
+  aiEnabled = false,
+  signal?: AbortSignal
+): Promise<CsvImportSession> {
   const body = new FormData()
   body.append('file', file)
+  body.append('ai_enabled', String(aiEnabled))
 
   return customFetch<CsvImportSession>('/imports/csv', { method: 'POST', body }, signal)
 }
@@ -22,6 +27,10 @@ export function getCsvImport(id: string, signal?: AbortSignal): Promise<CsvImpor
     { method: 'GET' },
     signal
   )
+}
+
+export function listCsvImports(signal?: AbortSignal): Promise<CsvImportSession[]> {
+  return customFetch<CsvImportSession[]>('/imports', { method: 'GET' }, signal)
 }
 
 export function getCsvImportRows(

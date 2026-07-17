@@ -20,14 +20,15 @@ import {
   Database01Icon,
   File02Icon,
   FilterIcon,
-  RefreshIcon,
   SourceCodeIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   approveCsvImport,
   approveCsvImportProposalGroup,
+  getCsvImport,
   getCsvImportProposalGroup,
   getCsvImportRows,
   reanalyzeCsvImport,
@@ -113,6 +114,17 @@ function createApprovalKey(sessionId: string, version: number): string {
       ? globalThis.crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(36).slice(2)}`
   return `csv-import-${sessionId}-${version}-${entropy}`
+}
+
+function formatDateRange(dateRange: CsvImportSession['date_range']): string {
+  if (!dateRange) return 'Not detected'
+  const start = formatRowDate(dateRange.start)
+  const end = formatRowDate(dateRange.end)
+  return start === end ? start : `${start} – ${end}`
+}
+
+function transactionLabel(count: number): string {
+  return `${count.toLocaleString()} ${count === 1 ? 'transaction' : 'transactions'}`
 }
 
 function matchDestination(match: CsvImportEntityMatch): string {
@@ -547,6 +559,11 @@ export function CsvImportWorkspace({
   const [questionPending, setQuestionPending] = useState(false)
   const [proposalGroups, setProposalGroups] = useState<ProposalGroupView[]>([])
   const [proposalPendingGroupId, setProposalPendingGroupId] = useState<string | null>(null)
+  const [workspaceStep, setWorkspaceStep] = useState<'review' | 'confirm'>('review')
+  const approvalKeysRef = useRef(new Map<string, string>())
+  const committedRefreshesRef = useRef(new Set<string>())
+  const onSessionChangeRef = useRef(onSessionChange)
+  const shouldReduceMotion = Boolean(useReducedMotion())
 
   useEffect(() => {
     setPage(1)
@@ -554,7 +571,12 @@ export function CsvImportWorkspace({
     setConfidence('all')
     setAccountId('')
     setCategoryId('')
+    setWorkspaceStep('review')
   }, [session.id])
+
+  useEffect(() => {
+    onSessionChangeRef.current = onSessionChange
+  }, [onSessionChange])
 
   useEffect(() => {
     setQuestionAnswers(session.mapping?.answers ?? {})
@@ -585,6 +607,7 @@ export function CsvImportWorkspace({
 
   useEffect(() => {
     setCurrentVersion(session.version)
+    setWorkspaceStep('review')
   }, [session.version])
 
   useEffect(() => {
@@ -592,7 +615,32 @@ export function CsvImportWorkspace({
   }, [session.id, session.status])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || session.status !== 'committed' || !onSessionChangeRef.current) return
+    const refreshKey = session.id
+    if (committedRefreshesRef.current.has(refreshKey)) return
+
+    committedRefreshesRef.current.add(refreshKey)
+    const controller = new AbortController()
+    let refreshStarted = false
+    const timeout = window.setTimeout(() => {
+      refreshStarted = true
+      getCsvImport(session.id, controller.signal)
+        .then((updatedSession) => onSessionChangeRef.current?.(updatedSession))
+        .catch(() => {
+          if (controller.signal.aborted) return
+          // The receipt is already durable; this single follow-up refresh is best effort only.
+        })
+    }, 1000)
+
+    return () => {
+      window.clearTimeout(timeout)
+      controller.abort()
+      if (!refreshStarted) committedRefreshesRef.current.delete(refreshKey)
+    }
+  }, [open, session.id, session.status])
+
+  useEffect(() => {
+    if (!open || session.status === 'committing' || session.status === 'committed') return
     const controller = new AbortController()
     setLoading(true)
     setRequestError(null)
@@ -619,7 +667,17 @@ export function CsvImportWorkspace({
       })
 
     return () => controller.abort()
-  }, [accountId, categoryId, confidence, decision, open, page, pageSize, session.id])
+  }, [
+    accountId,
+    categoryId,
+    confidence,
+    decision,
+    open,
+    page,
+    pageSize,
+    session.id,
+    session.status,
+  ])
 
   const accountMatches = session.account_matches ?? []
   const categoryMatches = session.category_matches ?? []
@@ -639,10 +697,50 @@ export function CsvImportWorkspace({
   )
   const rawHeaders = Object.keys(data?.items[0]?.raw ?? {})
   const totalPages = Math.max(1, data?.pages ?? 1)
+  const matchedAccountNames = Array.from(
+    new Set(
+      accountMatches.flatMap((match) => {
+        if (match.resolution === 'unresolved') return []
+        const name = match.entity_name?.trim() || match.path?.at(-1)?.trim()
+        return name ? [name] : []
+      })
+    )
+  )
+  const proposalCount = (session.proposal_groups ?? []).reduce(
+    (total, proposal) => total + proposal.item_count,
+    0
+  )
   const canApprove =
     session.status === 'ready' &&
     session.counts.included > 0 &&
     (!session.allowed_actions || session.allowed_actions.includes('approve'))
+  const isCommitted = session.status === 'committed'
+  const isCommitting =
+    !isCommitted &&
+    (approvePending ||
+      session.status === 'committing' ||
+      (approvalSubmitted && session.status === 'ready'))
+  const surface = isCommitted ? 'committed' : isCommitting ? 'committing' : workspaceStep
+  const closeBlocked = surface === 'committing'
+  const surfaceVariants = {
+    initial: { opacity: 0, x: shouldReduceMotion ? 0 : 8 },
+    animate: {
+      opacity: 1,
+      x: 0,
+      transition: {
+        duration: shouldReduceMotion ? 0.12 : 0.2,
+        ease: [0.2, 0, 0, 1] as const,
+      },
+    },
+    exit: {
+      opacity: 0,
+      x: shouldReduceMotion ? 0 : 8,
+      transition: {
+        duration: shouldReduceMotion ? 0.12 : 0.14,
+        ease: [0.4, 0, 1, 1] as const,
+      },
+    },
+  }
 
   const handleDecisionChange = async (row: CsvImportRow, nextDecision: 'include' | 'exclude') => {
     if (pendingRowId) return
@@ -673,13 +771,19 @@ export function CsvImportWorkspace({
   }
 
   const handleApprove = async () => {
-    if (!canApprove || approvePending || approvalSubmitted) return
+    if (workspaceStep !== 'confirm' || !canApprove || approvePending || approvalSubmitted) return
     setApprovePending(true)
     setRequestError(null)
+    const approvalKeyId = `${session.id}:${currentVersion}`
+    let approvalKey = approvalKeysRef.current.get(approvalKeyId)
+    if (!approvalKey) {
+      approvalKey = createApprovalKey(session.id, currentVersion)
+      approvalKeysRef.current.set(approvalKeyId, approvalKey)
+    }
     try {
       const updatedSession = await approveCsvImport(session.id, {
         version: currentVersion,
-        idempotency_key: createApprovalKey(session.id, currentVersion),
+        idempotency_key: approvalKey,
       })
       setCurrentVersion(updatedSession.version)
       setApprovalSubmitted(true)
@@ -689,6 +793,11 @@ export function CsvImportWorkspace({
     } finally {
       setApprovePending(false)
     }
+  }
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && closeBlocked) return
+    onOpenChange(nextOpen)
   }
 
   const handleQuestionSubmit = async () => {
@@ -785,276 +894,745 @@ export function CsvImportWorkspace({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         className="max-h-[min(860px,calc(100vh-32px))] max-w-[min(1180px,calc(100vw-32px))] gap-0 overflow-hidden rounded-[22px] bg-white p-0"
         showClose={false}
         motion="none"
+        onEscapeKeyDown={(event) => {
+          if (closeBlocked) event.preventDefault()
+        }}
+        onPointerDownOutside={(event) => {
+          if (closeBlocked) event.preventDefault()
+        }}
+        onInteractOutside={(event) => {
+          if (closeBlocked) event.preventDefault()
+        }}
       >
-        <div className="flex max-h-[inherit] min-h-[620px] flex-col overflow-hidden">
-          <header className="flex shrink-0 items-start justify-between gap-4 border-b border-stone-200/80 px-5 py-4 sm:px-6">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#f2efe9] text-stone-700">
-                <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.6} aria-hidden />
-              </span>
-              <div className="min-w-0">
-                <DialogTitle asChild>
-                  <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-zinc-950">
-                    Import workspace
-                  </h2>
-                </DialogTitle>
-                <DialogDescription className="sr-only">
-                  Inspect CSV mappings and decide which transactions to import into the ledger.
-                </DialogDescription>
-                <p className="mt-1 truncate text-[10px] text-stone-500">
-                  {session.filename} · {session.counts.total.toLocaleString()} rows · version{' '}
-                  {session.version}
-                </p>
-              </div>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Close import workspace"
-              onClick={() => onOpenChange(false)}
-              className="text-stone-500 hover:bg-stone-100 hover:text-zinc-900"
+        <AnimatePresence initial={false} mode="wait">
+          {surface === 'review' ? (
+            <motion.div
+              key="review"
+              variants={surfaceVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="flex max-h-[inherit] min-h-[620px] flex-col overflow-hidden"
             >
-              <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
-            </Button>
-          </header>
-
-          <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[280px_minmax(0,1fr)]">
-            <aside className="min-h-0 overflow-y-auto border-b border-stone-200/80 bg-[#f7f5f1] md:border-b-0 md:border-r">
-              <ClarificationPanel
-                questions={session.questions ?? []}
-                rawHeaders={rawHeaders}
-                answers={questionAnswers}
-                pending={questionPending}
-                onAnswerChange={(questionId, value) =>
-                  setQuestionAnswers((current) => ({ ...current, [questionId]: value }))
-                }
-                onSubmit={handleQuestionSubmit}
-              />
-              <MappingSummary session={session} />
-              <MatchList
-                title="Account matches"
-                matches={accountMatches}
-                emptyLabel="Accounts will appear after entity resolution."
-              />
-              <MatchList
-                title="Category matches"
-                matches={categoryMatches}
-                emptyLabel="Categories will appear after entity resolution."
-              />
-            </aside>
-
-            <main className="flex min-h-0 min-w-0 flex-col bg-white">
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-4 py-3">
-                <div>
-                  <h3 className="text-[11px] font-semibold text-zinc-900">Transaction preview</h3>
-                  <p className="mt-0.5 text-[9px] text-stone-500">
-                    {data?.total?.toLocaleString() ?? session.counts.total.toLocaleString()}{' '}
-                    matching rows
-                  </p>
+              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-stone-200/80 px-5 py-4 sm:px-6">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#f2efe9] text-stone-700">
+                    <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.6} aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <DialogTitle asChild>
+                      <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-zinc-950">
+                        Import workspace
+                      </h2>
+                    </DialogTitle>
+                    <DialogDescription className="sr-only">
+                      Inspect CSV mappings and decide which transactions to import into the ledger.
+                    </DialogDescription>
+                    <p className="mt-1 truncate text-[10px] text-stone-500">
+                      {session.filename} · {session.counts.total.toLocaleString()} rows · version{' '}
+                      {session.version}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  <HugeiconsIcon
-                    icon={FilterIcon}
-                    size={12}
-                    strokeWidth={1.7}
-                    className="mr-0.5 text-stone-400"
-                    aria-hidden
-                  />
-                  <FilterSelect
-                    label="Decision filter"
-                    value={decision}
-                    onChange={(value) => {
-                      setDecision(value as CsvImportRowDecision | 'all')
-                      setPage(1)
-                    }}
-                  >
-                    <option value="all">All decisions</option>
-                    <option value="include">Included</option>
-                    <option value="exclude">Excluded</option>
-                    <option value="pending">Pending</option>
-                  </FilterSelect>
-                  <FilterSelect
-                    label="Confidence filter"
-                    value={confidence}
-                    onChange={(value) => {
-                      setConfidence(value as CsvImportConfidenceBand | 'all')
-                      setPage(1)
-                    }}
-                  >
-                    <option value="all">All confidence</option>
-                    <option value="high">High confidence</option>
-                    <option value="medium">Medium confidence</option>
-                    <option value="low">Low confidence</option>
-                  </FilterSelect>
-                  {accountOptions.length > 0 ? (
-                    <FilterSelect
-                      label="Account filter"
-                      value={accountId}
-                      onChange={(value) => {
-                        setAccountId(value)
-                        setPage(1)
-                      }}
-                    >
-                      <option value="">All accounts</option>
-                      {accountOptions.map(([id, name]) => (
-                        <option key={id} value={id}>
-                          {name}
-                        </option>
-                      ))}
-                    </FilterSelect>
-                  ) : null}
-                  {categoryOptions.length > 0 ? (
-                    <FilterSelect
-                      label="Category filter"
-                      value={categoryId}
-                      onChange={(value) => {
-                        setCategoryId(value)
-                        setPage(1)
-                      }}
-                    >
-                      <option value="">All categories</option>
-                      {categoryOptions.map(([id, name]) => (
-                        <option key={id} value={id}>
-                          {name}
-                        </option>
-                      ))}
-                    </FilterSelect>
-                  ) : null}
-                </div>
-              </div>
-
-              {requestError ? (
-                <div
-                  className="m-4 rounded-[12px] border border-red-100 bg-red-50 px-3 py-2 text-[10px] text-red-700"
-                  role="alert"
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Close import workspace"
+                  onClick={() => handleOpenChange(false)}
+                  className="text-stone-500 hover:bg-stone-100 hover:text-zinc-900"
                 >
-                  {requestError}
-                </div>
-              ) : null}
+                  <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
+                </Button>
+              </header>
 
-              <div className="min-h-0 flex-1 overflow-auto">
-                {proposalGroups.length > 0 ? (
-                  <section
-                    className="space-y-3 border-b border-stone-100 bg-[#fbfaf8] px-4 py-4"
-                    aria-labelledby="csv-recurring-proposals-title"
-                  >
+              <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[280px_minmax(0,1fr)]">
+                <aside className="min-h-0 overflow-y-auto border-b border-stone-200/80 bg-[#f7f5f1] md:border-b-0 md:border-r">
+                  <ClarificationPanel
+                    questions={session.questions ?? []}
+                    rawHeaders={rawHeaders}
+                    answers={questionAnswers}
+                    pending={questionPending}
+                    onAnswerChange={(questionId, value) =>
+                      setQuestionAnswers((current) => ({ ...current, [questionId]: value }))
+                    }
+                    onSubmit={handleQuestionSubmit}
+                  />
+                  <MappingSummary session={session} />
+                  <MatchList
+                    title="Account matches"
+                    matches={accountMatches}
+                    emptyLabel="Accounts will appear after entity resolution."
+                  />
+                  <MatchList
+                    title="Category matches"
+                    matches={categoryMatches}
+                    emptyLabel="Categories will appear after entity resolution."
+                  />
+                </aside>
+
+                <main className="flex min-h-0 min-w-0 flex-col bg-white">
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-4 py-3">
                     <div>
-                      <h3
-                        id="csv-recurring-proposals-title"
-                        className="text-[11px] font-semibold text-zinc-900"
-                      >
-                        Recurring proposals
+                      <h3 className="text-[11px] font-semibold text-zinc-900">
+                        Transaction preview
                       </h3>
-                      <p className="mt-0.5 text-[9px] leading-4 text-stone-500">
-                        Subscription and installment candidates use the same approval cards as chat.
+                      <p className="mt-0.5 text-[9px] text-stone-500">
+                        {data?.total?.toLocaleString() ?? session.counts.total.toLocaleString()}{' '}
+                        matching rows
                       </p>
                     </div>
-                    {proposalGroups.map((group) => (
-                      <div
-                        key={group.group_id}
-                        className={cn(
-                          proposalPendingGroupId === group.group_id &&
-                            'pointer-events-none opacity-70'
-                        )}
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <HugeiconsIcon
+                        icon={FilterIcon}
+                        size={12}
+                        strokeWidth={1.7}
+                        className="mr-0.5 text-stone-400"
+                        aria-hidden
+                      />
+                      <FilterSelect
+                        label="Decision filter"
+                        value={decision}
+                        onChange={(value) => {
+                          setDecision(value as CsvImportRowDecision | 'all')
+                          setPage(1)
+                        }}
                       >
-                        <ToolPermissionCard
-                          proposalGroup={group}
-                          messageId={0}
-                          canAct={group.status === 'pending'}
-                          compactTransactionTable
-                          onApproveProposalGroup={(_messageId, groupId, version) =>
-                            handleProposalGroupAction('approve', groupId, version)
-                          }
-                          onRejectProposalGroup={(_messageId, groupId, version) =>
-                            handleProposalGroupAction('reject', groupId, version)
-                          }
+                        <option value="all">All decisions</option>
+                        <option value="include">Included</option>
+                        <option value="exclude">Excluded</option>
+                        <option value="pending">Pending</option>
+                      </FilterSelect>
+                      <FilterSelect
+                        label="Confidence filter"
+                        value={confidence}
+                        onChange={(value) => {
+                          setConfidence(value as CsvImportConfidenceBand | 'all')
+                          setPage(1)
+                        }}
+                      >
+                        <option value="all">All confidence</option>
+                        <option value="high">High confidence</option>
+                        <option value="medium">Medium confidence</option>
+                        <option value="low">Low confidence</option>
+                      </FilterSelect>
+                      {accountOptions.length > 0 ? (
+                        <FilterSelect
+                          label="Account filter"
+                          value={accountId}
+                          onChange={(value) => {
+                            setAccountId(value)
+                            setPage(1)
+                          }}
+                        >
+                          <option value="">All accounts</option>
+                          {accountOptions.map(([id, name]) => (
+                            <option key={id} value={id}>
+                              {name}
+                            </option>
+                          ))}
+                        </FilterSelect>
+                      ) : null}
+                      {categoryOptions.length > 0 ? (
+                        <FilterSelect
+                          label="Category filter"
+                          value={categoryId}
+                          onChange={(value) => {
+                            setCategoryId(value)
+                            setPage(1)
+                          }}
+                        >
+                          <option value="">All categories</option>
+                          {categoryOptions.map(([id, name]) => (
+                            <option key={id} value={id}>
+                              {name}
+                            </option>
+                          ))}
+                        </FilterSelect>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {requestError ? (
+                    <div
+                      className="m-4 rounded-[12px] border border-red-100 bg-red-50 px-3 py-2 text-[10px] text-red-700"
+                      role="alert"
+                    >
+                      {requestError}
+                    </div>
+                  ) : null}
+
+                  <div className="min-h-0 flex-1 overflow-auto">
+                    {proposalGroups.length > 0 ? (
+                      <section
+                        className="space-y-3 border-b border-stone-100 bg-[#fbfaf8] px-4 py-4"
+                        aria-labelledby="csv-recurring-proposals-title"
+                      >
+                        <div>
+                          <h3
+                            id="csv-recurring-proposals-title"
+                            className="text-[11px] font-semibold text-zinc-900"
+                          >
+                            Recurring proposals
+                          </h3>
+                          <p className="mt-0.5 text-[9px] leading-4 text-stone-500">
+                            Subscription and installment candidates use the same approval cards as
+                            chat.
+                          </p>
+                        </div>
+                        {proposalGroups.map((group) => (
+                          <div
+                            key={group.group_id}
+                            className={cn(
+                              proposalPendingGroupId === group.group_id &&
+                                'pointer-events-none opacity-70'
+                            )}
+                          >
+                            <ToolPermissionCard
+                              proposalGroup={group}
+                              messageId={0}
+                              canAct={group.status === 'pending'}
+                              compactTransactionTable
+                              onApproveProposalGroup={(_messageId, groupId, version) =>
+                                handleProposalGroupAction('approve', groupId, version)
+                              }
+                              onRejectProposalGroup={(_messageId, groupId, version) =>
+                                handleProposalGroupAction('reject', groupId, version)
+                              }
+                            />
+                          </div>
+                        ))}
+                      </section>
+                    ) : null}
+                    <RowsTable
+                      data={data}
+                      loading={loading}
+                      pendingRowId={pendingRowId}
+                      onDecisionChange={handleDecisionChange}
+                    />
+                  </div>
+
+                  <div className="flex shrink-0 items-center justify-between gap-3 border-t border-stone-100 px-4 py-2.5">
+                    <p className="text-[9px] tabular-nums text-stone-500">
+                      Page {page} of {totalPages}
+                      {data ? ` · ${data.total.toLocaleString()} rows` : ''}
+                    </p>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="Previous page"
+                        disabled={page <= 1 || loading}
+                        onClick={() => setPage((current) => Math.max(1, current - 1))}
+                      >
+                        <HugeiconsIcon
+                          icon={ArrowLeft01Icon}
+                          size={12}
+                          strokeWidth={1.8}
+                          aria-hidden
                         />
-                      </div>
-                    ))}
-                  </section>
-                ) : null}
-                <RowsTable
-                  data={data}
-                  loading={loading}
-                  pendingRowId={pendingRowId}
-                  onDecisionChange={handleDecisionChange}
-                />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="Next page"
+                        disabled={page >= totalPages || loading}
+                        onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                      >
+                        <HugeiconsIcon
+                          icon={ArrowRight01Icon}
+                          size={12}
+                          strokeWidth={1.8}
+                          aria-hidden
+                        />
+                      </Button>
+                    </div>
+                  </div>
+                </main>
               </div>
 
-              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-stone-100 px-4 py-2.5">
-                <p className="text-[9px] tabular-nums text-stone-500">
-                  Page {page} of {totalPages}
-                  {data ? ` · ${data.total.toLocaleString()} rows` : ''}
+              <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-stone-200/80 bg-[#fbfaf8] px-5 py-3 sm:px-6">
+                <p className="text-[9px] leading-4 text-stone-500">
+                  No ledger entries are posted until this import is approved.
                 </p>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Previous page"
-                    disabled={page <= 1 || loading}
-                    onClick={() => setPage((current) => Math.max(1, current - 1))}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleOpenChange(false)}
                   >
-                    <HugeiconsIcon icon={ArrowLeft01Icon} size={12} strokeWidth={1.8} aria-hidden />
+                    Close
+                  </Button>
+                  {session.status === 'ready' ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        setRequestError(null)
+                        setWorkspaceStep('confirm')
+                      }}
+                      disabled={!canApprove || pendingRowId !== null}
+                    >
+                      <HugeiconsIcon
+                        icon={ArrowRight01Icon}
+                        size={13}
+                        strokeWidth={1.8}
+                        aria-hidden
+                      />
+                      Continue to confirm
+                    </Button>
+                  ) : null}
+                </div>
+              </footer>
+            </motion.div>
+          ) : surface === 'confirm' ? (
+            <motion.div
+              key="confirm"
+              variants={surfaceVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="flex max-h-[inherit] min-h-[620px] flex-col overflow-hidden"
+            >
+              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-stone-200/80 px-5 py-4 sm:px-6">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#f2efe9] text-stone-700">
+                    <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.6} aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <DialogTitle asChild>
+                      <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-zinc-950">
+                        Confirm import
+                      </h2>
+                    </DialogTitle>
+                    <DialogDescription className="mt-1 truncate text-[10px] text-stone-500">
+                      Review the final facts before anything is posted to the ledger.
+                    </DialogDescription>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Close import workspace"
+                  onClick={() => handleOpenChange(false)}
+                  className="text-stone-500 hover:bg-stone-100 hover:text-zinc-900"
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
+                </Button>
+              </header>
+
+              <main className="min-h-0 flex-1 overflow-y-auto bg-white px-5 py-6 sm:px-8 sm:py-8">
+                <div className="mx-auto max-w-[720px]">
+                  <div>
+                    <p className="text-[10px] font-medium text-stone-500">Final approval</p>
+                    <h3 className="mt-1 text-[20px] font-semibold tracking-[-0.025em] text-zinc-950">
+                      Check this batch before importing
+                    </h3>
+                    <p className="mt-2 max-w-[600px] text-[11px] leading-5 text-stone-500">
+                      Only rows marked Included will be posted. Excluded rows stay out; duplicate
+                      and exception counts are review signals and may overlap.
+                    </p>
+                  </div>
+
+                  <dl className="mt-6 border-y border-stone-200/80">
+                    <div className="grid gap-1 border-b border-stone-200/70 px-4 py-3 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-center">
+                      <dt className="text-[10px] font-medium text-stone-500">File</dt>
+                      <dd className="min-w-0 break-words text-[11px] font-medium text-zinc-900">
+                        {session.filename}
+                      </dd>
+                    </div>
+                    <div className="grid gap-1 border-b border-stone-200/70 px-4 py-3 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-center">
+                      <dt className="text-[10px] font-medium text-stone-500">Date range</dt>
+                      <dd className="text-[11px] font-medium text-zinc-900">
+                        {formatDateRange(session.date_range)}
+                      </dd>
+                    </div>
+                    <div className="grid gap-1 px-4 py-3 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-center">
+                      <dt className="text-[10px] font-medium text-stone-500">Currencies</dt>
+                      <dd className="text-[11px] font-medium text-zinc-900">
+                        {session.currencies?.length
+                          ? session.currencies.join(', ')
+                          : 'Not detected'}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <section className="mt-6" aria-labelledby="confirm-decision-counts-title">
+                    <h3
+                      id="confirm-decision-counts-title"
+                      className="text-[11px] font-semibold text-zinc-900"
+                    >
+                      Transaction decisions
+                    </h3>
+                    <dl className="mt-3 grid grid-cols-2 border-y border-stone-200/80 sm:grid-cols-4">
+                      {(
+                        [
+                          ['Included', session.counts.included],
+                          ['Excluded', session.counts.excluded],
+                          ['Duplicates', session.counts.duplicates],
+                          ['Exceptions', session.counts.exceptions],
+                        ] as const
+                      ).map(([label, count], index) => (
+                        <div
+                          key={label}
+                          className={cn(
+                            'px-3 py-3',
+                            index === 0 && 'border-b border-r border-stone-200/80 sm:border-b-0',
+                            index === 1 && 'border-b border-stone-200/80 sm:border-b-0 sm:border-l',
+                            index === 2 && 'border-r border-stone-200/80 sm:border-r-0 sm:border-l',
+                            index === 3 && 'sm:border-l sm:border-stone-200/80'
+                          )}
+                        >
+                          <dt className="text-[9px] font-medium text-stone-500">{label}</dt>
+                          <dd className="mt-1 text-[18px] font-semibold tabular-nums tracking-[-0.02em] text-zinc-950">
+                            {count.toLocaleString()}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </section>
+
+                  <section className="mt-6" aria-labelledby="confirm-target-accounts-title">
+                    <h3
+                      id="confirm-target-accounts-title"
+                      className="text-[11px] font-semibold text-zinc-900"
+                    >
+                      Matched target accounts
+                    </h3>
+                    {matchedAccountNames.length > 0 ? (
+                      <ul className="mt-3 flex flex-wrap gap-2">
+                        {matchedAccountNames.map((accountName) => (
+                          <li
+                            key={accountName}
+                            className="rounded-full border border-stone-200/80 bg-[#f7f5f1] px-3 py-1.5 text-[10px] font-medium text-zinc-800"
+                          >
+                            {accountName}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 text-[10px] leading-4 text-stone-500">
+                        No matched target accounts were returned for this import.
+                      </p>
+                    )}
+                  </section>
+
+                  <AnimatePresence initial={false}>
+                    {requestError ? (
+                      <motion.div
+                        key="confirm-request-error"
+                        initial={{ opacity: 0, y: shouldReduceMotion ? 0 : -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: shouldReduceMotion ? 0 : -4 }}
+                        transition={{ duration: shouldReduceMotion ? 0.12 : 0.16 }}
+                        className="mt-6 rounded-[12px] border border-red-100 bg-red-50 px-3 py-2 text-[10px] text-red-700"
+                        role="alert"
+                      >
+                        {requestError}
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+                </div>
+              </main>
+
+              <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-stone-200/80 bg-[#fbfaf8] px-5 py-3 sm:px-6">
+                <p className="text-[9px] leading-4 text-stone-500">
+                  This is the final approval step.
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setRequestError(null)
+                      setWorkspaceStep('review')
+                    }}
+                  >
+                    <HugeiconsIcon icon={ArrowLeft01Icon} size={13} strokeWidth={1.8} aria-hidden />
+                    Back to review
                   </Button>
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Next page"
-                    disabled={page >= totalPages || loading}
-                    onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                    size="sm"
+                    onClick={handleApprove}
+                    disabled={!canApprove || approvePending || approvalSubmitted}
                   >
                     <HugeiconsIcon
-                      icon={ArrowRight01Icon}
-                      size={12}
+                      icon={CheckmarkCircle02Icon}
+                      size={13}
                       strokeWidth={1.8}
                       aria-hidden
                     />
+                    Import {transactionLabel(session.counts.included)}
                   </Button>
                 </div>
-              </div>
-            </main>
-          </div>
+              </footer>
+            </motion.div>
+          ) : surface === 'committing' ? (
+            <motion.div
+              key="committing"
+              variants={surfaceVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="flex max-h-[inherit] min-h-[620px] flex-col overflow-hidden"
+            >
+              <header className="flex shrink-0 items-start gap-3 border-b border-stone-200/80 px-5 py-4 sm:px-6">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#f2efe9] text-stone-700">
+                  <HugeiconsIcon icon={Database01Icon} size={16} strokeWidth={1.6} aria-hidden />
+                </span>
+                <div className="min-w-0">
+                  <DialogTitle asChild>
+                    <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-zinc-950">
+                      Importing transactions
+                    </h2>
+                  </DialogTitle>
+                  <DialogDescription className="mt-1 truncate text-[10px] text-stone-500">
+                    {session.filename}
+                  </DialogDescription>
+                </div>
+              </header>
 
-          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-stone-200/80 bg-[#fbfaf8] px-5 py-3 sm:px-6">
-            <p className="text-[9px] leading-4 text-stone-500">
-              No ledger entries are posted until this import is approved.
-            </p>
-            <div className="flex items-center gap-1.5">
-              <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-                Close
-              </Button>
-              {canApprove ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleApprove}
-                  disabled={approvePending || approvalSubmitted || pendingRowId !== null}
-                >
+              <output
+                className="flex min-h-0 flex-1 items-center justify-center bg-white px-6 py-12"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                <div className="mx-auto max-w-[480px] text-center">
+                  <div className="mx-auto flex size-16 items-center justify-center rounded-[20px] border border-stone-200/80 bg-[#f7f5f1] text-stone-700 shadow-[0_8px_24px_rgba(28,25,23,0.06)]">
+                    <HugeiconsIcon icon={Database01Icon} size={26} strokeWidth={1.5} aria-hidden />
+                  </div>
+                  <h3 className="mt-6 text-[22px] font-semibold tracking-[-0.03em] text-zinc-950">
+                    Posting approved transactions
+                  </h3>
+                  <p className="mx-auto mt-3 max-w-[420px] text-[11px] leading-5 text-stone-500">
+                    Vestry is committing this approved batch to the ledger as one durable operation.
+                    The receipt will appear when the ledger returns a final result.
+                  </p>
+                  <div className="mx-auto mt-6 max-w-[360px] rounded-[14px] border border-stone-200/80 bg-[#fbfaf8] px-4 py-3 text-left">
+                    <p className="text-[9px] font-medium text-stone-500">Current operation</p>
+                    <p className="mt-1 break-words text-[11px] font-medium text-zinc-900">
+                      {session.filename}
+                    </p>
+                    <p className="mt-2 text-[9px] leading-4 text-stone-500">
+                      Closing is disabled until the ledger returns a final state.
+                    </p>
+                  </div>
+                </div>
+              </output>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="committed"
+              variants={surfaceVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="flex max-h-[inherit] min-h-[620px] flex-col overflow-hidden"
+            >
+              <header className="flex shrink-0 items-start gap-3 border-b border-stone-200/80 px-5 py-4 sm:px-6">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#edf5ee] text-emerald-700">
                   <HugeiconsIcon
-                    icon={approvePending ? RefreshIcon : CheckmarkCircle02Icon}
-                    size={13}
-                    strokeWidth={1.8}
-                    className={approvePending ? 'animate-spin' : undefined}
+                    icon={CheckmarkCircle02Icon}
+                    size={16}
+                    strokeWidth={1.7}
                     aria-hidden
                   />
-                  {approvePending
-                    ? 'Approving…'
-                    : `Approve ${session.counts.included.toLocaleString()} ${
-                        session.counts.included === 1 ? 'transaction' : 'transactions'
-                      }`}
+                </span>
+                <div className="min-w-0">
+                  <DialogTitle asChild>
+                    <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-zinc-950">
+                      Import receipt
+                    </h2>
+                  </DialogTitle>
+                  <DialogDescription className="mt-1 truncate text-[10px] text-stone-500">
+                    {session.filename}
+                  </DialogDescription>
+                </div>
+              </header>
+
+              <output
+                className="min-h-0 flex-1 overflow-y-auto bg-white px-5 py-8 sm:px-8 sm:py-10"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                <div className="mx-auto max-w-[680px] text-center">
+                  <motion.div
+                    initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{
+                      duration: shouldReduceMotion ? 0.12 : 0.24,
+                      ease: [0.2, 0, 0, 1],
+                    }}
+                    className="mx-auto flex size-16 items-center justify-center rounded-full bg-[#edf5ee] text-emerald-700"
+                  >
+                    <HugeiconsIcon
+                      icon={CheckmarkCircle02Icon}
+                      size={30}
+                      strokeWidth={1.6}
+                      aria-hidden
+                    />
+                  </motion.div>
+
+                  <motion.div
+                    initial="hidden"
+                    animate="visible"
+                    variants={{
+                      hidden: {},
+                      visible: {
+                        transition: { staggerChildren: shouldReduceMotion ? 0 : 0.04 },
+                      },
+                    }}
+                  >
+                    <motion.div
+                      variants={{
+                        hidden: { opacity: 0, y: shouldReduceMotion ? 0 : 4 },
+                        visible: {
+                          opacity: 1,
+                          y: 0,
+                          transition: { duration: shouldReduceMotion ? 0.12 : 0.18 },
+                        },
+                      }}
+                    >
+                      <h3 className="mt-6 text-[24px] font-semibold tracking-[-0.035em] text-zinc-950">
+                        {session.counts.committed !== null && session.counts.committed !== undefined
+                          ? `${transactionLabel(session.counts.committed)} imported`
+                          : 'Import complete'}
+                      </h3>
+                      <p className="mt-2 break-words text-[11px] text-stone-500">
+                        {session.filename}
+                      </p>
+                    </motion.div>
+
+                    <motion.dl
+                      variants={{
+                        hidden: { opacity: 0, y: shouldReduceMotion ? 0 : 4 },
+                        visible: {
+                          opacity: 1,
+                          y: 0,
+                          transition: { duration: shouldReduceMotion ? 0.12 : 0.18 },
+                        },
+                      }}
+                      className="mx-auto mt-6 grid max-w-[420px] grid-cols-2 gap-2 text-left"
+                    >
+                      <div className="rounded-[14px] border border-stone-200/80 bg-[#fbfaf8] px-4 py-3">
+                        <dt className="text-[9px] font-medium text-stone-500">Excluded</dt>
+                        <dd className="mt-1 text-[18px] font-semibold tabular-nums tracking-[-0.02em] text-zinc-950">
+                          {session.counts.excluded.toLocaleString()}
+                        </dd>
+                      </div>
+                      <div className="rounded-[14px] border border-stone-200/80 bg-[#fbfaf8] px-4 py-3">
+                        <dt className="text-[9px] font-medium text-stone-500">Duplicates</dt>
+                        <dd className="mt-1 text-[18px] font-semibold tabular-nums tracking-[-0.02em] text-zinc-950">
+                          {session.counts.duplicates.toLocaleString()}
+                        </dd>
+                      </div>
+                    </motion.dl>
+
+                    {proposalCount > 0 || (session.proposal_warnings?.length ?? 0) > 0 ? (
+                      <motion.section
+                        variants={{
+                          hidden: { opacity: 0, y: shouldReduceMotion ? 0 : 4 },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            transition: { duration: shouldReduceMotion ? 0.12 : 0.18 },
+                          },
+                        }}
+                        className="mx-auto mt-4 max-w-[520px] rounded-[14px] border border-amber-200/70 bg-amber-50/70 px-4 py-3 text-left"
+                        aria-labelledby="import-follow-up-title"
+                      >
+                        <h4
+                          id="import-follow-up-title"
+                          className="text-[10px] font-semibold text-amber-950"
+                        >
+                          Follow-up review
+                        </h4>
+                        {proposalCount > 0 ? (
+                          <p className="mt-1 text-[10px] leading-4 text-amber-900/80">
+                            {proposalCount.toLocaleString()} recurring{' '}
+                            {proposalCount === 1 ? 'proposal needs' : 'proposals need'} separate
+                            review.
+                          </p>
+                        ) : null}
+                        {session.proposal_warnings?.length ? (
+                          <ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] leading-4 text-amber-900/80">
+                            {session.proposal_warnings.map((warning) => (
+                              <li key={warning}>{warning}</li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </motion.section>
+                    ) : null}
+
+                    {session.reconciliation_accounts?.length ? (
+                      <motion.section
+                        variants={{
+                          hidden: { opacity: 0, y: shouldReduceMotion ? 0 : 4 },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            transition: { duration: shouldReduceMotion ? 0.12 : 0.18 },
+                          },
+                        }}
+                        className="mx-auto mt-4 max-w-[520px] rounded-[14px] border border-stone-200/80 bg-[#fbfaf8] px-4 py-3 text-left"
+                        aria-labelledby="import-reconciliation-title"
+                      >
+                        <h4
+                          id="import-reconciliation-title"
+                          className="text-[10px] font-semibold text-zinc-900"
+                        >
+                          Reconcile opening balances
+                        </h4>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {session.reconciliation_accounts.map((account) => (
+                            <Button key={account.account_id} asChild variant="outline" size="xs">
+                              <a href={`/accounts/${encodeURIComponent(account.account_id)}`}>
+                                Reconcile {account.name}
+                              </a>
+                            </Button>
+                          ))}
+                        </div>
+                      </motion.section>
+                    ) : null}
+                  </motion.div>
+                </div>
+              </output>
+
+              <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-stone-200/80 bg-[#fbfaf8] px-5 py-3 sm:px-6">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleOpenChange(false)}
+                >
+                  Close
                 </Button>
-              ) : null}
-            </div>
-          </footer>
-        </div>
+                <Button asChild size="sm">
+                  <a href="/transactions">
+                    View transactions
+                    <HugeiconsIcon
+                      icon={ArrowRight01Icon}
+                      size={13}
+                      strokeWidth={1.8}
+                      aria-hidden
+                    />
+                  </a>
+                </Button>
+              </footer>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </DialogContent>
     </Dialog>
   )
