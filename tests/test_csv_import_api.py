@@ -225,6 +225,7 @@ def test_analysis_profiles_the_file_and_makes_a_complete_mapping_ready() -> None
                 "semantic": None,
                 "decision": "include",
                 "duplicate_status": "none",
+                "duplicate_matches": [],
                 "confidence": 1.0,
                 "issues": [],
                 "raw": {
@@ -293,6 +294,83 @@ def test_user_can_exclude_staged_rows_with_optimistic_versioning() -> None:
         },
     )
     assert stale.status_code == 409
+
+
+def test_user_can_edit_staged_row_description_with_optimistic_versioning() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount\n2026-07-01,Coffee,-42.00\n",
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    ready = client.get(f"/imports/{created['id']}").json()
+    row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+
+    response = client.patch(
+        f"/imports/{created['id']}/rows/{row['id']}",
+        json={"version": ready["version"], "description": "  Morning coffee  "},
+    )
+
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    assert updated["version"] == ready["version"] + 1
+    refreshed_row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+    assert refreshed_row["description"] == "Morning coffee"
+    assert refreshed_row["raw"]["Description"] == "Coffee"
+
+    stale = client.patch(
+        f"/imports/{created['id']}/rows/{row['id']}",
+        json={"version": ready["version"], "description": "Stale edit"},
+    )
+    assert stale.status_code == 409
+
+
+def test_user_can_confirm_currency_on_one_staged_row() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount\n2026-07-01,Coffee,-42.00\n",
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    ready = client.get(f"/imports/{created['id']}").json()
+    row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+
+    response = client.patch(
+        f"/imports/{created['id']}/rows/{row['id']}/currency",
+        json={"version": ready["version"], "currency": "cny"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["version"] == ready["version"] + 1
+    refreshed = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+    assert refreshed["currency"] == "CNY"
+    assert all("Confirm the currency" not in issue for issue in refreshed["issues"])
 
 
 def test_user_mapping_correction_is_versioned_and_reanalyzed() -> None:
@@ -726,6 +804,34 @@ def test_failed_import_can_retry_and_owner_can_delete_raw_data() -> None:
         asyncio.run(
             store.get_raw_bytes(
                 session_id=UUID(created["id"]),
+                owner_user_id=str(USER_ID),
+            )
+        )
+        is None
+    )
+
+
+def test_owner_can_delete_import_session_from_history() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={"file": ("history.csv", "Date,Amount\n2026-07-01,-42\n", "text/csv")},
+    ).json()
+    session_id = UUID(created["id"])
+
+    deleted = client.delete(f"/imports/{created['id']}")
+    missing = client.delete(f"/imports/{created['id']}")
+    listed = client.get("/imports")
+
+    assert deleted.status_code == 204
+    assert missing.status_code == 404
+    assert listed.status_code == 200
+    assert listed.json() == []
+    assert (
+        asyncio.run(
+            store.get_session(
+                session_id=session_id,
                 owner_user_id=str(USER_ID),
             )
         )

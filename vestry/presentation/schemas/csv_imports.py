@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.imports.contracts import CsvImportRowPage, CsvImportSession
 
@@ -76,6 +76,8 @@ class CsvImportEntityMatchResponse(BaseModel):
     path: list[str] | None = None
     resolution: Literal["reuse", "create", "unresolved"]
     confidence: float | None = None
+    proposal_key: str | None = None
+    entity_type: str | None = None
 
 
 class CsvImportQuestionResponse(BaseModel):
@@ -219,6 +221,18 @@ class CsvImportRowSemanticResponse(BaseModel):
     destination_account: str | None = None
 
 
+class CsvImportRowDuplicateMatchResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    transaction_id: str
+    kind: str
+    confidence: float
+    description: str | None = None
+    date: str | None = None
+    amount: float | None = None
+    currency: str | None = None
+
+
 class CsvImportRowResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -237,6 +251,9 @@ class CsvImportRowResponse(BaseModel):
     semantic: CsvImportRowSemanticResponse | None
     decision: Literal["pending", "include", "exclude"]
     duplicate_status: Literal["none", "exact", "possible"]
+    duplicate_matches: list[CsvImportRowDuplicateMatchResponse] = Field(
+        default_factory=list
+    )
     confidence: float
     issues: list[str]
     raw: dict[str, str | None]
@@ -257,6 +274,7 @@ class CsvImportRowPageResponse(BaseModel):
         result: CsvImportRowPage,
         *,
         mapping: dict[str, Any],
+        transaction_lookup: dict[str, dict[str, Any]] | None = None,
     ) -> CsvImportRowPageResponse:
         confidence_values = [
             float(value.get("confidence", 0.5))
@@ -271,10 +289,44 @@ class CsvImportRowPageResponse(BaseModel):
                 str(key): _string_or_none(value) for key, value in row.raw_data.items()
             }
             duplicate_status = "none"
+            duplicate_matches: list[dict[str, Any]] = []
             if row.duplicate:
                 duplicate_status = str(row.duplicate.get("status") or "possible")
                 if duplicate_status not in {"exact", "possible"}:
                     duplicate_status = "possible"
+                raw_matches = row.duplicate.get("matches")
+                if isinstance(raw_matches, list):
+                    for match in raw_matches:
+                        if not isinstance(match, dict):
+                            continue
+                        transaction_id = str(match.get("transaction_id") or "")
+                        hydrated = (transaction_lookup or {}).get(transaction_id, {})
+                        duplicate_matches.append(
+                            {
+                                "transaction_id": transaction_id,
+                                "kind": str(match.get("kind") or "unknown"),
+                                "confidence": float(match.get("confidence") or 0.0),
+                                "description": _string_or_none(
+                                    match.get("description")
+                                    or hydrated.get("description")
+                                ),
+                                "date": _string_or_none(
+                                    match.get("date") or hydrated.get("date")
+                                ),
+                                "amount": (
+                                    float(match["amount"])
+                                    if match.get("amount") is not None
+                                    else (
+                                        float(hydrated["amount"])
+                                        if hydrated.get("amount") is not None
+                                        else None
+                                    )
+                                ),
+                                "currency": _string_or_none(
+                                    match.get("currency") or hydrated.get("currency")
+                                ),
+                            }
+                        )
             items.append(
                 {
                     "id": row.id,
@@ -300,6 +352,7 @@ class CsvImportRowPageResponse(BaseModel):
                     ),
                     "decision": row.decision,
                     "duplicate_status": duplicate_status,
+                    "duplicate_matches": duplicate_matches,
                     "confidence": row.confidence
                     if row.confidence is not None
                     else mapping_confidence,
@@ -330,6 +383,56 @@ class CsvImportRowDecisionsRequest(BaseModel):
 
     version: int = Field(ge=1)
     decisions: list[CsvImportRowDecision] = Field(min_length=1, max_length=1000)
+
+
+class CsvImportRowUpdateRequest(BaseModel):
+    model_config = ConfigDict(strict=False, str_strip_whitespace=True)
+
+    version: int = Field(ge=1)
+    description: str = Field(min_length=1, max_length=500)
+
+
+class CsvImportRowCurrencyUpdateRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    version: int = Field(ge=1)
+    currency: str = Field(min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _normalize_currency(cls, value: Any) -> Any:
+        return value.strip().upper() if isinstance(value, str) else value
+
+
+class CsvImportRowSettlementUpdateRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    version: int = Field(ge=1)
+    settled_amount: Decimal = Field(gt=0)
+    settled_currency: str = Field(min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
+
+    @field_validator("settled_currency", mode="before")
+    @classmethod
+    def _normalize_settled_currency(cls, value: Any) -> Any:
+        return value.strip().upper() if isinstance(value, str) else value
+
+
+class CsvImportRowsAssignmentRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    version: int = Field(ge=1)
+    row_ids: list[UUID] = Field(min_length=1, max_length=1000)
+    field: Literal["account", "category"]
+    entity_id: UUID | None = None
+    proposal_key: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def _require_one_target(self) -> "CsvImportRowsAssignmentRequest":
+        if bool(self.entity_id) == bool(self.proposal_key):
+            raise ValueError(
+                "Provide exactly one of entity_id or proposal_key"
+            )
+        return self
 
 
 class CsvImportMappingUpdateRequest(BaseModel):
@@ -611,6 +714,8 @@ def _public_entity_matches(values: tuple[dict, ...]) -> list[dict[str, Any]]:
                 "path": list(value["path"]) if value.get("path") else None,
                 "resolution": resolution,
                 "confidence": value.get("confidence"),
+                "proposal_key": value.get("proposal_key"),
+                "entity_type": value.get("category_type") or value.get("account_type"),
             }
         )
     return result

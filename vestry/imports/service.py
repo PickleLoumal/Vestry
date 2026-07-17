@@ -241,6 +241,18 @@ class CsvImportService:
             owner_user_id=owner_user_id,
         )
 
+    async def delete_session(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+    ) -> bool:
+        await self._ensure_dispatcher_ready()
+        return await self._store.delete_session(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+        )
+
     async def apply_row_decisions(
         self,
         *,
@@ -255,6 +267,79 @@ class CsvImportService:
             owner_user_id=owner_user_id,
             version=version,
             decisions=decisions,
+        )
+
+    async def update_row_description(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        version: int,
+        row_id: uuid.UUID,
+        description: str,
+    ) -> CsvImportSession:
+        await self._ensure_dispatcher_ready()
+        return await self._store.update_row_description(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            row_id=row_id,
+            description=description,
+        )
+
+    async def update_row_currency(
+        self,
+        *,
+        session_id: uuid.UUID,
+        owner_user_id: str,
+        version: int,
+        row_id: uuid.UUID,
+        currency: str,
+    ) -> CsvImportSession:
+        return await self._store.update_row_currency(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            row_id=row_id,
+            currency=currency,
+        )
+
+    async def update_row_settlement(
+        self,
+        *,
+        session_id: uuid.UUID,
+        owner_user_id: str,
+        version: int,
+        row_id: uuid.UUID,
+        settled_amount: float,
+        settled_currency: str,
+    ) -> CsvImportSession:
+        return await self._store.update_row_settlement(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            row_id=row_id,
+            settled_amount=settled_amount,
+            settled_currency=settled_currency,
+        )
+
+    async def assign_rows(
+        self,
+        *,
+        session_id: uuid.UUID,
+        owner_user_id: str,
+        version: int,
+        row_ids: set[uuid.UUID],
+        field: str,
+        entity: dict[str, object],
+    ) -> CsvImportSession:
+        return await self._store.assign_rows(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            row_ids=row_ids,
+            field=field,
+            entity=entity,
         )
 
     async def update_mapping(

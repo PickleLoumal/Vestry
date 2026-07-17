@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import (
@@ -17,7 +17,7 @@ from fastapi import (
     status,
 )
 
-from vestry.imports.contracts import MAX_CSV_IMPORT_BYTES
+from vestry.imports.contracts import MAX_CSV_IMPORT_BYTES, CsvImportRowPage
 from vestry.imports.dispatch import create_csv_import_task_dispatcher
 from vestry.imports.errors import (
     CsvImportNotFoundError,
@@ -27,12 +27,22 @@ from vestry.imports.errors import (
 from vestry.imports.service import CsvImportService, CsvImportValidationError
 from vestry.imports.store import PostgresCsvImportStore
 from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.presentation.dependencies import CurrentUser, get_current_user
+from vestry.presentation.dependencies.ledger import (
+    AccountRepositoryDep,
+    CategoryRepositoryDep,
+    TransactionRepositoryDep,
+)
 from vestry.presentation.schemas.csv_imports import (
     CsvImportApproveRequest,
     CsvImportMappingUpdateRequest,
+    CsvImportRowCurrencyUpdateRequest,
     CsvImportRowDecisionsRequest,
     CsvImportRowPageResponse,
+    CsvImportRowsAssignmentRequest,
+    CsvImportRowSettlementUpdateRequest,
+    CsvImportRowUpdateRequest,
     CsvImportSessionResponse,
     CsvImportVersionRequest,
 )
@@ -51,6 +61,35 @@ def get_csv_import_service() -> CsvImportService:
         task_dispatcher=create_csv_import_task_dispatcher(),
         ledger_id_resolver=_resolve_ledger_id,
     )
+
+
+async def _duplicate_transaction_lookup(
+    result: CsvImportRowPage,
+    transaction_repo: LedgerTransactionRepository,
+) -> dict[str, dict[str, Any]]:
+    """Fetch identity details for ledger transactions referenced by duplicates.
+
+    Older sessions persisted duplicate matches without description/date/amount,
+    so the review UI could not show *which* transaction matched. Hydrate those
+    references at read time.
+    """
+    wanted: set[str] = set()
+    for row in result.items:
+        if not isinstance(row.duplicate, dict):
+            continue
+        matches = row.duplicate.get("matches")
+        if not isinstance(matches, list):
+            continue
+        for match in matches:
+            if not isinstance(match, dict) or match.get("description") is not None:
+                continue
+            transaction_id = str(match.get("transaction_id") or "")
+            if transaction_id and not transaction_id.startswith("csv-row:"):
+                wanted.add(transaction_id)
+    if not wanted:
+        return {}
+    records = await transaction_repo.get_transactions_by_ids(sorted(wanted))
+    return {str(record["id"]): record for record in records}
 
 
 async def _read_upload(file: UploadFile) -> bytes:
@@ -129,6 +168,7 @@ async def list_csv_import_rows(
     session_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+    transaction_repo: TransactionRepositoryDep,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=250),
     decision: Literal["pending", "include", "exclude"] | None = Query(None),
@@ -154,7 +194,12 @@ async def list_csv_import_rows(
     )
     if session is None:
         raise HTTPException(status_code=404, detail="CSV import not found")
-    return CsvImportRowPageResponse.from_domain(result, mapping=session.mapping)
+    transaction_lookup = await _duplicate_transaction_lookup(result, transaction_repo)
+    return CsvImportRowPageResponse.from_domain(
+        result,
+        mapping=session.mapping,
+        transaction_lookup=transaction_lookup,
+    )
 
 
 @router.patch(
@@ -186,6 +231,199 @@ async def update_csv_import_row_decisions(
         ) from exc
     except CsvImportStateError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return CsvImportSessionResponse.from_domain(session)
+
+
+async def _proposal_assignment_entity(
+    *,
+    service: CsvImportService,
+    owner_user_id: str,
+    session_id: UUID,
+    field: str,
+    proposal_key: str,
+) -> dict | None:
+    """Build the row entity shape for a proposed (not yet created) match."""
+
+    session = await service.get_import(
+        owner_user_id=owner_user_id,
+        session_id=session_id,
+    )
+    if session is None:
+        raise HTTPException(status_code=404, detail="CSV import not found")
+    matches = (
+        session.account_matches if field == "account" else session.category_matches
+    )
+    match = next(
+        (
+            dict(item)
+            for item in matches
+            if str(item.get("proposal_key") or "") == proposal_key
+            and item.get("resolution") == "create"
+        ),
+        None,
+    )
+    if match is None:
+        return None
+    name = str(match.get("entity_name") or match.get("source_value") or "").strip()
+    if not name:
+        return None
+    entity: dict = {
+        "id": None,
+        "name": name,
+        "source_value": match.get("source_value"),
+        "proposal_key": proposal_key,
+    }
+    if field == "category":
+        path = [str(value) for value in match.get("path") or [] if str(value).strip()]
+        entity["path"] = path or [name]
+        entity["type"] = str(match.get("category_type") or "")
+    return entity
+
+
+@router.patch(
+    "/{session_id}/rows/assignments",
+    response_model=CsvImportSessionResponse,
+)
+async def assign_csv_import_rows(
+    session_id: UUID,
+    request: CsvImportRowsAssignmentRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+    account_repo: AccountRepositoryDep,
+    category_repo: CategoryRepositoryDep,
+) -> CsvImportSessionResponse:
+    if request.proposal_key:
+        entity = await _proposal_assignment_entity(
+            service=service,
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            field=request.field,
+            proposal_key=request.proposal_key,
+        )
+    elif request.field == "account":
+        record = await account_repo.get_account_by_id(str(request.entity_id))
+        entity = (
+            {"id": str(record["id"]), "name": str(record["name"])}
+            if record is not None
+            else None
+        )
+    else:
+        record = await category_repo.get_by_id(str(request.entity_id))
+        entity = (
+            {
+                "id": str(record["id"]),
+                "name": str(record["name"]),
+                "path": str(record.get("full_path") or record["name"]).split(" / "),
+                "type": str(record.get("type") or ""),
+            }
+            if record is not None
+            else None
+        )
+    if entity is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"{request.field.title()} not found",
+        )
+    try:
+        session = await service.assign_rows(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            version=request.version,
+            row_ids=set(request.row_ids),
+            field=request.field,
+            entity=entity,
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvImportSessionResponse.from_domain(session)
+
+
+@router.patch(
+    "/{session_id}/rows/{row_id}/settlement",
+    response_model=CsvImportSessionResponse,
+)
+async def update_csv_import_row_settlement(
+    session_id: UUID,
+    row_id: UUID,
+    request: CsvImportRowSettlementUpdateRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvImportSessionResponse:
+    try:
+        session = await service.update_row_settlement(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            version=request.version,
+            row_id=row_id,
+            settled_amount=float(request.settled_amount),
+            settled_currency=request.settled_currency,
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvImportSessionResponse.from_domain(session)
+
+
+@router.patch(
+    "/{session_id}/rows/{row_id}/currency",
+    response_model=CsvImportSessionResponse,
+)
+async def update_csv_import_row_currency(
+    session_id: UUID,
+    row_id: UUID,
+    request: CsvImportRowCurrencyUpdateRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvImportSessionResponse:
+    try:
+        session = await service.update_row_currency(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            version=request.version,
+            row_id=row_id,
+            currency=request.currency,
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvImportSessionResponse.from_domain(session)
+
+
+@router.patch(
+    "/{session_id}/rows/{row_id}",
+    response_model=CsvImportSessionResponse,
+)
+async def update_csv_import_row(
+    session_id: UUID,
+    row_id: UUID,
+    request: CsvImportRowUpdateRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvImportSessionResponse:
+    try:
+        session = await service.update_row_description(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            version=request.version,
+            row_id=row_id,
+            description=request.description,
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
     return CsvImportSessionResponse.from_domain(session)
 
 
@@ -321,6 +559,23 @@ async def delete_csv_import_raw_data(
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
 ) -> None:
     deleted = await service.delete_raw_data(
+        owner_user_id=current_user.actor,
+        session_id=session_id,
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="CSV import not found")
+
+
+@router.delete(
+    "/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_csv_import(
+    session_id: UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> None:
+    deleted = await service.delete_session(
         owner_user_id=current_user.actor,
         session_id=session_id,
     )

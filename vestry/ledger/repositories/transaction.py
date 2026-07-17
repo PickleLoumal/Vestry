@@ -126,6 +126,41 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
 
+    async def get_transactions_by_ids(
+        self, transaction_ids: list[str]
+    ) -> list[dict[str, Any]]:
+        """Minimal identity fields for referenced transactions.
+
+        Used to show which ledger transaction a CSV duplicate match refers to.
+        """
+        ids = []
+        for raw in transaction_ids:
+            try:
+                coerced = self._coerce_uuid(str(raw))
+            except ValueError:
+                continue
+            if coerced is not None:
+                ids.append(coerced)
+        if not ids:
+            return []
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            stmt = select(TransactionModel).where(
+                TransactionModel.ledger_id == ledger_id,
+                TransactionModel.id.in_(ids),
+            )
+            rows = (await session.execute(stmt)).scalars().all()
+        return [
+            {
+                "id": str(row.id),
+                "description": row.description,
+                "date": row.date.isoformat(),
+                "amount": float(row.amount),
+                "currency": row.currency,
+            }
+            for row in rows
+        ]
+
     async def _resolve_category_filter_ids(
         self,
         *,
