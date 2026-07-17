@@ -9,4 +9,6 @@
 export interface BodyUploadCsvImportsCsvPost {
   /** Transaction CSV file */
   file: Blob
+  /** Allow AI fallback for this import when the server capability is enabled. */
+  ai_enabled?: boolean
 }

@@ -11138,9 +11138,156 @@ export const uploadCsvImportsCsvPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const uploadCsvImportsCsvPostBodyAiEnabledDefault = false
+
 export const uploadCsvImportsCsvPostBody = zod.object({
   file: zod.instanceof(File).describe('Transaction CSV file'),
+  ai_enabled: zod
+    .boolean()
+    .optional()
+    .describe('Allow AI fallback for this import when the server capability is enabled.'),
 })
+
+/**
+ * @summary List Csv Imports
+ */
+export const listCsvImportsImportsGetQueryLimitDefault = 50
+export const listCsvImportsImportsGetQueryLimitMax = 100
+
+export const listCsvImportsImportsGetQueryParams = zod.object({
+  limit: zod
+    .number()
+    .min(1)
+    .max(listCsvImportsImportsGetQueryLimitMax)
+    .default(listCsvImportsImportsGetQueryLimitDefault),
+})
+
+export const listCsvImportsImportsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const listCsvImportsImportsGetResponseItem = zod.object({
+  id: zod.string().uuid(),
+  status: zod.enum([
+    'uploaded',
+    'queued',
+    'parsing',
+    'analyzing',
+    'needs_input',
+    'ready',
+    'committing',
+    'committed',
+    'failed',
+  ]),
+  version: zod.number(),
+  ai_enabled: zod.boolean(),
+  ai_used: zod.boolean(),
+  filename: zod.string(),
+  file_size: zod.number(),
+  row_count: zod.union([zod.number(), zod.null()]),
+  date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+  currencies: zod.array(zod.string()),
+  counts: zod.object({
+    total: zod.number(),
+    importable: zod.number(),
+    included: zod.number(),
+    excluded: zod.number(),
+    duplicates: zod.number(),
+    exceptions: zod.number(),
+    committed: zod.union([zod.number(), zod.null()]).optional(),
+  }),
+  progress: zod.object({
+    stage: zod.enum([
+      'upload',
+      'parse',
+      'profile',
+      'analyze',
+      'resolve',
+      'validate',
+      'commit',
+      'complete',
+    ]),
+    completed: zod.number(),
+    total: zod.number(),
+    percent: zod.number(),
+    message: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  mapping: zod.union([
+    zod.object({
+      fields: zod.array(
+        zod.object({
+          canonical_field: zod.string(),
+          source_columns: zod.array(zod.string()),
+          transformation: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      date_format: zod.union([zod.string(), zod.null()]).optional(),
+      decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+      amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+      default_currency: zod.union([zod.string(), zod.null()]).optional(),
+      default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+      answers: zod.record(zod.string(), zod.string()).optional(),
+    }),
+    zod.null(),
+  ]),
+  account_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  category_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  questions: zod.array(
+    zod.object({
+      id: zod.string(),
+      prompt: zod.string(),
+      options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+    })
+  ),
+  proposal_groups: zod.array(
+    zod.object({
+      group_id: zod.string(),
+      kind: zod.string(),
+      title: zod.string(),
+      status: zod.string(),
+      item_count: zod.number(),
+    })
+  ),
+  proposal_warnings: zod.array(zod.string()),
+  reconciliation_accounts: zod.array(
+    zod.object({
+      account_id: zod.string(),
+      name: zod.string(),
+    })
+  ),
+  allowed_actions: zod.array(zod.string()),
+  error: zod.union([zod.string(), zod.null()]),
+  created_at: zod.string().datetime({}),
+  updated_at: zod.string().datetime({}),
+  content_type: zod.union([zod.string(), zod.null()]),
+  file_sha256: zod.string(),
+  schema_fingerprint: zod.union([zod.string(), zod.null()]),
+  encoding: zod.union([zod.string(), zod.null()]),
+  delimiter: zod.union([zod.string(), zod.null()]),
+  header_row: zod.union([zod.number(), zod.null()]),
+  task_id: zod.union([zod.string(), zod.null()]),
+  raw_expires_at: zod.string().datetime({}),
+})
+export const listCsvImportsImportsGetResponse = zod.array(listCsvImportsImportsGetResponseItem)
 
 /**
  * @summary Get Csv Import
@@ -11167,6 +11314,8 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
     'failed',
   ]),
   version: zod.number(),
+  ai_enabled: zod.boolean(),
+  ai_used: zod.boolean(),
   filename: zod.string(),
   file_size: zod.number(),
   row_count: zod.union([zod.number(), zod.null()]),
@@ -11311,6 +11460,8 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
       description: zod.union([zod.string(), zod.null()]),
       amount: zod.union([zod.number(), zod.null()]),
       currency: zod.union([zod.string(), zod.null()]),
+      settled_amount: zod.union([zod.number(), zod.null()]),
+      settled_currency: zod.union([zod.string(), zod.null()]),
       account: zod.union([
         zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
@@ -11402,6 +11553,8 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
     'failed',
   ]),
   version: zod.number(),
+  ai_enabled: zod.boolean(),
+  ai_used: zod.boolean(),
   filename: zod.string(),
   file_size: zod.number(),
   row_count: zod.union([zod.number(), zod.null()]),
@@ -11538,6 +11691,8 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
     'failed',
   ]),
   version: zod.number(),
+  ai_enabled: zod.boolean(),
+  ai_used: zod.boolean(),
   filename: zod.string(),
   file_size: zod.number(),
   row_count: zod.union([zod.number(), zod.null()]),

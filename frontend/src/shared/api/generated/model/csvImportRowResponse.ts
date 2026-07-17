@@ -9,6 +9,8 @@ import type { CsvImportRowResponseDate } from './csvImportRowResponseDate'
 import type { CsvImportRowResponseDescription } from './csvImportRowResponseDescription'
 import type { CsvImportRowResponseAmount } from './csvImportRowResponseAmount'
 import type { CsvImportRowResponseCurrency } from './csvImportRowResponseCurrency'
+import type { CsvImportRowResponseSettledAmount } from './csvImportRowResponseSettledAmount'
+import type { CsvImportRowResponseSettledCurrency } from './csvImportRowResponseSettledCurrency'
 import type { CsvImportRowResponseAccount } from './csvImportRowResponseAccount'
 import type { CsvImportRowResponseCounterAccount } from './csvImportRowResponseCounterAccount'
 import type { CsvImportRowResponseCategory } from './csvImportRowResponseCategory'
@@ -25,6 +27,8 @@ export interface CsvImportRowResponse {
   description: CsvImportRowResponseDescription
   amount: CsvImportRowResponseAmount
   currency: CsvImportRowResponseCurrency
+  settled_amount: CsvImportRowResponseSettledAmount
+  settled_currency: CsvImportRowResponseSettledCurrency
   account: CsvImportRowResponseAccount
   counter_account: CsvImportRowResponseCounterAccount
   category: CsvImportRowResponseCategory

@@ -27,6 +27,8 @@ export interface CsvImportSessionResponse {
   id: string
   status: CsvImportSessionResponseStatus
   version: number
+  ai_enabled: boolean
+  ai_used: boolean
   filename: string
   file_size: number
   row_count: CsvImportSessionResponseRowCount

@@ -2471,6 +2471,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Csv Imports */
+        get: operations["list_csv_imports_imports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/{session_id}": {
         parameters: {
             query?: never;
@@ -3460,6 +3477,12 @@ export interface components {
              * @description Transaction CSV file
              */
             file: string;
+            /**
+             * Ai Enabled
+             * @description Allow AI fallback for this import when the server capability is enabled.
+             * @default false
+             */
+            ai_enabled: boolean;
         };
         /** Body_upload_user_avatar_auth_me_avatar_post */
         Body_upload_user_avatar_auth_me_avatar_post: {
@@ -4693,6 +4716,10 @@ export interface components {
             amount: number | null;
             /** Currency */
             currency: string | null;
+            /** Settled Amount */
+            settled_amount: number | null;
+            /** Settled Currency */
+            settled_currency: string | null;
             account: components["schemas"]["CsvImportRowEntityResponse"] | null;
             counter_account: components["schemas"]["CsvImportRowEntityResponse"] | null;
             category: components["schemas"]["CsvImportRowEntityResponse"] | null;
@@ -4751,6 +4778,10 @@ export interface components {
             status: "uploaded" | "queued" | "parsing" | "analyzing" | "needs_input" | "ready" | "committing" | "committed" | "failed";
             /** Version */
             version: number;
+            /** Ai Enabled */
+            ai_enabled: boolean;
+            /** Ai Used */
+            ai_used: boolean;
             /** Filename */
             filename: string;
             /** File Size */
@@ -15799,6 +15830,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CsvImportSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_csv_imports_imports_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportSessionResponse"][];
                 };
             };
             /** @description Validation Error */

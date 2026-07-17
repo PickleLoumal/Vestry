@@ -12474,6 +12474,87 @@
         }
       }
     },
+    "/imports": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "List Csv Imports",
+        "operationId": "list_csv_imports_imports_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CsvImportSessionResponse"
+                  },
+                  "title": "Response List Csv Imports Imports Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports/{session_id}": {
       "get": {
         "tags": [
@@ -15245,6 +15326,12 @@
             "format": "binary",
             "title": "File",
             "description": "Transaction CSV file"
+          },
+          "ai_enabled": {
+            "type": "boolean",
+            "title": "Ai Enabled",
+            "description": "Allow AI fallback for this import when the server capability is enabled.",
+            "default": false
           }
         },
         "type": "object",
@@ -18514,6 +18601,28 @@
             ],
             "title": "Currency"
           },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
+          },
+          "settled_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Currency"
+          },
           "account": {
             "anyOf": [
               {
@@ -18617,6 +18726,8 @@
           "description",
           "amount",
           "currency",
+          "settled_amount",
+          "settled_currency",
           "account",
           "counter_account",
           "category",
@@ -18718,6 +18829,14 @@
           "version": {
             "type": "integer",
             "title": "Version"
+          },
+          "ai_enabled": {
+            "type": "boolean",
+            "title": "Ai Enabled"
+          },
+          "ai_used": {
+            "type": "boolean",
+            "title": "Ai Used"
           },
           "filename": {
             "type": "string",
@@ -18926,6 +19045,8 @@
           "id",
           "status",
           "version",
+          "ai_enabled",
+          "ai_used",
           "filename",
           "file_size",
           "row_count",

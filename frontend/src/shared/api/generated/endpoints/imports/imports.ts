@@ -31,6 +31,7 @@ import type {
   CsvImportVersionRequest,
   HTTPValidationError,
   ListCsvImportRowsImportsSessionIdRowsGetParams,
+  ListCsvImportsImportsGetParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -69,6 +70,9 @@ export const uploadCsvImportsCsvPost = async (
 ): Promise<uploadCsvImportsCsvPostResponse> => {
   const formData = new FormData()
   formData.append(`file`, bodyUploadCsvImportsCsvPost.file)
+  if (bodyUploadCsvImportsCsvPost.ai_enabled !== undefined) {
+    formData.append(`ai_enabled`, bodyUploadCsvImportsCsvPost.ai_enabled.toString())
+  }
 
   return customFetch<uploadCsvImportsCsvPostResponse>(getUploadCsvImportsCsvPostUrl(), {
     ...options,
@@ -141,6 +145,168 @@ export const useUploadCsvImportsCsvPost = <TError = HTTPValidationError, TContex
 
   return useMutation(mutationOptions, queryClient)
 }
+/**
+ * @summary List Csv Imports
+ */
+export type listCsvImportsImportsGetResponse200 = {
+  data: CsvImportSessionResponse[]
+  status: 200
+}
+
+export type listCsvImportsImportsGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listCsvImportsImportsGetResponseSuccess = listCsvImportsImportsGetResponse200 & {
+  headers: Headers
+}
+export type listCsvImportsImportsGetResponseError = listCsvImportsImportsGetResponse422 & {
+  headers: Headers
+}
+
+export type listCsvImportsImportsGetResponse =
+  | listCsvImportsImportsGetResponseSuccess
+  | listCsvImportsImportsGetResponseError
+
+export const getListCsvImportsImportsGetUrl = (params?: ListCsvImportsImportsGetParams) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0 ? `/imports?${stringifiedParams}` : `/imports`
+}
+
+export const listCsvImportsImportsGet = async (
+  params?: ListCsvImportsImportsGetParams,
+  options?: RequestInit
+): Promise<listCsvImportsImportsGetResponse> => {
+  return customFetch<listCsvImportsImportsGetResponse>(getListCsvImportsImportsGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
+}
+
+export const getListCsvImportsImportsGetQueryKey = (params?: ListCsvImportsImportsGetParams) => {
+  return [`/imports`, ...(params ? [params] : [])] as const
+}
+
+export const getListCsvImportsImportsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof listCsvImportsImportsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListCsvImportsImportsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listCsvImportsImportsGet>>, TError, TData>
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getListCsvImportsImportsGetQueryKey(params)
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listCsvImportsImportsGet>>> = ({
+    signal,
+  }) => listCsvImportsImportsGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listCsvImportsImportsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ListCsvImportsImportsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listCsvImportsImportsGet>>
+>
+export type ListCsvImportsImportsGetQueryError = HTTPValidationError
+
+export function useListCsvImportsImportsGet<
+  TData = Awaited<ReturnType<typeof listCsvImportsImportsGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | ListCsvImportsImportsGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listCsvImportsImportsGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCsvImportsImportsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listCsvImportsImportsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListCsvImportsImportsGet<
+  TData = Awaited<ReturnType<typeof listCsvImportsImportsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListCsvImportsImportsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listCsvImportsImportsGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCsvImportsImportsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listCsvImportsImportsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListCsvImportsImportsGet<
+  TData = Awaited<ReturnType<typeof listCsvImportsImportsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListCsvImportsImportsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listCsvImportsImportsGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary List Csv Imports
+ */
+
+export function useListCsvImportsImportsGet<
+  TData = Awaited<ReturnType<typeof listCsvImportsImportsGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ListCsvImportsImportsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listCsvImportsImportsGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getListCsvImportsImportsGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
 /**
  * @summary Get Csv Import
  */
