@@ -124,10 +124,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
+    focusOrCreateMainWindow()
   })
 }
 
@@ -182,6 +179,9 @@ function createWindow(): BrowserWindow {
     },
   })
 
+  win.once('closed', () => {
+    if (mainWindow === win) mainWindow = null
+  })
   win.once('ready-to-show', () => win.show())
 
   // External links open in the system browser, never in-app.
@@ -207,6 +207,31 @@ function createWindow(): BrowserWindow {
   })
 
   return win
+}
+
+function getLiveMainWindow(): BrowserWindow | null {
+  const win = mainWindow
+  return win && !win.isDestroyed() ? win : null
+}
+
+function focusOrCreateMainWindow(): void {
+  const current = getLiveMainWindow()
+  if (current) {
+    if (current.isMinimized()) current.restore()
+    current.show()
+    current.focus()
+    return
+  }
+  if (!app.isReady() || !sidecar) return
+
+  const win = createWindow()
+  mainWindow = win
+  const status = sidecar.getStatus()
+  if (status.state === 'ready' && status.apiPort) {
+    void win.loadURL(getAppUrl(status.apiPort) ?? SPLASH_HTML)
+  } else {
+    void win.loadURL(SPLASH_HTML)
+  }
 }
 
 function isAllowedOrigin(url: string): boolean {
@@ -396,10 +421,11 @@ function sidecarEnvironment(): Record<string, string | undefined> {
 }
 
 function openFeedback(): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('feedback:open')
-    mainWindow.show()
-    mainWindow.focus()
+  const win = getLiveMainWindow()
+  if (win) {
+    win.webContents.send('feedback:open')
+    win.show()
+    win.focus()
   }
 }
 
@@ -451,8 +477,9 @@ async function boot(): Promise<void> {
     dataHome,
     {
       onStateChange: (status) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('backend:event', status)
+        const win = getLiveMainWindow()
+        if (win) {
+          win.webContents.send('backend:event', status)
         }
       },
       onLog: () => {},
@@ -470,7 +497,8 @@ async function boot(): Promise<void> {
     const appUrl = getAppUrl(status.apiPort)
     if (!appUrl) throw new Error('No renderer URL is available')
     if (appUrl !== backendUrl) await waitForHealth(appUrl)
-    await mainWindow?.loadURL(appUrl)
+    const win = getLiveMainWindow()
+    if (win) await win.loadURL(appUrl)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (readTelemetryPreferences().crashReports) {
@@ -501,15 +529,7 @@ async function waitForHealth(healthUrl: string, timeoutMs = 60_000): Promise<voi
 app.whenReady().then(boot)
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0 && sidecar) {
-    mainWindow = createWindow()
-    const status = sidecar.getStatus()
-    if (status.state === 'ready' && status.apiPort) {
-      void mainWindow.loadURL(getAppUrl(status.apiPort) ?? SPLASH_HTML)
-    } else {
-      void mainWindow.loadURL(SPLASH_HTML)
-    }
-  }
+  if (BrowserWindow.getAllWindows().length === 0) focusOrCreateMainWindow()
 })
 
 app.on('window-all-closed', () => {
