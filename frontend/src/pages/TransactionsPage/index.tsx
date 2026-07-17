@@ -11,7 +11,6 @@ import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutCh
 import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { useCategories } from '@/features/categories/hooks'
-import { FloatingChatInputDock } from '@/pages/ChatPage/FloatingChatInputDock'
 import { Cancel01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
@@ -120,7 +119,7 @@ export function TransactionsPage() {
               </aside>
             ) : null}
             <div className="scrollbar-hide -mx-2 min-h-0 flex-1 overflow-visible px-2 xl:overflow-y-auto xl:pr-3">
-              <div className="-mt-2 flex flex-col pb-40 pt-2">
+              <div className="-mt-2 flex flex-col pb-4 pt-2">
                 <TransactionList
                   onEdit={handleEdit}
                   activeTag={activeTag}
@@ -129,8 +128,6 @@ export function TransactionsPage() {
                 />
               </div>
             </div>
-
-            <FloatingChatInputDock />
           </section>
         </main>
       </div>

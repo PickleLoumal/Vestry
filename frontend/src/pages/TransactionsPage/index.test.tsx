@@ -105,6 +105,7 @@ describe('TransactionsPage', () => {
 
     expect(transactionColumn).toHaveClass('xl:h-full', 'xl:min-h-0')
     expect(transactionColumn?.querySelector('.xl\\:overflow-y-auto')).not.toBeNull()
+    expect(screen.queryByTestId('chat-dock')).not.toBeInTheDocument()
   })
 
   it('reuses the add-transaction form and dialog shell for editing', () => {

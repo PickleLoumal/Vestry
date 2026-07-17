@@ -6,7 +6,6 @@ import { OverviewBudgetPaceCard } from './OverviewBudgetPaceCard'
 import { type IncomeKpiWindow, OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewSidebar } from './OverviewSidebar'
 import { OverviewSpendingPanel, OverviewWealthTrendPanel } from './OverviewWealthSpendPanel'
-import { QuantOverviewChatDock } from './QuantOverviewChatDock'
 import { OVERVIEW_CASHFLOW_MONTHS } from './SpendingSummaryCard'
 
 function getLocalIsoDate(date: Date): string {
@@ -41,12 +40,12 @@ export function QuantPage() {
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto xl:overflow-hidden">
         <main
-          className="mx-auto grid min-h-full w-full max-w-[82rem] grid-cols-1 gap-4 p-3 select-none xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,56rem)_minmax(0,25rem)] [&_input]:select-text [&_textarea]:select-text"
+          className="grid min-h-full w-full grid-cols-1 gap-4 p-3 select-none xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"
         >
-          <section className="relative flex min-h-[calc(100vh-7rem)] w-full max-w-4xl flex-col overflow-visible xl:min-h-0">
+          <section className="relative flex min-h-[calc(100vh-7rem)] w-full flex-col overflow-visible xl:min-h-0">
             <div className="scrollbar-hide -mx-2 min-h-0 flex-1 overflow-visible px-2 xl:overflow-y-auto xl:pr-3">
-              <div className="-mt-2 flex flex-col gap-4 pb-40 pt-2">
+              <div className="-mt-2 flex flex-col gap-4 pb-4 pt-2">
                 <OverviewKpiRow
                   report={quantReport}
                   isLoading={quantLoading || goalsLoading}
@@ -69,8 +68,6 @@ export function QuantPage() {
                 />
               </div>
             </div>
-
-            <QuantOverviewChatDock />
           </section>
 
           <aside className="scrollbar-hide -mx-2 -mt-3 min-w-0 px-2 pt-3 xl:min-h-0 xl:overflow-y-auto">
