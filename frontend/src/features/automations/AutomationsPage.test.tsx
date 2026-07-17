@@ -296,17 +296,23 @@ describe('AutomationsPage', () => {
     expect(screen.queryByText('Dream template')).not.toBeInTheDocument()
   })
 
-  it('uses gray and orange circular read indicators for previous runs', async () => {
+  it('reuses the session unread indicator for previous runs', async () => {
     currentRunReviewedAt = '2026-07-10T02:00:00Z'
     const rendered = renderDetailPage()
 
-    expect(await screen.findByLabelText('Read run')).toHaveClass('rounded-full', 'bg-zinc-300')
+    await screen.findByRole('heading', { name: 'Previous runs' })
+    expect(screen.queryByLabelText('Unread run')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Read run')).not.toBeInTheDocument()
 
     rendered.unmount()
     currentRunReviewedAt = null
     renderDetailPage()
 
-    expect(await screen.findByLabelText('Unread run')).toHaveClass('rounded-full', 'bg-orange-500')
+    expect(await screen.findByLabelText('Unread run')).toHaveClass(
+      'size-1.5',
+      'rounded-full',
+      'bg-blue-500'
+    )
   })
 
   it('changes the detail action from pause to resume after pausing', async () => {

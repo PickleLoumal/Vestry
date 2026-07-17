@@ -6,7 +6,7 @@ import inspect
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID, uuid4
 
 from vestry.automation.events import AutomationDomainEvent
@@ -32,6 +32,9 @@ from vestry.automation.triggers import (
     validate_trigger_expression,
 )
 from vestry.logging import get_logger
+
+if TYPE_CHECKING:
+    from vestry.application.services.session_read_state import SessionReadStateService
 
 logger = get_logger(__name__)
 
@@ -194,6 +197,7 @@ class AutomationService:
         clock: Callable[[], datetime] = _utc_now,
         id_factory: Callable[[], UUID] = uuid4,
         session_registrar: Callable[..., Any] | None = None,
+        session_read_service: SessionReadStateService | None = None,
         memory_store: AutomationMemoryStore | None = None,
         capability_names_provider: Callable[[], Iterable[str]] = tuple,
     ) -> None:
@@ -201,8 +205,61 @@ class AutomationService:
         self._clock = clock
         self._id_factory = id_factory
         self._session_registrar = session_registrar
+        self._session_read_service = session_read_service
         self._memory_store = memory_store
         self._capability_names_provider = capability_names_provider
+
+    async def _project_session_read_state(
+        self,
+        runs: Sequence[AutomationRun],
+        *,
+        user_id: str,
+    ) -> list[AutomationRun]:
+        """Project the shared chat-session cursor onto the legacy review field."""
+        if self._session_read_service is None:
+            return list(runs)
+
+        session_ids = [
+            run.attempts[-1].session_id
+            for run in runs
+            if run.attempts and run.attempts[-1].session_id
+        ]
+        if not session_ids:
+            return list(runs)
+
+        try:
+            states = await self._session_read_service.get_states(
+                session_ids,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "automation_session_read_state_lookup_failed",
+                user_id=user_id,
+                error=str(exc),
+            )
+            return list(runs)
+
+        projected: list[AutomationRun] = []
+        for run in runs:
+            session_id = run.attempts[-1].session_id if run.attempts else None
+            state = states.get(session_id) if session_id else None
+            if state is None:
+                projected.append(run)
+                continue
+            reviewed_at = (
+                None
+                if state.is_unread
+                else (
+                    run.reviewed_at
+                    or run.updated_at
+                    or run.completed_at
+                    or run.created_at
+                    or self._clock().astimezone(timezone.utc)
+                )
+            )
+            projected.append(replace(run, reviewed_at=reviewed_at))
+        return projected
 
     def _known_capability_names(self, config: Mapping[str, Any]) -> set[str]:
         names = {str(name) for name in self._capability_names_provider()}
@@ -608,10 +665,11 @@ class AutomationService:
         automation_id: UUID,
     ) -> list[AutomationRun]:
         await self.get_automation(user_id=user_id, automation_id=automation_id)
-        return await self._store.list_runs(
+        runs = await self._store.list_runs(
             user_id=user_id,
             automation_id=automation_id,
         )
+        return await self._project_session_read_state(runs, user_id=user_id)
 
     async def list_review_runs(
         self,
@@ -619,10 +677,20 @@ class AutomationService:
         user_id: str,
         unread_only: bool = True,
     ) -> list[AutomationRun]:
-        return await self._store.list_review_runs(
+        if self._session_read_service is None:
+            return await self._store.list_review_runs(
+                user_id=user_id,
+                unread_only=unread_only,
+            )
+
+        runs = await self._store.list_review_runs(
             user_id=user_id,
-            unread_only=unread_only,
+            unread_only=False,
         )
+        projected = await self._project_session_read_state(runs, user_id=user_id)
+        if not unread_only:
+            return projected
+        return [run for run in projected if run.reviewed_at is None]
 
     async def mark_run_reviewed(
         self,
@@ -638,7 +706,26 @@ class AutomationService:
         )
         if run is None:
             raise AutomationNotFoundError(str(run_id))
-        return run
+        if self._session_read_service is None or not run.attempts:
+            return run
+
+        session_id = run.attempts[-1].session_id
+        try:
+            await self._session_read_service.mark_read(
+                session_id=session_id,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "automation_session_mark_read_failed",
+                run_id=str(run_id),
+                session_id=session_id,
+                error=str(exc),
+            )
+            return run
+
+        projected = await self._project_session_read_state([run], user_id=user_id)
+        return projected[0]
 
     async def complete_attempt(
         self,

@@ -1,4 +1,5 @@
 import { useOptionalChatStream } from '@/components/chat/ChatStreamProvider'
+import { UnreadIndicator } from '@/components/common/UnreadIndicator'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -1021,13 +1022,7 @@ export function ChatSessionSidebar({
                   {displayLabel(session)}
                 </p>
 
-                {showUnread ? (
-                  <span
-                    role="status"
-                    aria-label="Unread session"
-                    className="size-1.5 shrink-0 rounded-full bg-blue-500"
-                  />
-                ) : null}
+                <UnreadIndicator isUnread={showUnread} label="Unread session" />
 
                 <AutomationSessionIndicator session={session} embedded={embedded} />
 

@@ -1,3 +1,4 @@
+import { UnreadIndicator } from '@/components/common/UnreadIndicator'
 import { Button } from '@/components/ui/Button'
 import {
   AlertDialog,
@@ -222,7 +223,7 @@ export function AutomationDetailPage() {
   const openPreviousRun = async (run: AutomationRun) => {
     const attempt = run.attempts.at(-1)
     if (!attempt?.session_id) return
-    if (!run.reviewed_at && run.status !== 'needs_approval') {
+    if (!run.reviewed_at) {
       try {
         await markReviewed.mutateAsync(run.id)
       } catch (error) {
@@ -643,14 +644,7 @@ export function AutomationDetailPage() {
                       disabled={!run.attempts.at(-1)?.session_id}
                       className="group flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-[12px] text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 disabled:cursor-default disabled:opacity-60"
                     >
-                      <span
-                        className={
-                          run.reviewed_at
-                            ? 'size-2 shrink-0 rounded-full bg-zinc-300'
-                            : 'size-2 shrink-0 rounded-full bg-orange-500'
-                        }
-                        aria-label={run.reviewed_at ? 'Read run' : 'Unread run'}
-                      />
+                      <UnreadIndicator isUnread={!run.reviewed_at} label="Unread run" />
                       <span className="truncate text-zinc-600 group-hover:text-zinc-900">
                         {item.name}
                       </span>

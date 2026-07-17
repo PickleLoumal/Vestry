@@ -1,5 +1,9 @@
-import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
+import {
+  CHAT_SESSION_LIST_INVALIDATED_EVENT,
+  invalidateChatSessionList,
+} from '@/features/chat/sessionListLifecycle'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import {
   createAutomation,
   deleteAutomation,
@@ -92,12 +96,23 @@ export function useResetAutomationMemory() {
 }
 
 export function useUnreadAutomationRuns(options?: { refetchInterval?: number | false }) {
-  return useQuery({
+  const queryClient = useQueryClient()
+  const query = useQuery({
     queryKey: automationKeys.unreadRuns(),
     queryFn: listUnreadAutomationRuns,
     staleTime: 5_000,
     refetchInterval: options?.refetchInterval ?? 15_000,
   })
+  useEffect(() => {
+    const refreshUnreadRuns = () => {
+      void queryClient.invalidateQueries({ queryKey: automationKeys.unreadRuns() })
+    }
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, refreshUnreadRuns)
+    return () => {
+      window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, refreshUnreadRuns)
+    }
+  }, [queryClient])
+  return query
 }
 
 export function useAutomationSkills(options?: { enabled?: boolean }) {
@@ -185,6 +200,9 @@ export function useMarkAutomationRunReviewed() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: markAutomationRunReviewed,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [...automationKeys.all, 'runs'] }),
+    onSuccess: () => {
+      invalidateChatSessionList()
+      return queryClient.invalidateQueries({ queryKey: [...automationKeys.all, 'runs'] })
+    },
   })
 }

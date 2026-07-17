@@ -1521,4 +1521,20 @@ class PostgresAutomationStore:
                 user_id,
                 now,
             )
-        return _run_from_row(row) if row is not None else None
+            attempts = (
+                await conn.fetch(
+                    """
+                    SELECT *
+                    FROM memory.automation_run_attempts
+                    WHERE user_id = $1 AND run_id = $2
+                    ORDER BY attempt_no ASC
+                    """,
+                    user_id,
+                    run_id,
+                )
+                if row is not None
+                else []
+            )
+        if row is None:
+            return None
+        return _runs_with_attempts([row], attempts)[0]

@@ -594,6 +594,7 @@ def get_automation_service():
     return AutomationService(
         store=PostgresAutomationStore(memory=memory),
         session_registrar=memory.register_session,
+        session_read_service=get_session_read_state_service(),
         memory_store=AutomationMemoryStore(root=get_settings().automation_root),
         capability_names_provider=lambda: (
             tool.name for tool in get_tool_definition_registry().tool_defs
