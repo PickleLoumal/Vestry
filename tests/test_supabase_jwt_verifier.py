@@ -147,6 +147,49 @@ async def test_supabase_jwt_verifier_rejects_invalid_access_tokens(
 
 
 @pytest.mark.asyncio
+async def test_supabase_jwt_verifier_refreshes_cached_jwks_for_rotated_key() -> None:
+    issuer = "https://project-ref.supabase.co/auth/v1"
+    old_key = _ec_private_key()
+    rotated_key = _ec_private_key()
+    user_id = str(uuid4())
+    old_token = _access_token(
+        old_key,
+        kid="old-kid",
+        subject=user_id,
+        issuer=issuer,
+    )
+    rotated_token = _access_token(
+        rotated_key,
+        kid="rotated-kid",
+        subject=user_id,
+        issuer=issuer,
+    )
+    jwks_responses = [
+        {"keys": [_public_jwk(old_key, kid="old-kid")]},
+        {
+            "keys": [
+                _public_jwk(old_key, kid="old-kid"),
+                _public_jwk(rotated_key, kid="rotated-kid"),
+            ]
+        },
+    ]
+
+    def fetch_jwks() -> dict[str, object]:
+        return jwks_responses.pop(0)
+
+    verifier = SupabaseJwtVerifier(
+        supabase_url="https://project-ref.supabase.co",
+        jwks_fetcher=fetch_jwks,
+    )
+
+    await verifier.verify(old_token)
+    claims = await verifier.verify(rotated_token)
+
+    assert claims.subject == user_id
+    assert jwks_responses == []
+
+
+@pytest.mark.asyncio
 async def test_supabase_jwt_verifier_rejects_malformed_signing_key() -> None:
     issuer = "https://project-ref.supabase.co/auth/v1"
     key = _ec_private_key()

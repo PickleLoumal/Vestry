@@ -113,21 +113,39 @@ class SupabaseJwtVerifier:
             raise SupabaseJwtError("Invalid Supabase JWT header") from exc
 
     async def _find_jwk(self, kid: str) -> dict[str, Any]:
+        cached_before_lookup = self._has_fresh_cached_jwks()
         jwks = await self._get_jwks()
+        jwk = self._jwk_for_kid(jwks, kid)
+        if jwk is not None:
+            return jwk
+
+        if cached_before_lookup:
+            refreshed_jwks = await self._get_jwks(force_refresh=True)
+            jwk = self._jwk_for_kid(refreshed_jwks, kid)
+            if jwk is not None:
+                return jwk
+
+        raise SupabaseJwtError("Unknown Supabase JWT signing key")
+
+    @staticmethod
+    def _jwk_for_kid(jwks: dict[str, Any], kid: str) -> dict[str, Any] | None:
         keys = jwks.get("keys")
         if not isinstance(keys, list):
             raise SupabaseJwtError("Supabase JWKS response is malformed")
         for key in keys:
             if isinstance(key, dict) and key.get("kid") == kid:
                 return key
-        raise SupabaseJwtError("Unknown Supabase JWT signing key")
+        return None
 
-    async def _get_jwks(self) -> dict[str, Any]:
-        now = time.monotonic()
-        if (
+    def _has_fresh_cached_jwks(self) -> bool:
+        return (
             self._cached_jwks is not None
-            and now - self._cached_at < self._cache_ttl_seconds
-        ):
+            and time.monotonic() - self._cached_at < self._cache_ttl_seconds
+        )
+
+    async def _get_jwks(self, *, force_refresh: bool = False) -> dict[str, Any]:
+        now = time.monotonic()
+        if not force_refresh and self._has_fresh_cached_jwks():
             return self._cached_jwks
 
         if self._jwks_fetcher is not None:
