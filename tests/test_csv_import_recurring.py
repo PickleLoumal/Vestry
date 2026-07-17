@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from uuid import UUID
 
 from vestry.imports.contracts import (
@@ -10,7 +11,11 @@ from vestry.imports.contracts import (
     CsvImportSession,
     CsvImportStatus,
 )
-from vestry.imports.recurring import create_csv_recurring_proposals
+from vestry.imports.matching import ExistingTransaction
+from vestry.imports.recurring import (
+    create_csv_recurring_proposals,
+    detect_deterministic_subscription_candidates,
+)
 
 
 async def test_recurring_candidates_use_existing_proposal_card_handlers() -> None:
@@ -159,3 +164,123 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
 
     assert calls == []
     assert excluded_result.proposal_groups == ()
+
+
+def test_deterministic_subscription_detection_uses_cadence_and_stable_amounts() -> None:
+    def row(row_number: int, booked_on: str, amount: float = 88) -> CsvImportRow:
+        return CsvImportRow(
+            id=UUID(int=row_number),
+            row_number=row_number,
+            raw_data={},
+            normalized_data={
+                "date": booked_on,
+                "description": "Netflix Premium",
+                "amount": amount,
+                "currency": "HKD",
+                "transaction_type": "expense",
+                "account": {"id": "account-1", "name": "Daily card"},
+                "category": {"id": "category-1", "name": "Streaming"},
+            },
+            confidence=1,
+            decision="include",
+            issues=(),
+            duplicate=None,
+            relationship=None,
+            fingerprint=None,
+            transaction_id=None,
+        )
+
+    candidates = detect_deterministic_subscription_candidates(
+        (
+            row(1, "2026-01-12"),
+            row(2, "2026-02-12"),
+            row(3, "2026-03-12"),
+        )
+    )
+
+    assert len(candidates) == 1
+    assert candidates[0]["merchant"] == "Netflix Premium"
+    assert candidates[0]["cadence"] == "monthly"
+    assert candidates[0]["row_indexes"] == [2, 1, 0]
+    assert candidates[0]["evidence"]["occurrences"] == 3
+    assert candidates[0]["confidence"] >= 0.9
+
+
+def test_deterministic_subscription_detection_can_join_ledger_history() -> None:
+    imported = CsvImportRow(
+        id=UUID(int=1),
+        row_number=1,
+        raw_data={},
+        normalized_data={
+            "date": "2026-03-12",
+            "description": "Spotify Premium 987654",
+            "amount": 19.41,
+            "currency": "CNY",
+            "transaction_type": "expense",
+            "account": {"id": "account-1", "name": "Daily card"},
+            "category": {"id": "category-1", "name": "Streaming"},
+        },
+        confidence=1,
+        decision="include",
+        issues=(),
+        duplicate=None,
+        relationship=None,
+        fingerprint=None,
+        transaction_id=None,
+    )
+    history = (
+        ExistingTransaction(
+            transaction_id="transaction-1",
+            account_id="account-1",
+            booked_on=date(2026, 1, 12),
+            amount=Decimal("19.41"),
+            currency="CNY",
+            description="Spotify Premium 123456",
+        ),
+        ExistingTransaction(
+            transaction_id="transaction-2",
+            account_id="account-1",
+            booked_on=date(2026, 2, 12),
+            amount=Decimal("19.41"),
+            currency="CNY",
+            description="Spotify Premium 456789",
+        ),
+    )
+
+    candidates = detect_deterministic_subscription_candidates(
+        (imported,), historical_transactions=history
+    )
+
+    assert len(candidates) == 1
+    assert candidates[0]["cadence"] == "monthly"
+    assert candidates[0]["row_indexes"] == [0]
+
+
+def test_deterministic_subscription_detection_rejects_unstable_amounts() -> None:
+    rows = tuple(
+        CsvImportRow(
+            id=UUID(int=index),
+            row_number=index,
+            raw_data={},
+            normalized_data={
+                "date": booked_on,
+                "description": "One-off lunch",
+                "amount": amount,
+                "currency": "HKD",
+                "transaction_type": "expense",
+                "account": {"id": "account-1", "name": "Daily card"},
+            },
+            confidence=1,
+            decision="include",
+            issues=(),
+            duplicate=None,
+            relationship=None,
+            fingerprint=None,
+            transaction_id=None,
+        )
+        for index, (booked_on, amount) in enumerate(
+            (("2026-01-01", 80), ("2026-02-01", 120)), start=1
+        )
+    )
+
+    assert detect_deterministic_subscription_candidates(rows) == ()

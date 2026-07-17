@@ -92,6 +92,9 @@ def test_csv_import_celery_keeps_ephemeral_results_for_workflow_coordination() -
     assert app.conf.result_expires == 3600
     assert app.conf.task_ignore_result is False
     assert app.conf.broker_connection_retry_on_startup is True
+    assert app.conf.task_acks_late is True
+    assert app.conf.task_reject_on_worker_lost is True
+    assert app.conf.worker_prefetch_multiplier == 1
 
 
 def test_csv_import_celery_module_does_not_boot_the_web_app() -> None:

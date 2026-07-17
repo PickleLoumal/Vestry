@@ -126,17 +126,26 @@ async def test_commit_posts_included_rows_once_through_transaction_writer() -> N
     writer = RecordingTransactionWriter()
     service = CsvImportCommitService(store=store, transaction_writer=writer)
 
+    stale = await service.commit_import(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        version=session.version + 1,
+        idempotency_key="approve-1",
+    )
     committed = await service.commit_import(
         session_id=session_id,
         owner_user_id="owner-1",
+        version=session.version,
         idempotency_key="approve-1",
     )
     repeated = await service.commit_import(
         session_id=session_id,
         owner_user_id="owner-1",
+        version=session.version,
         idempotency_key="approve-1",
     )
 
+    assert stale.status is CsvImportStatus.COMMITTING
     assert committed.status is CsvImportStatus.COMMITTED
     assert repeated.status is CsvImportStatus.COMMITTED
     assert len(writer.payloads) == 1
@@ -210,6 +219,7 @@ async def test_commit_sends_both_accounts_for_semantic_transfer() -> None:
     ).commit_import(
         session_id=session_id,
         owner_user_id="owner-1",
+        version=session.version,
         idempotency_key="approve-transfer",
     )
 
@@ -217,3 +227,131 @@ async def test_commit_sends_both_accounts_for_semantic_transfer() -> None:
     assert writer.payloads[0]["source_account_id"] == source_id
     assert writer.payloads[0]["destination_account_id"] == destination_id
     assert writer.payloads[0]["external_ref"] == "cookie-transfer-1"
+
+
+async def test_cookie_cross_currency_transfer_commits_once_with_both_legs() -> None:
+    store = InMemoryCsvImportStore()
+    now = datetime.now(timezone.utc)
+    session_id = UUID("00000000-0000-0000-0000-000000000811")
+    session = CsvImportSession(
+        id=session_id,
+        owner_user_id="owner-1",
+        ledger_id=UUID("00000000-0000-0000-0000-000000000822"),
+        status=CsvImportStatus.COMMITTING,
+        filename="Cookie账单(1月1日-12月31日).csv",
+        content_type="text/csv",
+        file_size_bytes=1,
+        file_sha256="a" * 64,
+        schema_fingerprint="b" * 64,
+        encoding="utf-8",
+        delimiter=",",
+        header_row=0,
+        version=1,
+        progress=CsvImportProgress(stage="committing", completed=0, total=1),
+        task_id=None,
+        counts={"total": 2, "included": 1, "excluded": 1},
+        mapping={},
+        account_matches=(),
+        category_matches=(),
+        allowed_actions=("view",),
+        last_error=None,
+        raw_expires_at=now + timedelta(days=7),
+        created_at=now,
+        updated_at=now,
+    )
+    await store.create_session(session, raw_bytes=b"x")
+    source_id = "00000000-0000-0000-0000-000000000844"
+    destination_id = "00000000-0000-0000-0000-000000000855"
+    transfer_id = "51A8C329-B784-4DA6-AFC5-FB2D7866150A"
+    store._rows[session_id] = [
+        CsvImportRow(
+            id=UUID("00000000-0000-0000-0000-000000000833"),
+            row_number=424,
+            raw_data={},
+            normalized_data={
+                "date": "2026-03-08",
+                "description": "转出到「现金」",
+                "amount": 2_477.40,
+                "currency": "HKD",
+                "transaction_type": "transfer",
+                "external_id": transfer_id,
+                "account": {"id": source_id, "name": "汇丰One(3197)"},
+                "counter_account": {"id": destination_id, "name": "现金"},
+                "original_amount": 2_477.40,
+                "original_currency": "HKD",
+                "settled_amount": 49_999.99,
+                "settled_currency": "JPY",
+            },
+            confidence=1,
+            decision="include",
+            issues=(),
+            duplicate=None,
+            relationship={
+                "layer": 1,
+                "status": "auto_resolved",
+                "classification": "transfer",
+                "related_row_numbers": [423],
+            },
+            fingerprint="c" * 64,
+            transaction_id=None,
+        ),
+        CsvImportRow(
+            id=UUID("00000000-0000-0000-0000-000000000866"),
+            row_number=423,
+            raw_data={},
+            normalized_data={
+                "date": "2026-03-08",
+                "description": "从「汇丰One」转入",
+                "amount": 49_999.99,
+                "currency": "JPY",
+                "transaction_type": "income",
+                "external_id": "642AA8CC-92DA-4D0F-8BC1-54EF18812834",
+                "account": {"id": destination_id, "name": "现金"},
+            },
+            confidence=1,
+            decision="exclude",
+            issues=(),
+            duplicate=None,
+            relationship={
+                "layer": 1,
+                "status": "mirrored_row_excluded",
+                "classification": "exclude",
+                "related_row_numbers": [424],
+            },
+            fingerprint="d" * 64,
+            transaction_id=None,
+        ),
+    ]
+    store._commit_keys[session_id] = "approve-cookie-transfer"
+    writer = RecordingTransactionWriter()
+
+    committed = await CsvImportCommitService(
+        store=store,
+        transaction_writer=writer,
+    ).commit_import(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        version=session.version,
+        idempotency_key="approve-cookie-transfer",
+    )
+
+    assert committed.status is CsvImportStatus.COMMITTED
+    assert committed.counts["committed"] == 1
+    assert len(writer.payloads) == 1
+    assert writer.payloads[0] == {
+        "transaction_type": "transfer",
+        "transaction_date": "2026-03-08",
+        "amount": 2_477.40,
+        "currency": "HKD",
+        "description": "转出到「现金」",
+        "source_account_id": source_id,
+        "destination_account_id": destination_id,
+        "category_id": None,
+        "external_ref": transfer_id,
+        "source_type": "csv_import",
+        "source_id": f"{session_id}:424",
+        "original_amount": 2_477.40,
+        "original_currency": "HKD",
+        "settled_amount": 49_999.99,
+        "settled_currency": "JPY",
+    }

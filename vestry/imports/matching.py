@@ -149,6 +149,8 @@ class ExistingTransaction:
     description: str
     external_id: str | None = None
     fingerprint: str | None = None
+    category_id: str | None = None
+    transaction_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

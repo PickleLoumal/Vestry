@@ -20,6 +20,7 @@ from vestry.ledger.models import (
     JournalEntryModel,
     TransactionModel,
 )
+from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.presentation.schemas.transactions import TransactionCreateResponse
 
 
@@ -51,6 +52,13 @@ class _FakeTransferFxService:
         assert from_currency == "HKD"
         assert to_currency == "CNY"
         return Decimal("0.93")
+
+
+class _MissingTransferFxService:
+    async def get_rate(self, from_currency, to_currency, **_kwargs):
+        assert from_currency == "HKD"
+        assert to_currency == "CNY"
+        raise MissingFxRatesError([{"from": "HKD", "to": "CNY"}])
 
 
 def test_source_identity_uses_explicit_source_fields() -> None:
@@ -867,6 +875,80 @@ async def test_cross_currency_transfer_uses_actual_received_amount_to_calculate_
     assert spec.fx_execution.reference_rate == Decimal("0.93")
     assert spec.fx_execution.gain_loss_amount == Decimal("-17.08")
     assert spec.fx_execution.gain_loss_currency == "CNY"
+
+
+@pytest.mark.asyncio
+async def test_cross_currency_transfer_uses_actual_amounts_without_reference_rate(
+    monkeypatch,
+) -> None:
+    service = TransactionWriteService()
+    service._fx_service = _MissingTransferFxService()
+    source_account_id = uuid4()
+    destination_account_id = uuid4()
+
+    async def _fake_load_account_rows(**_kwargs):
+        return {
+            source_account_id: SimpleNamespace(id=source_account_id, currency="HKD"),
+            destination_account_id: SimpleNamespace(
+                id=destination_account_id,
+                currency="CNY",
+            ),
+        }
+
+    async def _fake_resolve_category_id(**_kwargs):
+        return None
+
+    monkeypatch.setattr(service, "_load_account_rows", _fake_load_account_rows)
+    monkeypatch.setattr(service, "_resolve_category_id", _fake_resolve_category_id)
+
+    normalized = await service._normalize_payload(
+        session=object(),
+        ledger_id=uuid4(),
+        payload={
+            "type": "transfer",
+            "amount": 2350,
+            "currency": "HKD",
+            "settled_amount": 2168.42,
+            "settled_currency": "CNY",
+            "description": "Transfer to ICBC",
+            "date": "2026-07-13",
+            "source_account_id": str(source_account_id),
+            "destination_account_id": str(destination_account_id),
+        },
+    )
+
+    spec = normalized["journal_spec"]
+    assert [(p.posting_role, p.amount_signed, p.currency) for p in spec.postings] == [
+        ("source", Decimal("-2350"), "HKD"),
+        ("destination", Decimal("2168.42"), "CNY"),
+    ]
+    assert spec.fx_execution is not None
+    assert spec.fx_execution.executed_rate == Decimal("0.9227319149")
+    assert spec.fx_execution.reference_rate is None
+    assert spec.fx_execution.reference_rate_source is None
+    assert spec.fx_execution.gain_loss_amount is None
+    assert spec.fx_execution.gain_loss_currency is None
+
+
+@pytest.mark.asyncio
+async def test_automatic_fx_still_requires_rate_without_actual_settled_amount() -> None:
+    service = TransactionWriteService()
+    service._fx_service = _MissingTransferFxService()
+
+    with pytest.raises(MissingFxRatesError):
+        await service._payload_with_automatic_fx(
+            session=object(),
+            ledger_id=uuid4(),
+            payload={
+                "type": "expense",
+                "amount": 2350,
+                "currency": "HKD",
+                "date": "2026-07-13",
+            },
+            transaction_type="expense",
+            source_row=SimpleNamespace(currency="CNY"),
+            destination_row=None,
+        )
 
 
 @pytest.mark.asyncio

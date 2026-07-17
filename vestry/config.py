@@ -418,14 +418,17 @@ class Settings(BaseSettings):
         ),
     )
     csv_import_ai_chunk_max_rows: int = Field(
-        default=2000,
+        default=24,
         ge=1,
         le=10000,
         validation_alias=AliasChoices(
             "csv_import_ai_chunk_max_rows",
             "CSV_IMPORT_AI_CHUNK_MAX_ROWS",
         ),
-        description="Maximum number of full CSV rows sent in one AI mapping chunk.",
+        description=(
+            "Maximum structurally representative CSV rows sent for AI schema "
+            "fallback. Full-file statistics are computed deterministically."
+        ),
     )
     csv_import_ai_chunk_max_characters: int = Field(
         default=150000,

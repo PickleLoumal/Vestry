@@ -7,7 +7,7 @@ Replaces hardcoded DEFAULT_RATES with real-time market data.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -139,6 +139,115 @@ class MarketDataEngine:
             if rate is not None and rate > 0:
                 return float(rate)
         return None
+
+    async def get_historical_fx_pair_rates(
+        self,
+        base_currency: str,
+        quote_currency: str,
+        *,
+        as_of_dates: tuple[date, ...],
+        max_lookback_days: int = 7,
+    ) -> dict[date, float]:
+        """Return dated FX closes without substituting a current quote.
+
+        One bounded yfinance request covers the requested date range. Weekend
+        and market-holiday dates may use the nearest prior close, but never a
+        future close and never one older than ``max_lookback_days``.
+        """
+
+        base = base_currency.strip().upper()
+        quote = quote_currency.strip().upper()
+        requested_dates = tuple(sorted(set(as_of_dates)))
+        if not requested_dates:
+            return {}
+        if base == quote:
+            return dict.fromkeys(requested_dates, 1.0)
+        if not yf:
+            return {}
+        return await asyncio.to_thread(
+            self._fetch_historical_fx_pair_yfinance,
+            base,
+            quote,
+            requested_dates,
+            max_lookback_days,
+        )
+
+    def _fetch_historical_fx_pair_yfinance(
+        self,
+        base_currency: str,
+        quote_currency: str,
+        as_of_dates: tuple[date, ...],
+        max_lookback_days: int,
+    ) -> dict[date, float]:
+        """Fetch direct/inverse historical closes for specific calendar dates."""
+
+        if not yf or not as_of_dates:
+            return {}
+
+        start = min(as_of_dates) - timedelta(days=max_lookback_days)
+        # yfinance treats ``end`` as exclusive.
+        end = max(as_of_dates) + timedelta(days=1)
+
+        def closes_for(pair: str) -> dict[date, float]:
+            try:
+                history = yf.Ticker(pair).history(
+                    start=start.isoformat(),
+                    end=end.isoformat(),
+                    auto_adjust=False,
+                )
+            except Exception:
+                return {}
+            if history.empty or "Close" not in history:
+                return {}
+            closes: dict[date, float] = {}
+            for index, value in history["Close"].dropna().items():
+                try:
+                    close = float(value)
+                    observed_on = index.date()
+                except (AttributeError, TypeError, ValueError):
+                    continue
+                if close > 0:
+                    closes[observed_on] = close
+            return closes
+
+        def resolve(
+            closes: dict[date, float],
+            *,
+            invert: bool,
+            unresolved: set[date],
+        ) -> dict[date, float]:
+            resolved: dict[date, float] = {}
+            available = sorted(closes)
+            for requested in unresolved:
+                eligible = [
+                    observed
+                    for observed in available
+                    if requested - timedelta(days=max_lookback_days)
+                    <= observed
+                    <= requested
+                ]
+                if not eligible:
+                    continue
+                close = closes[max(eligible)]
+                resolved[requested] = (1.0 / close) if invert else close
+            return resolved
+
+        unresolved = set(as_of_dates)
+        result = resolve(
+            closes_for(f"{base_currency}{quote_currency}=X"),
+            invert=False,
+            unresolved=unresolved,
+        )
+        unresolved.difference_update(result)
+        if unresolved:
+            result.update(
+                resolve(
+                    closes_for(f"{quote_currency}{base_currency}=X"),
+                    invert=True,
+                    unresolved=unresolved,
+                )
+            )
+        return result
 
     def _fetch_fx_pair_yfinance(self, base_currency: str, quote_currency: str) -> float | None:
         """Fetch one FX pair through yfinance, trying inverse when needed."""

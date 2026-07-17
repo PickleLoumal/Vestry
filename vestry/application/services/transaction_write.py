@@ -35,7 +35,7 @@ from vestry.ledger.models import (
 )
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
-from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 from vestry.logging import get_logger
 
@@ -689,18 +689,25 @@ class TransactionWriteService(LedgerRepositoryBase):
                 "the destination account"
             )
 
+        explicit_settled_amount = payload.get("settled_amount")
         occurred_at = self._to_date(
             payload.get("date") or payload.get("transaction_date")
         )
-        rate = await self._fx_service.get_rate(
-            original_currency,
-            settlement_currency,
-            as_of=occurred_at,
-            session=session,
-            ledger_id=ledger_id,
-        )
-        explicit_settled_amount = payload.get("settled_amount")
+        try:
+            rate = await self._fx_service.get_rate(
+                original_currency,
+                settlement_currency,
+                as_of=occurred_at,
+                session=session,
+                ledger_id=ledger_id,
+            )
+        except MissingFxRatesError:
+            if explicit_settled_amount is None:
+                raise
+            rate = None
+
         if explicit_settled_amount is None:
+            assert rate is not None
             executed_rate = (
                 self._to_decimal(payload["executed_fx_rate"])
                 if payload.get("executed_fx_rate") is not None
@@ -721,14 +728,6 @@ class TransactionWriteService(LedgerRepositoryBase):
                 payload.get("fx_rate_source") or "actual_received_amount"
             )
 
-        expected_settlement = quantize_currency_amount(
-            amount * rate,
-            settlement_currency,
-        )
-        gain_loss_amount = quantize_currency_amount(
-            settled_amount - expected_settlement,
-            settlement_currency,
-        )
         next_payload = dict(payload)
         next_payload.setdefault("original_amount", amount)
         next_payload.setdefault("original_currency", original_currency)
@@ -736,10 +735,24 @@ class TransactionWriteService(LedgerRepositoryBase):
         next_payload["settled_currency"] = settlement_currency
         next_payload["executed_fx_rate"] = executed_rate
         next_payload["fx_rate_source"] = executed_rate_source
-        next_payload["reference_fx_rate"] = rate
-        next_payload["reference_fx_rate_source"] = "fx_rates"
-        next_payload["fx_gain_loss_amount"] = gain_loss_amount
-        next_payload["fx_gain_loss_currency"] = settlement_currency
+        if rate is not None:
+            expected_settlement = quantize_currency_amount(
+                amount * rate,
+                settlement_currency,
+            )
+            gain_loss_amount = quantize_currency_amount(
+                settled_amount - expected_settlement,
+                settlement_currency,
+            )
+            next_payload["reference_fx_rate"] = rate
+            next_payload["reference_fx_rate_source"] = "fx_rates"
+            next_payload["fx_gain_loss_amount"] = gain_loss_amount
+            next_payload["fx_gain_loss_currency"] = settlement_currency
+        else:
+            next_payload.pop("reference_fx_rate", None)
+            next_payload.pop("reference_fx_rate_source", None)
+            next_payload.pop("fx_gain_loss_amount", None)
+            next_payload.pop("fx_gain_loss_currency", None)
         if transaction_type == "expense" and not next_payload.get("entry_kind"):
             next_payload["entry_kind"] = "foreign_purchase"
         elif transaction_type == "transfer" and not next_payload.get("entry_kind"):

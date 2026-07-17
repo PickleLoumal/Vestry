@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import select
 
 from vestry.imports.analysis import CsvImportAnalysisContext
+from vestry.imports.fx_preflight import HistoricalFxRateKey
 from vestry.imports.matching import (
     ExistingAccount,
     ExistingCategory,
@@ -20,6 +22,7 @@ from vestry.ledger.models import (
     LedgerModel,
     TransactionModel,
 )
+from vestry.ledger.repositories.fx import LedgerFxService
 
 
 async def load_csv_import_analysis_context(
@@ -77,6 +80,8 @@ async def load_csv_import_analysis_context(
                     TransactionModel.currency,
                     TransactionModel.description,
                     TransactionModel.external_ref,
+                    TransactionModel.category_id,
+                    TransactionModel.type,
                 ).where(TransactionModel.ledger_id == ledger_id)
             )
         ).all()
@@ -111,6 +116,8 @@ async def load_csv_import_analysis_context(
                 currency=str(row.currency),
                 description=str(row.description or ""),
                 external_id=str(row.external_ref) if row.external_ref else None,
+                category_id=str(row.category_id) if row.category_id else None,
+                transaction_type=str(row.type) if row.type else None,
             )
             for row in transaction_rows
         ),
@@ -118,4 +125,20 @@ async def load_csv_import_analysis_context(
     )
 
 
-__all__ = ["load_csv_import_analysis_context"]
+async def load_csv_import_historical_fx_rates(
+    _owner_user_id: str,
+    ledger_id: UUID,
+    requests: tuple[HistoricalFxRateKey, ...],
+) -> dict[HistoricalFxRateKey, Decimal]:
+    """Resolve/persist only dated FX closes required by CSV preflight."""
+
+    return await LedgerFxService(ledger_id=ledger_id).ensure_historical_rates(
+        requests,
+        ledger_id=ledger_id,
+    )
+
+
+__all__ = [
+    "load_csv_import_analysis_context",
+    "load_csv_import_historical_fx_rates",
+]

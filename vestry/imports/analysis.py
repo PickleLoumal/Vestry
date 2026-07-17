@@ -9,12 +9,20 @@ import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import PurePath
 from uuid import UUID
 
 from vestry.config import settings
 from vestry.imports.ai_mapping import CSV_MAPPING_PRIVACY_NOTICE, CsvMappingResult
 from vestry.imports.contracts import CsvImportRow, CsvImportSession, CsvImportStatus
+from vestry.imports.entity_inference import infer_deterministic_ledger_entities
+from vestry.imports.fx_preflight import (
+    HistoricalFxRateProvider,
+    apply_historical_fx_preflight,
+    empty_historical_fx_rates,
+)
 from vestry.imports.matching import (
     AccountCandidate,
     ExistingAccount,
@@ -33,12 +41,17 @@ from vestry.imports.normalization import (
     normalize_csv_row,
 )
 from vestry.imports.parser import CsvColumnKind, CsvProfile, parse_csv
+from vestry.imports.recurring import detect_deterministic_subscription_candidates
 from vestry.imports.semantic_analysis import (
     CsvSemanticBatchResult,
     CsvSemanticClassification,
     select_semantic_review_rows,
 )
 from vestry.imports.store import CsvImportStore
+from vestry.ledger.currencies import (
+    is_supported_currency,
+    supported_currency_codes,
+)
 
 _HEADER_SYNONYMS: dict[str, frozenset[str]] = {
     "date": frozenset(
@@ -48,9 +61,13 @@ _HEADER_SYNONYMS: dict[str, frozenset[str]] = {
             "posteddate",
             "bookingdate",
             "valuedate",
+            "transactiontime",
+            "recordtime",
             "日期",
             "交易日期",
             "记账日期",
+            "交易时间",
+            "记录时间",
             "時間",
             "时间",
         }
@@ -70,10 +87,65 @@ _HEADER_SYNONYMS: dict[str, frozenset[str]] = {
             "商戶",
             "备注",
             "備註",
+            "商品",
         }
     ),
     "amount": frozenset(
-        {"amount", "transactionamount", "value", "netamount", "金额", "金額"}
+        {
+            "amount",
+            "transactionamount",
+            "value",
+            "netamount",
+            "金额",
+            "金額",
+            "金额元",
+        }
+    ),
+    "settled_amount": frozenset(
+        {
+            "settledamount",
+            "settlementamount",
+            "convertedamount",
+            "billingamount",
+            "actualamount",
+            "结算金额",
+            "結算金額",
+            "入账金额",
+            "入賬金額",
+        }
+    ),
+    "settled_currency": frozenset(
+        {
+            "settledcurrency",
+            "settlementcurrency",
+            "billingcurrency",
+            "结算币种",
+            "結算幣種",
+            "入账币种",
+            "入賬幣種",
+        }
+    ),
+    "executed_fx_rate": frozenset(
+        {
+            "executedfxrate",
+            "exchangerate",
+            "fxrate",
+            "conversionrate",
+            "实际汇率",
+            "實際匯率",
+            "兑换汇率",
+            "兌換匯率",
+        }
+    ),
+    "direction": frozenset(
+        {
+            "direction",
+            "transactiontype",
+            "incomeexpense",
+            "收支",
+            "收支类型",
+            "收支類型",
+        }
     ),
     "debit": frozenset({"debit", "withdrawal", "outflow", "paidout", "支出", "借方"}),
     "credit": frozenset(
@@ -92,6 +164,8 @@ _HEADER_SYNONYMS: dict[str, frozenset[str]] = {
             "卡号",
             "卡號",
             "钱包",
+            "卡包",
+            "支付方式",
         }
     ),
     "category": frozenset(
@@ -105,11 +179,63 @@ _HEADER_SYNONYMS: dict[str, frozenset[str]] = {
             "流水号",
             "流水號",
             "交易编号",
+            "交易单号",
+            "交易單號",
         }
     ),
     "balance": frozenset(
         {"balance", "runningbalance", "availablebalance", "余额", "餘額"}
     ),
+    "transaction_kind": frozenset(
+        {
+            "type",
+            "kind",
+            "transactionkind",
+            "transactiontype",
+            "交易类型",
+            "交易類型",
+            "业务类型",
+            "業務類型",
+        }
+    ),
+    "transaction_status": frozenset(
+        {
+            "status",
+            "state",
+            "transactionstatus",
+            "当前状态",
+            "當前狀態",
+            "交易状态",
+            "交易狀態",
+        }
+    ),
+    "counterparty": frozenset(
+        {"counterparty", "payee", "payer", "交易对方", "交易對方", "对方", "對方"}
+    ),
+    "source_label": frozenset({"source", "origin", "来源", "來源"}),
+    "tags_source": frozenset({"tags", "tag", "标签", "標籤"}),
+}
+
+_SOURCE_DIRECTION_ALIASES = {
+    "expense": "expense",
+    "debit": "expense",
+    "withdrawal": "expense",
+    "outflow": "expense",
+    "支出": "expense",
+    "出": "expense",
+    "income": "income",
+    "credit": "income",
+    "deposit": "income",
+    "inflow": "income",
+    "收入": "income",
+    "入": "income",
+    "neutral": "neutral",
+    "不计收支": "neutral",
+    "不計收支": "neutral",
+    "/": "neutral",
+    "exclude": "exclude",
+    "excluded": "exclude",
+    "忽略": "exclude",
 }
 
 
@@ -118,15 +244,131 @@ def _normalize_header(value: str) -> str:
 
 
 def _schema_fingerprint(profile: CsvProfile) -> str:
-    payload = [
-        [column.header, column.inferred_kind.value] for column in profile.columns
-    ]
+    row_count = max(profile.row_count, 1)
+    payload = {
+        "delimiter": profile.delimiter,
+        "header_row_index": profile.header_row_index,
+        "columns": [
+            {
+                "header": _normalize_header(column.header),
+                "kind": column.inferred_kind.value,
+                "empty_bucket": round(column.empty_count / row_count, 1),
+                "distinct_bucket": round(column.distinct_count / row_count, 1),
+                "observed_kinds": sorted(
+                    count.kind.value for count in column.kind_counts
+                ),
+                "domain": (
+                    hashlib.sha256(
+                        json.dumps(
+                            sorted(
+                                unicodedata.normalize("NFKC", value).strip().casefold()
+                                for value in column.sample_values
+                            ),
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        ).encode("utf-8")
+                    ).hexdigest()[:12]
+                    if column.distinct_count <= 20
+                    else None
+                ),
+            }
+            for column in profile.columns
+        ],
+    }
     serialized = json.dumps(
         payload,
         ensure_ascii=False,
         separators=(",", ":"),
     ).encode("utf-8")
     return hashlib.sha256(serialized).hexdigest()
+
+
+def _infer_complete_direction_values(
+    profile: CsvProfile,
+    direction_rule: dict,
+) -> dict[str, str] | None:
+    header = str(direction_rule.get("column") or "")
+    if header not in profile.headers:
+        return None
+    column_index = profile.headers.index(header)
+    observed = {
+        unicodedata.normalize("NFKC", row.values[column_index]).strip()
+        for row in profile.rows
+        if column_index < len(row.values) and row.values[column_index].strip()
+    }
+    values: dict[str, str] = {}
+    for source_value in observed:
+        normalized = source_value.casefold()
+        mapped = _SOURCE_DIRECTION_ALIASES.get(normalized)
+        if mapped is None:
+            return None
+        values[source_value] = mapped
+    return values or None
+
+
+def _infer_account_structure(profile: CsvProfile, mapping: dict) -> None:
+    rule = mapping.get("account")
+    if not isinstance(rule, dict) or not rule.get("column"):
+        return
+    index = profile.headers.index(str(rule["column"]))
+    candidates: list[str] = []
+    for delimiter in ("|", "→", "->", "=>"):
+        matches = 0
+        for row in profile.rows:
+            value = row.values[index] if index < len(row.values) else ""
+            parts = [part.strip() for part in value.split(delimiter) if part.strip()]
+            matches += len(parts) == 2
+        if matches:
+            candidates.append(delimiter)
+    if len(candidates) == 1:
+        rule["split_delimiter"] = candidates[0]
+
+
+def _infer_currency_policy(profile: CsvProfile, mapping: dict) -> None:
+    if isinstance(mapping.get("currency"), dict):
+        return
+    amount_rule = mapping.get("amount")
+    if not isinstance(amount_rule, dict) or not amount_rule.get("column"):
+        return
+    index = profile.headers.index(str(amount_rule["column"]))
+    symbol_codes = {
+        "HK$": "HKD",
+        "CN¥": "CNY",
+        "RMB": "CNY",
+        "人民币": "CNY",
+        "US$": "USD",
+        "S$": "SGD",
+        "A$": "AUD",
+        "C$": "CAD",
+        "€": "EUR",
+        "£": "GBP",
+        "₹": "INR",
+        "₩": "KRW",
+        "₽": "RUB",
+    }
+    observed: set[str] = set()
+    bare_yen = False
+    for row in profile.rows:
+        value = row.values[index] if index < len(row.values) else ""
+        for symbol, code in symbol_codes.items():
+            if symbol.casefold() in value.casefold():
+                observed.add(code)
+        bare_yen = bare_yen or "¥" in value
+    if bare_yen and not observed:
+        header_text = " ".join(profile.headers)
+        has_japanese = bool(re.search(r"[\u3040-\u30ff]", header_text))
+        has_simplified_chinese = bool(re.search(r"[交易账单金额时间收支]", header_text))
+        if has_japanese != has_simplified_chinese:
+            observed.add("JPY" if has_japanese else "CNY")
+    if len(observed) == 1:
+        mapping["default_currency"] = observed.pop()
+        mapping["currency_inference"] = "unambiguous_amount_symbol"
+    elif (
+        not observed
+        and isinstance(mapping.get("account"), dict)
+        and mapping["account"].get("split_delimiter")
+    ):
+        mapping["currency_requires_confirmation"] = True
 
 
 def infer_column_mapping(profile: CsvProfile) -> dict:
@@ -177,6 +419,28 @@ def infer_column_mapping(profile: CsvProfile) -> dict:
             "deterministic": True,
         }
 
+    description = mapping.get("description")
+    if isinstance(description, dict):
+        # Actual Budget's mature importer seeds a description from the most
+        # transaction-specific text column and lets the user persist mappings.
+        # Vestry applies the same source-independent priority deterministically.
+        fallback_columns = [str(description["column"])]
+        for role in ("counterparty", "transaction_kind"):
+            rule = mapping.get(role)
+            if isinstance(rule, dict) and rule.get("column"):
+                fallback_columns.append(str(rule["column"]))
+        if secondary_category:
+            fallback_columns.append(secondary_category)
+        if primary_category:
+            fallback_columns.append(primary_category)
+        mapping["description"] = {
+            **description,
+            "columns": list(dict.fromkeys(fallback_columns)),
+            "source_columns": list(dict.fromkeys(fallback_columns)),
+            "strategy": "first_non_placeholder",
+            "deterministic": True,
+        }
+
     if "date" not in mapping:
         date_columns = [
             column
@@ -213,8 +477,25 @@ def infer_column_mapping(profile: CsvProfile) -> dict:
                 "confidence": 0.7,
             }
 
+    direction_values = None
+    if isinstance(mapping.get("direction"), dict):
+        direction_values = _infer_complete_direction_values(
+            profile,
+            mapping["direction"],
+        )
+        if direction_values:
+            mapping["direction"].update(
+                {
+                    "values": direction_values,
+                    "confidence": 1.0,
+                    "deterministic": True,
+                }
+            )
+
     if "amount" in mapping:
-        mapping["amount"]["mode"] = "signed"
+        mapping["amount"]["mode"] = (
+            "absolute_with_direction" if direction_values else "signed"
+        )
     elif {"debit", "credit"} <= mapping.keys():
         mapping["amount"] = {
             "mode": "debit_credit",
@@ -222,6 +503,9 @@ def infer_column_mapping(profile: CsvProfile) -> dict:
             "credit_column": mapping.pop("credit")["column"],
             "confidence": 1.0,
         }
+
+    _infer_account_structure(profile, mapping)
+    _infer_currency_policy(profile, mapping)
 
     missing = []
     if "date" not in mapping:
@@ -236,6 +520,52 @@ def infer_column_mapping(profile: CsvProfile) -> dict:
         for field in missing
     ]
     return mapping
+
+
+def _deterministic_schema_ai_reasons(
+    profile: CsvProfile,
+    mapping: dict,
+) -> tuple[str, ...]:
+    """Explain why deterministic profiling cannot safely own the schema alone."""
+
+    reasons: list[str] = []
+    required_fields_confirmed = all(
+        isinstance(mapping.get(field), dict) and mapping[field].get("confirmed") is True
+        for field in ("date", "amount")
+    )
+    if profile.header_row_index is None and not required_fields_confirmed:
+        reasons.append("header_boundary_unresolved")
+
+    for field in ("date", "amount"):
+        rule = mapping.get(field)
+        if not isinstance(rule, dict):
+            reasons.append(f"{field}_mapping_missing")
+            continue
+        if rule.get("confirmed") is True:
+            continue
+        if float(rule.get("confidence") or 0.0) < 0.8:
+            reasons.append(f"{field}_mapping_low_confidence")
+
+    amount_rule = mapping.get("amount")
+    if (
+        isinstance(amount_rule, dict)
+        and amount_rule.get("mode") == "signed"
+        and amount_rule.get("confirmed") is not True
+    ):
+        header = str(amount_rule.get("column") or "")
+        if header in profile.headers:
+            column_index = profile.headers.index(header)
+            values = (
+                row.values[column_index].strip()
+                for row in profile.rows
+                if column_index < len(row.values)
+            )
+            if not any(
+                value.startswith(("-", "\N{MINUS SIGN}", "(")) for value in values
+            ):
+                reasons.append("unsigned_amount_direction_unresolved")
+
+    return tuple(dict.fromkeys(reasons))
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,8 +585,6 @@ SemanticAnalyzer = Callable[
     [tuple[CsvImportRow, ...], dict, CsvImportAnalysisContext],
     Awaitable[CsvSemanticBatchResult | None],
 ]
-
-
 async def _empty_context(
     _owner_user_id: str, _ledger_id: UUID
 ) -> CsvImportAnalysisContext:
@@ -271,11 +599,15 @@ class CsvImportAnalysisService:
         context_provider: AnalysisContextProvider = _empty_context,
         ai_mapping_analyzer: AiMappingAnalyzer | None = None,
         semantic_analyzer: SemanticAnalyzer | None = None,
+        historical_fx_rate_provider: HistoricalFxRateProvider = (
+            empty_historical_fx_rates
+        ),
     ) -> None:
         self._store = store
         self._context_provider = context_provider
         self._ai_mapping_analyzer = ai_mapping_analyzer
         self._semantic_analyzer = semantic_analyzer
+        self._historical_fx_rate_provider = historical_fx_rate_provider
 
     async def analyze_import(
         self,
@@ -311,19 +643,39 @@ class CsvImportAnalysisService:
 
         profile = parse_csv(raw_bytes, filename=session.filename)
         schema_fingerprint, mapping = await initialize_mapping(profile)
-        if self._ai_mapping_analyzer is not None:
+        ai_enabled = session.mapping.get("ai_enabled") is True
+        mapping["ai_enabled"] = ai_enabled
+        deterministic_schema_ai_reasons = list(
+            _deterministic_schema_ai_reasons(profile, mapping)
+        )
+        schema_ai_reasons = list(deterministic_schema_ai_reasons)
+        if ai_enabled and session.mapping.get("ai_enrichment_requested") is True:
+            schema_ai_reasons.append("explicit_ai_enrichment_requested")
+        mapping["analysis_strategy"] = {
+            "schema": "ai_fallback" if schema_ai_reasons else "deterministic",
+            "ai_enabled": ai_enabled,
+            "ai_attempted": False,
+            "ai_used": False,
+            "reasons": schema_ai_reasons,
+        }
+        if deterministic_schema_ai_reasons and not ai_enabled:
+            _block_schema_execution(
+                mapping,
+                "AI is disabled for this import; review the unresolved schema mapping.",
+            )
+        if ai_enabled and self._ai_mapping_analyzer is not None and schema_ai_reasons:
+            mapping["analysis_strategy"]["ai_attempted"] = True
             try:
                 ai_result = await self._ai_mapping_analyzer(profile, mapping)
             except Exception:
-                mapping["ai_warnings"] = [
-                    "AI file-schema analysis was unavailable."
-                ]
+                mapping["ai_warnings"] = ["AI file-schema analysis was unavailable."]
                 _block_schema_execution(
                     mapping,
                     "AI file-schema analysis failed; review the mapping before import.",
                 )
             else:
                 if ai_result is not None:
+                    mapping["analysis_strategy"]["ai_used"] = True
                     header_selection = ai_result.plan.header_selection
                     if header_selection is None:
                         _block_schema_execution(
@@ -343,17 +695,28 @@ class CsvImportAnalysisService:
                             ),
                         )
                     elif header_selection.header_row_index != profile.header_row_index:
+                        analysis_strategy = mapping["analysis_strategy"]
                         profile = parse_csv(
                             raw_bytes,
                             filename=session.filename,
                             header_row_index=header_selection.header_row_index,
                         )
                         schema_fingerprint, mapping = await initialize_mapping(profile)
+                        mapping["ai_enabled"] = ai_enabled
+                        mapping["analysis_strategy"] = analysis_strategy
                     _merge_ai_mapping(mapping, ai_result, profile)
                     _validate_schema_plan(
                         mapping=mapping,
                         result=ai_result,
                         profile=profile,
+                    )
+                elif deterministic_schema_ai_reasons:
+                    _block_schema_execution(
+                        mapping,
+                        (
+                            "AI fallback is unavailable; review the unresolved "
+                            "schema mapping."
+                        ),
                     )
         missing = [field for field in ("date", "amount") if field not in mapping]
         mapping["questions"] = [
@@ -380,8 +743,13 @@ class CsvImportAnalysisService:
             mapping=mapping,
             context=context,
         )
+        staged_rows = _apply_deterministic_source_rules(
+            staged_rows,
+            mapping=mapping,
+        )
+        staged_rows = _apply_deterministic_metadata_relationships(staged_rows)
         semantic_rows = select_semantic_review_rows(staged_rows, mapping=mapping)
-        if semantic_rows and self._semantic_analyzer is not None:
+        if ai_enabled and semantic_rows and self._semantic_analyzer is not None:
             try:
                 semantic_result = await self._semantic_analyzer(
                     semantic_rows,
@@ -428,6 +796,7 @@ class CsvImportAnalysisService:
                 )
             mapping["semantic_analysis"] = {
                 "layer": 2,
+                "ai_used": semantic_result is not None,
                 "selected": len(semantic_rows),
                 "resolved": sum(
                     row.relationship is not None
@@ -453,9 +822,59 @@ class CsvImportAnalysisService:
                     for row in staged_rows
                 ),
             }
+        staged_rows, category_matches = _resolve_final_row_categories(
+            staged_rows,
+            mapping=mapping,
+            context=context,
+            category_matches=category_matches,
+        )
+        entity_inference = infer_deterministic_ledger_entities(
+            staged_rows,
+            categories=context.categories,
+            transactions=context.transactions,
+        )
+        staged_rows = entity_inference.rows
+        category_matches = (*category_matches, *entity_inference.category_matches)
+        mapping["deterministic_entity_inference"] = entity_inference.summary
+        staged_rows = _recompute_duplicate_detection(
+            staged_rows,
+            existing_transactions=context.transactions,
+        )
+        staged_rows = await apply_historical_fx_preflight(
+            staged_rows,
+            owner_user_id=owner_user_id,
+            ledger_id=session.ledger_id,
+            accounts=context.accounts,
+            account_matches=account_matches,
+            mapping=mapping,
+            rate_provider=self._historical_fx_rate_provider,
+        )
+        account_matches = _matches_used_by_included_rows(
+            staged_rows,
+            matches=account_matches,
+            entity_fields=("account", "counter_account"),
+        )
+        category_matches = _matches_used_by_included_rows(
+            staged_rows,
+            matches=category_matches,
+            entity_fields=("category",),
+        )
+        deterministic_subscriptions = detect_deterministic_subscription_candidates(
+            staged_rows,
+            historical_transactions=context.transactions,
+        )
+        _merge_deterministic_subscription_candidates(
+            mapping,
+            deterministic_subscriptions,
+        )
+        mapping["metadata_completeness"] = _metadata_completeness(
+            staged_rows,
+            mapping=mapping,
+        )
         normalized_dates = [
             str(row.normalized_data["date"])
             for row in staged_rows
+            if row.decision != "exclude"
             if row.normalized_data.get("date")
         ]
         if normalized_dates:
@@ -465,18 +884,21 @@ class CsvImportAnalysisService:
             }
         mapping["currencies"] = sorted(
             {
-                str(row.normalized_data["currency"])
+                str(currency).upper()
                 for row in staged_rows
-                if row.normalized_data.get("currency")
+                if row.decision != "exclude"
+                for currency in (
+                    row.normalized_data.get("currency"),
+                    row.normalized_data.get("settled_currency"),
+                )
+                if currency
             }
         )
         if any(row.decision == "pending" for row in staged_rows):
             mapping["questions"].append(
                 {
                     "field": "rows",
-                    "question": (
-                        "Resolve the issues on pending rows before import."
-                    ),
+                    "question": ("Resolve the issues on pending rows before import."),
                 }
             )
         status = (
@@ -496,6 +918,157 @@ class CsvImportAnalysisService:
             account_matches=account_matches,
             category_matches=category_matches,
         )
+
+
+def _merge_deterministic_subscription_candidates(
+    mapping: dict,
+    candidates: tuple[dict, ...],
+) -> None:
+    current = mapping.get("candidate_proposals")
+    proposals = dict(current) if isinstance(current, dict) else {}
+    subscriptions = [
+        dict(candidate)
+        for candidate in proposals.get("subscriptions", [])
+        if isinstance(candidate, dict)
+    ]
+
+    def identity(candidate: dict) -> tuple[str, str, str]:
+        merchant = unicodedata.normalize("NFKC", str(candidate.get("merchant") or ""))
+        return (
+            " ".join(merchant.casefold().split()),
+            str(candidate.get("cadence") or "").strip().casefold(),
+            str(candidate.get("currency") or "").strip().upper(),
+        )
+
+    by_identity = {identity(candidate): candidate for candidate in subscriptions}
+    for candidate in candidates:
+        # Deterministic evidence replaces an equivalent model suggestion; the
+        # proposal remains reviewable and carries the auditable rule evidence.
+        by_identity[identity(candidate)] = dict(candidate)
+    proposals["subscriptions"] = list(by_identity.values())
+    proposals.setdefault("installments", [])
+    mapping["candidate_proposals"] = proposals
+
+
+def _entity_identity(value: dict) -> tuple[str, str] | None:
+    if value.get("id") or value.get("entity_id"):
+        return ("id", str(value.get("id") or value.get("entity_id")))
+    if value.get("proposal_key"):
+        return ("proposal", str(value["proposal_key"]))
+    return None
+
+
+def _matches_used_by_included_rows(
+    rows: tuple[CsvImportRow, ...],
+    *,
+    matches: tuple[dict, ...],
+    entity_fields: tuple[str, ...],
+) -> tuple[dict, ...]:
+    matches_by_identity = {
+        identity: dict(match)
+        for match in matches
+        if (identity := _entity_identity(match)) is not None
+    }
+    used: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        if row.decision == "exclude":
+            continue
+        for field in entity_fields:
+            shape = row.normalized_data.get(field)
+            if not isinstance(shape, dict):
+                continue
+            identity = _entity_identity(shape)
+            if identity is None:
+                continue
+            match = matches_by_identity.get(identity)
+            if match is None:
+                name = str(shape.get("name") or identity[1])
+                match = {
+                    "source_value": str(shape.get("source_value") or name),
+                    "entity_id": shape.get("id"),
+                    "entity_name": name,
+                    "path": list(shape.get("path") or []),
+                    "resolution": "create" if shape.get("proposal_key") else "reuse",
+                    "confidence": row.confidence,
+                }
+                if shape.get("proposal_key"):
+                    match["proposal_key"] = shape["proposal_key"]
+            used[identity] = match
+    return tuple(
+        used[identity]
+        for identity in sorted(
+            used,
+            key=lambda value: (
+                str(used[value].get("entity_name") or "").casefold(),
+                value,
+            ),
+        )
+    )
+
+
+def _metadata_completeness(rows: tuple[CsvImportRow, ...], *, mapping: dict) -> dict:
+    active = [row for row in rows if row.decision != "exclude"]
+    total = len(active)
+
+    def coverage(predicate) -> dict:
+        count = sum(bool(predicate(row)) for row in active)
+        return {
+            "count": count,
+            "total": total,
+            "ratio": round(count / total, 4) if total else 1.0,
+        }
+
+    directional = [
+        row
+        for row in active
+        if row.normalized_data.get("transaction_type") in {"expense", "income"}
+    ]
+    transfers = [
+        row
+        for row in active
+        if row.normalized_data.get("transaction_type") == "transfer"
+    ]
+    category_source_present = isinstance(mapping.get("category"), dict)
+    return {
+        "active_rows": total,
+        "date": coverage(lambda row: row.normalized_data.get("date")),
+        "amount": coverage(lambda row: row.normalized_data.get("amount") is not None),
+        "currency": coverage(lambda row: row.normalized_data.get("currency")),
+        "currency_confirmed": coverage(
+            lambda row: not any(
+                isinstance(issue, dict)
+                and issue.get("code") == "currency_confirmation_required"
+                for issue in row.issues
+            )
+        ),
+        "account": coverage(
+            lambda row: _account_shape_key(row.normalized_data.get("account"))
+        ),
+        "description": coverage(lambda row: row.normalized_data.get("description")),
+        "source_external_id": coverage(
+            lambda row: row.normalized_data.get("external_id")
+        ),
+        "category": {
+            "applicable_rows": len(directional),
+            "source_column_present": category_source_present,
+            "resolved_or_proposed": sum(
+                isinstance(row.normalized_data.get("category"), dict)
+                and bool(
+                    row.normalized_data["category"].get("id")
+                    or row.normalized_data["category"].get("proposal_key")
+                )
+                for row in directional
+            ),
+        },
+        "transfer_counter_account": {
+            "applicable_rows": len(transfers),
+            "resolved_or_proposed": sum(
+                _account_shape_key(row.normalized_data.get("counter_account"))
+                is not None
+                for row in transfers
+            ),
+        },
+    }
 
 
 def _detect_structured_external_id_mapping(
@@ -667,18 +1240,12 @@ def _apply_semantic_result(
             if posting_account is not None:
                 normalized_data["account"] = posting_account
 
-        transfer_is_complete = (
-            not is_transfer
-            or (
-                source_account is not None
-                and destination_account is not None
-                and (
-                    source_account.get("id") or source_account.get("proposal_key")
-                )
-                != (
-                    destination_account.get("id")
-                    or destination_account.get("proposal_key")
-                )
+        transfer_is_complete = not is_transfer or (
+            source_account is not None
+            and destination_account is not None
+            and (source_account.get("id") or source_account.get("proposal_key"))
+            != (
+                destination_account.get("id") or destination_account.get("proposal_key")
             )
         )
         auto_resolved = (
@@ -776,6 +1343,696 @@ def _source_transfer_ids(row: CsvImportRow) -> tuple[str, ...]:
     return tuple(linked)
 
 
+def _mapped_raw_value(row: CsvImportRow, mapping: dict, field: str) -> str:
+    rule = mapping.get(field)
+    if not isinstance(rule, dict) or not rule.get("column"):
+        return ""
+    return str(row.raw_data.get(str(rule["column"])) or "").strip()
+
+
+def _without_issue_codes(issues: tuple[dict, ...], codes: set[str]) -> tuple[dict, ...]:
+    return tuple(
+        issue
+        for issue in issues
+        if not isinstance(issue, dict) or issue.get("code") not in codes
+    )
+
+
+def _apply_deterministic_source_rules(
+    rows: tuple[CsvImportRow, ...],
+    *,
+    mapping: dict,
+) -> tuple[CsvImportRow, ...]:
+    """Apply field-role rules without recognizing any provider or file brand."""
+
+    account_shapes: dict[str, dict] = {}
+    for row in rows:
+        shape = row.normalized_data.get("account")
+        if not isinstance(shape, dict):
+            continue
+        for label in (shape.get("source_value"), shape.get("name")):
+            normalized = (
+                unicodedata.normalize("NFKC", str(label or "")).strip().casefold()
+            )
+            if normalized:
+                account_shapes.setdefault(normalized, dict(shape))
+
+    invalid_status_tokens = (
+        "交易关闭",
+        "支付失败",
+        "已取消",
+        "已撤销",
+        "closed",
+        "failed",
+        "cancelled",
+        "canceled",
+        "revoked",
+        "voided",
+    )
+    refund_tokens = ("退款", "退还", "返金", "refund", "reversal")
+    withdrawal_tokens = ("提现", "withdrawal", "withdraw", "cash out", "cashout")
+    peer_payment_tokens = ("转账", "轉賬", "收款", "transfer", "collection")
+    account_rule = mapping.get("account")
+    split_delimiter = (
+        str(account_rule.get("split_delimiter"))
+        if isinstance(account_rule, dict) and account_rule.get("split_delimiter")
+        else None
+    )
+
+    output: list[CsvImportRow] = []
+    for original_row in rows:
+        row = original_row
+        kind = _mapped_raw_value(row, mapping, "transaction_kind")
+        status = _mapped_raw_value(row, mapping, "transaction_status")
+        signal = unicodedata.normalize(
+            "NFKC",
+            " ".join(
+                (
+                    kind,
+                    status,
+                    _mapped_raw_value(row, mapping, "category"),
+                    _mapped_raw_value(row, mapping, "description"),
+                    _mapped_raw_value(row, mapping, "counterparty"),
+                )
+            ),
+        ).casefold()
+        normalized_data = dict(row.normalized_data)
+        normalized_status = unicodedata.normalize("NFKC", status).casefold()
+        if any(token in normalized_status for token in invalid_status_tokens):
+            output.append(
+                replace(
+                    row,
+                    decision="exclude",
+                    issues=(),
+                    relationship={
+                        "layer": 1,
+                        "status": "source_status_excluded",
+                        "classification": "exclude",
+                        "confidence": 1.0,
+                        "reason": f"The source status is not effective: {status}.",
+                        "related_row_numbers": [],
+                        "source_account": None,
+                        "destination_account": None,
+                    },
+                )
+            )
+            continue
+
+        raw_account = _mapped_raw_value(row, mapping, "account")
+        if split_delimiter and split_delimiter in raw_account:
+            parts = [
+                part.strip()
+                for part in raw_account.split(split_delimiter)
+                if part.strip()
+            ]
+            if len(parts) == 2:
+                left = account_shapes.get(parts[0].casefold())
+                right = account_shapes.get(parts[1].casefold())
+                if left is not None:
+                    normalized_data["account"] = dict(left)
+                if (
+                    left is not None
+                    and right is not None
+                    and _account_shape_key(left) != _account_shape_key(right)
+                    and normalized_data.get("transaction_type")
+                    not in {"expense", "income"}
+                ):
+                    normalized_data.update(
+                        {
+                            "transaction_type": "transfer",
+                            "account": dict(left),
+                            "counter_account": dict(right),
+                        }
+                    )
+                    normalized_data.pop("category", None)
+                    issues = _without_issue_codes(row.issues, _DIRECTION_ISSUE_CODES)
+                    output.append(
+                        replace(
+                            row,
+                            normalized_data=normalized_data,
+                            decision="pending" if issues else "include",
+                            issues=issues,
+                            relationship={
+                                "layer": 1,
+                                "status": "auto_resolved",
+                                "classification": "transfer",
+                                "confidence": 1.0,
+                                "reason": (
+                                    "The account field explicitly names two "
+                                    "distinct ledger accounts."
+                                ),
+                                "related_row_numbers": [],
+                                "source_account": left.get("name"),
+                                "destination_account": right.get("name"),
+                            },
+                        )
+                    )
+                    continue
+
+        current_account = normalized_data.get("account")
+        current_key = _account_shape_key(current_account)
+        signal_shapes = {
+            str(_account_shape_key(shape)): shape
+            for label, shape in account_shapes.items()
+            if len(label) >= 2
+            and label in signal
+            and _account_shape_key(shape) != current_key
+            and _account_shape_key(shape)
+        }
+        if not isinstance(current_account, dict) and len(signal_shapes) == 1:
+            resolved_account = dict(next(iter(signal_shapes.values())))
+            normalized_data["account"] = resolved_account
+            remaining_issues = _without_issue_codes(row.issues, {"unresolved_account"})
+            row = replace(
+                row,
+                normalized_data=normalized_data,
+                issues=remaining_issues,
+                decision="pending" if remaining_issues else "include",
+            )
+            current_account = resolved_account
+            current_key = _account_shape_key(current_account)
+
+        if any(token in signal for token in withdrawal_tokens):
+            transfer_sources = {
+                key: shape for key, shape in signal_shapes.items() if key != current_key
+            }
+            if len(transfer_sources) != 1 or not isinstance(current_account, dict):
+                output.append(
+                    _append_relationship_issue(
+                        row,
+                        code="withdrawal_account_unresolved",
+                        message=(
+                            "Withdrawal needs distinct source and destination accounts."
+                        ),
+                        related_row_number=row.row_number,
+                    )
+                )
+                continue
+            source_account = dict(next(iter(transfer_sources.values())))
+            normalized_data.update(
+                {
+                    "transaction_type": "transfer",
+                    "account": source_account,
+                    "counter_account": dict(current_account),
+                }
+            )
+            normalized_data.pop("category", None)
+            issues = _without_issue_codes(
+                row.issues, {*_DIRECTION_ISSUE_CODES, "unresolved_account"}
+            )
+            output.append(
+                replace(
+                    row,
+                    normalized_data=normalized_data,
+                    decision="pending" if issues else "include",
+                    issues=issues,
+                    relationship={
+                        "layer": 1,
+                        "status": "auto_resolved",
+                        "classification": "transfer",
+                        "confidence": 1.0,
+                        "reason": (
+                            "The withdrawal metadata names the other ledger account."
+                        ),
+                        "related_row_numbers": [],
+                        "source_account": source_account.get("name"),
+                        "destination_account": current_account.get("name"),
+                    },
+                )
+            )
+            continue
+
+        transaction_type = normalized_data.get("transaction_type")
+        if any(token in signal for token in refund_tokens):
+            normalized_data["transaction_type"] = "income"
+            issues = _without_issue_codes(row.issues, _DIRECTION_ISSUE_CODES)
+            output.append(
+                replace(
+                    row,
+                    normalized_data=normalized_data,
+                    decision="pending" if issues else "include",
+                    issues=issues,
+                    relationship={
+                        "layer": 1,
+                        "status": "auto_resolved",
+                        "classification": "refund",
+                        "confidence": 1.0,
+                        "reason": (
+                            "The source metadata classifies this transaction as "
+                            "a refund or reversal."
+                        ),
+                        "related_row_numbers": [],
+                        "source_account": None,
+                        "destination_account": None,
+                    },
+                )
+            )
+            continue
+
+        normalized_kind = unicodedata.normalize("NFKC", kind).casefold()
+        if transaction_type in {"expense", "income"} and any(
+            token in normalized_kind for token in peer_payment_tokens
+        ):
+            output.append(
+                replace(
+                    row,
+                    relationship={
+                        "layer": 1,
+                        "status": "auto_resolved",
+                        "classification": transaction_type,
+                        "confidence": 1.0,
+                        "reason": (
+                            "The explicit source direction classifies this peer "
+                            f"payment as {transaction_type}."
+                        ),
+                        "related_row_numbers": [],
+                        "source_account": None,
+                        "destination_account": None,
+                    },
+                )
+            )
+            continue
+        output.append(row)
+    return tuple(output)
+
+
+def _account_shape_key(shape: object) -> str | None:
+    if not isinstance(shape, dict):
+        return None
+    value = shape.get("id") or shape.get("proposal_key") or shape.get("name")
+    normalized = str(value or "").strip().casefold()
+    return normalized or None
+
+
+def _resolve_final_row_categories(
+    rows: tuple[CsvImportRow, ...],
+    *,
+    mapping: dict,
+    context: CsvImportAnalysisContext,
+    category_matches: tuple[dict, ...],
+) -> tuple[tuple[CsvImportRow, ...], tuple[dict, ...]]:
+    """Resolve categories after relationship rules have finalized row types."""
+
+    matches: dict[tuple[str, str], dict] = {}
+    for raw_match in category_matches:
+        match = dict(raw_match)
+        source_value = str(match.get("source_value") or "")
+        if not source_value:
+            continue
+        category_type = str(match.get("category_type") or "")
+        if not category_type and match.get("entity_id"):
+            category = next(
+                (
+                    item
+                    for item in context.categories
+                    if item.category_id == str(match["entity_id"])
+                ),
+                None,
+            )
+            category_type = category.category_type if category else ""
+        matches[(source_value, category_type)] = match
+    output: list[CsvImportRow] = []
+    for row in rows:
+        normalized_data = dict(row.normalized_data)
+        transaction_type = normalized_data.get("transaction_type")
+        if transaction_type == "transfer":
+            normalized_data.pop("category", None)
+            output.append(replace(row, normalized_data=normalized_data))
+            continue
+        source_value = _mapped_raw_value(row, mapping, "category")
+        if (
+            transaction_type not in {"expense", "income"}
+            or not source_value
+            or isinstance(normalized_data.get("category"), dict)
+        ):
+            output.append(row)
+            continue
+        source_path = tuple(
+            part.strip()
+            for part in re.split(r"\s*(?:/|>)\s*", source_value)
+            if part.strip()
+        )
+        resolution = resolve_category(
+            SourceCategoryPath(path=source_path, category_type=transaction_type),
+            context.categories,
+        )
+        if resolution.category_id:
+            category = next(
+                item
+                for item in context.categories
+                if item.category_id == resolution.category_id
+            )
+            match = {
+                "source_value": source_value,
+                "entity_id": resolution.category_id,
+                "entity_name": category.name,
+                "path": list(source_path),
+                "resolution": "reuse",
+                "confidence": resolution.confidence,
+                "category_type": transaction_type,
+            }
+            normalized_data["category"] = {
+                "id": resolution.category_id,
+                "name": category.name,
+                "path": list(source_path),
+            }
+        else:
+            match = _category_proposal(
+                source_value=source_value,
+                source_path=source_path,
+                category_type=transaction_type,
+                mapping=mapping,
+            )
+            reuse = _reuse_ai_suggested_category(proposal=match, context=context)
+            if reuse is not None:
+                match = reuse
+                normalized_data["category"] = {
+                    "id": reuse["entity_id"],
+                    "name": reuse["entity_name"],
+                    "path": list(reuse.get("path") or []),
+                }
+            else:
+                normalized_data["category"] = {
+                    "id": None,
+                    "name": match["entity_name"],
+                    "path": list(match["path"]),
+                    "source_value": source_value,
+                    "proposal_key": match["proposal_key"],
+                }
+        matches[(source_value, str(transaction_type))] = match
+        output.append(replace(row, normalized_data=normalized_data))
+    used_source_values = {
+        (
+            _mapped_raw_value(row, mapping, "category"),
+            str(row.normalized_data.get("transaction_type") or ""),
+        )
+        for row in output
+        if row.decision != "exclude"
+        and row.normalized_data.get("transaction_type") in {"expense", "income"}
+    }
+    return tuple(output), tuple(
+        matches[key] for key in sorted(matches) if key in used_source_values
+    )
+
+
+def _recompute_duplicate_detection(
+    rows: tuple[CsvImportRow, ...],
+    *,
+    existing_transactions: tuple[ExistingTransaction, ...],
+) -> tuple[CsvImportRow, ...]:
+    """Run duplicate detection only after account and relationship resolution.
+
+    Like Beangulp and Actual, fingerprint similarity is reviewable. Only an
+    explicit source transaction ID match is safe enough for auto-exclusion.
+    """
+
+    candidates = list(existing_transactions)
+    output: list[CsvImportRow] = []
+    for row in rows:
+        issues = list(_without_issue_codes(row.issues, {"possible_duplicate"}))
+        relationship = row.relationship if isinstance(row.relationship, dict) else {}
+        excluded_for_source_reason = row.decision == "exclude" and (
+            row.duplicate is None or relationship.get("classification") == "exclude"
+        )
+        if excluded_for_source_reason:
+            output.append(
+                replace(
+                    row,
+                    issues=tuple(issues),
+                    duplicate=None,
+                )
+            )
+            continue
+        data = row.normalized_data
+        account = data.get("account")
+        account_id = _account_shape_key(account)
+        try:
+            booked_on = date.fromisoformat(str(data.get("date") or ""))
+            amount = Decimal(str(data.get("amount") or ""))
+        except (ValueError, InvalidOperation):
+            output.append(replace(row, duplicate=None, fingerprint=None))
+            continue
+        if not account_id or not data.get("currency"):
+            output.append(replace(row, duplicate=None, fingerprint=None))
+            continue
+        candidate = TransactionCandidate(
+            account_id=account_id,
+            booked_on=booked_on,
+            amount=amount,
+            currency=str(data["currency"]),
+            description=str(data.get("description") or ""),
+            external_id=str(data.get("external_id") or "").strip() or None,
+        )
+        fingerprint = transaction_fingerprint(candidate)
+        candidate = replace(candidate, fingerprint=fingerprint)
+        scope = [
+            transaction
+            for transaction in candidates
+            if not (
+                transaction.transaction_id.startswith("csv-row:")
+                and candidate.external_id
+                and transaction.external_id
+                and candidate.external_id != transaction.external_id
+            )
+        ]
+        detection = detect_transaction_duplicates(candidate, scope)
+        matches = (*detection.exact_matches, *detection.fuzzy_matches)
+        external_matches = tuple(
+            match for match in matches if match.match_kind == "exact_external_id"
+        )
+        duplicate: dict | None = None
+        decision = row.decision
+        if external_matches:
+            duplicate = {
+                "status": "exact",
+                "matches": [
+                    {
+                        "transaction_id": match.transaction_id,
+                        "kind": match.match_kind,
+                        "confidence": match.confidence,
+                    }
+                    for match in external_matches
+                ],
+            }
+            decision = "exclude"
+        elif matches:
+            duplicate = {
+                "status": "possible",
+                "matches": [
+                    {
+                        "transaction_id": match.transaction_id,
+                        "kind": match.match_kind,
+                        "confidence": match.confidence,
+                    }
+                    for match in matches
+                ],
+            }
+            issues.append(
+                {
+                    "code": "possible_duplicate",
+                    "message": "A similar transaction already exists.",
+                    "field": "duplicate",
+                }
+            )
+            decision = "pending"
+        elif row.duplicate is not None and row.decision == "exclude":
+            decision = "pending" if issues else "include"
+        candidates.append(
+            ExistingTransaction(
+                transaction_id=f"csv-row:{row.row_number}",
+                account_id=candidate.account_id,
+                booked_on=candidate.booked_on,
+                amount=candidate.amount,
+                currency=candidate.currency,
+                description=candidate.description,
+                external_id=candidate.external_id,
+                fingerprint=fingerprint,
+            )
+        )
+        output.append(
+            replace(
+                row,
+                issues=tuple(issues),
+                decision=decision,
+                duplicate=duplicate,
+                fingerprint=fingerprint,
+            )
+        )
+    return tuple(output)
+
+
+def _append_relationship_issue(
+    row: CsvImportRow,
+    *,
+    code: str,
+    message: str,
+    related_row_number: int,
+) -> CsvImportRow:
+    issues = (
+        *(
+            issue
+            for issue in row.issues
+            if not isinstance(issue, dict) or issue.get("code") != code
+        ),
+        {"code": code, "message": message, "field": "relationship"},
+    )
+    return replace(
+        row,
+        decision="pending",
+        issues=issues,
+        relationship={
+            "layer": 1,
+            "status": "needs_confirmation",
+            "classification": "transfer",
+            "confidence": 1.0,
+            "reason": message,
+            "related_row_numbers": [related_row_number],
+            "source_account": None,
+            "destination_account": None,
+        },
+    )
+
+
+def _apply_deterministic_metadata_relationships(
+    rows: tuple[CsvImportRow, ...],
+) -> tuple[CsvImportRow, ...]:
+    """Resolve mutually linked transfer rows without semantic AI."""
+
+    output = {row.row_number: row for row in rows}
+    by_external_id = {
+        str(row.normalized_data.get("external_id")): row
+        for row in rows
+        if row.normalized_data.get("external_id")
+    }
+    handled: set[int] = set()
+    for row in rows:
+        if row.row_number in handled:
+            continue
+        for linked_id in _source_transfer_ids(row):
+            related = by_external_id.get(linked_id)
+            if related is None or related.row_number == row.row_number:
+                continue
+            row_external_id = str(row.normalized_data.get("external_id") or "")
+            if row_external_id not in _source_transfer_ids(related):
+                continue
+            directions = {
+                str(row.normalized_data.get("transaction_type") or ""),
+                str(related.normalized_data.get("transaction_type") or ""),
+            }
+            row_account = row.normalized_data.get("account")
+            related_account = related.normalized_data.get("account")
+            if (
+                directions != {"expense", "income"}
+                or _account_shape_key(row_account) is None
+                or _account_shape_key(related_account) is None
+                or _account_shape_key(row_account)
+                == _account_shape_key(related_account)
+            ):
+                continue
+            source, destination = (
+                (row, related)
+                if row.normalized_data.get("transaction_type") == "expense"
+                else (related, row)
+            )
+            same_currency = source.normalized_data.get(
+                "currency"
+            ) == destination.normalized_data.get("currency")
+            same_amount = source.normalized_data.get(
+                "amount"
+            ) == destination.normalized_data.get("amount")
+            if same_currency and not same_amount:
+                message = (
+                    "Linked transfer rows use different amounts in the same "
+                    "currency; confirm whether a fee was recorded separately."
+                )
+                output[source.row_number] = _append_relationship_issue(
+                    source,
+                    code="same_currency_transfer_amount_mismatch",
+                    message=message,
+                    related_row_number=destination.row_number,
+                )
+                output[destination.row_number] = _append_relationship_issue(
+                    destination,
+                    code="same_currency_transfer_amount_mismatch",
+                    message=message,
+                    related_row_number=source.row_number,
+                )
+                handled.update({source.row_number, destination.row_number})
+                break
+
+            source_data = dict(source.normalized_data)
+            source_data["transaction_type"] = "transfer"
+            source_data["counter_account"] = dict(
+                destination.normalized_data["account"]
+            )
+            if not same_currency:
+                source_data.update(
+                    {
+                        "original_amount": source.normalized_data.get("amount"),
+                        "original_currency": source.normalized_data.get("currency"),
+                        "settled_amount": destination.normalized_data.get("amount"),
+                        "settled_currency": destination.normalized_data.get("currency"),
+                    }
+                )
+            source_data.pop("category", None)
+            source_issues = tuple(
+                issue
+                for issue in source.issues
+                if not isinstance(issue, dict)
+                or issue.get("code")
+                not in {
+                    "semantic_confirmation_required",
+                    "cross_currency_transfer_requires_confirmation",
+                }
+            )
+            relationship_reason = (
+                "Mutual source metadata supplies both sides and both amounts "
+                "of one cross-currency transfer."
+                if not same_currency
+                else "Mutual source metadata links both sides of one transfer."
+            )
+            relationship = {
+                "layer": 1,
+                "status": "auto_resolved",
+                "classification": "transfer",
+                "confidence": 1.0,
+                "reason": relationship_reason,
+                "related_row_numbers": [destination.row_number],
+                "source_account": source_data["account"].get("name"),
+                "destination_account": source_data["counter_account"].get("name"),
+            }
+            output[source.row_number] = replace(
+                source,
+                normalized_data=source_data,
+                decision="pending" if source_issues else "include",
+                issues=source_issues,
+                relationship=relationship,
+            )
+            output[destination.row_number] = replace(
+                destination,
+                decision="exclude",
+                issues=tuple(
+                    issue
+                    for issue in destination.issues
+                    if not isinstance(issue, dict)
+                    or issue.get("code")
+                    not in {
+                        "semantic_confirmation_required",
+                        "cross_currency_transfer_requires_confirmation",
+                    }
+                ),
+                relationship={
+                    **relationship,
+                    "status": "mirrored_row_excluded",
+                    "classification": "exclude",
+                    "related_row_numbers": [source.row_number],
+                },
+            )
+            handled.update({source.row_number, destination.row_number})
+            break
+    return tuple(output[row.row_number] for row in rows)
+
+
 def _collapse_linked_transfer_rows(
     *,
     original_rows: tuple[CsvImportRow, ...],
@@ -838,12 +2095,11 @@ def _collapse_linked_transfer_rows(
             )
             if source is None or destination is None:
                 continue
-            if (
-                source.normalized_data.get("amount")
-                != destination.normalized_data.get("amount")
-                or source.normalized_data.get("currency")
-                != destination.normalized_data.get("currency")
-            ):
+            if source.normalized_data.get("amount") != destination.normalized_data.get(
+                "amount"
+            ) or source.normalized_data.get(
+                "currency"
+            ) != destination.normalized_data.get("currency"):
                 continue
             source_account = source.normalized_data.get("account")
             destination_account = destination.normalized_data.get("account")
@@ -1000,9 +2256,7 @@ def _merge_session_mapping(target: dict, session_mapping: dict) -> None:
         if session_mapping.get(field) is not None:
             target[field] = session_mapping[field]
     if isinstance(session_mapping.get("clarification_answers"), dict):
-        target["clarification_answers"] = dict(
-            session_mapping["clarification_answers"]
-        )
+        target["clarification_answers"] = dict(session_mapping["clarification_answers"])
 
 
 def _block_schema_execution(mapping: dict, message: str) -> None:
@@ -1046,10 +2300,14 @@ def _validate_schema_plan(
 
     target_fields = {item.target_field.value for item in result.plan.field_mappings}
     has_date = bool({"transaction_date", "posted_date"} & target_fields)
-    has_amount = "amount" in target_fields or {
-        "debit_amount",
-        "credit_amount",
-    } <= target_fields
+    has_amount = (
+        "amount" in target_fields
+        or {
+            "debit_amount",
+            "credit_amount",
+        }
+        <= target_fields
+    )
     if not has_date or not has_amount:
         _block_schema_execution(
             mapping,
@@ -1306,6 +2564,44 @@ def _source_account_name(filename: str) -> str:
     return cleaned or "Imported account"
 
 
+def _currency_question_options(
+    *,
+    observed: dict[str, int] | None = None,
+    default_currency: str,
+) -> list[dict[str, str]]:
+    """Return the full ledger currency catalog with likely choices first."""
+
+    observed = observed or {}
+    prioritized = [
+        currency
+        for currency, _count in sorted(
+            observed.items(),
+            key=lambda item: (-item[1], item[0]),
+        )
+        if is_supported_currency(currency)
+    ]
+    if is_supported_currency(default_currency):
+        prioritized.append(default_currency.upper())
+    ordered = list(
+        dict.fromkeys(
+            [*prioritized, *sorted(supported_currency_codes())]
+        )
+    )
+    return [{"value": currency, "label": currency} for currency in ordered]
+
+
+def _account_question_option(account: ExistingAccount) -> dict[str, str]:
+    currency = account.currency.upper()
+    suffix = f" · •••• {account.card_last4}" if account.card_last4 else ""
+    return {
+        "value": account.account_id,
+        "label": f"{account.name}{suffix} · {currency}",
+        "account_id": account.account_id,
+        "name": account.name,
+        "currency": currency,
+    }
+
+
 def _account_metadata(source_name: str, currency: str) -> dict:
     normalized = source_name.casefold()
     is_credit_card = any(
@@ -1330,17 +2626,18 @@ def _prepare_default_account_mapping(
     if mapping.get("account") or mapping.get("default_account_id"):
         return
     source_name = _source_account_name(filename)
+    answers = dict(mapping.get("clarification_answers") or {})
     metadata = _account_metadata(source_name, context.default_currency)
     resolution = resolve_account(
         AccountCandidate(
             name=source_name,
-            currency=context.default_currency,
+            currency=None,
             account_type=metadata["account_type"],
             card_last4=metadata["card_last4"],
         ),
         context.accounts,
     )
-    if resolution.account_id:
+    if resolution.account_id and resolution.match_kind in {"exact", "strong"}:
         account = next(
             item
             for item in context.accounts
@@ -1358,6 +2655,36 @@ def _prepare_default_account_mapping(
 
     ambiguous = any(item.code == "ambiguous_match" for item in resolution.evidence)
     if ambiguous:
+        eligible_accounts = sorted(
+            context.accounts,
+            key=lambda account: (
+                account.name.casefold(),
+                account.currency.upper(),
+                account.account_id,
+            ),
+        )
+        selected_account_id = str(answers.get("default_account") or "").strip()
+        selected_account = next(
+            (
+                account
+                for account in eligible_accounts
+                if account.account_id == selected_account_id
+            ),
+            None,
+        )
+        if selected_account is not None:
+            mapping["default_account_id"] = selected_account.account_id
+            mapping["default_account_match"] = {
+                "source_value": source_name,
+                "entity_id": selected_account.account_id,
+                "entity_name": selected_account.name,
+                "resolution": "reuse",
+                "confidence": 1.0,
+                "currency": selected_account.currency.upper(),
+                "account_type": selected_account.account_type,
+                "matched_via": "file_setup",
+            }
+            return
         mapping["default_account_match"] = {
             "source_value": source_name,
             "entity_id": None,
@@ -1367,19 +2694,40 @@ def _prepare_default_account_mapping(
         }
         mapping["questions"].append(
             {
+                "id": "default_account",
                 "field": "default_account",
                 "question": "Which existing account should receive these transactions?",
                 "options": [
-                    {"value": account.account_id, "label": account.name}
-                    for account in context.accounts
+                    _account_question_option(account) for account in eligible_accounts
                 ],
+            }
+        )
+        return
+
+    answer = str(answers.get("default_account_currency") or "").strip().upper()
+    if not is_supported_currency(answer):
+        mapping["default_account_match"] = {
+            "source_value": source_name,
+            "entity_id": None,
+            "entity_name": source_name,
+            "resolution": "unresolved",
+            "confidence": 0.0,
+        }
+        mapping["questions"].append(
+            {
+                "id": "default_account_currency",
+                "field": "default_account_currency",
+                "question": f"What is the native currency of {source_name}?",
+                "options": _currency_question_options(
+                    default_currency=context.default_currency,
+                ),
             }
         )
         return
 
     proposal = _account_proposal(
         source_value=source_name,
-        currency=context.default_currency,
+        currency=answer,
         context=context,
         mapping=mapping,
     )
@@ -1428,11 +2776,18 @@ def _account_proposal(
             metadata["subtype"] = "credit_card" if "credit" in ai_account_type else None
         elif ai_account_type in {"asset", "liability"}:
             metadata["account_type"] = ai_account_type
-        if ai_candidate.get("currency"):
-            metadata["currency"] = str(ai_candidate["currency"]).upper()
+        # Native currency is a user/ledger fact. AI may refine presentation
+        # metadata, but it must not override the confirmed currency.
         if ai_candidate.get("last4"):
             metadata["card_last4"] = str(ai_candidate["last4"])
-    digest = hashlib.sha256(source_value.casefold().encode("utf-8")).hexdigest()[:16]
+    identity = ":".join(
+        (
+            source_value.strip().casefold(),
+            str(metadata.get("currency") or currency).strip().upper(),
+            str(metadata.get("account_type") or "").strip().casefold(),
+        )
+    )
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
     return {
         "source_value": source_value,
         "entity_id": None,
@@ -1515,6 +2870,8 @@ def _reuse_ai_suggested_account(
             float(proposal.get("confidence") or 0.0),
             resolution.confidence,
         ),
+        "currency": account.currency.upper(),
+        "account_type": account.account_type,
         "matched_via": "ai_suggestion",
     }
 
@@ -1548,8 +2905,164 @@ def _reuse_ai_suggested_category(
             float(proposal.get("confidence") or 0.0),
             resolution.confidence,
         ),
+        "category_type": category.category_type,
         "matched_via": "ai_suggestion",
     }
+
+
+def _normalized_account_label(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).strip().casefold().split())
+
+
+def _uniquely_named_account(
+    source_value: str,
+    accounts: tuple[ExistingAccount, ...],
+) -> ExistingAccount | None:
+    normalized = _normalized_account_label(source_value)
+    matches = [
+        account
+        for account in accounts
+        if _normalized_account_label(account.name) == normalized
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceAccountSetup:
+    native_currency_by_label: dict[str, str]
+    ledger_account_id_by_label: dict[str, str]
+    unresolved_by_label: dict[str, tuple[str, str]]
+
+
+def _source_account_setup(
+    *,
+    profile: CsvProfile,
+    mapping: dict,
+    context: CsvImportAnalysisContext,
+) -> _SourceAccountSetup:
+    currencies_by_source: dict[str, dict[str, int]] = {}
+    display_value_by_source: dict[str, str] = {}
+    for parsed in profile.rows:
+        raw = dict(zip(profile.headers, parsed.values, strict=False))
+        normalized = normalize_csv_row(
+            mapping,
+            raw,
+            CsvNormalizationDefaults(
+                currency=(
+                    str(mapping.get("default_currency") or "")
+                    or context.default_currency
+                ),
+                account_id=mapping.get("default_account_id"),
+                category_id=mapping.get("default_category_id"),
+            ),
+        )
+        if normalized.draft is None or not normalized.draft.account_source_value:
+            continue
+        display_value = normalized.draft.account_source_value
+        source_value = _normalized_account_label(display_value)
+        display_value_by_source.setdefault(source_value, display_value)
+        currency = normalized.draft.currency.upper()
+        counts = currencies_by_source.setdefault(source_value, {})
+        counts[currency] = counts.get(currency, 0) + 1
+
+    native_currency_by_label: dict[str, str] = {}
+    ledger_account_id_by_label: dict[str, str] = {}
+    unresolved_by_label: dict[str, tuple[str, str]] = {}
+    answers = dict(mapping.get("clarification_answers") or {})
+    existing_question_ids = {
+        str(question.get("id") or "")
+        for question in mapping.get("questions", [])
+        if isinstance(question, dict)
+    }
+    for source_label, counts in currencies_by_source.items():
+        source_value = display_value_by_source[source_label]
+        named_account = _uniquely_named_account(source_value, context.accounts)
+        if named_account is not None:
+            native_currency_by_label[source_label] = named_account.currency.upper()
+            ledger_account_id_by_label[source_label] = named_account.account_id
+            continue
+        same_name_accounts = sorted(
+            (
+                account
+                for account in context.accounts
+                if _normalized_account_label(account.name) == source_label
+            ),
+            key=lambda account: (
+                account.name.casefold(),
+                account.currency.upper(),
+                account.account_id,
+            ),
+        )
+        if same_name_accounts:
+            question_digest = hashlib.sha256(source_label.encode("utf-8")).hexdigest()[
+                :12
+            ]
+            question_id = f"account_match:{question_digest}"
+            answer = str(answers.get(question_id) or "").strip()
+            selected_account = next(
+                (
+                    account
+                    for account in same_name_accounts
+                    if account.account_id == answer
+                ),
+                None,
+            )
+            if selected_account is not None:
+                native_currency_by_label[source_label] = (
+                    selected_account.currency.upper()
+                )
+                ledger_account_id_by_label[source_label] = selected_account.account_id
+                continue
+            unresolved_by_label[source_label] = (
+                "unresolved_account",
+                "Choose the matching ledger account in File setup.",
+            )
+            if question_id not in existing_question_ids:
+                mapping["questions"].append(
+                    {
+                        "id": question_id,
+                        "field": question_id,
+                        "question": f"Which existing account is {source_value}?",
+                        "options": [
+                            _account_question_option(account)
+                            for account in same_name_accounts
+                        ],
+                    }
+                )
+                existing_question_ids.add(question_id)
+            continue
+
+        question_digest = hashlib.sha256(
+            source_label.encode("utf-8")
+        ).hexdigest()[:12]
+        question_id = f"account_currency:{question_digest}"
+        answer = str(answers.get(question_id) or "").strip().upper()
+        if is_supported_currency(answer):
+            native_currency_by_label[source_label] = answer
+            continue
+
+        unresolved_by_label[source_label] = (
+            "unresolved_account_currency",
+            "Choose this account's native currency in File setup.",
+        )
+        if question_id not in existing_question_ids:
+            mapping["questions"].append(
+                {
+                    "id": question_id,
+                    "field": question_id,
+                    "question": (f"What is the native currency of {source_value}?"),
+                    "options": _currency_question_options(
+                        observed=counts,
+                        default_currency=context.default_currency,
+                    ),
+                }
+            )
+            existing_question_ids.add(question_id)
+    return _SourceAccountSetup(
+        native_currency_by_label=native_currency_by_label,
+        ledger_account_id_by_label=ledger_account_id_by_label,
+        unresolved_by_label=unresolved_by_label,
+    )
 
 
 def _analyze_rows(
@@ -1559,13 +3072,23 @@ def _analyze_rows(
     context: CsvImportAnalysisContext,
 ) -> tuple[tuple[CsvImportRow, ...], tuple[dict, ...], tuple[dict, ...]]:
     rows: list[CsvImportRow] = []
-    account_match_by_source: dict[str, dict] = {}
-    category_match_by_source: dict[str, dict] = {}
+    account_match_by_source: dict[tuple[str, str], dict] = {}
+    category_match_by_source: dict[tuple[str, str], dict] = {}
+    source_account_setup = _source_account_setup(
+        profile=profile,
+        mapping=mapping,
+        context=context,
+    )
     default_account_match = mapping.get("default_account_match")
     if isinstance(default_account_match, dict):
-        account_match_by_source[str(default_account_match["source_value"])] = dict(
-            default_account_match
-        )
+        account_match_by_source[
+            (
+                str(default_account_match["source_value"]),
+                str(
+                    default_account_match.get("currency") or context.default_currency
+                ).upper(),
+            )
+        ] = dict(default_account_match)
     if mapping.get("execution_blocked"):
         issue = dict(
             mapping.get("execution_block_issue")
@@ -1580,9 +3103,7 @@ def _analyze_rows(
                 CsvImportRow(
                     id=uuid.uuid4(),
                     row_number=row_number,
-                    raw_data=dict(
-                        zip(profile.headers, parsed.values, strict=False)
-                    ),
+                    raw_data=dict(zip(profile.headers, parsed.values, strict=False)),
                     normalized_data={},
                     confidence=0.0,
                     decision="pending",
@@ -1640,82 +3161,134 @@ def _analyze_rows(
                 "transaction_type": direction_value,
                 "external_id": draft.external_id,
             }
+            if draft.settled_amount is not None:
+                normalized_data["settled_amount"] = float(draft.settled_amount)
+            if draft.settled_currency is not None:
+                normalized_data["settled_currency"] = draft.settled_currency
+            if draft.executed_fx_rate is not None:
+                normalized_data["executed_fx_rate"] = float(
+                    draft.executed_fx_rate
+                )
             account_id = draft.account_id
             account_scope_id = account_id
             account_shape: dict | None = None
             if draft.account_source_value:
-                resolution = resolve_account(
-                    AccountCandidate(
-                        name=draft.account_source_value,
-                        currency=draft.currency,
-                    ),
-                    context.accounts,
+                source_label = _normalized_account_label(draft.account_source_value)
+                selected_account_id = (
+                    source_account_setup.ledger_account_id_by_label.get(source_label)
                 )
-                account_id = resolution.account_id
-                account_scope_id = account_id
-                if account_id:
-                    account = next(
+                selected_account = next(
+                    (
                         item
                         for item in context.accounts
-                        if item.account_id == account_id
-                    )
+                        if item.account_id == selected_account_id
+                    ),
+                    None,
+                )
+                account_id = selected_account.account_id if selected_account else None
+                account_scope_id = account_id
+                if selected_account is not None:
                     match = {
                         "source_value": draft.account_source_value,
                         "entity_id": account_id,
-                        "entity_name": account.name,
+                        "entity_name": selected_account.name,
                         "resolution": "reuse",
-                        "confidence": resolution.confidence,
+                        "confidence": 1.0,
+                        "currency": selected_account.currency.upper(),
+                        "account_type": selected_account.account_type,
+                        "matched_via": "file_setup" if len(
+                            [
+                                item
+                                for item in context.accounts
+                                if _normalized_account_label(item.name) == source_label
+                            ]
+                        ) > 1 else "ledger_name",
                     }
-                    account_shape = {"id": account_id, "name": account.name}
-                elif any(
-                    item.code == "ambiguous_match" for item in resolution.evidence
-                ):
+                    account_shape = {
+                        "id": account_id,
+                        "name": selected_account.name,
+                    }
+                elif source_label in source_account_setup.unresolved_by_label:
+                    issue_code, issue_message = (
+                        source_account_setup.unresolved_by_label[source_label]
+                    )
                     match = {
                         "source_value": draft.account_source_value,
                         "entity_id": None,
-                        "entity_name": None,
+                        "entity_name": draft.account_source_value,
                         "resolution": "unresolved",
                         "confidence": 0.0,
                     }
                     issues.append(
                         {
-                            "code": "unresolved_account",
-                            "message": (
-                                "Multiple existing accounts may match this value."
-                            ),
+                            "code": issue_code,
+                            "message": issue_message,
                             "field": "account",
                         }
                     )
                 else:
-                    proposal = _account_proposal(
-                        source_value=draft.account_source_value,
-                        currency=draft.currency,
-                        context=context,
-                        mapping=mapping,
+                    proposal_currency = (
+                        source_account_setup.native_currency_by_label.get(source_label)
                     )
-                    reuse = _reuse_ai_suggested_account(
-                        proposal=proposal,
-                        source_value=draft.account_source_value,
-                        context=context,
-                    )
-                    if reuse is not None:
-                        match = reuse
-                        account_id = str(reuse["entity_id"])
-                        account_scope_id = account_id
-                        account_shape = {
-                            "id": account_id,
-                            "name": reuse["entity_name"],
-                        }
-                    else:
-                        match = proposal
-                        account_scope_id = str(match["proposal_key"])
-                        account_shape = {
-                            "id": None,
-                            "name": match["entity_name"],
+                    if proposal_currency is None:
+                        match = {
                             "source_value": draft.account_source_value,
-                            "proposal_key": match["proposal_key"],
+                            "entity_id": None,
+                            "entity_name": draft.account_source_value,
+                            "resolution": "unresolved",
+                            "confidence": 0.0,
                         }
-                account_match_by_source[draft.account_source_value] = match
+                        issues.append(
+                            {
+                                "code": "unresolved_account_currency",
+                                "message": (
+                                    "Choose this account's native currency "
+                                    "in File setup."
+                                ),
+                                "field": "account",
+                            }
+                        )
+                    else:
+                        proposal = _account_proposal(
+                            source_value=draft.account_source_value,
+                            currency=proposal_currency,
+                            context=context,
+                            mapping=mapping,
+                        )
+                        reuse = _reuse_ai_suggested_account(
+                            proposal=proposal,
+                            source_value=draft.account_source_value,
+                            context=context,
+                        )
+                        if reuse is not None:
+                            match = reuse
+                            account_id = str(reuse["entity_id"])
+                            account_scope_id = account_id
+                            account_shape = {
+                                "id": account_id,
+                                "name": reuse["entity_name"],
+                            }
+                        else:
+                            match = proposal
+                            account_scope_id = str(match["proposal_key"])
+                            account_shape = {
+                                "id": None,
+                                "name": match["entity_name"],
+                                "source_value": draft.account_source_value,
+                                "proposal_key": match["proposal_key"],
+                            }
+                account_match_by_source[
+                    (
+                        draft.account_source_value,
+                        str(
+                            match.get("currency")
+                            or source_account_setup.native_currency_by_label.get(
+                                source_label,
+                                "",
+                            )
+                        ).upper(),
+                    )
+                ] = match
                 confidence = min(confidence, float(match["confidence"]))
             elif isinstance(default_account_match, dict):
                 if default_account_match.get("resolution") == "reuse":
@@ -1795,6 +3368,7 @@ def _analyze_rows(
                         "path": list(source_path),
                         "resolution": "reuse",
                         "confidence": resolution.confidence,
+                        "category_type": direction_value,
                     }
                     normalized_data["category"] = {
                         "id": category_id,
@@ -1830,7 +3404,9 @@ def _analyze_rows(
                             "source_value": draft.category_source_value,
                             "proposal_key": match["proposal_key"],
                         }
-                category_match_by_source[draft.category_source_value] = match
+                category_match_by_source[
+                    (draft.category_source_value, direction_value)
+                ] = match
                 confidence = min(confidence, float(match["confidence"]))
             elif category_id:
                 category = next(
@@ -1865,9 +3441,19 @@ def _analyze_rows(
                     external_id=candidate.external_id,
                     fingerprint=fingerprint,
                 )
+                duplicate_scope = [
+                    transaction
+                    for transaction in duplicate_candidates
+                    if not (
+                        transaction.transaction_id.startswith("csv-row:")
+                        and candidate.external_id
+                        and transaction.external_id
+                        and candidate.external_id != transaction.external_id
+                    )
+                ]
                 detection = detect_transaction_duplicates(
                     candidate,
-                    duplicate_candidates,
+                    duplicate_scope,
                 )
                 if detection.exact_matches:
                     duplicate = {

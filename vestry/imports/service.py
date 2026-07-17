@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
@@ -38,6 +39,37 @@ class CsvImportService:
         self._task_dispatcher = task_dispatcher
         self._ledger_id_resolver = ledger_id_resolver
 
+    async def _ensure_dispatcher_ready(self) -> None:
+        prepare = getattr(self._task_dispatcher, "prepare", None)
+        if prepare is not None:
+            await prepare()
+
+    async def _record_dispatch_failure(
+        self,
+        *,
+        session_id: uuid.UUID,
+        owner_user_id: str,
+        version: int,
+        operation: str,
+        error: BaseException,
+    ) -> CsvImportSession:
+        """Compensate a durable state claim when no worker accepted the job."""
+
+        message = str(error).strip() or type(error).__name__
+        failure = self._store.mark_failed(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            operation=operation,
+            error=f"Unable to queue CSV import {operation}: {message}",
+        )
+        if isinstance(error, asyncio.CancelledError):
+            # Request cancellation can arrive after queue_analysis/begin_commit
+            # has persisted its claim. Shield the compensating write so the
+            # session remains retryable instead of being stranded in progress.
+            return await asyncio.shield(failure)
+        return await failure
+
     async def create_import(
         self,
         *,
@@ -45,7 +77,9 @@ class CsvImportService:
         filename: str,
         content_type: str | None,
         raw_bytes: bytes,
+        ai_enabled: bool = False,
     ) -> CsvImportSession:
+        await self._ensure_dispatcher_ready()
         safe_filename = PurePath(filename).name.strip()
         if not safe_filename:
             raise CsvImportValidationError("CSV filename is required")
@@ -79,7 +113,7 @@ class CsvImportService:
                 "duplicates": 0,
                 "issues": 0,
             },
-            mapping={},
+            mapping={"ai_enabled": ai_enabled},
             account_matches=(),
             category_matches=(),
             allowed_actions=("view", "delete_raw_data"),
@@ -89,14 +123,37 @@ class CsvImportService:
             updated_at=now,
         )
         await self._store.create_session(session, raw_bytes=raw_bytes)
-        task_id = await self._task_dispatcher.enqueue_analysis(
-            str(session.id),
-            1,
-            owner_user_id,
-        )
+        try:
+            task_id = await self._task_dispatcher.enqueue_analysis(
+                str(session.id),
+                1,
+                owner_user_id,
+            )
+        except asyncio.CancelledError as exc:
+            await self._record_dispatch_failure(
+                session_id=session.id,
+                owner_user_id=owner_user_id,
+                version=session.version,
+                operation="analysis",
+                error=exc,
+            )
+            raise
+        except Exception as exc:
+            recovered = await self._record_dispatch_failure(
+                session_id=session.id,
+                owner_user_id=owner_user_id,
+                version=session.version,
+                operation="analysis",
+                error=exc,
+            )
+            if recovered.status is not CsvImportStatus.FAILED:
+                return recovered
+            raise
         return await self._store.set_task_id(
             session_id=session.id,
             owner_user_id=owner_user_id,
+            version=session.version,
+            operation="analysis",
             task_id=task_id,
         )
 
@@ -106,9 +163,22 @@ class CsvImportService:
         owner_user_id: str,
         session_id: uuid.UUID,
     ) -> CsvImportSession | None:
+        await self._ensure_dispatcher_ready()
         return await self._store.get_session(
             session_id=session_id,
             owner_user_id=owner_user_id,
+        )
+
+    async def list_imports(
+        self,
+        *,
+        owner_user_id: str,
+        limit: int = 50,
+    ) -> tuple[CsvImportSession, ...]:
+        await self._ensure_dispatcher_ready()
+        return await self._store.list_sessions(
+            owner_user_id=owner_user_id,
+            limit=limit,
         )
 
     async def list_rows(
@@ -123,6 +193,7 @@ class CsvImportService:
         account_id: uuid.UUID | None = None,
         category_id: uuid.UUID | None = None,
     ) -> CsvImportRowPage | None:
+        await self._ensure_dispatcher_ready()
         return await self._store.list_rows(
             session_id=session_id,
             owner_user_id=owner_user_id,
@@ -164,6 +235,7 @@ class CsvImportService:
         owner_user_id: str,
         session_id: uuid.UUID,
     ) -> bool:
+        await self._ensure_dispatcher_ready()
         return await self._store.delete_raw_data(
             session_id=session_id,
             owner_user_id=owner_user_id,
@@ -177,6 +249,7 @@ class CsvImportService:
         version: int,
         decisions: dict[uuid.UUID, str],
     ) -> CsvImportSession:
+        await self._ensure_dispatcher_ready()
         return await self._store.apply_row_decisions(
             session_id=session_id,
             owner_user_id=owner_user_id,
@@ -192,6 +265,16 @@ class CsvImportService:
         version: int,
         mapping: dict,
     ) -> CsvImportSession:
+        current = await self.get_import(
+            owner_user_id=owner_user_id,
+            session_id=session_id,
+        )
+        if current is not None:
+            mapping = dict(mapping)
+            mapping.setdefault(
+                "ai_enabled",
+                current.mapping.get("ai_enabled") is True,
+            )
         return await self._store.update_mapping(
             session_id=session_id,
             owner_user_id=owner_user_id,
@@ -206,19 +289,43 @@ class CsvImportService:
         session_id: uuid.UUID,
         version: int,
     ) -> CsvImportSession:
+        await self._ensure_dispatcher_ready()
         queued = await self._store.queue_analysis(
             session_id=session_id,
             owner_user_id=owner_user_id,
             version=version,
         )
-        task_id = await self._task_dispatcher.enqueue_analysis(
-            str(session_id),
-            version,
-            owner_user_id,
-        )
+        try:
+            task_id = await self._task_dispatcher.enqueue_analysis(
+                str(session_id),
+                queued.version,
+                owner_user_id,
+            )
+        except asyncio.CancelledError as exc:
+            await self._record_dispatch_failure(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=queued.version,
+                operation="analysis",
+                error=exc,
+            )
+            raise
+        except Exception as exc:
+            recovered = await self._record_dispatch_failure(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=queued.version,
+                operation="analysis",
+                error=exc,
+            )
+            if recovered.status is not CsvImportStatus.FAILED:
+                return recovered
+            raise
         return await self._store.set_task_id(
             session_id=queued.id,
             owner_user_id=owner_user_id,
+            version=queued.version,
+            operation="analysis",
             task_id=task_id,
         )
 
@@ -230,6 +337,7 @@ class CsvImportService:
         version: int,
         idempotency_key: str,
     ) -> CsvImportSession:
+        await self._ensure_dispatcher_ready()
         claim = await self._store.begin_commit(
             session_id=session_id,
             owner_user_id=owner_user_id,
@@ -238,14 +346,37 @@ class CsvImportService:
         )
         if not claim.should_dispatch:
             return claim.session
-        task_id = await self._task_dispatcher.enqueue_commit(
-            str(session_id),
-            version,
-            owner_user_id,
-            idempotency_key,
-        )
+        try:
+            task_id = await self._task_dispatcher.enqueue_commit(
+                str(session_id),
+                claim.session.version,
+                owner_user_id,
+                idempotency_key,
+            )
+        except asyncio.CancelledError as exc:
+            await self._record_dispatch_failure(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=claim.session.version,
+                operation="commit",
+                error=exc,
+            )
+            raise
+        except Exception as exc:
+            recovered = await self._record_dispatch_failure(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=claim.session.version,
+                operation="commit",
+                error=exc,
+            )
+            if recovered.status is not CsvImportStatus.FAILED:
+                return recovered
+            raise
         return await self._store.set_task_id(
             session_id=session_id,
             owner_user_id=owner_user_id,
+            version=claim.session.version,
+            operation="commit",
             task_id=task_id,
         )

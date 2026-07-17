@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
@@ -63,6 +64,7 @@ class CsvImportMappingResponse(BaseModel):
     default_currency: str | None = None
     default_account_id: str | None = None
     answers: dict[str, str] = Field(default_factory=dict)
+    requires_historical_fx_input: bool = False
 
 
 class CsvImportEntityMatchResponse(BaseModel):
@@ -117,6 +119,8 @@ class CsvImportSessionResponse(BaseModel):
         "failed",
     ]
     version: int
+    ai_enabled: bool
+    ai_used: bool
     filename: str
     file_size: int
     row_count: int | None
@@ -154,6 +158,11 @@ class CsvImportSessionResponse(BaseModel):
                 "id": session.id,
                 "status": session.status.value,
                 "version": session.version,
+                "ai_enabled": session.mapping.get("ai_enabled") is True,
+                "ai_used": bool(
+                    session.mapping.get("analysis_strategy", {}).get("ai_used")
+                    or session.mapping.get("semantic_analysis", {}).get("ai_used")
+                ),
                 "filename": session.filename,
                 "file_size": session.file_size_bytes,
                 "row_count": counts["total"] if counts["total"] > 0 else None,
@@ -219,6 +228,8 @@ class CsvImportRowResponse(BaseModel):
     description: str | None
     amount: float | None
     currency: str | None
+    settled_amount: float | None
+    settled_currency: str | None
     account: CsvImportRowEntityResponse | None
     counter_account: CsvImportRowEntityResponse | None
     category: CsvImportRowEntityResponse | None
@@ -278,10 +289,10 @@ class CsvImportRowPageResponse(BaseModel):
                     "currency": normalized.get("currency")
                     or _mapped_value(raw, mapping, "currency")
                     or mapping.get("default_currency"),
+                    "settled_amount": normalized.get("settled_amount"),
+                    "settled_currency": normalized.get("settled_currency"),
                     "account": _row_entity(normalized.get("account")),
-                    "counter_account": _row_entity(
-                        normalized.get("counter_account")
-                    ),
+                    "counter_account": _row_entity(normalized.get("counter_account")),
                     "category": _row_entity(normalized.get("category")),
                     "transaction_type": normalized.get("transaction_type"),
                     "semantic": (
@@ -327,24 +338,42 @@ class CsvImportMappingUpdateRequest(BaseModel):
     version: int = Field(ge=1)
     mapping: dict[str, Any]
 
-    def to_domain_mapping(self) -> dict[str, Any]:
-        """Translate the public workspace shape into deterministic mapping rules."""
+    def to_domain_mapping(
+        self,
+        *,
+        base_mapping: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Apply public workspace edits without discarding domain-only rules."""
 
         fields = self.mapping.get("fields")
         if not isinstance(fields, list):
             # Internal callers and older persisted sessions already use the domain
-            # shape. Keep accepting it so re-analysis remains backward compatible.
-            return dict(self.mapping)
+            # shape. Keep accepting it so re-analysis remains backward compatible,
+            # while retaining metadata already attached to the import session.
+            result = deepcopy(base_mapping or {})
+            for key, value in self.mapping.items():
+                if key == "clarification_answers" and isinstance(value, dict):
+                    answers = dict(result.get("clarification_answers") or {})
+                    answers.update(
+                        {
+                            str(answer_key): str(answer)
+                            for answer_key, answer in value.items()
+                        }
+                    )
+                    result[key] = answers
+                else:
+                    result[key] = deepcopy(value)
+            return result
 
-        result: dict[str, Any] = {
-            "questions": [],
-        }
+        result: dict[str, Any] = deepcopy(base_mapping or {})
         simple_target_names = {
             "transaction_id": "external_id",
             "merchant": "description",
         }
         debit_column: str | None = None
         credit_column: str | None = None
+        debit_confidence: float | None = None
+        credit_confidence: float | None = None
         for raw_field in fields:
             if not isinstance(raw_field, dict):
                 continue
@@ -358,35 +387,80 @@ class CsvImportMappingUpdateRequest(BaseModel):
                 continue
             if canonical == "debit":
                 debit_column = source_columns[0]
+                debit_confidence = _optional_float(raw_field.get("confidence"))
                 continue
             if canonical == "credit":
                 credit_column = source_columns[0]
+                credit_confidence = _optional_float(raw_field.get("confidence"))
                 continue
             target = simple_target_names.get(canonical, canonical)
-            rule: dict[str, Any] = {
-                "column": source_columns[0],
-                "source_columns": source_columns,
-                "confidence": float(raw_field.get("confidence") or 1.0),
-                "confirmed": True,
-            }
+            existing_rule = result.get(target)
+            rule: dict[str, Any] = (
+                deepcopy(existing_rule) if isinstance(existing_rule, dict) else {}
+            )
             transformation = raw_field.get("transformation")
-            if transformation:
-                rule["strategy"] = str(transformation)
             if target == "amount":
-                rule["mode"] = str(
-                    self.mapping.get("amount_direction") or transformation or "signed"
+                amount_mode = str(
+                    self.mapping.get("amount_direction")
+                    or transformation
+                    or rule.get("mode")
+                    or "signed"
                 )
+                rule["mode"] = amount_mode
+                if amount_mode == "debit_credit" and len(source_columns) >= 2:
+                    rule.pop("column", None)
+                    rule["debit_column"] = source_columns[0]
+                    rule["credit_column"] = source_columns[1]
+                else:
+                    rule["column"] = source_columns[0]
+                    if amount_mode != "debit_credit":
+                        rule.pop("debit_column", None)
+                        rule.pop("credit_column", None)
+            else:
+                rule["column"] = source_columns[0]
+                if transformation and "strategy" not in rule:
+                    rule["strategy"] = str(transformation)
+            rule["source_columns"] = source_columns
+            confidence = _optional_float(raw_field.get("confidence"))
+            if confidence is not None:
+                rule["confidence"] = confidence
+            elif "confidence" not in rule:
+                rule["confidence"] = 1.0
+            rule["confirmed"] = True
             result[target] = rule
 
-        if debit_column and credit_column:
-            result["amount"] = {
-                "mode": "debit_credit",
-                "debit_column": debit_column,
-                "credit_column": credit_column,
-                "source_columns": [debit_column, credit_column],
-                "confidence": 1.0,
-                "confirmed": True,
-            }
+        if debit_column or credit_column:
+            existing_amount = result.get("amount")
+            amount_rule = (
+                deepcopy(existing_amount) if isinstance(existing_amount, dict) else {}
+            )
+            resolved_debit = debit_column or _string_or_none(
+                amount_rule.get("debit_column")
+            )
+            resolved_credit = credit_column or _string_or_none(
+                amount_rule.get("credit_column")
+            )
+            if resolved_debit and resolved_credit:
+                amount_rule.pop("column", None)
+                amount_rule.update(
+                    {
+                        "mode": "debit_credit",
+                        "debit_column": resolved_debit,
+                        "credit_column": resolved_credit,
+                        "source_columns": [resolved_debit, resolved_credit],
+                        "confirmed": True,
+                    }
+                )
+                confidences = [
+                    value
+                    for value in (debit_confidence, credit_confidence)
+                    if value is not None
+                ]
+                if confidences:
+                    amount_rule["confidence"] = min(confidences)
+                elif "confidence" not in amount_rule:
+                    amount_rule["confidence"] = 1.0
+                result["amount"] = amount_rule
 
         for key in (
             "date_format",
@@ -399,9 +473,11 @@ class CsvImportMappingUpdateRequest(BaseModel):
                 result[key] = value
         answers = self.mapping.get("answers")
         if isinstance(answers, dict):
-            result["clarification_answers"] = {
-                str(key): str(value) for key, value in answers.items()
-            }
+            clarification_answers = dict(result.get("clarification_answers") or {})
+            clarification_answers.update(
+                {str(key): str(value) for key, value in answers.items()}
+            )
+            result["clarification_answers"] = clarification_answers
         return result
 
 
@@ -466,6 +542,9 @@ def _public_mapping(mapping: dict[str, Any]) -> dict[str, Any] | None:
         "date",
         "description",
         "amount",
+        "settled_amount",
+        "settled_currency",
+        "executed_fx_rate",
         "currency",
         "account",
         "category",
@@ -510,6 +589,10 @@ def _public_mapping(mapping: dict[str, Any]) -> dict[str, Any] | None:
         "default_currency": mapping.get("default_currency"),
         "default_account_id": mapping.get("default_account_id"),
         "answers": dict(mapping.get("clarification_answers") or {}),
+        "requires_historical_fx_input": bool(
+            mapping.get("requires_historical_fx_input")
+            or (mapping.get("fx_preflight") or {}).get("missing_rows")
+        ),
     }
 
 
@@ -619,3 +702,12 @@ def _string_or_none(value: Any) -> str | None:
     if value is None:
         return None
     return str(value)
+
+
+def _optional_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None

@@ -1,0 +1,521 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from uuid import UUID
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Connection
+
+from vestry.imports import store as store_module
+from vestry.imports.contracts import (
+    CsvImportProgress,
+    CsvImportRow,
+    CsvImportSession,
+    CsvImportStatus,
+)
+from vestry.imports.errors import CsvImportStateError
+from vestry.imports.parser import parse_csv
+from vestry.imports.store import InMemoryCsvImportStore, PostgresCsvImportStore
+
+
+def _session(
+    *,
+    session_id: UUID,
+    owner_user_id: str,
+    status: CsvImportStatus = CsvImportStatus.QUEUED,
+) -> CsvImportSession:
+    now = datetime.now(timezone.utc)
+    return CsvImportSession(
+        id=session_id,
+        owner_user_id=owner_user_id,
+        ledger_id=UUID(int=2),
+        status=status,
+        filename="confidence.csv",
+        content_type="text/csv",
+        file_size_bytes=1,
+        file_sha256="a" * 64,
+        schema_fingerprint=None,
+        encoding=None,
+        delimiter=None,
+        header_row=None,
+        version=1,
+        progress=CsvImportProgress(stage="queued", completed=0, total=1),
+        task_id=None,
+        counts={
+            "total": 0,
+            "included": 0,
+            "excluded": 0,
+            "duplicates": 0,
+            "issues": 0,
+        },
+        mapping={},
+        account_matches=(),
+        category_matches=(),
+        allowed_actions=("view",),
+        last_error=None,
+        raw_expires_at=now + timedelta(days=7),
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def _row(*, row_number: int, confidence: float) -> CsvImportRow:
+    return CsvImportRow(
+        id=UUID(int=100 + row_number),
+        row_number=row_number,
+        raw_data={"confidence": str(confidence)},
+        normalized_data={"description": str(confidence)},
+        confidence=confidence,
+        decision="include",
+        issues=(),
+        duplicate=None,
+        relationship=None,
+        fingerprint=None,
+        transaction_id=None,
+    )
+
+
+async def test_in_memory_rows_use_fact_span_confidence_boundaries() -> None:
+    store = InMemoryCsvImportStore()
+    session_id = UUID(int=1)
+    owner_user_id = "confidence-owner"
+    await store.create_session(
+        _session(session_id=session_id, owner_user_id=owner_user_id),
+        raw_bytes=b"confidence\n0.90\n0.85\n0.70\n0.69\n",
+    )
+    profile = parse_csv(
+        b"confidence\n0.90\n0.85\n0.70\n0.69\n",
+        filename="confidence.csv",
+    )
+    await store.complete_analysis(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        version=1,
+        profile=profile,
+        schema_fingerprint="b" * 64,
+        mapping={},
+        status=CsvImportStatus.READY,
+        rows=tuple(
+            _row(row_number=index, confidence=confidence)
+            for index, confidence in enumerate((0.90, 0.85, 0.70, 0.69), start=1)
+        ),
+    )
+
+    pages = {
+        band: await store.list_rows(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            page=1,
+            page_size=25,
+            confidence=band,
+        )
+        for band in ("high", "medium", "low")
+    }
+
+    assert pages["high"] is not None
+    assert pages["medium"] is not None
+    assert pages["low"] is not None
+    assert [row.confidence for row in pages["high"].items] == [0.90]
+    assert [row.confidence for row in pages["medium"].items] == [0.85, 0.70]
+    assert [row.confidence for row in pages["low"].items] == [0.69]
+
+
+async def test_stale_in_progress_sessions_become_retryable() -> None:
+    store = InMemoryCsvImportStore()
+    now = datetime.now(timezone.utc)
+    old_committing = replace(
+        _session(
+            session_id=UUID(int=20),
+            owner_user_id="stale-owner",
+            status=CsvImportStatus.COMMITTING,
+        ),
+        task_id="lost-task",
+        updated_at=now - timedelta(hours=3),
+    )
+    recent_queued = replace(
+        _session(
+            session_id=UUID(int=21),
+            owner_user_id="stale-owner",
+            status=CsvImportStatus.QUEUED,
+        ),
+        updated_at=now - timedelta(minutes=5),
+    )
+    old_ready = replace(
+        _session(
+            session_id=UUID(int=22),
+            owner_user_id="stale-owner",
+            status=CsvImportStatus.READY,
+        ),
+        updated_at=now - timedelta(hours=3),
+    )
+    for session in (old_committing, recent_queued, old_ready):
+        await store.create_session(session, raw_bytes=b"date,amount\n")
+
+    recovered = await store.fail_stale_in_progress(
+        stale_before=now - timedelta(hours=2)
+    )
+
+    assert recovered == 1
+    stale = await store.get_session(
+        session_id=old_committing.id,
+        owner_user_id="stale-owner",
+    )
+    recent = await store.get_session(
+        session_id=recent_queued.id,
+        owner_user_id="stale-owner",
+    )
+    ready = await store.get_session(
+        session_id=old_ready.id,
+        owner_user_id="stale-owner",
+    )
+    assert stale is not None
+    assert stale.status is CsvImportStatus.FAILED
+    assert stale.version == old_committing.version + 1
+    assert stale.task_id is None
+    assert stale.allowed_actions == ("retry", "delete_raw_data")
+    assert recent is not None and recent.status is CsvImportStatus.QUEUED
+    assert ready is not None and ready.status is CsvImportStatus.READY
+
+
+async def test_reanalysis_claim_advances_generation_and_rejects_duplicate_claim(
+) -> None:
+    store = InMemoryCsvImportStore()
+    session_id = UUID(int=23)
+    owner_user_id = "generation-owner"
+    ready = _session(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        status=CsvImportStatus.READY,
+    )
+    await store.create_session(ready, raw_bytes=b"date,amount\n")
+
+    claimed = await store.queue_analysis(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        version=ready.version,
+    )
+
+    assert claimed.status is CsvImportStatus.QUEUED
+    assert claimed.version == ready.version + 1
+    with pytest.raises(CsvImportStateError, match="already being analyzed"):
+        await store.queue_analysis(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=claimed.version,
+        )
+
+
+async def test_stale_analysis_completion_cannot_overwrite_committed_session() -> None:
+    store = InMemoryCsvImportStore()
+    session_id = UUID(int=24)
+    owner_user_id = "generation-owner"
+    committed = _session(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        status=CsvImportStatus.COMMITTED,
+    )
+    await store.create_session(committed, raw_bytes=b"date,amount\n")
+
+    result = await store.complete_analysis(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        version=committed.version,
+        profile=parse_csv(b"date,amount\n2026-07-01,10\n", filename="stale.csv"),
+        schema_fingerprint="c" * 64,
+        mapping={"date": {"column": "date"}, "amount": {"column": "amount"}},
+        status=CsvImportStatus.READY,
+        rows=(_row(row_number=1, confidence=1.0),),
+    )
+
+    assert result.status is CsvImportStatus.COMMITTED
+    page = await store.list_rows(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        page=1,
+        page_size=25,
+    )
+    assert page is not None and page.total == 0
+
+
+async def test_stale_worker_failure_cannot_overwrite_terminal_session() -> None:
+    store = InMemoryCsvImportStore()
+    session_id = UUID(int=25)
+    owner_user_id = "generation-owner"
+    committed = _session(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        status=CsvImportStatus.COMMITTED,
+    )
+    await store.create_session(committed, raw_bytes=b"date,amount\n")
+
+    result = await store.mark_failed(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        version=committed.version,
+        operation="analysis",
+        error="late duplicate worker failed",
+    )
+
+    assert result.status is CsvImportStatus.COMMITTED
+    assert result.last_error is None
+
+
+async def test_commit_claim_advances_generation_and_keeps_request_idempotent() -> None:
+    store = InMemoryCsvImportStore()
+    session_id = UUID(int=26)
+    owner_user_id = "generation-owner"
+    ready = replace(
+        _session(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            status=CsvImportStatus.READY,
+        ),
+        counts={
+            "total": 1,
+            "included": 1,
+            "excluded": 0,
+            "duplicates": 0,
+            "issues": 0,
+        },
+    )
+    await store.create_session(ready, raw_bytes=b"date,amount\n")
+
+    claim = await store.begin_commit(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        version=ready.version,
+        idempotency_key="approval-26",
+    )
+    repeated = await store.begin_commit(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        version=ready.version,
+        idempotency_key="approval-26",
+    )
+
+    assert claim.should_dispatch is True
+    assert claim.session.version == ready.version + 1
+    assert repeated.should_dispatch is False
+    assert repeated.session == claim.session
+
+
+async def test_late_task_id_cannot_be_written_after_generation_completed() -> None:
+    store = InMemoryCsvImportStore()
+    session_id = UUID(int=27)
+    owner_user_id = "generation-owner"
+    committed = _session(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        status=CsvImportStatus.COMMITTED,
+    )
+    await store.create_session(committed, raw_bytes=b"date,amount\n")
+
+    result = await store.set_task_id(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        version=committed.version,
+        operation="commit",
+        task_id="late-task",
+    )
+
+    assert result.status is CsvImportStatus.COMMITTED
+    assert result.task_id is None
+
+
+class _EmptyResult:
+    def scalars(self) -> _EmptyResult:
+        return self
+
+    def all(self) -> list[object]:
+        return []
+
+
+class _SqliteFilterDatabase:
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    async def scalar(self, statement):
+        return self._connection.execute(statement).scalar()
+
+    async def execute(self, _statement) -> _EmptyResult:
+        return _EmptyResult()
+
+
+async def test_postgres_rows_use_fact_span_confidence_boundaries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session_id = UUID(int=1)
+    owner_user_id = "confidence-owner"
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE TABLE csv_import_sessions "
+                "(id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL)"
+            )
+        )
+        connection.execute(
+            text(
+                "CREATE TABLE csv_import_rows "
+                "(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, "
+                "row_number INTEGER NOT NULL, confidence NUMERIC)"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO csv_import_sessions (id, owner_user_id) "
+                "VALUES (:id, :owner_user_id)"
+            ),
+            {"id": session_id.hex, "owner_user_id": owner_user_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO csv_import_rows "
+                "(id, session_id, row_number, confidence) "
+                "VALUES (:id, :session_id, :row_number, :confidence)"
+            ),
+            [
+                {
+                    "id": UUID(int=100 + index).hex,
+                    "session_id": session_id.hex,
+                    "row_number": index,
+                    "confidence": confidence,
+                }
+                for index, confidence in enumerate((0.90, 0.85, 0.70, 0.69), start=1)
+            ],
+        )
+        database = _SqliteFilterDatabase(connection)
+
+        @asynccontextmanager
+        async def fake_session_scope():
+            yield database
+
+        monkeypatch.setattr(store_module, "session_scope", fake_session_scope)
+        store = PostgresCsvImportStore()
+        pages = {
+            band: await store.list_rows(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                page=1,
+                page_size=25,
+                confidence=band,
+            )
+            for band in ("high", "medium", "low")
+        }
+
+    assert pages["high"] is not None
+    assert pages["medium"] is not None
+    assert pages["low"] is not None
+    assert pages["high"].total == 1
+    assert pages["medium"].total == 2
+    assert pages["low"].total == 1
+
+
+@pytest.mark.parametrize(
+    "status",
+    [CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED],
+)
+@pytest.mark.parametrize("operation", ["decisions", "mapping"])
+async def test_in_memory_store_rejects_edits_after_approval(
+    status: CsvImportStatus,
+    operation: str,
+) -> None:
+    store = InMemoryCsvImportStore()
+    session_id = UUID(int=10)
+    owner_user_id = "approved-owner"
+    session = _session(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+        status=status,
+    )
+    await store.create_session(session, raw_bytes=b"date,amount\n")
+
+    with pytest.raises(
+        CsvImportStateError,
+        match="CSV import cannot be edited after approval",
+    ):
+        if operation == "decisions":
+            await store.apply_row_decisions(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=session.version,
+                decisions={},
+            )
+        else:
+            await store.update_mapping(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=session.version,
+                mapping={"date": {"column": "Date"}},
+            )
+
+    stored = await store.get_session(
+        session_id=session_id,
+        owner_user_id=owner_user_id,
+    )
+    assert stored is not None
+    assert stored.status is status
+    assert stored.version == session.version
+    assert stored.mapping == session.mapping
+
+
+class _LockedSessionDatabase:
+    def __init__(self, session_row: SimpleNamespace) -> None:
+        self._session_row = session_row
+
+    async def scalar(self, _statement) -> SimpleNamespace:
+        return self._session_row
+
+
+@pytest.mark.parametrize(
+    "status",
+    [CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED],
+)
+@pytest.mark.parametrize("operation", ["decisions", "mapping"])
+async def test_postgres_store_rejects_edits_after_approval(
+    monkeypatch: pytest.MonkeyPatch,
+    status: CsvImportStatus,
+    operation: str,
+) -> None:
+    session_id = UUID(int=11)
+    owner_user_id = "approved-owner"
+    session_row = SimpleNamespace(
+        id=session_id,
+        owner_user_id=owner_user_id,
+        version=3,
+        status=status.value,
+    )
+    database = _LockedSessionDatabase(session_row)
+
+    @asynccontextmanager
+    async def fake_session_scope():
+        yield database
+
+    monkeypatch.setattr(store_module, "session_scope", fake_session_scope)
+    store = PostgresCsvImportStore()
+
+    with pytest.raises(
+        CsvImportStateError,
+        match="CSV import cannot be edited after approval",
+    ):
+        if operation == "decisions":
+            await store.apply_row_decisions(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=session_row.version,
+                decisions={},
+            )
+        else:
+            await store.update_mapping(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=session_row.version,
+                mapping={"date": {"column": "Date"}},
+            )
+
+    assert session_row.status == status.value
+    assert session_row.version == 3

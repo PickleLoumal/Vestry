@@ -86,11 +86,11 @@ async def test_postgres_new_user_import_commits_through_the_journal_writer() -> 
             store=store,
             transaction_writer=TransactionWriteService(
                 owner_user_id=owner_user_id,
-                profile_user_id=owner_user_id,
             ),
         ).commit_import(
             session_id=created.id,
             owner_user_id=owner_user_id,
+            version=committing.version,
             idempotency_key="integration-approval-key",
         )
         rows = await store.get_rows_by_numbers(

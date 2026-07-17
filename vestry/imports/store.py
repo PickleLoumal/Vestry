@@ -35,6 +35,38 @@ if TYPE_CHECKING:
     from vestry.imports.parser import CsvProfile
 
 
+_HIGH_CONFIDENCE_THRESHOLD = 0.90
+_MEDIUM_CONFIDENCE_THRESHOLD = 0.70
+_STALE_PROCESSING_ERROR = (
+    "Background processing was interrupted. Retry this import to continue."
+)
+_IN_PROGRESS_STATUSES = frozenset(
+    {
+        CsvImportStatus.QUEUED,
+        CsvImportStatus.PARSING,
+        CsvImportStatus.ANALYZING,
+        CsvImportStatus.COMMITTING,
+    }
+)
+_ANALYSIS_IN_PROGRESS_STATUSES = frozenset(
+    {
+        CsvImportStatus.QUEUED,
+        CsvImportStatus.PARSING,
+        CsvImportStatus.ANALYZING,
+    }
+)
+
+
+def _in_progress_statuses_for_operation(
+    operation: str,
+) -> frozenset[CsvImportStatus]:
+    if operation == "analysis":
+        return _ANALYSIS_IN_PROGRESS_STATUSES
+    if operation == "commit":
+        return frozenset({CsvImportStatus.COMMITTING})
+    raise ValueError(f"Unsupported CSV import operation: {operation}")
+
+
 class CsvImportStore(Protocol):
     async def create_session(
         self,
@@ -48,6 +80,8 @@ class CsvImportStore(Protocol):
         *,
         session_id: UUID,
         owner_user_id: str,
+        version: int,
+        operation: str,
         task_id: str,
     ) -> CsvImportSession: ...
 
@@ -57,6 +91,13 @@ class CsvImportStore(Protocol):
         session_id: UUID,
         owner_user_id: str,
     ) -> CsvImportSession | None: ...
+
+    async def list_sessions(
+        self,
+        *,
+        owner_user_id: str,
+        limit: int,
+    ) -> tuple[CsvImportSession, ...]: ...
 
     async def get_raw_bytes(
         self,
@@ -131,8 +172,11 @@ class CsvImportStore(Protocol):
         session_id: UUID,
         owner_user_id: str,
         version: int,
+        operation: str,
         error: str,
     ) -> CsvImportSession: ...
+
+    async def fail_stale_in_progress(self, *, stale_before: datetime) -> int: ...
 
     async def purge_expired_raw_data(self, *, now: datetime) -> int: ...
 
@@ -176,6 +220,7 @@ class CsvImportStore(Protocol):
         *,
         session_id: UUID,
         owner_user_id: str,
+        version: int,
         idempotency_key: str,
         transaction_writer: Any,
     ) -> CsvImportSession: ...
@@ -206,11 +251,18 @@ class InMemoryCsvImportStore:
         *,
         session_id: UUID,
         owner_user_id: str,
+        version: int,
+        operation: str,
         task_id: str,
     ) -> CsvImportSession:
         current = self._sessions[session_id]
         if current.owner_user_id != owner_user_id:
             raise KeyError(session_id)
+        if (
+            current.version != version
+            or current.status not in _in_progress_statuses_for_operation(operation)
+        ):
+            return current
         updated = replace(current, task_id=task_id)
         self._sessions[session_id] = updated
         return updated
@@ -226,13 +278,13 @@ class InMemoryCsvImportStore:
         current = self._sessions.get(session_id)
         if current is None or current.owner_user_id != owner_user_id:
             raise CsvImportNotFoundError(session_id)
-        if current.version != version:
-            raise CsvImportVersionConflictError(current.version)
         existing_key = self._commit_keys.get(session_id)
         if current.status in {CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED}:
             if existing_key == idempotency_key:
                 return CsvImportCommitClaim(current, should_dispatch=False)
             raise CsvImportStateError("CSV import is already being committed")
+        if current.version != version:
+            raise CsvImportVersionConflictError(current.version)
         if current.status is not CsvImportStatus.READY:
             raise CsvImportStateError("CSV import must be ready before approval")
         if int(current.counts.get("included", 0)) <= 0:
@@ -240,6 +292,8 @@ class InMemoryCsvImportStore:
         updated = replace(
             current,
             status=CsvImportStatus.COMMITTING,
+            version=current.version + 1,
+            task_id=None,
             progress=replace(
                 current.progress,
                 stage="committing",
@@ -263,17 +317,41 @@ class InMemoryCsvImportStore:
             return None
         return session
 
+    async def list_sessions(
+        self,
+        *,
+        owner_user_id: str,
+        limit: int,
+    ) -> tuple[CsvImportSession, ...]:
+        sessions = [
+            session
+            for session in self._sessions.values()
+            if session.owner_user_id == owner_user_id
+        ]
+        sessions.sort(
+            key=lambda session: (
+                session.updated_at,
+                session.created_at,
+                str(session.id),
+            ),
+            reverse=True,
+        )
+        return tuple(sessions[:limit])
+
     async def commit_import(
         self,
         *,
         session_id: UUID,
         owner_user_id: str,
+        version: int,
         idempotency_key: str,
         transaction_writer: Any,
     ) -> CsvImportSession:
         current = self._sessions.get(session_id)
         if current is None or current.owner_user_id != owner_user_id:
             raise CsvImportNotFoundError(session_id)
+        if current.version != version:
+            return current
         if self._commit_keys.get(session_id) != idempotency_key:
             raise CsvImportStateError("CSV import approval key does not match")
         if current.status is CsvImportStatus.COMMITTED:
@@ -358,8 +436,13 @@ class InMemoryCsvImportStore:
         category_matches: tuple[dict, ...] = (),
     ) -> CsvImportSession:
         current = self._sessions[session_id]
-        if current.owner_user_id != owner_user_id or current.version != version:
+        if current.owner_user_id != owner_user_id:
             raise KeyError(session_id)
+        if (
+            current.version != version
+            or current.status not in _ANALYSIS_IN_PROGRESS_STATUSES
+        ):
+            return current
         decisions = "include" if status is CsvImportStatus.READY else "pending"
         staged_rows: list[CsvImportRow] = list(rows or ())
         if rows is None:
@@ -524,23 +607,55 @@ class InMemoryCsvImportStore:
         session_id: UUID,
         owner_user_id: str,
         version: int,
+        operation: str,
         error: str,
     ) -> CsvImportSession:
         current = self._sessions[session_id]
-        if current.owner_user_id != owner_user_id or current.version != version:
+        if current.owner_user_id != owner_user_id:
             raise KeyError(session_id)
+        if (
+            current.version != version
+            or current.status not in _in_progress_statuses_for_operation(operation)
+        ):
+            return current
         updated = replace(
             current,
             status=CsvImportStatus.FAILED,
+            task_id=None,
             progress=replace(
                 current.progress,
                 stage=CsvImportStatus.FAILED.value,
             ),
             last_error=error,
             allowed_actions=("retry", "delete_raw_data"),
+            updated_at=datetime.now(tz=current.updated_at.tzinfo),
         )
         self._sessions[session_id] = updated
         return updated
+
+    async def fail_stale_in_progress(self, *, stale_before: datetime) -> int:
+        recovered = 0
+        for session_id, current in tuple(self._sessions.items()):
+            if (
+                current.status not in _IN_PROGRESS_STATUSES
+                or current.updated_at > stale_before
+            ):
+                continue
+            self._sessions[session_id] = replace(
+                current,
+                status=CsvImportStatus.FAILED,
+                version=current.version + 1,
+                task_id=None,
+                progress=replace(
+                    current.progress,
+                    stage=CsvImportStatus.FAILED.value,
+                ),
+                last_error=_STALE_PROCESSING_ERROR,
+                allowed_actions=("retry", "delete_raw_data"),
+                updated_at=datetime.now(tz=current.updated_at.tzinfo),
+            )
+            recovered += 1
+        return recovered
 
     async def purge_expired_raw_data(self, *, now: datetime) -> int:
         expired_ids = [
@@ -565,6 +680,8 @@ class InMemoryCsvImportStore:
             raise CsvImportNotFoundError(session_id)
         if current.version != version:
             raise CsvImportVersionConflictError(current.version)
+        if current.status in {CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED}:
+            raise CsvImportStateError("CSV import cannot be edited after approval")
         rows = self._rows.get(session_id, [])
         known_ids = {row.id for row in rows}
         if not decisions.keys() <= known_ids:
@@ -614,6 +731,8 @@ class InMemoryCsvImportStore:
             raise CsvImportNotFoundError(session_id)
         if current.version != version:
             raise CsvImportVersionConflictError(current.version)
+        if current.status in {CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED}:
+            raise CsvImportStateError("CSV import cannot be edited after approval")
         updated = replace(
             current,
             status=CsvImportStatus.NEEDS_INPUT,
@@ -640,11 +759,14 @@ class InMemoryCsvImportStore:
             raise CsvImportNotFoundError(session_id)
         if current.version != version:
             raise CsvImportVersionConflictError(current.version)
+        if current.status in _ANALYSIS_IN_PROGRESS_STATUSES:
+            raise CsvImportStateError("CSV import is already being analyzed")
         if current.status in {CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED}:
             raise CsvImportStateError("Committed CSV imports cannot be reanalyzed")
         updated = replace(
             current,
             status=CsvImportStatus.QUEUED,
+            version=current.version + 1,
             task_id=None,
             progress=replace(current.progress, stage="queued", completed=0, total=4),
             last_error=None,
@@ -735,17 +857,27 @@ class PostgresCsvImportStore:
         *,
         session_id: UUID,
         owner_user_id: str,
+        version: int,
+        operation: str,
         task_id: str,
     ) -> CsvImportSession:
         async with session_scope() as db:
             row = await db.scalar(
-                select(CsvImportSessionModel).where(
+                select(CsvImportSessionModel)
+                .where(
                     CsvImportSessionModel.id == session_id,
                     CsvImportSessionModel.owner_user_id == owner_user_id,
                 )
+                .with_for_update()
             )
             if row is None:
                 raise KeyError(session_id)
+            if (
+                row.version != version
+                or CsvImportStatus(row.status)
+                not in _in_progress_statuses_for_operation(operation)
+            ):
+                return self._to_domain(row)
             row.task_id = task_id
             await db.flush()
             await db.refresh(row)
@@ -765,6 +897,31 @@ class PostgresCsvImportStore:
                 )
             )
             return self._to_domain(row) if row is not None else None
+
+    async def list_sessions(
+        self,
+        *,
+        owner_user_id: str,
+        limit: int,
+    ) -> tuple[CsvImportSession, ...]:
+        async with session_scope() as db:
+            rows = (
+                (
+                    await db.execute(
+                        select(CsvImportSessionModel)
+                        .where(CsvImportSessionModel.owner_user_id == owner_user_id)
+                        .order_by(
+                            CsvImportSessionModel.updated_at.desc(),
+                            CsvImportSessionModel.created_at.desc(),
+                            CsvImportSessionModel.id.desc(),
+                        )
+                        .limit(limit)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return tuple(self._to_domain(row) for row in rows)
 
     async def get_raw_bytes(
         self,
@@ -819,14 +976,21 @@ class PostgresCsvImportStore:
     ) -> CsvImportSession:
         async with session_scope() as db:
             session_row = await db.scalar(
-                select(CsvImportSessionModel).where(
+                select(CsvImportSessionModel)
+                .where(
                     CsvImportSessionModel.id == session_id,
                     CsvImportSessionModel.owner_user_id == owner_user_id,
-                    CsvImportSessionModel.version == version,
                 )
+                .with_for_update()
             )
             if session_row is None:
                 raise KeyError(session_id)
+            if (
+                session_row.version != version
+                or CsvImportStatus(session_row.status)
+                not in _ANALYSIS_IN_PROGRESS_STATUSES
+            ):
+                return self._to_domain(session_row)
 
             await db.execute(
                 delete(CsvImportRowModel).where(
@@ -932,17 +1096,19 @@ class PostgresCsvImportStore:
             if decision is not None:
                 filters.append(CsvImportRowModel.decision == decision)
             if confidence == "high":
-                filters.append(CsvImportRowModel.confidence >= 0.85)
+                filters.append(
+                    CsvImportRowModel.confidence >= _HIGH_CONFIDENCE_THRESHOLD
+                )
             elif confidence == "medium":
                 filters.extend(
                     (
-                        CsvImportRowModel.confidence >= 0.65,
-                        CsvImportRowModel.confidence < 0.85,
+                        CsvImportRowModel.confidence >= _MEDIUM_CONFIDENCE_THRESHOLD,
+                        CsvImportRowModel.confidence < _HIGH_CONFIDENCE_THRESHOLD,
                     )
                 )
             elif confidence == "low":
                 filters.append(
-                    (CsvImportRowModel.confidence < 0.65)
+                    (CsvImportRowModel.confidence < _MEDIUM_CONFIDENCE_THRESHOLD)
                     | CsvImportRowModel.confidence.is_(None)
                 )
             if account_id is not None:
@@ -1079,25 +1245,56 @@ class PostgresCsvImportStore:
         session_id: UUID,
         owner_user_id: str,
         version: int,
+        operation: str,
         error: str,
     ) -> CsvImportSession:
         async with session_scope() as db:
             row = await db.scalar(
-                select(CsvImportSessionModel).where(
+                select(CsvImportSessionModel)
+                .where(
                     CsvImportSessionModel.id == session_id,
                     CsvImportSessionModel.owner_user_id == owner_user_id,
-                    CsvImportSessionModel.version == version,
                 )
+                .with_for_update()
             )
             if row is None:
                 raise KeyError(session_id)
+            if (
+                row.version != version
+                or CsvImportStatus(row.status)
+                not in _in_progress_statuses_for_operation(operation)
+            ):
+                return self._to_domain(row)
             row.status = CsvImportStatus.FAILED.value
+            row.task_id = None
             row.progress_stage = CsvImportStatus.FAILED.value
             row.last_error = error
             row.allowed_actions = ["retry", "delete_raw_data"]
             await db.flush()
             await db.refresh(row)
             return self._to_domain(row)
+
+    async def fail_stale_in_progress(self, *, stale_before: datetime) -> int:
+        async with session_scope() as db:
+            result = await db.execute(
+                update(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.status.in_(
+                        status.value for status in _IN_PROGRESS_STATUSES
+                    ),
+                    CsvImportSessionModel.updated_at <= stale_before,
+                )
+                .values(
+                    status=CsvImportStatus.FAILED.value,
+                    version=CsvImportSessionModel.version + 1,
+                    task_id=None,
+                    progress_stage=CsvImportStatus.FAILED.value,
+                    last_error=_STALE_PROCESSING_ERROR,
+                    allowed_actions=["retry", "delete_raw_data"],
+                    updated_at=func.now(),
+                )
+            )
+            return int(result.rowcount or 0)
 
     async def purge_expired_raw_data(self, *, now: datetime) -> int:
         async with session_scope() as db:
@@ -1152,6 +1349,11 @@ class PostgresCsvImportStore:
                 raise CsvImportNotFoundError(session_id)
             if session_row.version != version:
                 raise CsvImportVersionConflictError(session_row.version)
+            if session_row.status in {
+                CsvImportStatus.COMMITTING.value,
+                CsvImportStatus.COMMITTED.value,
+            }:
+                raise CsvImportStateError("CSV import cannot be edited after approval")
             rows = (
                 (
                     await db.execute(
@@ -1236,23 +1438,23 @@ class PostgresCsvImportStore:
                                         ]["proposal_key"].astext.is_(None),
                                     ),
                                     and_(
-                                        CsvImportRowModel.normalized_data[
-                                            "account"
-                                        ]["id"].astext.is_not(None),
-                                        CsvImportRowModel.normalized_data[
-                                            "account"
-                                        ]["id"].astext
+                                        CsvImportRowModel.normalized_data["account"][
+                                            "id"
+                                        ].astext.is_not(None),
+                                        CsvImportRowModel.normalized_data["account"][
+                                            "id"
+                                        ].astext
                                         == CsvImportRowModel.normalized_data[
                                             "counter_account"
                                         ]["id"].astext,
                                     ),
                                     and_(
-                                        CsvImportRowModel.normalized_data[
-                                            "account"
-                                        ]["proposal_key"].astext.is_not(None),
-                                        CsvImportRowModel.normalized_data[
-                                            "account"
-                                        ]["proposal_key"].astext
+                                        CsvImportRowModel.normalized_data["account"][
+                                            "proposal_key"
+                                        ].astext.is_not(None),
+                                        CsvImportRowModel.normalized_data["account"][
+                                            "proposal_key"
+                                        ].astext
                                         == CsvImportRowModel.normalized_data[
                                             "counter_account"
                                         ]["proposal_key"].astext,
@@ -1311,6 +1513,13 @@ class PostgresCsvImportStore:
                 raise CsvImportNotFoundError(session_id)
             if row.version != version:
                 raise CsvImportVersionConflictError(row.version)
+            if CsvImportStatus(row.status) in _ANALYSIS_IN_PROGRESS_STATUSES:
+                raise CsvImportStateError("CSV import is already being analyzed")
+            if row.status in {
+                CsvImportStatus.COMMITTING.value,
+                CsvImportStatus.COMMITTED.value,
+            }:
+                raise CsvImportStateError("CSV import cannot be edited after approval")
             row.mapping = mapping
             row.version += 1
             row.status = CsvImportStatus.NEEDS_INPUT.value
@@ -1340,12 +1549,15 @@ class PostgresCsvImportStore:
                 raise CsvImportNotFoundError(session_id)
             if row.version != version:
                 raise CsvImportVersionConflictError(row.version)
+            if CsvImportStatus(row.status) in _ANALYSIS_IN_PROGRESS_STATUSES:
+                raise CsvImportStateError("CSV import is already being analyzed")
             if row.status in {
                 CsvImportStatus.COMMITTING.value,
                 CsvImportStatus.COMMITTED.value,
             }:
                 raise CsvImportStateError("Committed CSV imports cannot be reanalyzed")
             row.status = CsvImportStatus.QUEUED.value
+            row.version += 1
             row.task_id = None
             row.progress_stage = "queued"
             row.progress_completed = 0
@@ -1375,8 +1587,6 @@ class PostgresCsvImportStore:
             )
             if row is None:
                 raise CsvImportNotFoundError(session_id)
-            if row.version != version:
-                raise CsvImportVersionConflictError(row.version)
             if row.status in {
                 CsvImportStatus.COMMITTING.value,
                 CsvImportStatus.COMMITTED.value,
@@ -1386,11 +1596,15 @@ class PostgresCsvImportStore:
                         self._to_domain(row), should_dispatch=False
                     )
                 raise CsvImportStateError("CSV import is already being committed")
+            if row.version != version:
+                raise CsvImportVersionConflictError(row.version)
             if row.status != CsvImportStatus.READY.value:
                 raise CsvImportStateError("CSV import must be ready before approval")
             if int(row.counts.get("included", 0)) <= 0:
                 raise CsvImportStateError("CSV import has no included rows")
             row.status = CsvImportStatus.COMMITTING.value
+            row.version += 1
+            row.task_id = None
             row.progress_stage = "committing"
             row.progress_completed = 0
             row.progress_total = 1
@@ -1405,6 +1619,7 @@ class PostgresCsvImportStore:
         *,
         session_id: UUID,
         owner_user_id: str,
+        version: int,
         idempotency_key: str,
         transaction_writer: Any,
     ) -> CsvImportSession:
@@ -1419,6 +1634,8 @@ class PostgresCsvImportStore:
             )
             if session_row is None:
                 raise CsvImportNotFoundError(session_id)
+            if session_row.version != version:
+                return self._to_domain(session_row)
             if session_row.commit_idempotency_key != idempotency_key:
                 raise CsvImportStateError("CSV import approval key does not match")
             if session_row.status == CsvImportStatus.COMMITTED.value:
@@ -1566,11 +1783,13 @@ async def _materialize_entity_proposals(
             ).strip()
             if not name:
                 raise ValueError("Proposed CSV account name is empty")
+            currency = str(match.get("currency") or "HKD").upper()
             existing = await db.scalar(
                 select(AccountModel).where(
                     AccountModel.ledger_id == session_row.ledger_id,
                     AccountModel.is_system.is_(False),
                     func.lower(func.btrim(AccountModel.name)) == name.casefold(),
+                    func.upper(AccountModel.currency) == currency,
                 )
             )
             if existing is None:
@@ -1579,7 +1798,7 @@ async def _materialize_entity_proposals(
                     name=name,
                     type=str(match.get("account_type") or "asset"),
                     subtype=(str(match["subtype"]) if match.get("subtype") else None),
-                    currency=str(match.get("currency") or "HKD").upper(),
+                    currency=currency,
                     opening_balance=0,
                     include_in_net_worth=True,
                     card_last4=(
@@ -1840,10 +2059,13 @@ def _row_to_domain(row: CsvImportRowModel) -> CsvImportRow:
 
 def _confidence_matches(value: float | None, band: str) -> bool:
     if band == "high":
-        return value is not None and value >= 0.85
+        return value is not None and value >= _HIGH_CONFIDENCE_THRESHOLD
     if band == "medium":
-        return value is not None and 0.65 <= value < 0.85
-    return value is None or value < 0.65
+        return (
+            value is not None
+            and _MEDIUM_CONFIDENCE_THRESHOLD <= value < _HIGH_CONFIDENCE_THRESHOLD
+        )
+    return value is None or value < _MEDIUM_CONFIDENCE_THRESHOLD
 
 
 def _row_has_non_duplicate_issue(row: CsvImportRow) -> bool:
@@ -1908,7 +2130,7 @@ def _transaction_payload(session_id: UUID, row: CsvImportRow) -> dict[str, Any]:
     counter_account = data.get("counter_account") or {}
     category = data.get("category") or {}
     source_external_id = str(data.get("external_id") or "").strip()
-    return {
+    payload = {
         "transaction_type": data.get("transaction_type") or "expense",
         "transaction_date": data.get("date"),
         "amount": data.get("amount"),
@@ -1922,3 +2144,12 @@ def _transaction_payload(session_id: UUID, row: CsvImportRow) -> dict[str, Any]:
         "source_type": "csv_import",
         "source_id": f"{session_id}:{row.row_number}",
     }
+    for field in (
+        "original_amount",
+        "original_currency",
+        "settled_amount",
+        "settled_currency",
+    ):
+        if data.get(field) is not None:
+            payload[field] = data[field]
+    return payload

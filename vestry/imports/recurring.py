@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from itertools import pairwise
+from statistics import median
 from typing import Any
 
 from vestry.imports.contracts import CsvImportRow, CsvImportSession
+from vestry.imports.matching import ExistingTransaction
 
 ProposalHandler = Callable[..., Awaitable[dict[str, Any]]]
 
@@ -15,6 +22,254 @@ ProposalHandler = Callable[..., Awaitable[dict[str, Any]]]
 class CsvRecurringProposalResult:
     proposal_groups: tuple[dict[str, Any], ...]
     warnings: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _RecurringOccurrence:
+    booked_on: date
+    amount: Decimal
+    currency: str
+    merchant: str
+    merchant_key: str
+    account_key: str
+    row_number: int | None
+
+
+_GENERIC_MERCHANT_KEYS = {
+    "card payment",
+    "expense",
+    "payment",
+    "purchase",
+    "transaction",
+    "付款",
+    "消费",
+    "消費",
+    "支出",
+}
+_SUBSCRIPTION_SEMANTIC_TOKENS = (
+    "subscription",
+    "membership",
+    "premium",
+    "monthly",
+    "annual",
+    "订阅",
+    "訂閱",
+    "会员",
+    "會員",
+    "月费",
+    "月費",
+    "年费",
+    "年費",
+)
+_CADENCE_WINDOWS = (
+    ("weekly", 5, 9, 7),
+    ("monthly", 24, 38, 30),
+    ("quarterly", 75, 105, 91),
+    ("yearly", 330, 400, 365),
+)
+
+
+def _merchant_key(value: object) -> str:
+    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    text = re.sub(r"\b(?:[a-f0-9]{8,}|\d{4,})\b", " ", text)
+    text = re.sub(r"[^\w]+", " ", text, flags=re.UNICODE)
+    return " ".join(text.split())
+
+
+def _account_key(value: object) -> str:
+    if not isinstance(value, Mapping):
+        return ""
+    return (
+        str(value.get("id") or value.get("proposal_key") or value.get("name") or "")
+        .strip()
+        .casefold()
+    )
+
+
+def _row_occurrence(row: CsvImportRow) -> _RecurringOccurrence | None:
+    data = row.normalized_data
+    if row.decision == "exclude" or data.get("transaction_type") != "expense":
+        return None
+    merchant = str(data.get("description") or "").strip()
+    merchant_key = _merchant_key(merchant)
+    account_key = _account_key(data.get("account"))
+    try:
+        booked_on = date.fromisoformat(str(data.get("date") or ""))
+        amount = abs(Decimal(str(data.get("amount"))))
+    except (InvalidOperation, ValueError):
+        return None
+    currency = str(data.get("currency") or "").strip().upper()
+    if (
+        not merchant_key
+        or merchant_key in _GENERIC_MERCHANT_KEYS
+        or not account_key
+        or not currency
+        or amount <= 0
+    ):
+        return None
+    return _RecurringOccurrence(
+        booked_on=booked_on,
+        amount=amount,
+        currency=currency,
+        merchant=merchant,
+        merchant_key=merchant_key,
+        account_key=account_key,
+        row_number=row.row_number,
+    )
+
+
+def _historical_occurrence(
+    transaction: ExistingTransaction,
+) -> _RecurringOccurrence | None:
+    transaction_type = getattr(transaction, "transaction_type", None)
+    if transaction_type not in {None, "expense"}:
+        return None
+    merchant = str(transaction.description or "").strip()
+    merchant_key = _merchant_key(merchant)
+    account_key = str(transaction.account_id or "").strip().casefold()
+    currency = str(transaction.currency or "").strip().upper()
+    amount = abs(Decimal(str(transaction.amount)))
+    if (
+        not merchant_key
+        or merchant_key in _GENERIC_MERCHANT_KEYS
+        or not account_key
+        or not currency
+        or amount <= 0
+    ):
+        return None
+    return _RecurringOccurrence(
+        booked_on=transaction.booked_on,
+        amount=amount,
+        currency=currency,
+        merchant=merchant,
+        merchant_key=merchant_key,
+        account_key=account_key,
+        row_number=None,
+    )
+
+
+def _cadence(intervals: list[int]) -> tuple[str, float] | None:
+    if not intervals:
+        return None
+    candidates: list[tuple[float, float, str]] = []
+    for name, lower, upper, target in _CADENCE_WINDOWS:
+        in_window = [value for value in intervals if lower <= value <= upper]
+        coverage = len(in_window) / len(intervals)
+        if coverage < 0.75:
+            continue
+        distance = sum(abs(value - target) for value in in_window) / len(in_window)
+        candidates.append((coverage, -distance, name))
+    if not candidates:
+        return None
+    coverage, _distance, name = max(candidates)
+    return name, coverage
+
+
+def detect_deterministic_subscription_candidates(
+    rows: tuple[CsvImportRow, ...],
+    *,
+    historical_transactions: tuple[ExistingTransaction, ...] = (),
+) -> tuple[dict[str, Any], ...]:
+    """Find reviewable recurring expenses without using a model.
+
+    A candidate needs the same normalized merchant, ledger account, and currency,
+    a supported calendar cadence, stable amounts, and at least two distinct
+    occurrences. At least one occurrence must belong to this import so the
+    eventual proposal can reference the committed ledger row.
+    """
+
+    imported = [value for row in rows if (value := _row_occurrence(row)) is not None]
+    historical = [
+        value
+        for transaction in historical_transactions
+        if (value := _historical_occurrence(transaction)) is not None
+    ]
+    grouped: dict[tuple[str, str, str], list[_RecurringOccurrence]] = {}
+    for occurrence in (*historical, *imported):
+        grouped.setdefault(
+            (
+                occurrence.merchant_key,
+                occurrence.account_key,
+                occurrence.currency,
+            ),
+            [],
+        ).append(occurrence)
+
+    candidates: list[dict[str, Any]] = []
+    for (merchant_key, _account_key_value, currency), occurrences in grouped.items():
+        import_rows = [item for item in occurrences if item.row_number is not None]
+        if not import_rows:
+            continue
+        unique = {
+            (item.booked_on, item.amount): item
+            for item in sorted(
+                occurrences,
+                key=lambda item: (item.booked_on, item.row_number or 0),
+            )
+        }
+        ordered = sorted(unique.values(), key=lambda item: item.booked_on)
+        if len(ordered) < 2:
+            continue
+        intervals = [
+            (current.booked_on - previous.booked_on).days
+            for previous, current in pairwise(ordered)
+        ]
+        cadence = _cadence(intervals)
+        if cadence is None:
+            continue
+        cadence_name, cadence_coverage = cadence
+        amounts = [item.amount for item in ordered]
+        typical_amount = Decimal(str(median(amounts)))
+        if typical_amount <= 0:
+            continue
+        amount_variation = (
+            max(abs(value - typical_amount) for value in amounts) / typical_amount
+        )
+        if amount_variation > Decimal("0.05"):
+            continue
+
+        semantic_signal = any(
+            token in merchant_key for token in _SUBSCRIPTION_SEMANTIC_TOKENS
+        )
+        confidence = 0.76 if len(ordered) == 2 else 0.86 if len(ordered) == 3 else 0.92
+        if amount_variation <= Decimal("0.01"):
+            confidence += 0.02
+        if cadence_coverage == 1:
+            confidence += 0.02
+        if semantic_signal:
+            confidence += 0.02
+        representative = max(import_rows, key=lambda item: item.booked_on)
+        row_indexes = sorted(
+            {
+                int(item.row_number) - 1
+                for item in import_rows
+                if item.row_number is not None
+            },
+            reverse=True,
+        )
+        candidates.append(
+            {
+                "merchant": representative.merchant,
+                "cadence": cadence_name,
+                "amount": str(representative.amount),
+                "currency": currency,
+                "row_indexes": row_indexes,
+                "confidence": round(min(confidence, 0.97), 4),
+                "evidence": {
+                    "deterministic": True,
+                    "occurrences": len(ordered),
+                    "interval_days": intervals,
+                    "amount_variation": round(float(amount_variation), 4),
+                },
+            }
+        )
+    candidates.sort(
+        key=lambda candidate: (
+            -float(candidate["confidence"]),
+            str(candidate["merchant"]).casefold(),
+        )
+    )
+    return tuple(candidates)
 
 
 def recurring_candidate_row_numbers(session: CsvImportSession) -> set[int]:
@@ -239,5 +494,6 @@ __all__ = [
     "CsvRecurringProposalResult",
     "create_csv_recurring_proposals",
     "create_default_recurring_proposal_handlers",
+    "detect_deterministic_subscription_candidates",
     "recurring_candidate_row_numbers",
 ]

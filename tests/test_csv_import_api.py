@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from uuid import UUID
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from vestry.imports.analysis import CsvImportAnalysisService
+from vestry.imports.analysis import CsvImportAnalysisContext, CsvImportAnalysisService
+from vestry.imports.contracts import CsvImportStatus
+from vestry.imports.matching import ExistingAccount
 from vestry.imports.service import CsvImportService
 from vestry.imports.store import InMemoryCsvImportStore
 from vestry.presentation import app as app_module
@@ -15,9 +18,12 @@ from vestry.presentation.routers.csv_imports import (
     get_csv_import_service,
     router,
 )
+from vestry.presentation.schemas.csv_imports import CsvImportMappingUpdateRequest
 
 USER_ID = UUID("00000000-0000-0000-0000-000000000901")
 LEDGER_ID = UUID("00000000-0000-0000-0000-000000000902")
+STATEMENT_ACCOUNT_ID = "00000000-0000-0000-0000-000000000903"
+OPAQUE_ACCOUNT_ID = "00000000-0000-0000-0000-000000000904"
 
 
 class RecordingTaskDispatcher:
@@ -47,6 +53,25 @@ class RecordingTaskDispatcher:
 
 async def _resolve_ledger_id(_user_id: str) -> UUID:
     return LEDGER_ID
+
+
+async def _analysis_context(
+    _owner_user_id: str,
+    _ledger_id: UUID,
+) -> CsvImportAnalysisContext:
+    return CsvImportAnalysisContext(
+        accounts=(
+            ExistingAccount(STATEMENT_ACCOUNT_ID, "statement", "HKD"),
+            ExistingAccount(OPAQUE_ACCOUNT_ID, "opaque", "HKD"),
+        )
+    )
+
+
+def _analysis_service(store: InMemoryCsvImportStore) -> CsvImportAnalysisService:
+    return CsvImportAnalysisService(
+        store=store,
+        context_provider=_analysis_context,
+    )
 
 
 def _app() -> tuple[
@@ -80,6 +105,7 @@ def test_upload_csv_creates_queued_import_session() -> None:
 
     response = TestClient(app).post(
         "/imports/csv",
+        data={"ai_enabled": "true"},
         files={
             "file": (
                 "hsbc-july.csv",
@@ -95,6 +121,8 @@ def test_upload_csv_creates_queued_import_session() -> None:
     assert body["filename"] == "hsbc-july.csv"
     assert body["file_size"] > 0
     assert body["version"] == 1
+    assert body["ai_enabled"] is True
+    assert body["ai_used"] is False
     assert body["progress"] == {
         "stage": "upload",
         "completed": 0,
@@ -153,7 +181,7 @@ def test_analysis_profiles_the_file_and_makes_a_complete_mapping_ready() -> None
     ).json()
 
     asyncio.run(
-        CsvImportAnalysisService(store=store).analyze_import(
+        _analysis_service(store).analyze_import(
             session_id=UUID(created["id"]),
             owner_user_id=str(USER_ID),
             version=created["version"],
@@ -180,9 +208,19 @@ def test_analysis_profiles_the_file_and_makes_a_complete_mapping_ready() -> None
                 "description": "Coffee",
                 "amount": 42.0,
                 "currency": "HKD",
-                "account": {"id": None, "name": "statement", "path": None},
+                "settled_amount": None,
+                "settled_currency": None,
+                "account": {
+                    "id": STATEMENT_ACCOUNT_ID,
+                    "name": "statement",
+                    "path": None,
+                },
                 "counter_account": None,
-                "category": None,
+                "category": {
+                    "id": None,
+                    "name": "Dining out",
+                    "path": ["Food", "Dining out"],
+                },
                 "transaction_type": "expense",
                 "semantic": None,
                 "decision": "include",
@@ -221,7 +259,7 @@ def test_user_can_exclude_staged_rows_with_optimistic_versioning() -> None:
         },
     ).json()
     asyncio.run(
-        CsvImportAnalysisService(store=store).analyze_import(
+        _analysis_service(store).analyze_import(
             session_id=UUID(created["id"]),
             owner_user_id=str(USER_ID),
             version=created["version"],
@@ -271,7 +309,7 @@ def test_user_mapping_correction_is_versioned_and_reanalyzed() -> None:
         },
     ).json()
     asyncio.run(
-        CsvImportAnalysisService(store=store).analyze_import(
+        _analysis_service(store).analyze_import(
             session_id=UUID(created["id"]),
             owner_user_id=str(USER_ID),
             version=created["version"],
@@ -318,17 +356,18 @@ def test_user_mapping_correction_is_versioned_and_reanalyzed() -> None:
     )
     assert queued.status_code == 202, queued.text
     assert queued.json()["status"] == "queued"
+    queued_version = queued.json()["version"]
     assert dispatcher.analysis_jobs[-1] == (
         created["id"],
-        draft["version"],
+        queued_version,
         str(USER_ID),
     )
 
     asyncio.run(
-        CsvImportAnalysisService(store=store).analyze_import(
+        _analysis_service(store).analyze_import(
             session_id=UUID(created["id"]),
             owner_user_id=str(USER_ID),
-            version=draft["version"],
+            version=queued_version,
         )
     )
     ready = client.get(f"/imports/{created['id']}").json()
@@ -336,6 +375,165 @@ def test_user_mapping_correction_is_versioned_and_reanalyzed() -> None:
     mappings = {item["canonical_field"]: item for item in ready["mapping"]["fields"]}
     assert mappings["date"]["source_columns"] == ["A"]
     assert mappings["amount"]["source_columns"] == ["C"]
+
+
+def test_public_mapping_patch_preserves_domain_rules_and_analysis_metadata() -> None:
+    app, _dispatcher, service, _store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "bank.csv",
+                "Date,Memo,Money out,Money in,Reference\n",
+                "text/csv",
+            )
+        },
+    ).json()
+    base_mapping = {
+        "date": {
+            "column": "Date",
+            "source_columns": ["Date"],
+            "confidence": 1.0,
+            "confirmed": True,
+        },
+        "description": {
+            "column": "Memo",
+            "source_columns": ["Memo"],
+            "confidence": 0.9,
+            "confirmed": True,
+            "strategy": "first_non_empty",
+            "placeholders": ["", "--"],
+            "value_aliases": {"latte": "Coffee"},
+        },
+        "amount": {
+            "mode": "debit_credit",
+            "debit_column": "Money out",
+            "credit_column": "Money in",
+            "source_columns": ["Money out", "Money in"],
+            "confidence": 0.95,
+            "confirmed": True,
+            "strategy": "bank_statement_amount",
+            "placeholders": ["", "-"],
+        },
+        "external_id": {
+            "column": "Reference",
+            "source_columns": ["Reference"],
+            "confidence": 1.0,
+            "confirmed": True,
+        },
+        "direction": {
+            "column": "Flow",
+            "source_columns": ["Flow"],
+            "confidence": 0.8,
+            "confirmed": True,
+            "strategy": "direction_alias",
+            "value_aliases": {"out": "expense", "in": "income"},
+            "values": {"negative": ["out"], "positive": ["in"]},
+        },
+        "clarification_answers": {"currency": "HKD"},
+        "analysis_strategy": {
+            "name": "deterministic_plus_ai",
+            "ai_used": True,
+        },
+        "semantic_analysis": {"ai_used": True, "provider": "test-provider"},
+        "custom_metadata": {"nested": {"keep": True}},
+        "default_currency": "HKD",
+    }
+    seeded = asyncio.run(
+        service.update_mapping(
+            owner_user_id=str(USER_ID),
+            session_id=UUID(created["id"]),
+            version=created["version"],
+            mapping=base_mapping,
+        )
+    )
+
+    public_session = client.get(f"/imports/{created['id']}").json()
+    public_mapping = public_session["mapping"]
+    for field in public_mapping["fields"]:
+        if field["canonical_field"] == "description":
+            field["canonical_field"] = "merchant"
+            field["source_columns"] = ["Details"]
+    public_mapping["answers"]["date-order"] = "year-first"
+
+    response = client.patch(
+        f"/imports/{created['id']}/mapping",
+        json={"version": seeded.version, "mapping": public_mapping},
+    )
+
+    assert response.status_code == 200, response.text
+    stored = asyncio.run(
+        service.get_import(
+            owner_user_id=str(USER_ID),
+            session_id=UUID(created["id"]),
+        )
+    )
+    assert stored is not None
+    assert stored.mapping["description"] == {
+        **base_mapping["description"],
+        "column": "Details",
+        "source_columns": ["Details"],
+    }
+    assert stored.mapping["amount"] == base_mapping["amount"]
+    assert stored.mapping["external_id"] == base_mapping["external_id"]
+    assert "transaction_id" not in stored.mapping
+    assert stored.mapping["direction"] == base_mapping["direction"]
+    assert stored.mapping["analysis_strategy"] == base_mapping["analysis_strategy"]
+    assert stored.mapping["semantic_analysis"] == base_mapping["semantic_analysis"]
+    assert stored.mapping["custom_metadata"] == base_mapping["custom_metadata"]
+    assert stored.mapping["clarification_answers"] == {
+        "currency": "HKD",
+        "date-order": "year-first",
+    }
+
+
+def test_split_debit_credit_fields_update_amount_without_mutating_base() -> None:
+    base_mapping = {
+        "amount": {
+            "mode": "debit_credit",
+            "debit_column": "Old debit",
+            "credit_column": "Old credit",
+            "source_columns": ["Old debit", "Old credit"],
+            "strategy": "bank_statement_amount",
+            "placeholders": ["", "-"],
+            "confirmed": True,
+        },
+        "custom_metadata": {"nested": ["keep"]},
+    }
+    request = CsvImportMappingUpdateRequest.model_validate(
+        {
+            "version": 3,
+            "mapping": {
+                "fields": [
+                    {
+                        "canonical_field": "debit",
+                        "source_columns": ["Paid out"],
+                        "confidence": 0.8,
+                    },
+                    {
+                        "canonical_field": "credit",
+                        "source_columns": ["Paid in"],
+                        "confidence": 0.9,
+                    },
+                ]
+            },
+        }
+    )
+
+    updated = request.to_domain_mapping(base_mapping=base_mapping)
+
+    assert updated["amount"] == {
+        **base_mapping["amount"],
+        "debit_column": "Paid out",
+        "credit_column": "Paid in",
+        "source_columns": ["Paid out", "Paid in"],
+        "confidence": 0.8,
+    }
+    updated["amount"]["placeholders"].append("n/a")
+    updated["custom_metadata"]["nested"].append("changed")
+    assert base_mapping["amount"]["placeholders"] == ["", "-"]
+    assert base_mapping["custom_metadata"] == {"nested": ["keep"]}
 
 
 def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() -> None:
@@ -352,7 +550,7 @@ def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() ->
         },
     ).json()
     asyncio.run(
-        CsvImportAnalysisService(store=store).analyze_import(
+        _analysis_service(store).analyze_import(
             session_id=UUID(created["id"]),
             owner_user_id=str(USER_ID),
             version=created["version"],
@@ -367,11 +565,12 @@ def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() ->
     response = client.post(f"/imports/{created['id']}/approve", json=approval)
 
     assert response.status_code == 202, response.text
-    assert response.json()["status"] == "committing"
+    committing = response.json()
+    assert committing["status"] == "committing"
     assert dispatcher.commit_jobs == [
         (
             created["id"],
-            ready["version"],
+            committing["version"],
             str(USER_ID),
             approval["idempotency_key"],
         )
@@ -381,6 +580,83 @@ def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() ->
     assert repeated.status_code == 202
     assert repeated.json()["status"] == "committing"
     assert len(dispatcher.commit_jobs) == 1
+
+
+def test_approved_imports_reject_row_and_mapping_edits() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount\n2026-07-01,Coffee,-42.00\n",
+                "text/csv",
+            )
+        },
+    ).json()
+    session_id = UUID(created["id"])
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=session_id,
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    ready = client.get(f"/imports/{created['id']}").json()
+    row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+    approved = client.post(
+        f"/imports/{created['id']}/approve",
+        json={
+            "version": ready["version"],
+            "idempotency_key": "approved-edit-guard",
+        },
+    )
+    assert approved.status_code == 202, approved.text
+    approved_version = approved.json()["version"]
+
+    for import_status in (
+        CsvImportStatus.COMMITTING,
+        CsvImportStatus.COMMITTED,
+    ):
+        store._sessions[session_id] = replace(
+            store._sessions[session_id],
+            status=import_status,
+        )
+        responses = (
+            client.patch(
+                f"/imports/{created['id']}/rows/decisions",
+                json={
+                    "version": approved_version,
+                    "decisions": [{"row_id": row["id"], "decision": "exclude"}],
+                },
+            ),
+            client.patch(
+                f"/imports/{created['id']}/mapping",
+                json={
+                    "version": approved_version,
+                    "mapping": ready["mapping"],
+                },
+            ),
+        )
+
+        for response in responses:
+            assert response.status_code == 409, response.text
+            assert response.json() == {
+                "detail": "CSV import cannot be edited after approval"
+            }
+
+        stored = asyncio.run(
+            store.get_session(
+                session_id=session_id,
+                owner_user_id=str(USER_ID),
+            )
+        )
+        assert stored is not None
+        assert stored.status is import_status
+        assert stored.version == approved_version
+        stored_row = store._rows[session_id][0]
+        assert stored_row.decision == "include"
 
 
 def test_rows_support_the_frontend_filter_contract() -> None:
@@ -397,7 +673,7 @@ def test_rows_support_the_frontend_filter_contract() -> None:
         },
     ).json()
     asyncio.run(
-        CsvImportAnalysisService(store=store).analyze_import(
+        _analysis_service(store).analyze_import(
             session_id=UUID(created["id"]),
             owner_user_id=str(USER_ID),
             version=created["version"],
@@ -430,6 +706,7 @@ def test_failed_import_can_retry_and_owner_can_delete_raw_data() -> None:
             session_id=UUID(created["id"]),
             owner_user_id=str(USER_ID),
             version=created["version"],
+            operation="analysis",
             error="Unable to map transaction fields",
         )
     )
@@ -441,7 +718,7 @@ def test_failed_import_can_retry_and_owner_can_delete_raw_data() -> None:
     assert retried.json()["status"] == "queued"
     assert dispatcher.analysis_jobs[-1] == (
         created["id"],
-        created["version"],
+        retried.json()["version"],
         str(USER_ID),
     )
     assert deleted.status_code == 204

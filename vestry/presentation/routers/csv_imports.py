@@ -6,10 +6,19 @@ from functools import lru_cache
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 
 from vestry.imports.contracts import MAX_CSV_IMPORT_BYTES
-from vestry.imports.dispatch import CeleryCsvImportTaskDispatcher
+from vestry.imports.dispatch import create_csv_import_task_dispatcher
 from vestry.imports.errors import (
     CsvImportNotFoundError,
     CsvImportStateError,
@@ -39,7 +48,7 @@ async def _resolve_ledger_id(owner_user_id: str) -> UUID:
 def get_csv_import_service() -> CsvImportService:
     return CsvImportService(
         store=PostgresCsvImportStore(),
-        task_dispatcher=CeleryCsvImportTaskDispatcher(),
+        task_dispatcher=create_csv_import_task_dispatcher(),
         ledger_id_resolver=_resolve_ledger_id,
     )
 
@@ -67,6 +76,12 @@ async def upload_csv(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
     file: UploadFile = File(..., description="Transaction CSV file"),
+    ai_enabled: bool = Form(
+        False,
+        description=(
+            "Allow AI fallback for this import when the server capability is enabled."
+        ),
+    ),
 ) -> CsvImportSessionResponse:
     try:
         session = await service.create_import(
@@ -74,10 +89,24 @@ async def upload_csv(
             filename=file.filename or "",
             content_type=file.content_type,
             raw_bytes=await _read_upload(file),
+            ai_enabled=ai_enabled,
         )
     except CsvImportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return CsvImportSessionResponse.from_domain(session)
+
+
+@router.get("", response_model=list[CsvImportSessionResponse])
+async def list_csv_imports(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+    limit: int = Query(50, ge=1, le=100),
+) -> list[CsvImportSessionResponse]:
+    sessions = await service.list_imports(
+        owner_user_id=current_user.actor,
+        limit=limit,
+    )
+    return [CsvImportSessionResponse.from_domain(session) for session in sessions]
 
 
 @router.get("/{session_id}", response_model=CsvImportSessionResponse)
@@ -155,6 +184,8 @@ async def update_csv_import_row_decisions(
                 "current_version": exc.current_version,
             },
         ) from exc
+    except CsvImportStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return CsvImportSessionResponse.from_domain(session)
 
 
@@ -182,11 +213,17 @@ async def update_csv_import_mapping(
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
 ) -> CsvImportSessionResponse:
     try:
+        current = await service.get_import(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+        )
+        if current is None:
+            raise CsvImportNotFoundError(session_id)
         session = await service.update_mapping(
             owner_user_id=current_user.actor,
             session_id=session_id,
             version=request.version,
-            mapping=request.to_domain_mapping(),
+            mapping=request.to_domain_mapping(base_mapping=current.mapping),
         )
     except (
         CsvImportNotFoundError,

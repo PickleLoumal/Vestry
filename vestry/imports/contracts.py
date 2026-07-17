@@ -90,6 +90,8 @@ class CsvImportCommitClaim:
 
 
 class CsvImportTaskDispatcher(Protocol):
+    async def prepare(self) -> None: ...
+
     async def enqueue_analysis(
         self,
         session_id: str,
