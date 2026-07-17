@@ -97,14 +97,31 @@ function useCurrencyPopoverMotion(rootRef: { current: HTMLDivElement | null }, o
   )
 }
 
-function CurrencyOptionRow({ option }: { option: CurrencyPickerOption }) {
+function CurrencyOptionRow({
+  option,
+  compact = false,
+}: {
+  option: CurrencyPickerOption
+  compact?: boolean
+}) {
   return (
-    <div className="flex min-w-0 items-center gap-3">
-      <CurrencyFlag code={option.code} />
-      <span className="shrink-0 text-sm font-semibold tracking-[-0.02em] text-zinc-950">
+    <div className={cn('flex min-w-0 items-center', compact ? 'gap-1.5' : 'gap-3')}>
+      <CurrencyFlag
+        code={option.code}
+        variant={compact ? 'small' : 'default'}
+        className={compact ? 'size-3.5' : undefined}
+      />
+      <span
+        className={cn(
+          'shrink-0 tracking-[-0.02em] text-zinc-950',
+          compact ? 'text-[12px] font-medium' : 'text-sm font-semibold'
+        )}
+      >
         {option.code}
       </span>
-      <span className="truncate text-sm text-zinc-500">{option.name}</span>
+      <span className={cn('truncate text-zinc-500', compact ? 'text-[11px]' : 'text-sm')}>
+        {option.name}
+      </span>
     </div>
   )
 }
@@ -148,25 +165,40 @@ export function CurrencyPicker({
   const allOptions = options.filter((option) => !hiddenFromAll.has(option.code))
   useCurrencyPopoverMotion(popoverContentRef, open)
 
+  const compact = variant === 'pill'
+
   const renderOption = (option: CurrencyPickerOption) => (
     <CommandItem
       key={option.code}
       value={`${option.code} ${option.name}`}
       aria-label={option.code}
       data-currency-option
-      className="h-14 rounded-xl px-3 transition-colors data-[selected='true']:bg-zinc-50 data-[selected=true]:bg-zinc-50"
+      className={cn(
+        'transition-colors data-[selected=true]:bg-zinc-50',
+        compact ? 'h-8 rounded-md px-2' : 'h-14 rounded-xl px-3'
+      )}
       onSelect={() => {
         onValueChange(option.code)
         setOpen(false)
       }}
     >
-      <CurrencyOptionRow option={option} />
+      <CurrencyOptionRow option={option} compact={compact} />
       {option.code === normalizedValue ? (
         <span
           aria-label="Selected"
-          className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-500"
+          className={cn(
+            'ml-auto flex shrink-0 items-center justify-center text-zinc-500',
+            compact
+              ? 'size-4'
+              : 'size-6 rounded-full bg-zinc-100'
+          )}
         >
-          <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.2} aria-hidden />
+          <HugeiconsIcon
+            icon={Tick02Icon}
+            size={compact ? 11 : 14}
+            strokeWidth={2.2}
+            aria-hidden
+          />
         </span>
       ) : null}
     </CommandItem>
@@ -177,7 +209,9 @@ export function CurrencyPicker({
       <CommandGroup
         heading={heading}
         className={cn(
-          '[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-2 [&_[cmdk-group-heading]]:pt-1 [&_[cmdk-group-heading]]:text-[13px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-500',
+          compact
+            ? '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-0.5 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-400'
+            : '[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-2 [&_[cmdk-group-heading]]:pt-1 [&_[cmdk-group-heading]]:text-[13px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-500',
           className
         )}
       >
@@ -310,36 +344,50 @@ export function CurrencyPicker({
       <PopoverContent
         ref={popoverContentRef}
         align={variant === 'settings' ? 'end' : 'start'}
-        sideOffset={12}
+        sideOffset={compact ? 6 : 12}
         onWheelCapture={(event) => event.stopPropagation()}
         onTouchMoveCapture={(event) => event.stopPropagation()}
         className={cn(
-          'rounded-[18px] border border-zinc-100 bg-white/98 p-4 shadow-[0_24px_70px_-38px_rgba(24,24,27,0.5)] backdrop-blur',
-          variant === 'standalone'
-            ? 'w-[min(34rem,var(--radix-popover-trigger-width))]'
-            : variant === 'pill'
-              ? 'w-72 p-2'
-              : 'w-[min(34rem,calc(100vw-2rem))]'
+          'border border-zinc-100 bg-white/98 backdrop-blur',
+          compact
+            ? 'w-56 rounded-xl p-1.5 shadow-[0_0_0_1px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(24,24,27,0.35)]'
+            : 'rounded-[18px] p-4 shadow-[0_24px_70px_-38px_rgba(24,24,27,0.5)]',
+          !compact &&
+            (variant === 'standalone'
+              ? 'w-[min(34rem,var(--radix-popover-trigger-width))]'
+              : 'w-[min(34rem,calc(100vw-2rem))]')
         )}
       >
         <Command
-          className="[&_[cmdk-input-wrapper]]:border-b-0"
+          className={cn(
+            '[&_[cmdk-input-wrapper]]:border-b-0',
+            compact &&
+              '[&_[cmdk-input-wrapper]]:h-8 [&_[cmdk-input-wrapper]_svg]:size-3.5 [&_[cmdk-input-wrapper]]:px-2'
+          )}
           filter={(optionValue, search) =>
             optionValue.toLowerCase().includes(search.toLowerCase()) ? 1 : 0
           }
         >
           <CommandInput
-            placeholder="Type a currency / country"
-            className="h-12 text-[15px] placeholder:text-zinc-400"
+            placeholder={compact ? 'Search currency' : 'Type a currency / country'}
+            className={cn(
+              'placeholder:text-zinc-400',
+              compact ? 'h-8 text-[12px]' : 'h-12 text-[15px]'
+            )}
           />
           <CommandList
             data-currency-command-list
-            className="max-h-[26rem] touch-pan-y overscroll-contain pt-3"
+            className={cn(
+              'touch-pan-y overscroll-contain',
+              compact ? 'max-h-64 pt-1' : 'max-h-[26rem] pt-3'
+            )}
           >
-            <CommandEmpty>No matching ISO currency.</CommandEmpty>
+            <CommandEmpty className={compact ? 'py-4 text-[11px]' : undefined}>
+              No matching ISO currency.
+            </CommandEmpty>
             {renderGroup('Your currency', userCurrencyOptions)}
-            {renderGroup('Popular currencies', popularOptions, 'mt-3')}
-            {renderGroup('All currencies', allOptions, 'mt-3')}
+            {renderGroup('Popular currencies', popularOptions, compact ? 'mt-1' : 'mt-3')}
+            {renderGroup('All currencies', allOptions, compact ? 'mt-1' : 'mt-3')}
           </CommandList>
         </Command>
       </PopoverContent>

@@ -15,6 +15,8 @@ interface ConfidenceMeterProps {
   level: MatchConfidence
   percent: number
   title?: string
+  /** When false, only the signal bars render; percent stays on title/aria-label. */
+  showPercent?: boolean
   'aria-label'?: string
 }
 
@@ -22,12 +24,17 @@ export function ConfidenceMeter({
   level,
   percent,
   title,
+  showPercent = true,
   'aria-label': ariaLabel,
 }: ConfidenceMeterProps) {
   const filled = CONFIDENCE_BARS[level]
   const style = CONFIDENCE_STYLE[level]
   return (
-    <span className="inline-flex items-center gap-1.5" title={title} aria-label={ariaLabel}>
+    <span
+      className={cn('inline-flex items-center', showPercent && 'gap-1.5')}
+      title={title}
+      aria-label={ariaLabel}
+    >
       <span className="flex items-end gap-[2px]" aria-hidden>
         {[0, 1, 2].map((bar) => (
           <span
@@ -37,7 +44,9 @@ export function ConfidenceMeter({
           />
         ))}
       </span>
-      <span className={cn('text-[11px] tabular-nums tracking-tight', style.text)}>{percent}%</span>
+      {showPercent ? (
+        <span className={cn('text-[11px] tabular-nums tracking-tight', style.text)}>{percent}%</span>
+      ) : null}
     </span>
   )
 }
