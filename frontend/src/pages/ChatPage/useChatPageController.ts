@@ -148,6 +148,13 @@ export function useChatPageController({
   const historyReady = snapshot.historyReady
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
   const lastRunOutcome = snapshot.lastRunOutcome
+  const completedRunUsage = useMemo(() => {
+    for (let index = chatHistory.length - 1; index >= 0; index -= 1) {
+      const message = chatHistory[index]
+      if (message.role === 'strategist') return message.usage ?? null
+    }
+    return null
+  }, [chatHistory])
   const isSessionHistoryLoading = !historyReady
   const submittedReadCursorsRef = useRef(new Map<string, number>())
 
@@ -453,13 +460,23 @@ export function useChatPageController({
     } else if (previous.isProcessing && !isProcessing) {
       setSessionRefreshTrigger((p) => p + 1)
       if (lastRunOutcome === 'completed') {
-        captureTelemetryEvent('chat_run_completed', { result: 'completed' })
+        captureTelemetryEvent('chat_run_completed', {
+          result: 'completed',
+          ...(completedRunUsage
+            ? {
+                input_tokens: completedRunUsage.input_tokens ?? 0,
+                output_tokens: completedRunUsage.output_tokens ?? 0,
+                reasoning_tokens: completedRunUsage.reasoning_tokens ?? 0,
+              }
+            : {}),
+        })
       } else if (lastRunOutcome === 'failed') {
         captureTelemetryEvent('chat_run_failed', { result: 'failed' })
       }
       onSessionSettled?.()
     }
   }, [
+    completedRunUsage,
     isProcessing,
     invalidateHistoryLoads,
     lastRunOutcome,

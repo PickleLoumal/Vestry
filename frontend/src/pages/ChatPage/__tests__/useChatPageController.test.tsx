@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   scrollTranscriptToBottom: vi.fn(),
   handleScroll: vi.fn(),
   invalidateLedgerDerivedQueries: vi.fn(),
+  captureTelemetryEvent: vi.fn(),
 }))
 
 const authMocks = vi.hoisted(() => ({
@@ -52,6 +53,10 @@ vi.mock('@/shared/api', () => ({
 
 vi.mock('@/components/transactions/api', () => ({
   invalidateLedgerDerivedQueries: mocks.invalidateLedgerDerivedQueries,
+}))
+
+vi.mock('@/lib/telemetry', () => ({
+  captureTelemetryEvent: mocks.captureTelemetryEvent,
 }))
 
 vi.mock('@/contexts/UserAuthContext', () => ({
@@ -132,6 +137,18 @@ const runCompleted = (runId: string, text: string): RuntimeStreamEvent =>
     }
   }`)
 
+const runCompletedWithUsage = (runId: string, text: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "run_completed", "run_id": "${runId}", "sequence": 1,
+    "output": {
+      "answer": { "format": "markdown", "text": "${text}", "visibility": "user" },
+      "evidence": { "records": [], "provenance": [] },
+      "artifacts": [],
+      "usage": { "input_tokens": 12345, "output_tokens": 678, "reasoning_tokens": 90 },
+      "duration_ms": null
+    }
+  }`)
+
 const buildHistoryItem = () => ({
   id: 'hist-1',
   query: 'stored question',
@@ -188,6 +205,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     mocks.customFetch.mockReset()
     mocks.requestScrollToActiveMessage.mockReset()
     mocks.scrollTranscriptToBottom.mockReset()
+    mocks.captureTelemetryEvent.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -369,6 +387,32 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       expect.stringContaining('/history'),
       expect.anything()
     )
+  })
+
+  it('adds completed run token usage to product telemetry', async () => {
+    mocks.customFetch.mockResolvedValue({})
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
+
+    act(() => {
+      client()?.emitEnvelope(env(runStarted('usage-run', 'measure this run')))
+    })
+    await waitFor(() => {
+      expect(result.current.isProcessing).toBe(true)
+    })
+
+    act(() => {
+      client()?.emitEnvelope(env(runCompletedWithUsage('usage-run', 'Measured answer')))
+    })
+
+    await waitFor(() => {
+      expect(mocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_completed', {
+        result: 'completed',
+        input_tokens: 12_345,
+        output_tokens: 678,
+        reasoning_tokens: 90,
+      })
+    })
   })
 
   it('advances the durable read cursor through the attention event rendered by replay', async () => {

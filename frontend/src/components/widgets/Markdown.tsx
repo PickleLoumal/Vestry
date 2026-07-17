@@ -9,6 +9,7 @@ import type { DataReference } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 import { CitationText } from './CitationText'
 import { DREAM_PROFILE_PATH, linkifyDreamProfileRevisionIds } from './dreamProfileRevisionLink'
+import { normalizeCurrencyMarkdown } from './markdownNormalization'
 
 interface MarkdownProps {
   content: string
@@ -71,26 +72,17 @@ export const Markdown: React.FC<MarkdownProps> = ({
 
   // Pre-process content to fix common formatting issues from LLM output
   const processedContent = normalizeQuotedStrongMarkdown(
-    content
-      // CRITICAL: Convert literal \n (backslash-n) to actual newlines
-      // This happens when JSON contains \\n which becomes \n in the string
-      .replace(/\\n/g, '\n')
-      // Normalize legacy Grok inline citation tags into simple reference markers.
-      .replace(
-        /<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi,
-        '[$1]'
-      )
-      // CRITICAL: Escape $ signs used for currency BEFORE remarkMath processes them.
-      // Without this, "$1 trillion" opens an unclosed LaTeX scope that corrupts all subsequent
-      // content including [[citations]]. remarkMath treats $...$ as inline math.
-      // Strategy: Convert currency-$ to "USD" prefix. Only targets $ followed by digits.
-      // Order matters: handle compound patterns first, then simple $NUMBER.
-      .replace(/US\$\s*(\d)/g, 'USD $1') // US$500 → USD 500
-      .replace(
-        /\$(\d[\d,]*\.?\d*)\s*(trillion|billion|million|thousand|T|B|M|K|bn|mn)\b/gi, // $1 trillion → USD 1 trillion
-        'USD $1 $2'
-      )
-      .replace(/\$(\d[\d,]*\.?\d*)/g, 'USD $1') // $500 → USD 500
+    normalizeCurrencyMarkdown(
+      content
+        // CRITICAL: Convert literal \n (backslash-n) to actual newlines
+        // This happens when JSON contains \\n which becomes \n in the string
+        .replace(/\\n/g, '\n')
+        // Normalize legacy Grok inline citation tags into simple reference markers.
+        .replace(
+          /<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi,
+          '[$1]'
+        )
+    )
       // Ensure **I. Section** headers have proper line breaks after them
       .replace(/(\*\*[IVX]+\.\s[^*]+\*\*)\s*(?=\S)/g, '$1\n\n')
       // Ensure **Tactical Options:** has proper line breaks

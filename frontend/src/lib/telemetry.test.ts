@@ -258,6 +258,9 @@ describe('desktop telemetry', () => {
         distinct_id: 'install-id',
         installation_id: 'install-id',
         feature_area: 'settings',
+        input_tokens: 12_345,
+        output_tokens: 678,
+        reasoning_tokens: 90,
         $current_url: 'https://example.com/private-session',
         prompt: 'private prompt',
       },
@@ -267,6 +270,9 @@ describe('desktop telemetry', () => {
       distinct_id: 'install-id',
       installation_id: 'install-id',
       feature_area: 'settings',
+      input_tokens: 12_345,
+      output_tokens: 678,
+      reasoning_tokens: 90,
     })
     expect(sentryMock.init).toHaveBeenCalledWith(
       expect.objectContaining({

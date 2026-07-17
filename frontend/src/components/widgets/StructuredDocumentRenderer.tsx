@@ -10,6 +10,7 @@ import type { AnalysisPart, ArtifactPayload, FactRow, VerifiedClaim } from '@/sh
 
 import { type FactHoverTone, FactSpan } from './FactSpan'
 import { DREAM_PROFILE_PATH, linkifyDreamProfileRevisionIds } from './dreamProfileRevisionLink'
+import { normalizeCurrencyMarkdown } from './markdownNormalization'
 
 interface StructuredDocumentRendererProps {
   parts?: AnalysisPart[] | null
@@ -526,7 +527,9 @@ export const StructuredDocumentRenderer = ({
         ),
       }}
     >
-      {linkifyDreamProfileRevisionIds(normalizeQuotedStrongMarkdown(document))}
+      {linkifyDreamProfileRevisionIds(
+        normalizeQuotedStrongMarkdown(normalizeCurrencyMarkdown(document))
+      )}
     </ReactMarkdown>
   )
 
