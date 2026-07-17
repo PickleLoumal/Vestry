@@ -117,9 +117,9 @@ describe('CategoryTreeTable', () => {
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Select Housing')).toHaveClass('opacity-100')
     expect(screen.getByLabelText('Select Rent')).toHaveClass(
-      'data-[state=checked]:border-[#504B04]',
-      'data-[state=checked]:bg-[#504B04]',
-      'focus-visible:ring-[#504B04]/25'
+      'data-[state=checked]:border-zinc-900',
+      'data-[state=checked]:bg-zinc-900',
+      'focus-visible:ring-zinc-400/40'
     )
     expect(screen.getByLabelText('Select Rent').querySelector('svg')).toHaveAttribute(
       'stroke-width',
@@ -177,14 +177,14 @@ describe('CategoryTreeTable', () => {
       .closest('[data-category-row]')
       ?.querySelector('[data-category-row-background]')
     expect(rentSelection).toHaveClass(
-      'bg-[#504B04]/[0.06]',
-      'group-hover:bg-[#504B04]/[0.09]',
+      'bg-zinc-100',
+      'group-hover:bg-zinc-100',
       'rounded-t-[10px]',
       'rounded-b-none'
     )
     expect(utilitiesSelection).toHaveClass(
-      'bg-[#504B04]/[0.06]',
-      'group-hover:bg-[#504B04]/[0.09]',
+      'bg-zinc-100',
+      'group-hover:bg-zinc-100',
       'rounded-t-none',
       'rounded-b-[10px]'
     )
@@ -194,10 +194,7 @@ describe('CategoryTreeTable', () => {
       .closest('[data-category-row]')
       ?.querySelector('button[aria-label="Change color"]')
     expect(selectedMarkerButton).toHaveClass('bg-transparent', 'hover:bg-white')
-    expect(selectedMarkerButton).not.toHaveClass(
-      'bg-[#504B04]/[0.06]',
-      'group-hover:bg-[#504B04]/[0.09]'
-    )
+    expect(selectedMarkerButton).not.toHaveClass('bg-zinc-100', 'group-hover:bg-zinc-100')
     expect(screen.getByLabelText('Actions for Housing')).toHaveClass(
       'absolute',
       '-right-12',

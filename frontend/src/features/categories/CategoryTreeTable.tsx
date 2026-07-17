@@ -10,7 +10,12 @@ import {
 } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { useMemo, useState } from 'react'
-import { CATEGORY_TREE_TABLE_GRID, CategoryDraftRow, CategoryRow } from './CategoryRow'
+import {
+  categoryTreeTableGrid,
+  CategoryDraftRow,
+  CategoryRow,
+  type CategoryTreeTableMode,
+} from './CategoryRow'
 import { CategorySelectionCheckbox } from './CategorySelectionCheckbox'
 import type { CategoryRecord, CategoryTreeNode, CategoryType } from './types'
 
@@ -41,6 +46,8 @@ type CategoryTreeTableProps = {
   }) => Promise<void>
   focusNameId?: string | null
   focusNameNonce?: number
+  /** CSV import confirm uses draft mode: no history columns / view-transactions. */
+  mode?: CategoryTreeTableMode
 }
 
 type CategoryRowPropsOnPatch = (
@@ -73,11 +80,15 @@ export function CategoryTreeTable({
   onCreateDraft,
   focusNameId,
   focusNameNonce,
+  mode = 'ledger',
 }: CategoryTreeTableProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [sortKey, setSortKey] = useState<SortKey>('name')
   const [sortDir, setSortDir] = useState<SortDir>('asc')
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
+  const gridClassName = categoryTreeTableGrid(mode)
+  const showHistoryColumns = mode === 'ledger'
+  const tableMinWidth = mode === 'import-draft' ? 'min-w-[640px]' : 'min-w-[900px]'
 
   const sortedNodes = useMemo(() => {
     const copy = nodes.map((node) => ({
@@ -145,6 +156,7 @@ export function CategoryTreeTable({
   }
 
   const onDragEnd = (event: DragEndEvent) => {
+    if (mode === 'import-draft') return
     const { active, over } = event
     if (!over || active.id === over.id) return
     onReorder(String(active.id), String(over.id))
@@ -183,9 +195,9 @@ export function CategoryTreeTable({
   }
 
   return (
-    <div className="min-w-[900px] overflow-visible bg-white" data-category-table>
+    <div className={`${tableMinWidth} overflow-visible bg-white`} data-category-table>
       <div
-        className={`grid ${CATEGORY_TREE_TABLE_GRID} items-center gap-2 py-3 text-[11px] font-medium text-zinc-500`}
+        className={`grid ${gridClassName} items-center gap-2 py-3 text-[11px] font-medium text-zinc-500`}
       >
         <div className="group/header relative" data-category-name-header>
           <CategorySelectionCheckbox
@@ -201,8 +213,12 @@ export function CategoryTreeTable({
         </div>
         <span>Description</span>
         <SortHeader label="Transactions" column="transactions" align="right" />
-        <SortHeader label="Last applied" column="last_applied" align="right" />
-        <SortHeader label="Created" column="created" align="right" />
+        {showHistoryColumns ? (
+          <>
+            <SortHeader label="Last applied" column="last_applied" align="right" />
+            <SortHeader label="Created" column="created" align="right" />
+          </>
+        ) : null}
       </div>
 
       {draft ? (
@@ -213,6 +229,7 @@ export function CategoryTreeTable({
           defaultParentId={draft.defaultParentId}
           onCancel={onCancelDraft}
           onCreate={onCreateDraft}
+          tableMode={mode}
         />
       ) : null}
 
@@ -223,7 +240,7 @@ export function CategoryTreeTable({
             return (
               <CategoryTreeTableGroupRail
                 key={node.id}
-                gridClassName={CATEGORY_TREE_TABLE_GRID}
+                gridClassName={gridClassName}
                 showRail={node.isGroup && isOpen && node.children.length > 0}
               >
                 <CategoryRow
@@ -239,6 +256,7 @@ export function CategoryTreeTable({
                   onToggleSelect={onToggleSelect}
                   roots={roots}
                   focusNameToken={focusNameId === node.id ? focusNameNonce : undefined}
+                  mode={mode}
                   onPatch={onPatch}
                   onDelete={onDelete}
                 />
@@ -255,6 +273,7 @@ export function CategoryTreeTable({
                         onToggleSelect={onToggleSelect}
                         roots={roots}
                         focusNameToken={focusNameId === child.id ? focusNameNonce : undefined}
+                        mode={mode}
                         onPatch={onPatch}
                         onDelete={onDelete}
                       />

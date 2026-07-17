@@ -23,9 +23,9 @@ export function CategorySelectionCheckbox({
       aria-label={label}
       className={cn(
         'grid size-3.5 shrink-0 place-items-center rounded-[4px] border border-zinc-300 bg-white text-white outline-none transition-[background-color,border-color,box-shadow,opacity]',
-        'data-[state=checked]:border-[#504B04] data-[state=checked]:bg-[#504B04]',
+        'data-[state=checked]:border-zinc-900 data-[state=checked]:bg-zinc-900',
         'data-[state=indeterminate]:border-zinc-400 data-[state=indeterminate]:bg-zinc-400',
-        'focus-visible:ring-2 focus-visible:ring-[#504B04]/25 data-[state=indeterminate]:focus-visible:ring-zinc-400/30',
+        'focus-visible:ring-2 focus-visible:ring-zinc-400/40 data-[state=indeterminate]:focus-visible:ring-zinc-400/30',
         className
       )}
     >

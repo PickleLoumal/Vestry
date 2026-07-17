@@ -27,6 +27,21 @@ import {
 } from './categoryTree'
 import type { CategoryRecord, CategoryType } from './types'
 
+export type CategoryTreeTableMode = 'ledger' | 'import-draft'
+
+export const CATEGORY_TREE_TABLE_GRID =
+  'grid-cols-[minmax(280px,1.4fr)_minmax(180px,1.2fr)_80px_110px_88px]'
+
+/** Import confirm omits ledger-only history columns that are always empty. */
+export const CATEGORY_TREE_TABLE_GRID_IMPORT_DRAFT =
+  'grid-cols-[minmax(280px,1.4fr)_minmax(180px,1.2fr)_80px]'
+
+export function categoryTreeTableGrid(mode: CategoryTreeTableMode = 'ledger'): string {
+  return mode === 'import-draft'
+    ? CATEGORY_TREE_TABLE_GRID_IMPORT_DRAFT
+    : CATEGORY_TREE_TABLE_GRID
+}
+
 type CategoryRowProps = {
   item: CategoryRecord
   depth: 0 | 1
@@ -41,6 +56,7 @@ type CategoryRowProps = {
   onToggleSelect: (id: string) => void
   roots: CategoryRecord[]
   focusNameToken?: number
+  mode?: CategoryTreeTableMode
   onPatch: (
     id: string,
     patch: {
@@ -52,9 +68,6 @@ type CategoryRowProps = {
   ) => Promise<void>
   onDelete: (item: CategoryRecord) => void
 }
-
-export const CATEGORY_TREE_TABLE_GRID =
-  'grid-cols-[minmax(280px,1.4fr)_minmax(180px,1.2fr)_80px_110px_88px]'
 
 export function CategoryRow({
   item,
@@ -70,10 +83,15 @@ export function CategoryRow({
   onToggleSelect,
   roots,
   focusNameToken,
+  mode = 'ledger',
   onPatch,
   onDelete,
 }: CategoryRowProps) {
   const navigate = useNavigate()
+  const showHistoryColumns = mode === 'ledger'
+  const showViewTransactions = mode === 'ledger'
+  const dragEnabled = mode === 'ledger'
+  const gridClassName = categoryTreeTableGrid(mode)
   const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(item.name)
   const [notes, setNotes] = useState(item.notes ?? '')
@@ -82,6 +100,7 @@ export function CategoryRow({
   const color = item.color || defaultColorForName(item.name)
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
+    disabled: !dragEnabled,
   })
 
   useEffect(() => {
@@ -117,6 +136,7 @@ export function CategoryRow({
   }
 
   const handleRowPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragEnabled) return
     const target = event.target
     if (!(target instanceof Element)) return
     if (target.closest('a, button, input, select, textarea')) return
@@ -125,14 +145,14 @@ export function CategoryRow({
 
   return (
     <div
-      ref={setNodeRef}
-      style={style}
-      onPointerDown={handleRowPointerDown}
+      ref={dragEnabled ? setNodeRef : undefined}
+      style={dragEnabled ? style : undefined}
+      onPointerDown={dragEnabled ? handleRowPointerDown : undefined}
       data-category-row
       className={cn(
         'group relative isolate grid h-11 items-center gap-2 rounded-[10px] py-2 text-[13px]',
-        CATEGORY_TREE_TABLE_GRID,
-        isDragging && 'z-20 opacity-90 shadow-sm'
+        gridClassName,
+        dragEnabled && isDragging && 'z-20 opacity-90 shadow-sm'
       )}
     >
       <span
@@ -142,7 +162,7 @@ export function CategoryRow({
           'pointer-events-auto absolute inset-y-0 -left-[72px] -right-16 z-0 cursor-default transition-colors',
           selected
             ? [
-                'bg-[#504B04]/[0.06] group-hover:bg-[#504B04]/[0.09]',
+                'bg-zinc-100 group-hover:bg-zinc-100',
                 selectedAbove ? 'rounded-t-none' : 'rounded-t-[10px]',
                 selectedBelow ? 'rounded-b-none' : 'rounded-b-[10px]',
               ]
@@ -257,12 +277,16 @@ export function CategoryRow({
       <div className="relative z-[1] text-right tabular-nums text-zinc-600">
         {item.transaction_count ?? 0}
       </div>
-      <div className="relative z-[1] text-right text-zinc-500">
-        {formatRelativeApplied(item.last_applied_at)}
-      </div>
-      <div className="relative z-[1] text-right text-zinc-500">
-        {formatCreated(item.created_at)}
-      </div>
+      {showHistoryColumns ? (
+        <>
+          <div className="relative z-[1] text-right text-zinc-500">
+            {formatRelativeApplied(item.last_applied_at)}
+          </div>
+          <div className="relative z-[1] text-right text-zinc-500">
+            {formatCreated(item.created_at)}
+          </div>
+        </>
+      ) : null}
 
       <Popover open={actionsOpen} onOpenChange={setActionsOpen}>
         <PopoverTrigger asChild>
@@ -369,25 +393,28 @@ export function CategoryRow({
             </Popover>
           </div>
 
-          <div className="my-1 border-t border-zinc-100" />
-
-          <button
-            type="button"
-            className="flex h-10 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50"
-            onClick={() => {
-              setActionsOpen(false)
-              navigate(`/transactions?category=${encodeURIComponent(item.id)}`)
-            }}
-          >
-            <HugeiconsIcon
-              icon={CubeIcon}
-              size={15}
-              strokeWidth={1.7}
-              className="text-zinc-500"
-              aria-hidden
-            />
-            View transactions
-          </button>
+          {showViewTransactions ? (
+            <>
+              <div className="my-1 border-t border-zinc-100" />
+              <button
+                type="button"
+                className="flex h-10 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50"
+                onClick={() => {
+                  setActionsOpen(false)
+                  navigate(`/transactions?category=${encodeURIComponent(item.id)}`)
+                }}
+              >
+                <HugeiconsIcon
+                  icon={CubeIcon}
+                  size={15}
+                  strokeWidth={1.7}
+                  className="text-zinc-500"
+                  aria-hidden
+                />
+                View transactions
+              </button>
+            </>
+          ) : null}
 
           <div className="my-1 border-t border-zinc-100" />
 
@@ -415,6 +442,7 @@ export function CategoryDraftRow({
   defaultParentId,
   onCancel,
   onCreate,
+  tableMode = 'ledger',
 }: {
   mode: 'group' | 'label'
   defaultType: CategoryType
@@ -428,6 +456,7 @@ export function CategoryDraftRow({
     category_type: CategoryType
     parent_id: string | null
   }) => Promise<void>
+  tableMode?: CategoryTreeTableMode
 }) {
   const [name, setName] = useState('')
   const [notes, setNotes] = useState('')
@@ -465,7 +494,7 @@ export function CategoryDraftRow({
     <div
       className={cn(
         'relative grid min-h-11 items-center gap-2 rounded-[10px] border-b border-zinc-100 bg-zinc-50/70 py-2',
-        CATEGORY_TREE_TABLE_GRID
+        categoryTreeTableGrid(tableMode)
       )}
     >
       <div className={cn('flex min-w-0 items-center gap-2', mode === 'label' && 'pl-[26px]')}>
@@ -545,8 +574,12 @@ export function CategoryDraftRow({
         className="min-w-0 rounded-md border border-transparent bg-transparent px-1 text-[13px] text-zinc-500 outline-none placeholder:text-zinc-300 focus:border-zinc-200 focus:bg-white"
       />
       <div />
-      <div />
-      <div />
+      {tableMode === 'ledger' ? (
+        <>
+          <div />
+          <div />
+        </>
+      ) : null}
       <div className="absolute -right-12 top-1/2 flex -translate-y-1/2 justify-end gap-1">
         <Button
           type="button"
