@@ -630,7 +630,10 @@ export default function ChatPage({
           {pendingQuestion ? (
             <div
               data-testid="pending-question-dock"
-              className="mx-auto max-h-[min(34rem,calc(100vh-12rem))] w-full max-w-[700px] overflow-y-auto"
+              className={cn(
+                'mx-auto max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto',
+                isOnboarding ? 'max-w-[30rem]' : 'max-w-[700px]'
+              )}
             >
               <AskQuestionCard
                 permission={pendingQuestion.permission}
@@ -646,11 +649,11 @@ export default function ChatPage({
                     answers
                   )
                 }
-                onCancel={() =>
-                  handleToolPermissionDecision(
+                onSkip={(answers) =>
+                  handleAskUserQuestionSubmit(
                     pendingQuestion.message.id,
                     pendingQuestion.permission,
-                    false
+                    answers
                   )
                 }
               />

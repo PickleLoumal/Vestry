@@ -13,6 +13,7 @@ from vestry.ledger.tag_query import (
 )
 
 ASK_USER_QUESTION_TOOL_NAME = "ask_user_question"
+ASK_USER_QUESTION_SKIPPED_ANSWER = "__vestry_skipped__"
 
 _QUESTION_MARK_RE = re.compile(r"[?？]")
 _AMOUNT_TOKEN_RE = re.compile(r"(?<![\d.])(?:\d+\.\d+|\d{2,6})(?![\d.])")
@@ -287,6 +288,8 @@ def merge_user_answers_into_arguments(
         raw_answer = canonical_answers[question_id].strip()
         if not raw_answer:
             raise ValueError(f"Empty answer for question: {qtext!r}")
+        if raw_answer == ASK_USER_QUESTION_SKIPPED_ANSWER:
+            continue
         labels = {opt["label"] for opt in q["options"]}
         if q["multiSelect"]:
             parts = [p.strip() for p in raw_answer.split(",") if p.strip()]
@@ -322,19 +325,43 @@ async def ask_user_question_handler(arguments: dict[str, Any]) -> dict[str, Any]
             "question_id": question["question_id"],
             "question": question["question"],
             "answer": answers_by_id[question["question_id"]],
+            **(
+                {"skipped": True}
+                if answers_by_id[question["question_id"]]
+                == ASK_USER_QUESTION_SKIPPED_ANSWER
+                else {}
+            ),
         }
         for question in merged["questions"]
     ]
     # Keep the human-readable text-keyed map in provider output for backward
     # compatibility and model comprehension. UI/durable state use answers_by_id.
     answers = {record["question"]: record["answer"] for record in answer_records}
-    summary = "Processing User's answer"
+    skipped_question_ids = [
+        record["question_id"] for record in answer_records if record.get("skipped")
+    ]
+    summary = (
+        "User explicitly skipped the clarification prompt"
+        if skipped_question_ids
+        else "Processing User's answer"
+    )
     return {
         "kind": "ask_user_question_result",
         "questions": merged["questions"],
         "answers": answers,
         "answers_by_id": answers_by_id,
         "answer_records": answer_records,
+        **(
+            {
+                "skipped_question_ids": skipped_question_ids,
+                "instruction": (
+                    "Treat these questions as explicitly skipped. Continue without "
+                    "asking them again; never interpret a skip as a missing answer."
+                ),
+            }
+            if skipped_question_ids
+            else {}
+        ),
         **({"request_id": merged["request_id"]} if "request_id" in merged else {}),
         **({"annotations": merged["annotations"]} if "annotations" in merged else {}),
         "summary": summary,

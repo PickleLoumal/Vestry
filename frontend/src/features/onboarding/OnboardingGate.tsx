@@ -16,7 +16,6 @@ interface OnboardingContextValue {
   resume: () => void
   refresh: () => Promise<void>
   updateState: (state: OnboardingState) => void
-  showCompletion: (state: OnboardingState) => void
 }
 
 const OnboardingContext = createContext<OnboardingContextValue | null>(null)
@@ -46,7 +45,6 @@ export function OnboardingGate() {
   const userId = me?.id ?? ''
   const queryClient = useQueryClient()
   const [paused, setPaused] = useState(() => readPaused(userId))
-  const [completedInThisVisit, setCompletedInThisVisit] = useState(false)
   const stateQuery = useQuery({
     queryKey: onboardingQueryKey(userId),
     queryFn: onboardingApi.getState,
@@ -64,10 +62,6 @@ export function OnboardingGate() {
       startMutation.mutate()
     }
   }, [startMutation, stateQuery.data?.status])
-
-  useEffect(() => {
-    if (location.pathname !== '/onboarding') setCompletedInThisVisit(false)
-  }, [location.pathname])
 
   const pause = useCallback(() => {
     try {
@@ -87,25 +81,14 @@ export function OnboardingGate() {
   }, [userId])
   const refresh = useCallback(async () => {
     const next = await onboardingApi.getState()
-    if (next.status === 'completed' && location.pathname === '/onboarding') {
-      setCompletedInThisVisit(true)
-    }
     queryClient.setQueryData(onboardingQueryKey(userId), next)
-  }, [location.pathname, queryClient, userId])
+  }, [queryClient, userId])
   const updateState = useCallback(
     (state: OnboardingState) => {
       queryClient.setQueryData(onboardingQueryKey(userId), state)
     },
     [queryClient, userId]
   )
-  const showCompletion = useCallback(
-    (state: OnboardingState) => {
-      setCompletedInThisVisit(true)
-      queryClient.setQueryData(onboardingQueryKey(userId), state)
-    },
-    [queryClient, userId]
-  )
-
   if (
     stateQuery.isPending ||
     stateQuery.data?.status === 'not_started' ||
@@ -133,7 +116,7 @@ export function OnboardingGate() {
   if (stateQuery.data.status !== 'completed' && !isOnboardingRoute && !paused) {
     return <Navigate to="/onboarding" replace />
   }
-  if (stateQuery.data.status === 'completed' && isOnboardingRoute && !completedInThisVisit) {
+  if (stateQuery.data.status === 'completed' && isOnboardingRoute) {
     return <Navigate to="/chat" replace />
   }
 
@@ -143,7 +126,6 @@ export function OnboardingGate() {
     resume,
     refresh,
     updateState,
-    showCompletion,
   }
 
   return (

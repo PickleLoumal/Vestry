@@ -278,6 +278,11 @@ vestry-dist:
 vestry-import-data:
     . venv/bin/activate && python scripts/desktop_import_webdev.py
 
+# Reset the local onboarding test account; extra script flags are forwarded.
+# Example: just reset-onboarding --dry-run
+reset-onboarding *args:
+    . venv/bin/activate && python scripts/reset_onboarding.py --user-id "c119c043-2f16-45a2-886c-4d8d6cf48f6d" {{args}}
+
 start:
     ./start.sh all
 

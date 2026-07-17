@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from vestry.orchestrator.ask_user_question import (
+    ASK_USER_QUESTION_SKIPPED_ANSWER,
     ask_user_question_handler,
     merge_user_answers_into_arguments,
     normalize_ask_user_question_arguments,
@@ -91,6 +92,23 @@ def test_merge_allows_free_text_for_single_select_other() -> None:
     )
     question_id = merged["questions"][0]["question_id"]
     assert merged["answers"][question_id] == "Custom corp card"
+
+
+@pytest.mark.asyncio
+async def test_skip_is_an_explicit_answer_that_must_not_be_reasked() -> None:
+    args = merge_user_answers_into_arguments(
+        _sample_questions_arg(),
+        {"Which account?": ASK_USER_QUESTION_SKIPPED_ANSWER},
+    )
+
+    out = await ask_user_question_handler(args)
+
+    question_id = out["questions"][0]["question_id"]
+    assert out["answers_by_id"] == {
+        question_id: ASK_USER_QUESTION_SKIPPED_ANSWER,
+    }
+    assert out["skipped_question_ids"] == [question_id]
+    assert "without asking them again" in out["instruction"]
 
 
 def test_normalize_rejects_compound_question_text() -> None:
@@ -209,6 +227,14 @@ def test_merge_multi_select_comma_separated_labels() -> None:
     merged = merge_user_answers_into_arguments(arg, {"Pick tags": "food, travel"})
     question_id = merged["questions"][0]["question_id"]
     assert merged["answers"] == {question_id: "food, travel"}
+
+    skipped = merge_user_answers_into_arguments(
+        arg,
+        {"Pick tags": ASK_USER_QUESTION_SKIPPED_ANSWER},
+    )
+    assert skipped["answers"] == {
+        skipped["questions"][0]["question_id"]: ASK_USER_QUESTION_SKIPPED_ANSWER,
+    }
 
     with pytest.raises(ValueError, match="Invalid option"):
         merge_user_answers_into_arguments(arg, {"Pick tags": "food, bogus"})

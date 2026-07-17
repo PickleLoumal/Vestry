@@ -1,7 +1,7 @@
+import type { FactRow } from '@/shared/api/streaming'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { AskQuestionCard } from '../AskQuestionCard'
-import type { FactRow } from '@/shared/api/streaming'
+import { ASK_USER_QUESTION_SKIPPED_ANSWER, AskQuestionCard } from '../AskQuestionCard'
 import type { ToolPermissionState } from '../types'
 
 const basePermission = (): ToolPermissionState => ({
@@ -106,6 +106,30 @@ describe('AskQuestionCard', () => {
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith({ 'Which account?': 'Checking' })
+    })
+    expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  it('submits Skip as an explicit answer instead of denying the question tool', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    const onSkip = vi.fn().mockResolvedValue(undefined)
+    const onCancel = vi.fn()
+
+    render(
+      <AskQuestionCard
+        permission={basePermission()}
+        onSubmit={onSubmit}
+        onSkip={onSkip}
+        onCancel={onCancel}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Skip/i }))
+
+    await waitFor(() => {
+      expect(onSkip).toHaveBeenCalledWith({
+        'Which account?': ASK_USER_QUESTION_SKIPPED_ANSWER,
+      })
     })
     expect(onCancel).not.toHaveBeenCalled()
   })

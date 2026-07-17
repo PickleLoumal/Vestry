@@ -48,6 +48,9 @@ const readyState: OnboardingState = {
         employment_status: 'student',
         risk_posture: 'balanced',
         primary_financial_goal: '建立六个月应急储备',
+        household_responsibilities: ['dependent_children', 'pets'],
+        off_ledger_assets: ['investment_portfolio'],
+        housing_status: 'rent',
       },
     },
     { step: 'accounts', status: 'pending', version: 0, confirmedEntityIds: [], draft: {} },
@@ -124,8 +127,12 @@ describe('OnboardingProfileForm', () => {
     expect(
       screen.getByLabelText('平均每月到手收入').querySelector('[data-currency-flag]')
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: '职业状态' })).toHaveValue('Student')
+    expect(screen.getByRole('textbox', { name: '收入稳定性' })).toHaveValue('稳定')
+    expect(screen.getByRole('textbox', { name: '职业状态' })).toHaveValue('学生')
     expect(screen.getByRole('textbox', { name: '主要财务目标' })).toHaveValue('建立六个月应急储备')
+    expect(screen.getByRole('textbox', { name: '家庭责任' })).toHaveValue('未成年子女、宠物')
+    expect(screen.getByRole('textbox', { name: '账外资产' })).toHaveValue('投资组合')
+    expect(screen.getByRole('textbox', { name: '居住情况' })).toHaveValue('租住')
     expect(screen.getByRole('textbox', { name: '称呼' })).toHaveClass('bg-transparent', 'px-0')
     expect(screen.getByRole('textbox', { name: '称呼' })).not.toHaveClass('border-b')
     expect(screen.getByText('职业状态')).toHaveClass('data-[current=true]:text-zinc-950')
@@ -156,38 +163,59 @@ describe('OnboardingProfileForm', () => {
     expect(content).not.toHaveClass('overflow-y-auto', 'flex-1')
   })
 
-  it('shows the three baseline expense shares on a dedicated segmented row', () => {
+  it('keeps zoom controls at the canvas bottom-left and lets the user change scale', async () => {
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function () {
+        return profileEntranceRect(this, true)
+      })
+    const onFollowUpdatesChange = vi.fn()
+
+    try {
+      render(
+        <MemoryRouter>
+          <div data-onboarding-profile-region>
+            <OnboardingProfileForm
+              state={readyState}
+              locale="zh-Hans"
+              draggableCanvas
+              onFollowUpdatesChange={onFollowUpdatesChange}
+            />
+          </div>
+        </MemoryRouter>
+      )
+
+      const controls = screen.getByTestId('onboarding-canvas-zoom-controls')
+      const form = screen.getByTestId('onboarding-draggable-form')
+      expect(controls).toHaveClass('absolute', 'bottom-6', 'left-6')
+
+      fireEvent.click(screen.getByRole('button', { name: '放大画布' }))
+
+      await waitFor(() => {
+        expect(form.style.transform).toContain('scale(1.2)')
+      })
+      expect(onFollowUpdatesChange).toHaveBeenLastCalledWith(false)
+
+      fireEvent.click(screen.getByRole('button', { name: '缩小画布' }))
+
+      await waitFor(() => {
+        expect(form.style.transform).toBe('none')
+      })
+    } finally {
+      geometry.mockRestore()
+    }
+  })
+
+  it('shows the three baseline expense shares as simple form fields', () => {
     const { container } = renderForm()
-    const strip = screen.getByTestId('baseline-percentage-strip')
     const baseline = container.querySelector('[data-profile-section="baseline"]')
 
-    expect(strip.querySelectorAll('[data-profile-field]')).toHaveLength(3)
-    expect(baseline?.querySelector(':scope > dl')?.children).toHaveLength(5)
+    expect(screen.queryByTestId('baseline-percentage-strip')).not.toBeInTheDocument()
+    expect(baseline?.querySelector(':scope > dl')?.children).toHaveLength(8)
     const fixedPercentage = screen.getByRole('textbox', { name: '固定支出比例' })
     expect(fixedPercentage).toHaveValue('50')
-    expect(fixedPercentage).toHaveClass('text-[13px]', 'font-medium', 'leading-5')
-    expect(fixedPercentage).not.toHaveClass('text-[28px]', 'leading-10')
-    expect(fixedPercentage).toHaveStyle({ width: '2ch' })
     expect(screen.getByRole('textbox', { name: '日常支出比例' })).toHaveValue('40')
     expect(screen.getByRole('textbox', { name: '意外支出比例' })).toHaveValue('10')
-    expect(strip.querySelector('[data-baseline-percentage-metric="fixed"]')).toHaveStyle({
-      left: '0%',
-    })
-    expect(strip.querySelector('[data-baseline-percentage-metric="daily"]')).toHaveStyle({
-      left: '50%',
-    })
-    expect(strip.querySelector('[data-baseline-percentage-metric="unexpected"]')).toHaveStyle({
-      left: '90%',
-    })
-    expect(strip.querySelector('[data-baseline-percentage-segment="fixed"]')).toHaveStyle({
-      width: '50%',
-    })
-    expect(strip.querySelector('[data-baseline-percentage-segment="daily"]')).toHaveStyle({
-      width: '40%',
-    })
-    expect(strip.querySelector('[data-baseline-percentage-segment="unexpected"]')).toHaveStyle({
-      width: '10%',
-    })
   })
 
   it('renders every account as its own row instead of mixing records in one grid', () => {
@@ -218,6 +246,8 @@ describe('OnboardingProfileForm', () => {
                 {
                   draft_id: 'card-visa',
                   name: 'Visa',
+                  card_network: 'visa',
+                  card_last4: '1234',
                   currency_code: 'HKD',
                   bank_total_exposure: 400,
                   credit_limit: 10_000,
@@ -225,6 +255,8 @@ describe('OnboardingProfileForm', () => {
                 {
                   draft_id: 'card-mastercard',
                   name: 'Mastercard',
+                  card_network: 'mastercard',
+                  card_last4: '5678',
                   currency_code: 'USD',
                   bank_total_exposure: 200,
                   credit_limit: 5000,
@@ -240,6 +272,17 @@ describe('OnboardingProfileForm', () => {
                   name: 'Phone',
                   credit_card_draft_id: 'card-mastercard',
                   original_total_repayment_amount: 1200,
+                },
+              ],
+              has_subscriptions: true,
+              subscriptions: [
+                {
+                  name: 'Netflix',
+                  amount: 88,
+                  currency: 'HKD',
+                  frequency: 'monthly',
+                  billing_anchor_date: '2026-07-21',
+                  account_draft_id: 'card-visa',
                 },
               ],
             },
@@ -265,21 +308,48 @@ describe('OnboardingProfileForm', () => {
     const cashRows = container.querySelectorAll('[data-profile-account-row="cash"]')
     const cardRows = container.querySelectorAll('[data-profile-account-row="card"]')
     const installmentRows = container.querySelectorAll('[data-profile-account-row="installment"]')
+    const subscriptionRows = container.querySelectorAll('[data-profile-account-row="subscription"]')
 
     expect(cashRows).toHaveLength(2)
     expect(cardRows).toHaveLength(2)
     expect(installmentRows).toHaveLength(2)
-    expect(cashRows[0]?.children).toHaveLength(3)
-    expect(cardRows[0]?.children).toHaveLength(4)
+    expect(subscriptionRows).toHaveLength(1)
+    expect(cashRows[0]?.children).toHaveLength(2)
+    expect(cardRows[0]?.children).toHaveLength(5)
     expect(installmentRows[0]?.children).toHaveLength(3)
     expect(screen.getByLabelText('1,000 HKD')).toBeInTheDocument()
     expect(screen.getByLabelText('10,000 HKD')).toBeInTheDocument()
     expect(screen.getByLabelText('1,200 USD')).toBeInTheDocument()
+    expect(screen.getAllByRole('textbox', { name: '卡组织' })[0]).toHaveValue('Visa')
+    expect(screen.getAllByRole('textbox', { name: '末四位' })[0]).toHaveValue('1234')
+    expect(screen.getByRole('textbox', { name: '频率' })).toHaveValue('每月')
+    expect(screen.queryByText('还款行为')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: '扣款账户' })).toHaveValue('Visa')
     expect(screen.getByLabelText('计划每月储蓄')).toHaveTextContent('5,000 USD')
     expect(screen.getByLabelText('普通支出预算')).toHaveTextContent('12,500 USD')
     expect(screen.getByRole('group', { name: '账户' })).not.toHaveTextContent('余额日期')
     expect(screen.getByRole('group', { name: '账户' })).not.toHaveTextContent('币种')
     expect(screen.getByRole('group', { name: '预算' })).not.toHaveTextContent('币种')
+  })
+
+  it('shows every completed section at full opacity during final review', () => {
+    const reviewState: OnboardingState = {
+      ...readyState,
+      currentStep: 'review',
+      steps: readyState.steps.map((step) =>
+        step.step === 'review'
+          ? { ...step, status: 'draft' }
+          : { ...step, status: 'reviewed', draft: step.draft || {} }
+      ),
+    }
+
+    const { container } = renderForm(reviewState)
+    const sections = container.querySelectorAll('[data-profile-section]')
+
+    expect(sections.length).toBeGreaterThan(1)
+    for (const section of sections) {
+      expect(section).toHaveAttribute('data-current', 'true')
+    }
   })
 
   it('groups category nodes under one expense and one income subtitle', () => {
@@ -329,8 +399,9 @@ describe('OnboardingProfileForm', () => {
     const { container } = renderForm(categoriesState)
     const categoriesSection = screen.getByRole('group', { name: '分类' })
 
-    expect(within(categoriesSection).getAllByText('Expense')).toHaveLength(1)
-    expect(within(categoriesSection).getAllByText('Income')).toHaveLength(1)
+    expect(within(categoriesSection).getByRole('textbox', { name: '分类层级' })).toHaveValue('多层')
+    expect(within(categoriesSection).getAllByText('支出')).toHaveLength(1)
+    expect(within(categoriesSection).getAllByText('收入')).toHaveLength(1)
     expect(container.querySelectorAll('[data-category-depth="0"]')).toHaveLength(3)
     expect(container.querySelectorAll('[data-category-depth="1"]')).toHaveLength(3)
     const rentNode = screen

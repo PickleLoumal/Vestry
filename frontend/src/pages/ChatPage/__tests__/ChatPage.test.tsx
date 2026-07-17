@@ -726,9 +726,10 @@ describe('ChatPage (event-sourced)', () => {
       )
     })
 
-    expect(await screen.findByTestId('pending-question-dock')).toHaveTextContent(
-      'Which timeline account?'
-    )
+    const dock = await screen.findByTestId('pending-question-dock')
+    expect(dock).toHaveTextContent('Which timeline account?')
+    expect(dock).toHaveClass('mx-auto', 'max-w-[30rem]')
+    expect(dock).not.toHaveClass('max-w-[700px]')
     const timelineItem = container.querySelector('[data-run-timeline-item="ask_question"]')
     expect(timelineItem).toHaveTextContent('Asking 1 question')
     expect(timelineItem).not.toHaveTextContent('Which timeline account?')

@@ -2,7 +2,7 @@ import { VestryLogo } from '@/components/brand/VestryLogo'
 import { CategoryTreeBranch } from '@/components/common/CategoryTreeBranch'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { LockIcon } from '@hugeicons/core-free-icons'
+import { LockIcon, MinusSignIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { animate, motion, useMotionValue, useReducedMotion } from 'framer-motion'
 import {
@@ -31,6 +31,115 @@ const humanizePreferenceValue = (value: unknown) =>
     .replace(/[_-]+/g, ' ')
     .replace(/\b[a-z]/g, (character) => character.toUpperCase())
 
+const LOCALIZED_PREFERENCE_VALUES: Partial<Record<OnboardingLocale, Record<string, string>>> = {
+  'zh-Hans': {
+    stable: '稳定',
+    somewhat_variable: '有些波动',
+    highly_variable: '波动较大',
+    under_25: '25 岁以下',
+    '25_34': '25–34 岁',
+    '35_44': '35–44 岁',
+    '45_54': '45–54 岁',
+    '55_64': '55–64 岁',
+    '65_plus': '65 岁或以上',
+    employed: '受雇',
+    self_employed: '自雇',
+    freelance_contract: '自由职业／合约',
+    student: '学生',
+    not_working: '未就业',
+    retired: '已退休',
+    conservative: '稳健',
+    balanced: '平衡',
+    growth: '成长',
+    dependent_children: '未成年子女',
+    adult_dependents: '成年受养人',
+    recurring_family_support: '定期家庭支援',
+    pets: '宠物',
+    no_direct_cost: '无直接住房成本',
+    rent: '租住',
+    own_with_mortgage: '按揭自住',
+    own_outright: '无按揭自住',
+    other_shared: '其他／合住',
+    investment_portfolio: '投资组合',
+    income_property: '收租物业',
+    business_ownership: '企业权益',
+    retirement_pension: '退休金／养老金',
+    visa: 'Visa',
+    mastercard: 'Mastercard',
+    unionpay: 'UnionPay',
+    generic: '其他',
+    weekly: '每周',
+    monthly: '每月',
+    quarterly: '每季',
+    yearly: '每年',
+    single: '单层',
+    multi: '多层',
+    expense: '支出',
+    income: '收入',
+  },
+  'zh-Hant': {
+    stable: '穩定',
+    somewhat_variable: '有些波動',
+    highly_variable: '波動較大',
+    under_25: '25 歲以下',
+    '25_34': '25–34 歲',
+    '35_44': '35–44 歲',
+    '45_54': '45–54 歲',
+    '55_64': '55–64 歲',
+    '65_plus': '65 歲或以上',
+    employed: '受僱',
+    self_employed: '自僱',
+    freelance_contract: '自由職業／合約',
+    student: '學生',
+    not_working: '未就業',
+    retired: '已退休',
+    conservative: '穩健',
+    balanced: '平衡',
+    growth: '成長',
+    dependent_children: '未成年子女',
+    adult_dependents: '成年受養人',
+    recurring_family_support: '定期家庭支援',
+    pets: '寵物',
+    no_direct_cost: '無直接住房成本',
+    rent: '租住',
+    own_with_mortgage: '按揭自住',
+    own_outright: '無按揭自住',
+    other_shared: '其他／合住',
+    investment_portfolio: '投資組合',
+    income_property: '收租物業',
+    business_ownership: '企業權益',
+    retirement_pension: '退休金／養老金',
+    visa: 'Visa',
+    mastercard: 'Mastercard',
+    unionpay: 'UnionPay',
+    generic: '其他',
+    weekly: '每週',
+    monthly: '每月',
+    quarterly: '每季',
+    yearly: '每年',
+    single: '單層',
+    multi: '多層',
+    expense: '支出',
+    income: '收入',
+  },
+}
+
+const localizedPreferenceValue = (value: unknown, locale: OnboardingLocale) => {
+  const canonicalValue = textValue(value)
+  return LOCALIZED_PREFERENCE_VALUES[locale]?.[canonicalValue] ?? humanizePreferenceValue(value)
+}
+
+const localizedEmptyValue = (locale: OnboardingLocale) =>
+  locale === 'zh-Hans' ? '无' : locale === 'zh-Hant' ? '無' : 'None'
+
+const localizedListValue = (value: unknown, locale: OnboardingLocale) =>
+  Array.isArray(value)
+    ? value
+        .map((item) => localizedPreferenceValue(item, locale))
+        .join(locale === 'zh-Hans' || locale === 'zh-Hant' ? '、' : ', ') ||
+      localizedEmptyValue(locale)
+    : ''
+
 const FIELD_FOCUS_SETTLE_MS = 480
 const FIELD_FADE_MS = 90
 const FIELD_TYPE_CHARACTER_MS = 64
@@ -41,6 +150,9 @@ const PROFILE_ENTRANCE_LOGO_HOLD_MS = 1400
 const PROFILE_ENTRANCE_TRAVEL_SECONDS = 2.4
 const PROFILE_ENTRANCE_MEASURE_MAX_FRAMES = 30
 const PROFILE_FOCUS_MEASURE_MAX_FRAMES = 12
+const PROFILE_CANVAS_MIN_SCALE = 0.6
+const PROFILE_CANVAS_MAX_SCALE = 2
+const PROFILE_CANVAS_ZOOM_STEP = 0.2
 
 type ProfileEntranceStage = 'idle' | 'positioning' | 'logo' | 'form'
 
@@ -69,8 +181,8 @@ export function calculateProfileCanvasDragConstraints({
   const safeViewportWidth = Math.max(640, viewportWidth)
   const safeViewportHeight = Math.max(480, viewportHeight)
   const visibleWidth = Math.max(320, safeViewportWidth - Math.max(0, occludedRightWidth))
-  const scaledFormWidth = Math.max(formWidth, 640) * Math.max(1, scale)
-  const scaledFormHeight = Math.max(formHeight, 480) * Math.max(1, scale)
+  const scaledFormWidth = Math.max(formWidth, 640) * Math.max(0.01, scale)
+  const scaledFormHeight = Math.max(formHeight, 480) * Math.max(0.01, scale)
   const horizontalOverflow = Math.max(0, scaledFormWidth - visibleWidth)
   const verticalOverflow = Math.max(0, scaledFormHeight - safeViewportHeight)
   const verticalTravel = Math.ceil(Math.max(420, verticalOverflow / 2 + safeViewportHeight * 0.35))
@@ -141,6 +253,7 @@ function stageDraft(state: OnboardingState, step: OnboardingStep): Record<string
 }
 
 function onboardingFieldValues(state: OnboardingState): Record<string, string> {
+  const locale = state.locale ?? 'en'
   const baseline = stageDraft(state, 'baseline')
   const profile = stageDraft(state, 'profile')
   const accounts = stageDraft(state, 'accounts')
@@ -150,9 +263,9 @@ function onboardingFieldValues(state: OnboardingState): Record<string, string> {
   const cashAccounts = asRecords(accounts.cash_accounts)
   const creditCards = asRecords(accounts.credit_cards)
   const installments = asRecords(accounts.installments)
+  const subscriptions = asRecords(accounts.subscriptions)
   const categoryRows = asRecords(categories.categories)
   const categoryAllocations = asRecords(budget.category_allocations)
-  const tagAllocations = asRecords(budget.tag_allocations)
   const values: Record<string, string> = {
     'baseline.preferred_name': textValue(baseline.preferred_name),
     'baseline.reporting_currency': textValue(baseline.reporting_currency),
@@ -160,38 +273,44 @@ function onboardingFieldValues(state: OnboardingState): Record<string, string> {
       baseline.average_monthly_take_home_income
     ),
     'baseline.average_monthly_all_in_expenses': textValue(baseline.average_monthly_all_in_expenses),
-    'baseline.income_stability': textValue(baseline.income_stability),
+    'baseline.income_stability': localizedPreferenceValue(baseline.income_stability, locale),
     'baseline.fixed_percentage': textValue(tagPercentages['Fixed Expenses']),
     'baseline.daily_percentage': textValue(tagPercentages['Daily Expenses']),
     'baseline.unexpected_percentage': textValue(tagPercentages['Unexpected Expenses']),
-    'profile.age_band': textValue(profile.age_band),
-    'profile.employment_status': textValue(profile.employment_status),
-    'profile.risk_posture': textValue(profile.risk_posture),
+    'profile.age_band': localizedPreferenceValue(profile.age_band, locale),
+    'profile.employment_status': localizedPreferenceValue(profile.employment_status, locale),
+    'profile.risk_posture': localizedPreferenceValue(profile.risk_posture, locale),
     'profile.primary_financial_goal': textValue(profile.primary_financial_goal),
+    'profile.household_responsibilities': localizedListValue(
+      profile.household_responsibilities,
+      locale
+    ),
+    'profile.off_ledger_assets': localizedListValue(profile.off_ledger_assets, locale),
+    'profile.housing_status': localizedPreferenceValue(profile.housing_status, locale),
     'accounts.cash_count': textValue(cashAccounts.length || ''),
     'accounts.card_count': textValue(creditCards.length || ''),
     'accounts.installment_count': textValue(installments.length || ''),
-    'categories.hierarchy_mode': textValue(categories.hierarchy_mode),
+    'accounts.subscription_count': textValue(subscriptions.length || ''),
+    'categories.hierarchy_mode': localizedPreferenceValue(categories.hierarchy_mode, locale),
     'categories.count': textValue(categoryRows.length || ''),
     'budget.month': textValue(budget.month),
     'budget.currency': textValue(budget.currency),
     'budget.planned_monthly_savings': textValue(budget.planned_monthly_savings),
     'budget.ordinary_expense_budget': textValue(budget.ordinary_expense_budget),
     'budget.category_allocation_count': textValue(categoryAllocations.length || ''),
-    'budget.tag_allocation_count': textValue(tagAllocations.length || ''),
   }
 
   cashAccounts.forEach((account, index) => {
     values[`accounts.cash.${index}.name`] = textValue(account.name)
-    values[`accounts.cash.${index}.subtype`] = textValue(account.subtype)
     values[`accounts.cash.${index}.balance`] = textValue(account.balance)
     values[`accounts.cash.${index}.currency_code`] = textValue(account.currency_code)
   })
   creditCards.forEach((card, index) => {
     values[`accounts.cards.${index}.name`] = textValue(card.name)
+    values[`accounts.cards.${index}.network`] = localizedPreferenceValue(card.card_network, locale)
+    values[`accounts.cards.${index}.last4`] = textValue(card.card_last4)
     values[`accounts.cards.${index}.exposure`] = textValue(card.bank_total_exposure)
     values[`accounts.cards.${index}.limit`] = textValue(card.credit_limit)
-    values[`accounts.cards.${index}.repayment`] = textValue(card.repayment_behavior)
   })
   installments.forEach((installment, index) => {
     values[`accounts.installments.${index}.name`] = textValue(installment.name)
@@ -201,6 +320,19 @@ function onboardingFieldValues(state: OnboardingState): Record<string, string> {
     values[`accounts.installments.${index}.progress`] = `${textValue(
       installment.installments_paid
     )}/${textValue(installment.installments_total)}`
+  })
+  subscriptions.forEach((subscription, index) => {
+    values[`accounts.subscriptions.${index}.name`] = textValue(subscription.name)
+    values[`accounts.subscriptions.${index}.amount`] = textValue(subscription.amount)
+    values[`accounts.subscriptions.${index}.currency`] = textValue(subscription.currency)
+    values[`accounts.subscriptions.${index}.frequency`] = localizedPreferenceValue(
+      subscription.frequency,
+      locale
+    )
+    values[`accounts.subscriptions.${index}.billing_anchor_date`] = textValue(
+      subscription.billing_anchor_date
+    )
+    values[`accounts.subscriptions.${index}.account`] = textValue(subscription.account_draft_id)
   })
   categoryRows.forEach((category, index) => {
     values[`categories.item.${index}`] = textValue(category.name)
@@ -308,8 +440,6 @@ function AnimatedValue({
   current,
   id,
   fieldKey,
-  variant = 'field',
-  tone = 'default',
 }: {
   value: unknown
   empty: string
@@ -317,24 +447,8 @@ function AnimatedValue({
   current: boolean
   id: string
   fieldKey: string
-  variant?: 'field' | 'percentage'
-  tone?: 'default' | 'fixed' | 'daily' | 'unexpected'
 }) {
   const { fading, shown } = useAnimatedText(value, current, fieldKey)
-
-  const populatedColor =
-    tone === 'fixed'
-      ? 'text-[#0f766e]'
-      : tone === 'daily'
-        ? 'text-[#e85d3f]'
-        : tone === 'unexpected'
-          ? 'text-zinc-600'
-          : 'text-zinc-900'
-  const valueLayout =
-    variant === 'percentage'
-      ? 'min-h-9 shrink-0 text-[13px] font-medium leading-5'
-      : 'min-h-9 w-full text-[13px] font-medium leading-5'
-  const percentageWidth = `${Math.max(1, [...(textValue(value) || empty)].length)}ch`
 
   return (
     <input
@@ -343,8 +457,7 @@ function AnimatedValue({
       readOnly
       value={shown || empty}
       data-current={current || undefined}
-      style={variant === 'percentage' ? { width: percentageWidth } : undefined}
-      className={`${valueLayout} min-w-0 cursor-default border-0 bg-transparent px-0 outline-none transition-opacity duration-300 ${shown ? populatedColor : 'text-zinc-300'} ${fading ? 'opacity-0' : 'opacity-100'}`}
+      className={`min-h-9 w-full min-w-0 cursor-default border-0 bg-transparent px-0 text-[13px] font-medium leading-5 outline-none transition-opacity duration-300 ${shown ? 'text-zinc-900' : 'text-zinc-300'} ${fading ? 'opacity-0' : 'opacity-100'}`}
     />
   )
 }
@@ -455,9 +568,11 @@ function CategoryTreeValue({
 function CategoryTree({
   rows,
   activeFieldKey,
+  locale,
 }: {
   rows: Record<string, unknown>[]
   activeFieldKey: string | null
+  locale: OnboardingLocale
 }) {
   const roots = buildCategoryTree(rows)
 
@@ -475,7 +590,7 @@ function CategoryTree({
             aria-labelledby={headingId}
           >
             <h4 id={headingId} className="mb-4 text-[11px] font-medium leading-4 text-zinc-500">
-              {humanizePreferenceValue(categoryType)}
+              {localizedPreferenceValue(categoryType, locale)}
             </h4>
             <div
               role="tree"
@@ -662,153 +777,6 @@ function MoneyField({
   )
 }
 
-type PercentageTone = 'fixed' | 'daily' | 'unexpected'
-
-function percentageValue(value: unknown): number {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : 0
-}
-
-function PercentageMetric({
-  label,
-  value,
-  order,
-  fieldKey,
-  current,
-  tone,
-  position,
-  align,
-}: {
-  label: string
-  value: unknown
-  order: number
-  fieldKey: string
-  current: boolean
-  tone: PercentageTone
-  position: number
-  align: 'start' | 'center' | 'end'
-}) {
-  const inputId = `onboarding-profile-${fieldKey.replaceAll('.', '-')}`
-  const labelColor =
-    tone === 'fixed' ? 'text-[#0f766e]' : tone === 'daily' ? 'text-[#e85d3f]' : 'text-zinc-600'
-  const hasValue = textValue(value) !== ''
-
-  return (
-    <div
-      className={`absolute top-0 w-max min-w-0 ${align === 'start' ? '' : align === 'end' ? '-translate-x-full text-right' : '-translate-x-1/2'}`}
-      style={{ left: `${position}%` }}
-      data-animation-order={order}
-      data-profile-field={fieldKey}
-      data-baseline-percentage-metric={tone}
-      data-current={current || undefined}
-    >
-      <label className="block" htmlFor={inputId}>
-        <span
-          data-current={current || undefined}
-          className={`mb-0.5 block text-[11px] font-medium leading-4 transition-colors duration-300 ${labelColor} data-[current=true]:text-zinc-950`}
-        >
-          {label}
-        </span>
-        <span className="flex min-h-9 items-center">
-          <AnimatedValue
-            value={value}
-            empty="—"
-            label={label}
-            current={current}
-            id={inputId}
-            fieldKey={fieldKey}
-            variant="percentage"
-            tone={tone}
-          />
-          <span
-            aria-hidden
-            className={`ml-0.5 text-[13px] font-medium leading-5 ${labelColor} ${hasValue ? 'opacity-100' : 'opacity-0'}`}
-          >
-            %
-          </span>
-        </span>
-      </label>
-    </div>
-  )
-}
-
-function BaselinePercentageStrip({
-  fixed,
-  daily,
-  unexpected,
-  labels,
-  activeFieldKey,
-}: {
-  fixed: unknown
-  daily: unknown
-  unexpected: unknown
-  labels: { fixed: string; daily: string; unexpected: string }
-  activeFieldKey: string | null
-}) {
-  const fixedShare = percentageValue(fixed)
-  const dailyShare = percentageValue(daily)
-  const metrics = [
-    {
-      label: labels.fixed,
-      value: fixed,
-      fieldKey: 'baseline.fixed_percentage',
-      order: 5,
-      tone: 'fixed' as const,
-      segmentClassName: 'bg-[#0f766e]',
-      position: 0,
-    },
-    {
-      label: labels.daily,
-      value: daily,
-      fieldKey: 'baseline.daily_percentage',
-      order: 6,
-      tone: 'daily' as const,
-      segmentClassName: 'bg-[#e85d3f]',
-      position: fixedShare,
-    },
-    {
-      label: labels.unexpected,
-      value: unexpected,
-      fieldKey: 'baseline.unexpected_percentage',
-      order: 7,
-      tone: 'unexpected' as const,
-      segmentClassName: 'bg-[#9ca3af]',
-      position: Math.min(100, fixedShare + dailyShare),
-    },
-  ]
-
-  return (
-    <div data-testid="baseline-percentage-strip" className="mt-6">
-      <div className="relative h-14 w-full">
-        {metrics.map((metric) => (
-          <PercentageMetric
-            key={metric.fieldKey}
-            {...metric}
-            align="start"
-            current={activeFieldKey === metric.fieldKey}
-          />
-        ))}
-      </div>
-      <div
-        role="img"
-        aria-label={metrics
-          .map((metric) => `${metric.label} ${textValue(metric.value) || 0}%`)
-          .join(', ')}
-        className="mt-1.5 flex h-2.5 w-full overflow-hidden rounded-full bg-zinc-100"
-      >
-        {metrics.map((metric) => (
-          <span
-            key={metric.fieldKey}
-            data-baseline-percentage-segment={metric.tone}
-            className={`h-full shrink-0 transition-[width] duration-500 ease-out ${metric.segmentClassName}`}
-            style={{ width: `${percentageValue(metric.value)}%` }}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}
-
 function LockedSection({
   title,
   fields,
@@ -879,13 +847,18 @@ export function OnboardingProfileForm({
   const cashAccounts = asRecords(accounts.cash_accounts)
   const creditCards = asRecords(accounts.credit_cards)
   const installments = asRecords(accounts.installments)
+  const subscriptions = asRecords(accounts.subscriptions)
   const categoryRows = asRecords(categories.categories)
   const categoryAllocations = asRecords(budget.category_allocations)
-  const tagAllocations = asRecords(budget.tag_allocations)
   const reportingCurrency = textValue(baseline.reporting_currency)
   const budgetCurrency = textValue(budget.currency) || reportingCurrency
   const cardCurrencyByDraftId = new Map(
     creditCards.map((card) => [textValue(card.draft_id), textValue(card.currency_code)] as const)
+  )
+  const accountNameByDraftId = new Map(
+    [...cashAccounts, ...creditCards].map(
+      (account) => [textValue(account.draft_id), textValue(account.name)] as const
+    )
   )
   const formRef = useRef<HTMLFormElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -923,7 +896,8 @@ export function OnboardingProfileForm({
   )
   const previousFieldValuesRef = useRef(fieldValues)
   const activeSection = state.currentStep ?? 'budget'
-  const sectionIsCurrent = (step: OnboardingStep) => activeSection === step
+  const sectionIsCurrent = (step: OnboardingStep) =>
+    activeSection === 'review' || activeSection === step
   const stageIsAvailable = (step: OnboardingStep) => {
     const stage = state.steps.find((candidate) => candidate.step === step)
     return Boolean(
@@ -943,22 +917,34 @@ export function OnboardingProfileForm({
           ageBand: '年龄段',
           employment: '职业状态',
           goal: '主要财务目标',
-          cashAssets: '现金类资产',
+          household: '家庭责任',
+          offLedgerAssets: '账外资产',
+          housing: '居住情况',
+          cashAssets: '资产账户',
           cardLiabilities: '信用卡负债',
           installments: '分期',
-          accountType: '账户类型',
+          subscriptions: '订阅',
+          cardNetwork: '卡组织',
+          last4: '末四位',
+          frequency: '频率',
+          billingDate: '扣款日期',
+          chargedAccount: '扣款账户',
+          amount: '金额',
+          name: '名称',
+          totalRepayment: '还款总额',
+          installmentProgress: '分期进度',
           balance: '精确余额',
           exposure: '总占用额',
           creditLimit: '信用额度',
-          repayment: '还款行为',
           hierarchy: '分类层级',
           categoryCount: '分类数量',
           effectiveMonth: '生效月份',
           savings: '计划每月储蓄',
           ordinaryBudget: '普通支出预算',
           allocationCount: '分类预算项',
-          tagAllocationCount: 'Tag 预算项',
           stageStatus: '阶段状态',
+          zoomOut: '缩小画布',
+          zoomIn: '放大画布',
         }
       : locale === 'zh-Hant'
         ? {
@@ -972,22 +958,34 @@ export function OnboardingProfileForm({
             ageBand: '年齡段',
             employment: '職業狀態',
             goal: '主要財務目標',
-            cashAssets: '現金類資產',
+            household: '家庭責任',
+            offLedgerAssets: '帳外資產',
+            housing: '居住情況',
+            cashAssets: '資產帳戶',
             cardLiabilities: '信用卡負債',
             installments: '分期',
-            accountType: '帳戶類型',
+            subscriptions: '訂閱',
+            cardNetwork: '卡組織',
+            last4: '末四位',
+            frequency: '頻率',
+            billingDate: '扣款日期',
+            chargedAccount: '扣款帳戶',
+            amount: '金額',
+            name: '名稱',
+            totalRepayment: '還款總額',
+            installmentProgress: '分期進度',
             balance: '精確餘額',
             exposure: '總佔用額',
             creditLimit: '信用額度',
-            repayment: '還款行為',
             hierarchy: '分類層級',
             categoryCount: '分類數量',
             effectiveMonth: '生效月份',
             savings: '計劃每月儲蓄',
             ordinaryBudget: '普通支出預算',
             allocationCount: '分類預算項',
-            tagAllocationCount: 'Tag 預算項',
             stageStatus: '階段狀態',
+            zoomOut: '縮小畫布',
+            zoomIn: '放大畫布',
           }
         : {
             baseline: 'Cash flow baseline',
@@ -1000,22 +998,34 @@ export function OnboardingProfileForm({
             ageBand: 'Age band',
             employment: 'Employment status',
             goal: 'Primary financial goal',
-            cashAssets: 'Cash assets',
+            household: 'Household responsibilities',
+            offLedgerAssets: 'Off-ledger assets',
+            housing: 'Housing status',
+            cashAssets: 'Asset accounts',
             cardLiabilities: 'Credit card liabilities',
             installments: 'Installments',
-            accountType: 'Account type',
+            subscriptions: 'Subscriptions',
+            cardNetwork: 'Card network',
+            last4: 'Last four digits',
+            frequency: 'Frequency',
+            billingDate: 'Billing date',
+            chargedAccount: 'Charged account',
+            amount: 'Amount',
+            name: 'Name',
+            totalRepayment: 'Total repayment',
+            installmentProgress: 'Installment progress',
             balance: 'Exact balance',
             exposure: 'Total exposure',
             creditLimit: 'Credit limit',
-            repayment: 'Repayment behavior',
             hierarchy: 'Category hierarchy',
             categoryCount: 'Category count',
             effectiveMonth: 'Effective month',
             savings: 'Planned monthly savings',
             ordinaryBudget: 'Ordinary expense budget',
             allocationCount: 'Category allocations',
-            tagAllocationCount: 'Tag allocations',
             stageStatus: 'Stage status',
+            zoomOut: 'Zoom out canvas',
+            zoomIn: 'Zoom in canvas',
           }
 
   const measureCanvas = useCallback(
@@ -1046,7 +1056,7 @@ export function OnboardingProfileForm({
         occludedRightWidth,
       })
       setDragConstraints(constraints)
-      return { constraints, formRect, regionRect, currentScale }
+      return { constraints, formRect, regionRect, visibleRight, currentScale }
     },
     [formScale]
   )
@@ -1260,10 +1270,98 @@ export function OnboardingProfileForm({
     [draggableCanvas, formScale, formX, formY, measureCanvas, shouldReduceMotion]
   )
 
+  const focusProfileSectionOverview = useCallback(
+    (step: Exclude<OnboardingStep, 'review'>) => {
+      if (!draggableCanvas) return false
+      const form = formRef.current
+      const section = form?.querySelector<HTMLElement>(`[data-profile-section="${step}"]`)
+      const geometry = measureCanvas(1)
+      if (!form || !section || !geometry) return false
+
+      const sectionRect = section.getBoundingClientRect()
+      const formCenterX = geometry.formRect.left + geometry.formRect.width / 2
+      const formCenterY = geometry.formRect.top + geometry.formRect.height / 2
+      const sectionCenterX = sectionRect.left + sectionRect.width / 2
+      const sectionCenterY = sectionRect.top + sectionRect.height / 2
+      const viewportCenterX =
+        geometry.regionRect.left + (geometry.visibleRight - geometry.regionRect.left) / 2
+      const viewportCenterY = geometry.regionRect.top + geometry.regionRect.height / 2
+      const targetX = calculateProfileCanvasFocusTranslation({
+        viewportCenter: viewportCenterX,
+        formCenter: formCenterX,
+        fieldCenter: sectionCenterX,
+        currentTranslation: formX.get(),
+        currentScale: geometry.currentScale,
+        targetScale: 1,
+        minTranslation: geometry.constraints.left,
+        maxTranslation: geometry.constraints.right,
+      })
+      const targetY = calculateProfileCanvasFocusTranslation({
+        viewportCenter: viewportCenterY,
+        formCenter: formCenterY,
+        fieldCenter: sectionCenterY,
+        currentTranslation: formY.get(),
+        currentScale: geometry.currentScale,
+        targetScale: 1,
+        minTranslation: geometry.constraints.top,
+        maxTranslation: geometry.constraints.bottom,
+      })
+      const transition = shouldReduceMotion
+        ? { duration: 0 }
+        : { type: 'spring' as const, stiffness: 210, damping: 27, mass: 0.9 }
+      animate(formX, targetX, transition)
+      animate(formY, targetY, transition)
+      animate(formScale, 1, transition)
+      return true
+    },
+    [draggableCanvas, formScale, formX, formY, measureCanvas, shouldReduceMotion]
+  )
+
   const pauseFollowing = useCallback(() => {
     setFollowUpdates(false)
     onFollowUpdatesChange?.(false)
   }, [onFollowUpdatesChange])
+
+  const zoomProfileCanvas = useCallback(
+    (delta: number) => {
+      if (!draggableCanvas || entranceActive) return
+      pauseFollowing()
+      const currentScale = formScale.get()
+      const targetScale = Math.min(
+        PROFILE_CANVAS_MAX_SCALE,
+        Math.max(PROFILE_CANVAS_MIN_SCALE, Math.round((currentScale + delta) * 10) / 10)
+      )
+      if (targetScale === currentScale) return
+
+      const geometry = measureCanvas(targetScale)
+      const transition = shouldReduceMotion
+        ? { duration: 0 }
+        : { type: 'spring' as const, stiffness: 260, damping: 28, mass: 0.8 }
+      if (geometry) {
+        animate(
+          formX,
+          Math.min(geometry.constraints.right, Math.max(geometry.constraints.left, formX.get())),
+          transition
+        )
+        animate(
+          formY,
+          Math.min(geometry.constraints.bottom, Math.max(geometry.constraints.top, formY.get())),
+          transition
+        )
+      }
+      animate(formScale, targetScale, transition)
+    },
+    [
+      draggableCanvas,
+      entranceActive,
+      formScale,
+      formX,
+      formY,
+      measureCanvas,
+      pauseFollowing,
+      shouldReduceMotion,
+    ]
+  )
 
   const resumeFollowing = useCallback(() => {
     setCameraFocusRequestKey((currentKey) => currentKey + 1)
@@ -1352,7 +1450,9 @@ export function OnboardingProfileForm({
   useLayoutEffect(() => {
     if (!followUpdates || entranceActive) return
     if (!activeFieldKey) {
-      resetProfileCamera()
+      const focusedOverview =
+        activeSection !== 'review' && focusProfileSectionOverview(activeSection)
+      if (!focusedOverview) resetProfileCamera()
       return
     }
 
@@ -1384,8 +1484,10 @@ export function OnboardingProfileForm({
     draggableCanvas,
     entranceActive,
     focusProfileCamera,
+    focusProfileSectionOverview,
     followUpdates,
     resetProfileCamera,
+    activeSection,
   ])
 
   useEffect(() => {
@@ -1500,7 +1602,7 @@ export function OnboardingProfileForm({
             <legend className="w-full border-b border-zinc-100 pb-2 text-[12px] font-medium text-zinc-800">
               {labels.baseline}
             </legend>
-            <dl className="mt-4 grid grid-cols-5 gap-3">
+            <dl className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Field
                 label={copy.fields.preferredName}
                 value={baseline.preferred_name}
@@ -1533,19 +1635,36 @@ export function OnboardingProfileForm({
               />
               <Field
                 label={labels.stability}
-                value={humanizePreferenceValue(baseline.income_stability)}
+                value={localizedPreferenceValue(baseline.income_stability, locale)}
                 order={4}
                 fieldKey="baseline.income_stability"
                 current={activeFieldKey === 'baseline.income_stability'}
               />
+              <Field
+                label={labels.fixed}
+                value={tagPercentages['Fixed Expenses']}
+                empty="—"
+                order={5}
+                fieldKey="baseline.fixed_percentage"
+                current={activeFieldKey === 'baseline.fixed_percentage'}
+              />
+              <Field
+                label={labels.daily}
+                value={tagPercentages['Daily Expenses']}
+                empty="—"
+                order={6}
+                fieldKey="baseline.daily_percentage"
+                current={activeFieldKey === 'baseline.daily_percentage'}
+              />
+              <Field
+                label={labels.unexpected}
+                value={tagPercentages['Unexpected Expenses']}
+                empty="—"
+                order={7}
+                fieldKey="baseline.unexpected_percentage"
+                current={activeFieldKey === 'baseline.unexpected_percentage'}
+              />
             </dl>
-            <BaselinePercentageStrip
-              fixed={tagPercentages['Fixed Expenses']}
-              daily={tagPercentages['Daily Expenses']}
-              unexpected={tagPercentages['Unexpected Expenses']}
-              labels={labels}
-              activeFieldKey={activeFieldKey}
-            />
           </fieldset>
           <fieldset
             data-profile-section="profile"
@@ -1562,21 +1681,21 @@ export function OnboardingProfileForm({
             <dl className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <Field
                 label={labels.ageBand}
-                value={humanizePreferenceValue(profile.age_band)}
+                value={localizedPreferenceValue(profile.age_band, locale)}
                 order={8}
                 fieldKey="profile.age_band"
                 current={activeFieldKey === 'profile.age_band'}
               />
               <Field
                 label={labels.employment}
-                value={humanizePreferenceValue(profile.employment_status)}
+                value={localizedPreferenceValue(profile.employment_status, locale)}
                 order={9}
                 fieldKey="profile.employment_status"
                 current={activeFieldKey === 'profile.employment_status'}
               />
               <Field
                 label={copy.fields.riskPosture}
-                value={humanizePreferenceValue(profile.risk_posture)}
+                value={localizedPreferenceValue(profile.risk_posture, locale)}
                 order={10}
                 fieldKey="profile.risk_posture"
                 current={activeFieldKey === 'profile.risk_posture'}
@@ -1587,6 +1706,27 @@ export function OnboardingProfileForm({
                 order={11}
                 fieldKey="profile.primary_financial_goal"
                 current={activeFieldKey === 'profile.primary_financial_goal'}
+              />
+              <Field
+                label={labels.household}
+                value={localizedListValue(profile.household_responsibilities, locale)}
+                order={12}
+                fieldKey="profile.household_responsibilities"
+                current={activeFieldKey === 'profile.household_responsibilities'}
+              />
+              <Field
+                label={labels.offLedgerAssets}
+                value={localizedListValue(profile.off_ledger_assets, locale)}
+                order={13}
+                fieldKey="profile.off_ledger_assets"
+                current={activeFieldKey === 'profile.off_ledger_assets'}
+              />
+              <Field
+                label={labels.housing}
+                value={localizedPreferenceValue(profile.housing_status, locale)}
+                order={14}
+                fieldKey="profile.housing_status"
+                current={activeFieldKey === 'profile.housing_status'}
               />
             </dl>
           </fieldset>
@@ -1611,7 +1751,7 @@ export function OnboardingProfileForm({
                       <dl
                         key={`cash-account-${index}`}
                         data-profile-account-row="cash"
-                        className="grid grid-cols-3 gap-3"
+                        className="grid grid-cols-2 gap-3"
                       >
                         <Field
                           label={copy.fields.accounts[1]}
@@ -1619,13 +1759,6 @@ export function OnboardingProfileForm({
                           order={12 + index * 4}
                           fieldKey={`accounts.cash.${index}.name`}
                           current={activeFieldKey === `accounts.cash.${index}.name`}
-                        />
-                        <Field
-                          label={labels.accountType}
-                          value={humanizePreferenceValue(account.subtype)}
-                          order={13 + index * 4}
-                          fieldKey={`accounts.cash.${index}.subtype`}
-                          current={activeFieldKey === `accounts.cash.${index}.subtype`}
                         />
                         <MoneyField
                           label={labels.balance}
@@ -1650,21 +1783,37 @@ export function OnboardingProfileForm({
                       <dl
                         key={`credit-card-${index}`}
                         data-profile-account-row="card"
-                        className="grid grid-cols-4 gap-3"
+                        className="grid grid-cols-5 gap-3"
                       >
                         <Field
                           label={copy.fields.accounts[1]}
                           value={card.name}
-                          empty={accounts.has_credit_cards === false ? 'None' : ''}
+                          empty={
+                            accounts.has_credit_cards === false ? localizedEmptyValue(locale) : ''
+                          }
                           order={32 + index * 4}
                           fieldKey={`accounts.cards.${index}.name`}
                           current={activeFieldKey === `accounts.cards.${index}.name`}
+                        />
+                        <Field
+                          label={labels.cardNetwork}
+                          value={localizedPreferenceValue(card.card_network, locale)}
+                          order={33 + index * 5}
+                          fieldKey={`accounts.cards.${index}.network`}
+                          current={activeFieldKey === `accounts.cards.${index}.network`}
+                        />
+                        <Field
+                          label={labels.last4}
+                          value={card.card_last4}
+                          order={34 + index * 5}
+                          fieldKey={`accounts.cards.${index}.last4`}
+                          current={activeFieldKey === `accounts.cards.${index}.last4`}
                         />
                         <MoneyField
                           label={labels.exposure}
                           value={card.bank_total_exposure}
                           currency={card.currency_code || reportingCurrency}
-                          order={33 + index * 4}
+                          order={35 + index * 5}
                           fieldKey={`accounts.cards.${index}.exposure`}
                           activeFieldKey={activeFieldKey}
                         />
@@ -1672,26 +1821,19 @@ export function OnboardingProfileForm({
                           label={labels.creditLimit}
                           value={card.credit_limit}
                           currency={card.currency_code || reportingCurrency}
-                          order={34 + index * 4}
+                          order={36 + index * 5}
                           fieldKey={`accounts.cards.${index}.limit`}
                           activeFieldKey={activeFieldKey}
-                        />
-                        <Field
-                          label={labels.repayment}
-                          value={humanizePreferenceValue(card.repayment_behavior)}
-                          order={35 + index * 4}
-                          fieldKey={`accounts.cards.${index}.repayment`}
-                          current={activeFieldKey === `accounts.cards.${index}.repayment`}
                         />
                       </dl>
                     ))}
                   </div>
                 </div>
-                {installments.length ? (
-                  <div className="py-4">
-                    <p className="mb-3 text-[11px] font-medium text-zinc-500">
-                      {labels.installments}
-                    </p>
+                <div className="py-4">
+                  <p className="mb-3 text-[11px] font-medium text-zinc-500">
+                    {labels.installments}
+                  </p>
+                  {installments.length ? (
                     <div className="space-y-4">
                       {installments.map((installment, index) => (
                         <dl
@@ -1700,14 +1842,14 @@ export function OnboardingProfileForm({
                           className="grid grid-cols-3 gap-3"
                         >
                           <Field
-                            label={copy.fields.goalTitle}
+                            label={labels.name}
                             value={installment.name}
                             order={48 + index * 3}
                             fieldKey={`accounts.installments.${index}.name`}
                             current={activeFieldKey === `accounts.installments.${index}.name`}
                           />
                           <MoneyField
-                            label={labels.exposure}
+                            label={labels.totalRepayment}
                             value={installment.original_total_repayment_amount}
                             currency={
                               cardCurrencyByDraftId.get(
@@ -1719,7 +1861,7 @@ export function OnboardingProfileForm({
                             activeFieldKey={activeFieldKey}
                           />
                           <Field
-                            label={labels.stageStatus}
+                            label={labels.installmentProgress}
                             value={`${textValue(installment.installments_paid)}/${textValue(installment.installments_total)}`}
                             order={50 + index * 3}
                             fieldKey={`accounts.installments.${index}.progress`}
@@ -1728,8 +1870,72 @@ export function OnboardingProfileForm({
                         </dl>
                       ))}
                     </div>
-                  </div>
-                ) : null}
+                  ) : (
+                    <p className="text-[12px] text-zinc-400">{localizedEmptyValue(locale)}</p>
+                  )}
+                </div>
+                <div className="py-4">
+                  <p className="mb-3 text-[11px] font-medium text-zinc-500">
+                    {labels.subscriptions}
+                  </p>
+                  {subscriptions.length || accounts.has_subscriptions !== false ? (
+                    <div className="space-y-4">
+                      {(subscriptions.length ? subscriptions : [{}]).map((subscription, index) => (
+                        <dl
+                          key={`subscription-${index}`}
+                          data-profile-account-row="subscription"
+                          className="grid grid-cols-5 gap-3"
+                        >
+                          <Field
+                            label={labels.name}
+                            value={subscription.name}
+                            order={64 + index * 5}
+                            fieldKey={`accounts.subscriptions.${index}.name`}
+                            current={activeFieldKey === `accounts.subscriptions.${index}.name`}
+                          />
+                          <MoneyField
+                            label={labels.amount}
+                            value={subscription.amount}
+                            currency={subscription.currency || reportingCurrency}
+                            order={65 + index * 5}
+                            fieldKey={`accounts.subscriptions.${index}.amount`}
+                            currencyFieldKey={`accounts.subscriptions.${index}.currency`}
+                            currencyOrder={66 + index * 5}
+                            activeFieldKey={activeFieldKey}
+                          />
+                          <Field
+                            label={labels.frequency}
+                            value={localizedPreferenceValue(subscription.frequency, locale)}
+                            order={67 + index * 5}
+                            fieldKey={`accounts.subscriptions.${index}.frequency`}
+                            current={activeFieldKey === `accounts.subscriptions.${index}.frequency`}
+                          />
+                          <Field
+                            label={labels.billingDate}
+                            value={subscription.billing_anchor_date}
+                            order={68 + index * 5}
+                            fieldKey={`accounts.subscriptions.${index}.billing_anchor_date`}
+                            current={
+                              activeFieldKey ===
+                              `accounts.subscriptions.${index}.billing_anchor_date`
+                            }
+                          />
+                          <Field
+                            label={labels.chargedAccount}
+                            value={accountNameByDraftId.get(
+                              textValue(subscription.account_draft_id)
+                            )}
+                            order={69 + index * 5}
+                            fieldKey={`accounts.subscriptions.${index}.account`}
+                            current={activeFieldKey === `accounts.subscriptions.${index}.account`}
+                          />
+                        </dl>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[12px] text-zinc-400">{localizedEmptyValue(locale)}</p>
+                  )}
+                </div>
               </div>
             </fieldset>
           ) : (
@@ -1755,7 +1961,7 @@ export function OnboardingProfileForm({
               <dl className="mt-2 grid grid-cols-5 gap-3">
                 <Field
                   label={labels.hierarchy}
-                  value={humanizePreferenceValue(categories.hierarchy_mode)}
+                  value={localizedPreferenceValue(categories.hierarchy_mode, locale)}
                   order={60}
                   fieldKey="categories.hierarchy_mode"
                   current={activeFieldKey === 'categories.hierarchy_mode'}
@@ -1768,7 +1974,7 @@ export function OnboardingProfileForm({
                   current={activeFieldKey === 'categories.count'}
                 />
               </dl>
-              <CategoryTree rows={categoryRows} activeFieldKey={activeFieldKey} />
+              <CategoryTree rows={categoryRows} activeFieldKey={activeFieldKey} locale={locale} />
             </fieldset>
           ) : (
             <LockedSection
@@ -1823,13 +2029,6 @@ export function OnboardingProfileForm({
                   fieldKey="budget.category_allocation_count"
                   current={activeFieldKey === 'budget.category_allocation_count'}
                 />
-                <Field
-                  label={labels.tagAllocationCount}
-                  value={tagAllocations.length}
-                  order={105}
-                  fieldKey="budget.tag_allocation_count"
-                  current={activeFieldKey === 'budget.tag_allocation_count'}
-                />
               </dl>
             </fieldset>
           ) : (
@@ -1837,6 +2036,30 @@ export function OnboardingProfileForm({
           )}
         </motion.div>
       </motion.form>
+      {draggableCanvas && !entranceActive ? (
+        <div
+          data-testid="onboarding-canvas-zoom-controls"
+          className="absolute bottom-6 left-6 z-20 inline-flex h-9 select-none items-center overflow-hidden rounded-full bg-white/95 shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_10px_28px_-14px_rgba(0,0,0,0.32)] backdrop-blur-sm xl:bottom-8 xl:left-12"
+        >
+          <button
+            type="button"
+            aria-label={labels.zoomOut}
+            className="inline-flex size-9 items-center justify-center text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400 active:scale-95"
+            onClick={() => zoomProfileCanvas(-PROFILE_CANVAS_ZOOM_STEP)}
+          >
+            <HugeiconsIcon icon={MinusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+          </button>
+          <span aria-hidden className="h-4 w-px bg-zinc-200" />
+          <button
+            type="button"
+            aria-label={labels.zoomIn}
+            className="inline-flex size-9 items-center justify-center text-zinc-500 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400 active:scale-95"
+            onClick={() => zoomProfileCanvas(PROFILE_CANVAS_ZOOM_STEP)}
+          >
+            <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+          </button>
+        </div>
+      ) : null}
     </ProfileAnimationContext.Provider>
   )
 }
