@@ -17,15 +17,12 @@ from uuid import UUID
 from vestry.config import settings
 from vestry.imports.ai_mapping import CSV_MAPPING_PRIVACY_NOTICE, CsvMappingResult
 from vestry.imports.contracts import CsvImportRow, CsvImportSession, CsvImportStatus
-from vestry.imports.entity_inference import (
-    category_proposal_key,
-    infer_deterministic_ledger_entities,
-)
 from vestry.imports.fx_preflight import (
     HistoricalFxRateProvider,
     apply_historical_fx_preflight,
     empty_historical_fx_rates,
 )
+from vestry.imports.ledger_precheck import apply_ledger_precheck
 from vestry.imports.matching import (
     AccountCandidate,
     DuplicateMatch,
@@ -173,7 +170,31 @@ _HEADER_SYNONYMS: dict[str, frozenset[str]] = {
         }
     ),
     "category": frozenset(
-        {"category", "subcategory", "分类", "分類", "一级分类", "二级分类"}
+        {
+            "category",
+            "categories",
+            "subcategory",
+            "subcategories",
+            "分类",
+            "分類",
+            "类别",
+            "類別",
+            "科目",
+            "一级分类",
+            "一級分類",
+            "二级分类",
+            "二級分類",
+            "主分类",
+            "主分類",
+            "子分类",
+            "子分類",
+            "父分类",
+            "父分類",
+            "parentcategory",
+            "childcategory",
+            "primarycategory",
+            "secondarycategory",
+        }
     ),
     "external_id": frozenset(
         {
@@ -245,6 +266,112 @@ _SOURCE_DIRECTION_ALIASES = {
 
 def _normalize_header(value: str) -> str:
     return re.sub(r"[\W_]+", "", value.casefold(), flags=re.UNICODE)
+
+
+# Hierarchy markers for parent/child category column pairing. Detection is
+# source-agnostic: any headers that share a category stem and differ by these
+# ranks (parent/child, primary/secondary, 1/2, 一/二, 主/子) become a combine pair.
+_CATEGORY_HIERARCHY_STEMS = (
+    "categories",
+    "category",
+    "分类",
+    "分類",
+    "类别",
+    "類別",
+    "科目",
+)
+_CATEGORY_PARENT_MARKERS = (
+    "parent",
+    "primary",
+    "main",
+    "first",
+    "level1",
+    "l1",
+    "1st",
+    "一级",
+    "一級",
+    "主分类",
+    "主分類",
+    "父分类",
+    "父分類",
+)
+_CATEGORY_CHILD_MARKERS = (
+    "subcategories",
+    "subcategory",
+    "secondary",
+    "child",
+    "second",
+    "level2",
+    "l2",
+    "2nd",
+    "二级",
+    "二級",
+    "子分类",
+    "子分類",
+)
+
+
+def _category_hierarchy_stem(normalized: str) -> str | None:
+    for stem in _CATEGORY_HIERARCHY_STEMS:
+        if stem in normalized:
+            return stem
+    return None
+
+
+def _category_hierarchy_rank(normalized: str) -> str | None:
+    """Return parent/child/neutral for a category-like header, else None."""
+
+    stem = _category_hierarchy_stem(normalized)
+    if stem is None:
+        return None
+    # Prefer longer/more specific child markers first (subcategory before sub).
+    if any(marker in normalized for marker in _CATEGORY_CHILD_MARKERS):
+        return "child"
+    if any(marker in normalized for marker in _CATEGORY_PARENT_MARKERS):
+        return "parent"
+    # Compact CJK prefixes must sit immediately before the stem so headers
+    # like 电子分类 are not misread as 子+分类.
+    if f"子{stem}" in normalized or f"副{stem}" in normalized:
+        return "child"
+    if f"主{stem}" in normalized or f"父{stem}" in normalized:
+        return "parent"
+    # Numbered variants: Category1 / Category 2 / 分类1 / 分类2.
+    if f"{stem}2" in normalized or f"2{stem}" in normalized:
+        return "child"
+    if f"{stem}1" in normalized or f"1{stem}" in normalized:
+        return "parent"
+    return "neutral"
+
+
+def detect_category_hierarchy_pair(
+    headers: Sequence[str],
+) -> tuple[str | None, str | None]:
+    """Detect a parent/child category column pair from arbitrary CSV headers.
+
+    Returns ``(parent_header, child_header)`` when two category-like columns
+    form a hierarchy (e.g. Category/Subcategory, Parent/Child Category,
+    一级分类/二级分类). Otherwise ``(None, None)``.
+    """
+
+    ranked: list[tuple[str, str, str]] = []
+    for header in headers:
+        text = str(header or "").strip()
+        if not text:
+            continue
+        rank = _category_hierarchy_rank(_normalize_header(text))
+        if rank is None:
+            continue
+        ranked.append((text, _normalize_header(text), rank))
+
+    parents = [item for item in ranked if item[2] == "parent"]
+    children = [item for item in ranked if item[2] == "child"]
+    neutrals = [item for item in ranked if item[2] == "neutral"]
+
+    if parents and children:
+        return parents[0][0], children[0][0]
+    if neutrals and children:
+        return neutrals[0][0], children[0][0]
+    return None, None
 
 
 def _schema_fingerprint(profile: CsvProfile) -> str:
@@ -394,24 +521,8 @@ def infer_column_mapping(profile: CsvProfile) -> dict:
         mapping[field] = {"column": match.header, "confidence": 1.0}
         unmatched.remove(match)
 
-    normalized_headers = {
-        _normalize_header(column.header): column.header for column in profile.columns
-    }
-    primary_category = next(
-        (
-            normalized_headers[name]
-            for name in ("category", "一级分类", "一級分類", "主分类", "主分類")
-            if name in normalized_headers
-        ),
-        None,
-    )
-    secondary_category = next(
-        (
-            normalized_headers[name]
-            for name in ("subcategory", "二级分类", "二級分類", "子分类", "子分類")
-            if name in normalized_headers
-        ),
-        None,
+    primary_category, secondary_category = detect_category_hierarchy_pair(
+        [column.header for column in profile.columns]
     )
     if primary_category and secondary_category:
         mapping["category"] = {
@@ -832,14 +943,6 @@ class CsvImportAnalysisService:
             context=context,
             category_matches=category_matches,
         )
-        entity_inference = infer_deterministic_ledger_entities(
-            staged_rows,
-            categories=context.categories,
-            transactions=context.transactions,
-        )
-        staged_rows = entity_inference.rows
-        category_matches = (*category_matches, *entity_inference.category_matches)
-        mapping["deterministic_entity_inference"] = entity_inference.summary
         staged_rows = _recompute_duplicate_detection(
             staged_rows,
             existing_transactions=context.transactions,
@@ -853,6 +956,9 @@ class CsvImportAnalysisService:
             mapping=mapping,
             rate_provider=self._historical_fx_rate_provider,
         )
+        precheck_rows, precheck_blocked = apply_ledger_precheck(staged_rows)
+        staged_rows = tuple(precheck_rows)
+        mapping["ledger_precheck"] = {"blocked_rows": precheck_blocked}
         account_matches = _matches_used_by_included_rows(
             staged_rows,
             matches=account_matches,
@@ -979,6 +1085,7 @@ def _matches_used_by_included_rows(
         if (identity := _entity_identity(match)) is not None
     }
     used: dict[tuple[str, str], dict] = {}
+    usage_counts: dict[tuple[str, str], int] = {}
     for row in rows:
         if row.decision == "exclude":
             continue
@@ -1005,8 +1112,12 @@ def _matches_used_by_included_rows(
                 if shape.get("proposal_key"):
                     match["proposal_key"] = shape["proposal_key"]
             used[identity] = match
+            usage_counts[identity] = usage_counts.get(identity, 0) + 1
     return tuple(
-        used[identity]
+        {
+            **used[identity],
+            "transaction_count": usage_counts.get(identity, 0),
+        }
         for identity in sorted(
             used,
             key=lambda value: (
@@ -1441,8 +1552,39 @@ def _source_transfer_ids(row: CsvImportRow) -> tuple[str, ...]:
 
 
 def _mapped_raw_value(row: CsvImportRow, mapping: dict, field: str) -> str:
+    """Return the mapped source text for a field.
+
+    Multi-column ``combine`` mappings (parent/child category columns) must join
+    both columns here; reading only ``column`` would drop the child level and
+    later filter those matches out of the category-confirm tree.
+    """
+
     rule = mapping.get(field)
-    if not isinstance(rule, dict) or not rule.get("column"):
+    if not isinstance(rule, dict):
+        return ""
+    strategy = str(rule.get("strategy") or "")
+    if strategy == "combine":
+        columns = [
+            str(value)
+            for value in (rule.get("columns") or rule.get("source_columns") or ())
+            if str(value).strip()
+        ]
+        placeholders = {
+            unicodedata.normalize("NFKC", str(value)).strip().casefold()
+            for value in rule.get("placeholders") or ()
+        }
+        if field in {"account", "category", "counterparty", "external_id", "description"}:
+            placeholders.update({"/", "-", "--", "n/a", "null", ""})
+        parts: list[str] = []
+        for column in columns:
+            raw = row.raw_data.get(column)
+            if raw is None:
+                continue
+            normalized = unicodedata.normalize("NFKC", str(raw)).strip()
+            if normalized and normalized.casefold() not in placeholders:
+                parts.append(normalized)
+        return " / ".join(parts)
+    if not rule.get("column"):
         return ""
     return str(row.raw_data.get(str(rule["column"])) or "").strip()
 
@@ -2909,6 +3051,19 @@ def _account_proposal(
         **metadata,
         "proposal_key": f"account-{digest}",
     }
+
+
+def category_proposal_key(
+    transaction_type: str,
+    path: Sequence[str],
+) -> str:
+    identity = json.dumps(
+        [transaction_type, *path],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(identity.casefold().encode("utf-8")).hexdigest()[:16]
+    return f"category-{digest}"
 
 
 def _category_proposal(

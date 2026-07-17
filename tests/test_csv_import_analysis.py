@@ -12,6 +12,8 @@ from vestry.imports.ai_mapping import CsvMappingResult
 from vestry.imports.analysis import (
     CsvImportAnalysisContext,
     CsvImportAnalysisService,
+    category_proposal_key,
+    detect_category_hierarchy_pair,
 )
 from vestry.imports.contracts import (
     CsvImportProgress,
@@ -19,7 +21,6 @@ from vestry.imports.contracts import (
     CsvImportSession,
     CsvImportStatus,
 )
-from vestry.imports.entity_inference import category_proposal_key
 from vestry.imports.fx_preflight import apply_historical_fx_preflight
 from vestry.imports.matching import (
     ExistingAccount,
@@ -677,6 +678,33 @@ async def test_analysis_detects_base64_json_source_ids_deterministically() -> No
     assert rows.items[0].normalized_data["external_id"] == "cookie-transaction-1"
 
 
+def test_detect_category_hierarchy_pair_is_source_agnostic() -> None:
+    assert detect_category_hierarchy_pair(
+        ["Date", "Amount", "一级分类", "二级分类"]
+    ) == ("一级分类", "二级分类")
+    assert detect_category_hierarchy_pair(
+        ["Date", "Category", "Subcategory", "Amount"]
+    ) == ("Category", "Subcategory")
+    assert detect_category_hierarchy_pair(
+        ["Parent Category", "Child Category", "Memo"]
+    ) == ("Parent Category", "Child Category")
+    assert detect_category_hierarchy_pair(
+        ["Primary Category", "Secondary Category"]
+    ) == ("Primary Category", "Secondary Category")
+    assert detect_category_hierarchy_pair(
+        ["Category 1", "Category 2", "Amount"]
+    ) == ("Category 1", "Category 2")
+    assert detect_category_hierarchy_pair(
+        ["主分类", "子分类"]
+    ) == ("主分类", "子分类")
+    # Single category column or unrelated headers → no pair.
+    assert detect_category_hierarchy_pair(["Date", "Category", "Amount"]) == (
+        None,
+        None,
+    )
+    assert detect_category_hierarchy_pair(["电子分类", "金额"]) == (None, None)
+
+
 async def test_analysis_preserves_primary_and_secondary_category_columns() -> None:
     store, session = await _seed_import(
         (
@@ -704,8 +732,65 @@ async def test_analysis_preserves_primary_and_secondary_category_columns() -> No
     ]
 
 
-async def test_analysis_reuses_known_leaves_and_pends_unknown_parent_only_rows(
-) -> None:
+async def test_analysis_combines_english_category_subcategory_columns() -> None:
+    store, session = await _seed_import(
+        (
+            "Date,Description,Amount,Category,Subcategory\n"
+            "2026-07-01,Spotify,-19.41,Subscriptions,Streaming\n"
+        ).encode()
+    )
+
+    analyzed = await CsvImportAnalysisService(store=store).analyze_import(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+    )
+    rows = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+
+    assert analyzed.mapping["category"]["strategy"] == "combine"
+    assert analyzed.mapping["category"]["source_columns"] == [
+        "Category",
+        "Subcategory",
+    ]
+    assert rows is not None
+    assert rows.items[0].normalized_data["category"]["path"] == [
+        "Subscriptions",
+        "Streaming",
+    ]
+
+
+async def test_analysis_counts_rows_per_category_match() -> None:
+    store, session = await _seed_import(
+        (
+            "Date,Description,Amount,Category,Subcategory\n"
+            "2026-07-01,Spotify,-19.41,Subscriptions,Streaming\n"
+            "2026-07-02,Netflix,-15.00,Subscriptions,Streaming\n"
+            "2026-07-03,Bus,-3.00,Transport,\n"
+        ).encode()
+    )
+
+    analyzed = await CsvImportAnalysisService(store=store).analyze_import(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+    )
+
+    counts_by_path = {
+        tuple(match.get("path") or []): match.get("transaction_count")
+        for match in analyzed.category_matches
+    }
+    assert counts_by_path[("Subscriptions", "Streaming")] == 2
+    assert counts_by_path[("Transport",)] == 1
+
+
+async def test_analysis_keeps_source_category_paths_verbatim() -> None:
+    """Rows keep their CSV categories; no automatic leaf inference runs."""
+
     store, session = await _seed_import(
         (
             "Date,Description,Amount,一级分类,二级分类\n"
@@ -716,7 +801,7 @@ async def test_analysis_reuses_known_leaves_and_pends_unknown_parent_only_rows(
         ).encode()
     )
 
-    analyzed = await CsvImportAnalysisService(store=store).analyze_import(
+    await CsvImportAnalysisService(store=store).analyze_import(
         session_id=session.id,
         owner_user_id=session.owner_user_id,
         version=session.version,
@@ -734,37 +819,33 @@ async def test_analysis_reuses_known_leaves_and_pends_unknown_parent_only_rows(
         paths_by_description.setdefault(
             str(row.normalized_data["description"]), []
         ).append(row.normalized_data["category"]["path"])
-    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert paths_by_description["iCloud+"] == [["App 订阅"]]
     assert paths_by_description["Linear"] == [
-        ["App 订阅", "效率"],
+        ["App 订阅"],
         ["App 订阅", "效率"],
     ]
     assert paths_by_description["Spotify Premium"] == [
         ["App 订阅", "影音娱乐"]
     ]
-    icloud_row = next(
-        row for row in rows.items if row.normalized_data["description"] == "iCloud+"
+    assert not any(
+        issue.get("code") == "source_parent_category_requires_leaf"
+        for row in rows.items
+        for issue in row.issues
     )
-    assert icloud_row.decision == "pending"
-    assert "source_parent_category_requires_leaf" in {
-        issue["code"] for issue in icloud_row.issues
-    }
-    assert ["App 订阅"] not in [
-        match["path"] for match in analyzed.category_matches
-    ]
 
 
-async def test_analysis_pends_parent_paths_across_case_variants() -> None:
+async def test_analysis_does_not_infer_categories_for_uncategorized_rows() -> None:
+    """Without a CSV category column, rows stay uncategorized for the wizard."""
+
     store, session = await _seed_import(
         (
-            "Date,Description,Amount,一级分类,二级分类\n"
-            "2026-07-01,Acme Cloud,-68.00,APP 订阅,\n"
-            "2026-07-02,Spotify Premium,-19.41,App 订阅,影音娱乐\n"
+            "Date,Description,Amount\n"
+            "2026-07-01,Starbucks Coffee,-42.00\n"
+            "2026-07-02,MTR fare,-11.50\n"
         ).encode()
     )
 
-    await CsvImportAnalysisService(store=store).analyze_import(
+    analyzed = await CsvImportAnalysisService(store=store).analyze_import(
         session_id=session.id,
         owner_user_id=session.owner_user_id,
         version=session.version,
@@ -777,11 +858,8 @@ async def test_analysis_pends_parent_paths_across_case_variants() -> None:
     )
 
     assert rows is not None
-    assert rows.items[0].normalized_data["category"]["path"] == ["APP 订阅"]
-    assert rows.items[0].decision == "pending"
-    assert "source_parent_category_requires_leaf" in {
-        issue["code"] for issue in rows.items[0].issues
-    }
+    assert all("category" not in row.normalized_data for row in rows.items)
+    assert analyzed.category_matches == ()
 
 
 def test_category_proposal_keys_distinguish_separator_containing_leaves() -> None:
@@ -798,6 +876,9 @@ async def test_cookie_export_is_fully_mapped_without_ai() -> None:
             "2026-01-01 08:00,支出,餐饮,咖啡,CN¥42,CNY,,工商银行,日常开支,,eDE=\n"
             "2026-01-02 09:00,收入,工资,,HK$25000,HKD,Salary,"
             "汇丰One(3197),固定收入,,eDI=\n"
+            "2026-01-03 10:00,支出,App 订阅,影音娱乐,CN¥19.41,CNY,Spotify,"
+            "工商银行,固定支出,,eDM=\n"
+            "2026-01-04 11:00,支出,App 订阅,,CN¥68,CNY,iCloud+,工商银行,固定支出,,eDQ=\n"
         ).encode(),
         filename="Cookie账单.csv",
     )
@@ -826,15 +907,29 @@ async def test_cookie_export_is_fully_mapped_without_ai() -> None:
         "支出": "expense",
         "收入": "income",
     }
+    assert analyzed.mapping["category"]["strategy"] == "combine"
+    assert analyzed.mapping["category"]["source_columns"] == ["一级分类", "二级分类"]
     assert len(analyzed.mapping["questions"]) == 0
     assert analyzed.status is CsvImportStatus.READY
     assert len(analyzed.account_matches) == 2
+    paths = {
+        tuple(match.get("path") or []) for match in analyzed.category_matches
+    }
+    assert paths == {
+        ("App 订阅",),
+        ("App 订阅", "影音娱乐"),
+        ("餐饮", "咖啡"),
+        ("工资",),
+    }
     assert rows is not None
     assert [row.normalized_data["transaction_type"] for row in rows.items] == [
         "expense",
         "income",
+        "expense",
+        "expense",
     ]
     assert rows.items[0].normalized_data["description"] == "咖啡"
+    assert rows.items[2].normalized_data["category"]["path"] == ["App 订阅", "影音娱乐"]
 
 
 async def test_transaction_currency_mix_uses_most_frequent_native_currency() -> None:

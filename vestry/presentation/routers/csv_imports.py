@@ -17,6 +17,7 @@ from fastapi import (
     status,
 )
 
+from vestry.imports.category_strategies import category_strategy_presets
 from vestry.imports.contracts import MAX_CSV_IMPORT_BYTES, CsvImportRowPage
 from vestry.imports.dispatch import create_csv_import_task_dispatcher
 from vestry.imports.errors import (
@@ -35,7 +36,10 @@ from vestry.presentation.dependencies.ledger import (
     TransactionRepositoryDep,
 )
 from vestry.presentation.schemas.csv_imports import (
+    CsvImportAccountsConfirmRequest,
     CsvImportApproveRequest,
+    CsvImportCategoriesConfirmRequest,
+    CsvImportCategoryStrategyResponse,
     CsvImportMappingUpdateRequest,
     CsvImportRowCurrencyUpdateRequest,
     CsvImportRowDecisionsRequest,
@@ -172,6 +176,7 @@ async def list_csv_import_rows(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=250),
     decision: Literal["pending", "include", "exclude"] | None = Query(None),
+    attention: Literal["incomplete"] | None = Query(None),
     confidence: Literal["high", "medium", "low"] | None = Query(None),
     account_id: UUID | None = Query(None),
     category_id: UUID | None = Query(None),
@@ -182,6 +187,7 @@ async def list_csv_import_rows(
         page=page,
         page_size=page_size,
         decision=decision,
+        attention=attention,
         confidence=confidence,
         account_id=account_id,
         category_id=category_id,
@@ -441,6 +447,81 @@ def _raise_csv_import_state_error(exc: Exception) -> None:
     if isinstance(exc, CsvImportStateError):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     raise exc
+
+
+@router.get(
+    "/{session_id}/category-strategies",
+    response_model=list[CsvImportCategoryStrategyResponse],
+)
+async def list_csv_import_category_strategies(
+    session_id: UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> list[CsvImportCategoryStrategyResponse]:
+    session = await service.get_import(
+        owner_user_id=current_user.actor,
+        session_id=session_id,
+    )
+    if session is None:
+        raise HTTPException(status_code=404, detail="CSV import not found")
+    return [
+        CsvImportCategoryStrategyResponse.model_validate(preset)
+        for preset in category_strategy_presets()
+    ]
+
+
+@router.post(
+    "/{session_id}/accounts/confirm",
+    response_model=CsvImportSessionResponse,
+)
+async def confirm_csv_import_accounts(
+    session_id: UUID,
+    request: CsvImportAccountsConfirmRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvImportSessionResponse:
+    try:
+        session = await service.confirm_accounts(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            version=request.version,
+            assignments=[account.to_domain() for account in request.accounts],
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvImportSessionResponse.from_domain(session)
+
+
+@router.post(
+    "/{session_id}/categories/confirm",
+    response_model=CsvImportSessionResponse,
+)
+async def confirm_csv_import_categories(
+    session_id: UUID,
+    request: CsvImportCategoriesConfirmRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvImportSessionResponse:
+    try:
+        session = await service.confirm_categories(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            version=request.version,
+            source=request.source,
+            strategy_id=request.strategy_id,
+            tree=[node.to_domain() for node in request.tree],
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvImportSessionResponse.from_domain(session)
 
 
 @router.patch("/{session_id}/mapping", response_model=CsvImportSessionResponse)

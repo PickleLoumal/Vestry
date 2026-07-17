@@ -33,6 +33,25 @@ class RecordingTransactionWriter:
         }
 
 
+class FailingRowTransactionWriter:
+    """Rejects specific rows the way the ledger write service does."""
+
+    def __init__(self, *, fail_source_ids: set[str]) -> None:
+        self.payloads: list[dict] = []
+        self._fail_source_ids = fail_source_ids
+
+    async def create_transaction(self, payload: dict, **_kwargs) -> dict:
+        self.payloads.append(payload)
+        if payload["source_id"] in self._fail_source_ids:
+            raise ValueError("JPY supports 0 minor units")
+        return {
+            "success": True,
+            "transaction": {
+                "id": "00000000-0000-0000-0000-000000000777",
+            },
+        }
+
+
 def test_commit_readiness_rejects_unknown_and_incomplete_transfers() -> None:
     base = CsvImportRow(
         id=UUID(int=1),
@@ -215,6 +234,186 @@ async def test_commit_posts_included_rows_once_through_transaction_writer() -> N
     assert len(writer.payloads) == 1
     assert writer.payloads[0]["source_account_id"].endswith("444")
     assert writer.payloads[0]["external_ref"] == f"csv_import:{session_id}:1"
+
+
+async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None:
+    store = InMemoryCsvImportStore()
+    now = datetime.now(timezone.utc)
+    session_id = UUID("00000000-0000-0000-0000-000000000911")
+    session = CsvImportSession(
+        id=session_id,
+        owner_user_id="owner-1",
+        ledger_id=UUID("00000000-0000-0000-0000-000000000922"),
+        status=CsvImportStatus.COMMITTING,
+        filename="statement.csv",
+        content_type="text/csv",
+        file_size_bytes=1,
+        file_sha256="a" * 64,
+        schema_fingerprint="b" * 64,
+        encoding="utf-8",
+        delimiter=",",
+        header_row=0,
+        version=1,
+        progress=CsvImportProgress(stage="committing", completed=0, total=2),
+        task_id=None,
+        counts={"total": 2, "included": 2, "excluded": 0, "issues": 0},
+        mapping={"questions": []},
+        account_matches=(),
+        category_matches=(),
+        allowed_actions=("view",),
+        last_error=None,
+        raw_expires_at=now + timedelta(days=7),
+        created_at=now,
+        updated_at=now,
+    )
+    await store.create_session(session, raw_bytes=b"x")
+    account_id = "00000000-0000-0000-0000-000000000944"
+    base = CsvImportRow(
+        id=UUID("00000000-0000-0000-0000-000000000933"),
+        row_number=1,
+        raw_data={},
+        normalized_data={
+            "date": "2026-07-01",
+            "description": "Coffee",
+            "amount": 42.5,
+            "currency": "HKD",
+            "transaction_type": "expense",
+            "account": {"id": account_id},
+        },
+        confidence=1,
+        decision="include",
+        issues=(),
+        duplicate=None,
+        relationship=None,
+        fingerprint="c" * 64,
+        transaction_id=None,
+    )
+    failing = replace(
+        base,
+        id=UUID("00000000-0000-0000-0000-000000000934"),
+        row_number=2,
+        normalized_data={**base.normalized_data, "description": "Tokyo taxi"},
+    )
+    store._rows[session_id] = [base, failing]
+    store._commit_keys[session_id] = "approve-partial"
+    writer = FailingRowTransactionWriter(fail_source_ids={f"{session_id}:2"})
+
+    result = await CsvImportCommitService(
+        store=store,
+        transaction_writer=writer,
+    ).commit_import(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        version=session.version,
+        idempotency_key="approve-partial",
+    )
+    rows = await store.list_rows(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        page=1,
+        page_size=10,
+    )
+
+    assert result.status is CsvImportStatus.NEEDS_INPUT
+    assert result.counts["committed"] == 1
+    assert result.counts["included"] == 1
+    assert result.counts["issues"] == 1
+    assert result.mapping["questions"] == [
+        {
+            "field": "rows",
+            "question": "Resolve the issues on pending rows before import.",
+        }
+    ]
+    # The good row keeps its posted transaction so a re-approve skips it.
+    assert rows is not None
+    committed_row = next(row for row in rows.items if row.row_number == 1)
+    failed_row = next(row for row in rows.items if row.row_number == 2)
+    assert committed_row.transaction_id is not None
+    assert failed_row.transaction_id is None
+    assert failed_row.decision == "pending"
+    assert failed_row.issues[-1]["code"] == "ledger_rejected"
+    assert "JPY supports 0 minor units" in failed_row.issues[-1]["message"]
+    assert len(writer.payloads) == 2
+
+
+async def test_commit_blocks_minor_unit_precision_rows_before_posting() -> None:
+    store = InMemoryCsvImportStore()
+    now = datetime.now(timezone.utc)
+    session_id = UUID("00000000-0000-0000-0000-000000000a11")
+    session = CsvImportSession(
+        id=session_id,
+        owner_user_id="owner-1",
+        ledger_id=UUID("00000000-0000-0000-0000-000000000a22"),
+        status=CsvImportStatus.COMMITTING,
+        filename="statement.csv",
+        content_type="text/csv",
+        file_size_bytes=1,
+        file_sha256="a" * 64,
+        schema_fingerprint="b" * 64,
+        encoding="utf-8",
+        delimiter=",",
+        header_row=0,
+        version=1,
+        progress=CsvImportProgress(stage="committing", completed=0, total=1),
+        task_id=None,
+        counts={"total": 1, "included": 1, "excluded": 0, "issues": 0},
+        mapping={"questions": []},
+        account_matches=(),
+        category_matches=(),
+        allowed_actions=("view",),
+        last_error=None,
+        raw_expires_at=now + timedelta(days=7),
+        created_at=now,
+        updated_at=now,
+    )
+    await store.create_session(session, raw_bytes=b"x")
+    store._rows[session_id] = [
+        CsvImportRow(
+            id=UUID("00000000-0000-0000-0000-000000000a33"),
+            row_number=1,
+            raw_data={},
+            normalized_data={
+                "date": "2026-07-01",
+                "description": "Tokyo taxi",
+                "amount": 19.41,
+                "currency": "JPY",
+                "transaction_type": "expense",
+                "account": {"id": "00000000-0000-0000-0000-000000000a44"},
+            },
+            confidence=1,
+            decision="include",
+            issues=(),
+            duplicate=None,
+            relationship=None,
+            fingerprint="c" * 64,
+            transaction_id=None,
+        )
+    ]
+    store._commit_keys[session_id] = "approve-jpy"
+    writer = RecordingTransactionWriter()
+
+    result = await CsvImportCommitService(
+        store=store,
+        transaction_writer=writer,
+    ).commit_import(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        version=session.version,
+        idempotency_key="approve-jpy",
+    )
+    rows = await store.list_rows(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        page=1,
+        page_size=10,
+    )
+
+    assert result.status is CsvImportStatus.NEEDS_INPUT
+    assert writer.payloads == []
+    assert rows is not None
+    assert rows.items[0].decision == "pending"
+    assert rows.items[0].issues[0]["code"] == "amount_precision"
+    assert "JPY supports 0 decimal places" in rows.items[0].issues[0]["message"]
 
 
 async def test_commit_returns_cross_currency_transfer_to_row_review() -> None:
@@ -455,7 +654,7 @@ async def test_cookie_cross_currency_transfer_commits_once_with_both_legs() -> N
                 "counter_account": {"id": destination_id, "name": "现金"},
                 "original_amount": 2_477.40,
                 "original_currency": "HKD",
-                "settled_amount": 49_999.99,
+                "settled_amount": 50_000.0,
                 "settled_currency": "JPY",
             },
             confidence=1,
@@ -478,7 +677,7 @@ async def test_cookie_cross_currency_transfer_commits_once_with_both_legs() -> N
             normalized_data={
                 "date": "2026-03-08",
                 "description": "从「汇丰One」转入",
-                "amount": 49_999.99,
+                "amount": 50_000.0,
                 "currency": "JPY",
                 "transaction_type": "income",
                 "external_id": "642AA8CC-92DA-4D0F-8BC1-54EF18812834",
@@ -528,6 +727,6 @@ async def test_cookie_cross_currency_transfer_commits_once_with_both_legs() -> N
         "source_id": f"{session_id}:424",
         "original_amount": 2_477.40,
         "original_currency": "HKD",
-        "settled_amount": 49_999.99,
+        "settled_amount": 50_000.0,
         "settled_currency": "JPY",
     }

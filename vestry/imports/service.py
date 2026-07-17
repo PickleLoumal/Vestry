@@ -189,6 +189,7 @@ class CsvImportService:
         page: int,
         page_size: int,
         decision: str | None = None,
+        attention: str | None = None,
         confidence: str | None = None,
         account_id: uuid.UUID | None = None,
         category_id: uuid.UUID | None = None,
@@ -200,6 +201,7 @@ class CsvImportService:
             page=page,
             page_size=page_size,
             decision=decision,
+            attention=attention,
             confidence=confidence,
             account_id=account_id,
             category_id=category_id,
@@ -342,6 +344,42 @@ class CsvImportService:
             entity=entity,
         )
 
+    async def confirm_accounts(
+        self,
+        *,
+        session_id: uuid.UUID,
+        owner_user_id: str,
+        version: int,
+        assignments: list[dict[str, object]],
+    ) -> CsvImportSession:
+        await self._ensure_dispatcher_ready()
+        return await self._store.confirm_accounts(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            assignments=assignments,
+        )
+
+    async def confirm_categories(
+        self,
+        *,
+        session_id: uuid.UUID,
+        owner_user_id: str,
+        version: int,
+        source: str,
+        strategy_id: str | None,
+        tree: list[dict[str, object]],
+    ) -> CsvImportSession:
+        await self._ensure_dispatcher_ready()
+        return await self._store.confirm_categories(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            source=source,
+            strategy_id=strategy_id,
+            tree=tree,
+        )
+
     async def update_mapping(
         self,
         *,
@@ -423,6 +461,24 @@ class CsvImportService:
         idempotency_key: str,
     ) -> CsvImportSession:
         await self._ensure_dispatcher_ready()
+        current = await self._store.get_session(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+        )
+        if current is not None and current.status not in {
+            CsvImportStatus.COMMITTING,
+            CsvImportStatus.COMMITTED,
+        }:
+            from vestry.imports.errors import CsvImportStateError
+
+            if not current.entity_setup.get("accounts_confirmed_at"):
+                raise CsvImportStateError(
+                    "Confirm accounts before approving this import"
+                )
+            if not current.entity_setup.get("categories_confirmed_at"):
+                raise CsvImportStateError(
+                    "Confirm categories before approving this import"
+                )
         claim = await self._store.begin_commit(
             session_id=session_id,
             owner_user_id=owner_user_id,

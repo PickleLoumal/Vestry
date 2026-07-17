@@ -42,6 +42,7 @@ class CsvImportCountsResponse(BaseModel):
     excluded: int
     duplicates: int
     exceptions: int
+    to_review: int = 0
     committed: int | None = None
 
 
@@ -78,6 +79,9 @@ class CsvImportEntityMatchResponse(BaseModel):
     confidence: float | None = None
     proposal_key: str | None = None
     entity_type: str | None = None
+    currency: str | None = None
+    # Included CSV rows that resolved to this match (category confirm table).
+    transaction_count: int | None = None
 
 
 class CsvImportQuestionResponse(BaseModel):
@@ -103,6 +107,15 @@ class CsvImportReconciliationAccountResponse(BaseModel):
 
     account_id: str
     name: str
+
+
+class CsvImportEntitySetupResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    accounts_confirmed_at: str | None = None
+    categories_confirmed_at: str | None = None
+    category_source: Literal["csv", "strategy"] | None = None
+    strategy_id: str | None = None
 
 
 class CsvImportSessionResponse(BaseModel):
@@ -133,6 +146,7 @@ class CsvImportSessionResponse(BaseModel):
     mapping: CsvImportMappingResponse | None
     account_matches: list[CsvImportEntityMatchResponse]
     category_matches: list[CsvImportEntityMatchResponse]
+    entity_setup: CsvImportEntitySetupResponse
     questions: list[CsvImportQuestionResponse]
     proposal_groups: list[CsvImportProposalGroupReferenceResponse]
     proposal_warnings: list[str]
@@ -175,6 +189,7 @@ class CsvImportSessionResponse(BaseModel):
                 "mapping": _public_mapping(session.mapping),
                 "account_matches": _public_entity_matches(session.account_matches),
                 "category_matches": _public_entity_matches(session.category_matches),
+                "entity_setup": _public_entity_setup(session.entity_setup),
                 "questions": _public_questions(session.mapping),
                 "proposal_groups": list(session.mapping.get("proposal_groups") or []),
                 "proposal_warnings": [
@@ -427,7 +442,7 @@ class CsvImportRowsAssignmentRequest(BaseModel):
     proposal_key: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="after")
-    def _require_one_target(self) -> "CsvImportRowsAssignmentRequest":
+    def _require_one_target(self) -> CsvImportRowsAssignmentRequest:
         if bool(self.entity_id) == bool(self.proposal_key):
             raise ValueError(
                 "Provide exactly one of entity_id or proposal_key"
@@ -584,6 +599,121 @@ class CsvImportMappingUpdateRequest(BaseModel):
         return result
 
 
+class CsvImportAccountConfirmation(BaseModel):
+    model_config = ConfigDict(strict=False, str_strip_whitespace=True)
+
+    source_value: str = Field(min_length=1, max_length=255)
+    proposal_key: str | None = Field(default=None, min_length=1, max_length=128)
+    entity_id: UUID | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    account_type: Literal["asset", "liability"] | None = None
+    subtype: (
+        Literal[
+            "checking",
+            "savings",
+            "cash",
+            "e_wallet",
+            "credit_card",
+            "loan",
+            "line_of_credit",
+        ]
+        | None
+    ) = None
+    currency: str | None = Field(
+        default=None, min_length=3, max_length=3, pattern=r"^[A-Z]{3}$"
+    )
+    card_network: (
+        Literal["generic", "visa", "mastercard", "amex", "unionpay", "jcb"] | None
+    ) = None
+    card_last4: str | None = Field(default=None, pattern=r"^\d{4}$")
+    statement_day: int | None = Field(default=None, ge=1, le=31)
+    payment_due_day: int | None = Field(default=None, ge=1, le=31)
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _normalize_currency(cls, value: Any) -> Any:
+        return value.strip().upper() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _require_link_or_details(self) -> CsvImportAccountConfirmation:
+        if self.entity_id is None and not (self.name or "").strip():
+            raise ValueError(
+                "Each confirmed account needs an entity_id or a name"
+            )
+        return self
+
+    def to_domain(self) -> dict[str, Any]:
+        return {
+            "source_value": self.source_value,
+            "proposal_key": self.proposal_key,
+            "entity_id": str(self.entity_id) if self.entity_id else None,
+            "name": self.name,
+            "account_type": self.account_type,
+            "subtype": self.subtype,
+            "currency": self.currency,
+            "card_network": self.card_network,
+            "card_last4": self.card_last4,
+            "statement_day": self.statement_day,
+            "payment_due_day": self.payment_due_day,
+        }
+
+
+class CsvImportAccountsConfirmRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    version: int = Field(ge=1)
+    accounts: list[CsvImportAccountConfirmation] = Field(max_length=200)
+
+
+class CsvImportCategoryTreeNodeRequest(BaseModel):
+    model_config = ConfigDict(strict=False, str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=255)
+    category_type: Literal["expense", "income"]
+    entity_id: UUID | None = None
+    source_values: list[str] = Field(default_factory=list, max_length=500)
+    children: list[CsvImportCategoryTreeNodeRequest] = Field(
+        default_factory=list, max_length=200
+    )
+
+    def to_domain(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "category_type": self.category_type,
+            "entity_id": str(self.entity_id) if self.entity_id else None,
+            "source_values": list(self.source_values),
+            "children": [child.to_domain() for child in self.children],
+        }
+
+
+class CsvImportCategoriesConfirmRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    version: int = Field(ge=1)
+    source: Literal["csv", "strategy"]
+    strategy_id: str | None = Field(default=None, min_length=1, max_length=64)
+    tree: list[CsvImportCategoryTreeNodeRequest] = Field(max_length=200)
+
+
+class CsvImportCategoryStrategyNodeResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    name: str
+    category_type: Literal["expense", "income"]
+    children: list[CsvImportCategoryStrategyNodeResponse] = Field(
+        default_factory=list
+    )
+
+
+class CsvImportCategoryStrategyResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    id: str
+    name: str
+    description: str
+    tree: list[CsvImportCategoryStrategyNodeResponse]
+
+
 class CsvImportVersionRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
@@ -600,15 +730,24 @@ class CsvImportApproveRequest(BaseModel):
 def _public_counts(counts: dict[str, int]) -> dict[str, int | None]:
     total = int(counts.get("total", 0))
     included = int(counts.get("included", 0))
+    excluded = int(counts.get("excluded", 0))
     duplicates = int(counts.get("duplicates", 0))
     exceptions = int(counts.get("issues", counts.get("exceptions", 0)))
+    # Prefer explicit Status-incomplete count; fall back for older sessions.
+    to_review = int(
+        counts.get(
+            "to_review",
+            max(0, total - included - excluded),
+        )
+    )
     return {
         "total": total,
         "importable": max(0, total - duplicates - exceptions),
         "included": included,
-        "excluded": int(counts.get("excluded", 0)),
+        "excluded": excluded,
         "duplicates": duplicates,
         "exceptions": exceptions,
+        "to_review": to_review,
         "committed": counts.get("committed"),
     }
 
@@ -706,6 +845,13 @@ def _public_entity_matches(values: tuple[dict, ...]) -> list[dict[str, Any]]:
         resolution = str(value.get("resolution") or "unresolved")
         if resolution not in {"reuse", "create", "unresolved"}:
             resolution = "unresolved"
+        currency = str(value.get("currency") or "").strip().upper() or None
+        raw_count = value.get("transaction_count")
+        transaction_count = (
+            int(raw_count)
+            if isinstance(raw_count, (int, float)) and not isinstance(raw_count, bool)
+            else None
+        )
         result.append(
             {
                 "source_value": source,
@@ -716,9 +862,27 @@ def _public_entity_matches(values: tuple[dict, ...]) -> list[dict[str, Any]]:
                 "confidence": value.get("confidence"),
                 "proposal_key": value.get("proposal_key"),
                 "entity_type": value.get("category_type") or value.get("account_type"),
+                "currency": currency,
+                "transaction_count": transaction_count,
             }
         )
     return result
+
+
+def _public_entity_setup(entity_setup: dict[str, Any]) -> dict[str, Any]:
+    category_source = entity_setup.get("category_source")
+    if category_source not in {"csv", "strategy"}:
+        category_source = None
+    return {
+        "accounts_confirmed_at": _string_or_none(
+            entity_setup.get("accounts_confirmed_at")
+        ),
+        "categories_confirmed_at": _string_or_none(
+            entity_setup.get("categories_confirmed_at")
+        ),
+        "category_source": category_source,
+        "strategy_id": _string_or_none(entity_setup.get("strategy_id")),
+    }
 
 
 def _public_questions(mapping: dict[str, Any]) -> list[dict[str, Any]]:

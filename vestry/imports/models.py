@@ -56,6 +56,9 @@ class CsvImportSessionModel(Base):
     counts: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     account_matches: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     category_matches: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    entity_setup: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
     allowed_actions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     progress_stage: Mapped[str] = mapped_column(
         String(64), nullable=False, default="queued"

@@ -216,11 +216,7 @@ def test_analysis_profiles_the_file_and_makes_a_complete_mapping_ready() -> None
                     "path": None,
                 },
                 "counter_account": None,
-                "category": {
-                    "id": None,
-                    "name": "Dining out",
-                    "path": ["Food", "Dining out"],
-                },
+                "category": None,
                 "transaction_type": "expense",
                 "semantic": None,
                 "decision": "include",
@@ -614,6 +610,37 @@ def test_split_debit_credit_fields_update_amount_without_mutating_base() -> None
     assert base_mapping["custom_metadata"] == {"nested": ["keep"]}
 
 
+def _confirm_entity_setup(client: TestClient, session_id: str) -> dict:
+    """Walk the accounts + categories confirmation steps required to approve."""
+
+    session = client.get(f"/imports/{session_id}").json()
+    accounts = [
+        {
+            "source_value": match["source_value"],
+            "proposal_key": match.get("proposal_key"),
+            "entity_id": match.get("entity_id"),
+            "name": match.get("entity_name") or match["source_value"],
+            "currency": "HKD",
+        }
+        for match in session["account_matches"]
+    ]
+    accounts_confirmed = client.post(
+        f"/imports/{session_id}/accounts/confirm",
+        json={"version": session["version"], "accounts": accounts},
+    )
+    assert accounts_confirmed.status_code == 200, accounts_confirmed.text
+    categories_confirmed = client.post(
+        f"/imports/{session_id}/categories/confirm",
+        json={
+            "version": accounts_confirmed.json()["version"],
+            "source": "csv",
+            "tree": [],
+        },
+    )
+    assert categories_confirmed.status_code == 200, categories_confirmed.text
+    return categories_confirmed.json()
+
+
 def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() -> None:
     app, dispatcher, _service, store = _app()
     client = TestClient(app)
@@ -634,7 +661,7 @@ def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() ->
             version=created["version"],
         )
     )
-    ready = client.get(f"/imports/{created['id']}").json()
+    ready = _confirm_entity_setup(client, created["id"])
     approval = {
         "version": ready["version"],
         "idempotency_key": "approve-statement-2026-07",
@@ -681,7 +708,7 @@ def test_approved_imports_reject_row_and_mapping_edits() -> None:
             version=created["version"],
         )
     )
-    ready = client.get(f"/imports/{created['id']}").json()
+    ready = _confirm_entity_setup(client, created["id"])
     row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
     approved = client.post(
         f"/imports/{created['id']}/approve",
@@ -837,3 +864,158 @@ def test_owner_can_delete_import_session_from_history() -> None:
         )
         is None
     )
+
+
+def test_category_strategies_list_named_preset_trees() -> None:
+    app, *_ = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount\n2026-07-01,Coffee,-42.00\n",
+                "text/csv",
+            )
+        },
+    ).json()
+
+    response = client.get(f"/imports/{created['id']}/category-strategies")
+
+    assert response.status_code == 200, response.text
+    strategies = response.json()
+    assert {item["id"] for item in strategies} == {"essentials", "detailed-lifestyle"}
+    essentials = next(item for item in strategies if item["id"] == "essentials")
+    assert essentials["name"] == "Essentials"
+    assert essentials["tree"]
+    assert all("name" in node and "category_type" in node for node in essentials["tree"])
+
+
+def test_account_matches_expose_dominant_transaction_currency() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount,Currency,Account\n"
+                "2026-07-01,Ramen,-1200,JPY,Sakura Card\n"
+                "2026-07-02,Train,-300,JPY,Sakura Card\n"
+                "2026-07-03,Duty free,-42.00,HKD,Sakura Card\n",
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+
+    session = client.get(f"/imports/{created['id']}").json()
+
+    match = next(
+        item
+        for item in session["account_matches"]
+        if item["source_value"] == "Sakura Card"
+    )
+    assert match["resolution"] == "create"
+    assert match["currency"] == "JPY"
+
+
+def test_accounts_and_categories_confirm_gate_approve() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount,Account\n"
+                "2026-07-01,Coffee,-42.00,HSBC Current\n",
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    session = client.get(f"/imports/{created['id']}").json()
+    assert session["entity_setup"]["accounts_confirmed_at"] is None
+    assert session["entity_setup"]["categories_confirmed_at"] is None
+
+    blocked = client.post(
+        f"/imports/{created['id']}/approve",
+        json={"version": session["version"], "idempotency_key": "gate-check"},
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert "accounts" in blocked.json()["detail"].lower()
+
+    accounts = [
+        {
+            "source_value": match["source_value"],
+            "proposal_key": match.get("proposal_key"),
+            "name": match.get("entity_name") or match["source_value"],
+            "account_type": "asset",
+            "currency": "HKD",
+            "card_network": "visa",
+            "card_last4": "9934",
+        }
+        for match in session["account_matches"]
+    ]
+    accounts_confirmed = client.post(
+        f"/imports/{created['id']}/accounts/confirm",
+        json={"version": session["version"], "accounts": accounts},
+    )
+    assert accounts_confirmed.status_code == 200, accounts_confirmed.text
+    accounts_body = accounts_confirmed.json()
+    assert accounts_body["entity_setup"]["accounts_confirmed_at"]
+    assert accounts_body["entity_setup"]["categories_confirmed_at"] is None
+    assert all(
+        match["resolution"] == "reuse" and match["entity_id"]
+        for match in accounts_body["account_matches"]
+    )
+
+    still_blocked = client.post(
+        f"/imports/{created['id']}/approve",
+        json={
+            "version": accounts_body["version"],
+            "idempotency_key": "gate-check-categories",
+        },
+    )
+    assert still_blocked.status_code == 409, still_blocked.text
+    assert "categories" in still_blocked.json()["detail"].lower()
+
+    categories_confirmed = client.post(
+        f"/imports/{created['id']}/categories/confirm",
+        json={
+            "version": accounts_body["version"],
+            "source": "strategy",
+            "strategy_id": "essentials",
+            "tree": [
+                {
+                    "name": "Food & drink",
+                    "category_type": "expense",
+                    "children": [
+                        {
+                            "name": "Coffee",
+                            "category_type": "expense",
+                            "source_values": ["Dining"],
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+    assert categories_confirmed.status_code == 200, categories_confirmed.text
+    categories_body = categories_confirmed.json()
+    assert categories_body["entity_setup"]["categories_confirmed_at"]
+    assert categories_body["entity_setup"]["category_source"] == "strategy"
+    assert categories_body["entity_setup"]["strategy_id"] == "essentials"

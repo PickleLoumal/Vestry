@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Any, Protocol
@@ -57,6 +57,7 @@ class CsvImportSession:
     raw_expires_at: datetime
     created_at: datetime
     updated_at: datetime
+    entity_setup: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
