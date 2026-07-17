@@ -66,11 +66,21 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
   )
   const [diagnosticPreview, setDiagnosticPreview] = useState<Record<string, unknown> | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [privacyOpen, setPrivacyOpen] = useState(
-    () => (isLocalAppMode() || Boolean(window.vestryDesktop)) && !hasTelemetryConsent()
-  )
-  const [privacyPreferences, setPrivacyPreferences] = useState(getTelemetryPreferences)
+  const [privacyOpen, setPrivacyOpen] = useState(false)
+  const [privacyPreferences, setPrivacyPreferences] = useState(() => ({
+    ...getTelemetryPreferences(),
+    productAnalytics: true,
+    crashReports: true,
+  }))
   const [privacySaving, setPrivacySaving] = useState(false)
+
+  useEffect(() => {
+    const shouldOpen =
+      authStatus === 'authed' &&
+      (isLocalAppMode() || Boolean(window.vestryDesktop)) &&
+      !hasTelemetryConsent()
+    setPrivacyOpen(shouldOpen)
+  }, [authStatus])
 
   useEffect(() => {
     const prune = () => void pruneExpiredBetaFeedbackQueue().catch(() => undefined)
@@ -181,21 +191,17 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
     <>
       {children}
 
-      <Dialog open={privacyOpen} onOpenChange={() => undefined}>
+      <Dialog open={authStatus === 'authed' && privacyOpen} onOpenChange={() => undefined}>
         <DialogContent
           className="w-[min(520px,calc(100vw-32px))] gap-0 rounded-[16px] p-0"
           overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
-          aria-describedby="privacy-notice-description"
+          aria-describedby={undefined}
         >
           <div className="p-6">
             <DialogHeader>
               <DialogTitle className="text-xl font-medium tracking-[-0.025em]">
                 Privacy and diagnostics
               </DialogTitle>
-              <DialogDescription id="privacy-notice-description" className="mt-2 leading-6">
-                Optional pseudonymous analytics are processed in the EU and crash reports in
-                Germany. Your financial data, conversations, and local files are never included.
-              </DialogDescription>
             </DialogHeader>
             <div className="mt-6">
               <PreferenceRow

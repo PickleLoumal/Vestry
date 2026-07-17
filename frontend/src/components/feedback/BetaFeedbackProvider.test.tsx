@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const setTelemetryPreferences = vi.hoisted(() => vi.fn())
 const pruneExpiredBetaFeedbackQueue = vi.hoisted(() => vi.fn(async () => undefined))
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
+const authState = vi.hoisted(() => ({ status: 'unauthed' }))
 
 vi.mock('@/lib/telemetry', () => ({
   captureTelemetryEvent: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock('@/lib/betaFeedback', () => ({
 }))
 vi.mock('@/shared/api/runtime', () => ({ isLocalAppMode: () => true }))
 vi.mock('@/contexts/UserAuthContext', () => ({
-  useUserAuth: () => ({ status: 'unauthed' }),
+  useUserAuth: () => authState,
 }))
 vi.mock('sonner', () => ({ toast }))
 
@@ -36,6 +37,7 @@ describe('BetaFeedbackProvider privacy notice', () => {
     toast.error.mockReset()
     toast.success.mockReset()
     pruneExpiredBetaFeedbackQueue.mockClear()
+    authState.status = 'unauthed'
   })
 
   it('prunes expired local feedback on startup without requiring authentication', async () => {
@@ -48,7 +50,41 @@ describe('BetaFeedbackProvider privacy notice', () => {
     await waitFor(() => expect(pruneExpiredBetaFeedbackQueue).toHaveBeenCalledOnce())
   })
 
+  it('waits until the user is authenticated before showing privacy consent', async () => {
+    const view = render(
+      <BetaFeedbackProvider>
+        <div>App content</div>
+      </BetaFeedbackProvider>
+    )
+
+    expect(screen.queryByRole('heading', { name: 'Privacy and diagnostics' })).not.toBeInTheDocument()
+
+    authState.status = 'authed'
+    view.rerender(
+      <BetaFeedbackProvider>
+        <div>App content</div>
+      </BetaFeedbackProvider>
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Privacy and diagnostics' })).toBeVisible()
+    expect(screen.getByRole('switch', { name: 'Share product analytics' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Send crash reports' })).toBeChecked()
+    expect(
+      screen.queryByText(/Optional pseudonymous analytics are processed/)
+    ).not.toBeInTheDocument()
+
+    authState.status = 'expired'
+    view.rerender(
+      <BetaFeedbackProvider>
+        <div>App content</div>
+      </BetaFeedbackProvider>
+    )
+
+    expect(screen.queryByRole('heading', { name: 'Privacy and diagnostics' })).not.toBeInTheDocument()
+  })
+
   it('does not dismiss consent until Electron persistence succeeds', async () => {
+    authState.status = 'authed'
     setTelemetryPreferences.mockRejectedValueOnce(new Error('IPC unavailable'))
     render(
       <BetaFeedbackProvider>
