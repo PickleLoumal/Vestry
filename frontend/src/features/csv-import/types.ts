@@ -80,6 +80,8 @@ export interface CsvImportEntityMatch {
   path?: string[] | null
   resolution: CsvImportEntityResolution
   confidence?: number | null
+  proposal_key?: string | null
+  entity_type?: string | null
 }
 
 export interface CsvImportDateRange {
@@ -153,6 +155,16 @@ export interface CsvImportRowSemantic {
   destination_account?: string | null
 }
 
+export interface CsvImportDuplicateMatch {
+  transaction_id: string
+  kind: string
+  confidence: number
+  description?: string | null
+  date?: string | null
+  amount?: number | null
+  currency?: string | null
+}
+
 export interface CsvImportRow {
   id: string
   row_number: number
@@ -169,6 +181,7 @@ export interface CsvImportRow {
   semantic?: CsvImportRowSemantic | null
   decision: CsvImportRowDecision
   duplicate_status: CsvImportDuplicateStatus
+  duplicate_matches?: CsvImportDuplicateMatch[]
   confidence: number
   issues: string[]
   raw?: Record<string, string | null>
@@ -204,6 +217,39 @@ export interface CsvImportRowDecisionUpdate {
 export interface CsvImportRowDecisionsUpdate {
   version: number
   decisions: CsvImportRowDecisionUpdate[]
+}
+
+export interface CsvImportRowUpdate {
+  version: number
+  description: string
+}
+
+export interface CsvImportRowCurrencyUpdate {
+  version: number
+  currency: string
+}
+
+export interface CsvImportRowSettlementUpdate {
+  version: number
+  settled_amount: number
+  settled_currency: string
+}
+
+export interface CsvImportAssignmentOption {
+  id: string
+  name: string
+  path?: string | null
+  type?: string | null
+  /** Present when the option is a CSV-proposed entity that does not exist in the ledger yet. */
+  proposal_key?: string | null
+}
+
+export interface CsvImportRowsAssignmentUpdate {
+  version: number
+  row_ids: string[]
+  field: 'account' | 'category'
+  entity_id?: string
+  proposal_key?: string
 }
 
 export interface CsvImportApproveRequest {

@@ -185,7 +185,7 @@ export function CsvFileDropzone({ file, disabled = false, onFileChange }: CsvFil
             />
             <span className="text-sm font-medium text-zinc-800">Choose a CSV file</span>
             <span id={hintId} className="mt-1 text-xs text-zinc-400">
-              or drag and drop · 25 MB maximum
+              or drag and drop, up to 25 MB
             </span>
           </button>
         )}

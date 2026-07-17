@@ -2,9 +2,14 @@ import type { ProposalGroupView } from '@/components/tool-permission/proposals/t
 import { customFetch } from '@/shared/api/fetcher'
 import type {
   CsvImportApproveRequest,
+  CsvImportAssignmentOption,
   CsvImportMappingUpdate,
+  CsvImportRowCurrencyUpdate,
   CsvImportRowDecisionsUpdate,
   CsvImportRowFilters,
+  CsvImportRowSettlementUpdate,
+  CsvImportRowUpdate,
+  CsvImportRowsAssignmentUpdate,
   CsvImportRowsResponse,
   CsvImportSession,
 } from './types'
@@ -76,6 +81,92 @@ export function updateCsvImportRowDecisions(
   })
 }
 
+export function updateCsvImportRow(
+  id: string,
+  rowId: string,
+  body: CsvImportRowUpdate
+): Promise<CsvImportSession> {
+  return customFetch<CsvImportSession>(
+    `/imports/${encodeURIComponent(id)}/rows/${encodeURIComponent(rowId)}`,
+    {
+      method: 'PATCH',
+      body,
+    }
+  )
+}
+
+export function updateCsvImportRowCurrency(
+  id: string,
+  rowId: string,
+  body: CsvImportRowCurrencyUpdate
+): Promise<CsvImportSession> {
+  return customFetch<CsvImportSession>(
+    `/imports/${encodeURIComponent(id)}/rows/${encodeURIComponent(rowId)}/currency`,
+    {
+      method: 'PATCH',
+      body,
+    }
+  )
+}
+
+export function updateCsvImportRowSettlement(
+  id: string,
+  rowId: string,
+  body: CsvImportRowSettlementUpdate
+): Promise<CsvImportSession> {
+  return customFetch<CsvImportSession>(
+    `/imports/${encodeURIComponent(id)}/rows/${encodeURIComponent(rowId)}/settlement`,
+    {
+      method: 'PATCH',
+      body,
+    }
+  )
+}
+
+export function assignCsvImportRows(
+  id: string,
+  body: CsvImportRowsAssignmentUpdate
+): Promise<CsvImportSession> {
+  return customFetch<CsvImportSession>(`/imports/${encodeURIComponent(id)}/rows/assignments`, {
+    method: 'PATCH',
+    body,
+  })
+}
+
+function assignmentOption(raw: unknown): CsvImportAssignmentOption | null {
+  if (!raw || typeof raw !== 'object') return null
+  const item = raw as Record<string, unknown>
+  if (typeof item.id !== 'string' || typeof item.name !== 'string') return null
+  return {
+    id: item.id,
+    name: item.name,
+    path: typeof item.full_path === 'string' ? item.full_path : null,
+    type: typeof item.type === 'string' ? item.type : null,
+  }
+}
+
+export async function listCsvImportAccountOptions(): Promise<CsvImportAssignmentOption[]> {
+  const payload = await customFetch<unknown>('/accounts/', { method: 'GET' })
+  const rows =
+    payload && typeof payload === 'object' && Array.isArray((payload as { data?: unknown }).data)
+      ? ((payload as { data: unknown[] }).data ?? [])
+      : []
+  return rows
+    .map(assignmentOption)
+    .filter((item): item is CsvImportAssignmentOption => item !== null)
+}
+
+export async function listCsvImportCategoryOptions(): Promise<CsvImportAssignmentOption[]> {
+  const payload = await customFetch<unknown>('/categories', { method: 'GET' })
+  const rows =
+    payload && typeof payload === 'object' && Array.isArray((payload as { items?: unknown }).items)
+      ? ((payload as { items: unknown[] }).items ?? [])
+      : []
+  return rows
+    .map(assignmentOption)
+    .filter((item): item is CsvImportAssignmentOption => item !== null)
+}
+
 export function reanalyzeCsvImport(id: string, version: number): Promise<CsvImportSession> {
   return customFetch<CsvImportSession>(`/imports/${encodeURIComponent(id)}/reanalyze`, {
     method: 'POST',
@@ -101,6 +192,12 @@ export function retryCsvImport(id: string): Promise<CsvImportSession> {
 
 export function deleteCsvImportRawData(id: string): Promise<void> {
   return customFetch<void>(`/imports/${encodeURIComponent(id)}/raw-data`, {
+    method: 'DELETE',
+  })
+}
+
+export function deleteCsvImport(id: string): Promise<void> {
+  return customFetch<void>(`/imports/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   })
 }

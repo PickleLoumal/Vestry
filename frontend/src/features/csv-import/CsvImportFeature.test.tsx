@@ -7,6 +7,7 @@ import {
   CsvImportWorkspace,
   approveCsvImport,
   approveCsvImportProposalGroup,
+  deleteCsvImport,
   deleteCsvImportRawData,
   getCsvImport,
   getCsvImportProposalGroup,
@@ -15,6 +16,7 @@ import {
   rejectCsvImportProposalGroup,
   retryCsvImport,
   updateCsvImportMapping,
+  updateCsvImportRow,
   updateCsvImportRowDecisions,
   uploadCsvImport,
 } from './index'
@@ -168,6 +170,30 @@ describe('CSV import API', () => {
 
     expect(customFetch).toHaveBeenCalledWith('/imports/import-1/raw-data', {
       method: 'DELETE',
+    })
+  })
+
+  it('deletes an import session from history', async () => {
+    vi.mocked(customFetch).mockResolvedValue(undefined)
+
+    await deleteCsvImport('import-1')
+
+    expect(customFetch).toHaveBeenCalledWith('/imports/import-1', {
+      method: 'DELETE',
+    })
+  })
+
+  it('updates a staged row description', async () => {
+    vi.mocked(customFetch).mockResolvedValue({ id: 'import-1', version: 5 })
+
+    await updateCsvImportRow('import-1', 'row-1', {
+      version: 4,
+      description: 'Morning coffee',
+    })
+
+    expect(customFetch).toHaveBeenCalledWith('/imports/import-1/rows/row-1', {
+      method: 'PATCH',
+      body: { version: 4, description: 'Morning coffee' },
     })
   })
 

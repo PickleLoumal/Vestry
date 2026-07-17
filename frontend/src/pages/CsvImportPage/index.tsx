@@ -1,9 +1,19 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/switch'
 import {
   CsvFileDropzone,
   CsvImportReviewWorkspace,
+  CsvImportSessionStats,
+  CsvImportStatusBadge,
+  deleteCsvImport,
   listCsvImports,
   uploadCsvImport,
 } from '@/features/csv-import'
@@ -11,18 +21,6 @@ import type { CsvImportSession } from '@/features/csv-import'
 import { useCallback, useEffect, useState } from 'react'
 
 const POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
-const STATUS_LABELS: Record<CsvImportSession['status'], string> = {
-  uploaded: 'Uploaded',
-  queued: 'Queued',
-  parsing: 'Parsing',
-  analyzing: 'Analyzing',
-  // biome-ignore lint/style/useNamingConvention: status keys mirror the backend contract.
-  needs_input: 'Needs attention',
-  ready: 'Ready',
-  committing: 'Importing',
-  committed: 'Imported',
-  failed: 'Failed',
-}
 const UPDATED_AT_FORMATTER = new Intl.DateTimeFormat('en-HK', {
   day: 'numeric',
   month: 'short',
@@ -73,7 +71,9 @@ interface CsvImportHistoryProps {
   loading: boolean
   error: string | null
   actionPending: boolean
+  deletingSessionId: string | null
   onOpenSession: (session: CsvImportSession) => void
+  onDeleteSession: (session: CsvImportSession) => void
   onRetry: () => void
 }
 
@@ -82,23 +82,20 @@ function CsvImportHistory({
   loading,
   error,
   actionPending,
+  deletingSessionId,
   onOpenSession,
+  onDeleteSession,
   onRetry,
 }: CsvImportHistoryProps) {
   return (
     <section aria-labelledby="csv-history-heading" className="mt-10">
       <div className="flex min-h-8 items-center justify-between gap-4">
-        <div>
-          <h2
-            id="csv-history-heading"
-            className="text-sm font-medium tracking-[-0.02em] text-zinc-950"
-          >
-            Import history
-          </h2>
-          <p className="mt-1 text-xs leading-5 text-zinc-500">
-            Reopen a previous import or continue one that still needs attention.
-          </p>
-        </div>
+        <h2
+          id="csv-history-heading"
+          className="text-sm font-medium tracking-[-0.02em] text-zinc-950"
+        >
+          Import history
+        </h2>
         {loading ? <output className="text-xs text-zinc-400">Loading history…</output> : null}
       </div>
 
@@ -113,35 +110,48 @@ function CsvImportHistory({
 
       {sessions.length > 0 ? (
         <div className="mt-4 divide-y divide-zinc-100 border-y border-zinc-100">
-          {sessions.map((session) => (
-            <article
-              key={session.id}
-              aria-label={`CSV import ${session.filename}`}
-              className="grid gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
-            >
-              <div className="min-w-0">
-                <h3 className="truncate text-[13px] font-medium tracking-[-0.01em] text-zinc-950">
-                  {session.filename}
-                </h3>
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
-                  <span className="font-medium text-zinc-700">{STATUS_LABELS[session.status]}</span>
-                  <span aria-hidden>·</span>
-                  <span className="tabular-nums">{formatRowCount(session)}</span>
-                  <span aria-hidden>·</span>
-                  <span>Updated {formatUpdatedAt(session.updated_at)}</span>
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={actionPending}
-                onClick={() => onOpenSession(session)}
+          {sessions.map((session) => {
+            const rowBusy = actionPending || deletingSessionId === session.id
+            return (
+              <article
+                key={session.id}
+                aria-label={`CSV import ${session.filename}`}
+                className="grid gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
               >
-                {historyActionLabel(session.status)}
-              </Button>
-            </article>
-          ))}
+                <div className="min-w-0">
+                  <h3 className="truncate text-[13px] font-medium tracking-[-0.01em] text-zinc-950">
+                    {session.filename}
+                  </h3>
+                  <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
+                    <CsvImportStatusBadge status={session.status} />
+                    <span className="tabular-nums">{formatRowCount(session)}</span>
+                    <span>Updated {formatUpdatedAt(session.updated_at)}</span>
+                  </p>
+                </div>
+                <div className="flex items-center justify-end gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={rowBusy}
+                    className="text-zinc-500 hover:text-zinc-900"
+                    onClick={() => onDeleteSession(session)}
+                  >
+                    {deletingSessionId === session.id ? 'Deleting…' : 'Delete'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={rowBusy}
+                    onClick={() => onOpenSession(session)}
+                  >
+                    {historyActionLabel(session.status)}
+                  </Button>
+                </div>
+              </article>
+            )
+          })}
         </div>
       ) : !loading && !error ? (
         <p className="mt-4 border-y border-zinc-100 py-5 text-xs text-zinc-500">
@@ -161,6 +171,10 @@ export function CsvImportPage() {
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [historyLoading, setHistoryLoading] = useState(true)
+  const [sessionPendingDelete, setSessionPendingDelete] = useState<CsvImportSession | null>(null)
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [workspaceSetupOpen, setWorkspaceSetupOpen] = useState(false)
 
   const loadHistory = useCallback((signal?: AbortSignal) => {
     setHistoryLoading(true)
@@ -229,31 +243,62 @@ export function CsvImportPage() {
     }
   }
 
+  const handleConfirmDelete = async () => {
+    if (!sessionPendingDelete || deletingSessionId) return
+    const sessionId = sessionPendingDelete.id
+    setDeletingSessionId(sessionId)
+    setDeleteError(null)
+    try {
+      await deleteCsvImport(sessionId)
+      setSessions((current) => current.filter((session) => session.id !== sessionId))
+      setActiveSession((current) => (current?.id === sessionId ? null : current))
+      setSessionPendingDelete(null)
+    } catch (caught: unknown) {
+      setDeleteError(
+        caught instanceof Error ? caught.message : 'Unable to delete this import from history'
+      )
+    } finally {
+      setDeletingSessionId(null)
+    }
+  }
+
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-white">
       <AccountsWorkspaceHeader
         breadcrumbs={
           activeSession
             ? [
-                { label: 'CSV imports', onClick: () => setActiveSession(null) },
-                { label: activeSession.filename },
+                {
+                  label: 'CSV imports',
+                  onClick: () => {
+                    setWorkspaceSetupOpen(false)
+                    setActiveSession(null)
+                  },
+                },
+                {
+                  label: activeSession.filename,
+                  onClick: workspaceSetupOpen ? () => setWorkspaceSetupOpen(false) : undefined,
+                },
+                ...(workspaceSetupOpen ? [{ label: 'File setup' }] : []),
               ]
             : [{ label: 'CSV imports' }]
         }
+        actions={activeSession ? <CsvImportSessionStats session={activeSession} /> : undefined}
       />
       {activeSession ? (
         <main className="flex min-h-0 flex-1 overflow-hidden">
-          <CsvImportReviewWorkspace session={activeSession} onSessionChange={handleSessionChange} />
+          <CsvImportReviewWorkspace
+            session={activeSession}
+            setupOpen={workspaceSetupOpen}
+            onSetupOpenChange={setWorkspaceSetupOpen}
+            onSessionChange={handleSessionChange}
+          />
         </main>
       ) : (
         <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
           <div className="mx-auto w-full max-w-4xl">
             <header className="mb-8">
               <h1 className="text-2xl font-medium tracking-[-0.03em] text-zinc-900">CSV imports</h1>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
-                Upload a bank statement, review its ledger mapping, and choose which transactions to
-                import.
-              </p>
             </header>
 
             <section
@@ -261,17 +306,12 @@ export function CsvImportPage() {
               className="divide-y divide-zinc-100 border-y border-zinc-100"
             >
               <div className="py-6">
-                <div className="mb-4">
-                  <h2
-                    id="csv-upload-heading"
-                    className="text-sm font-medium tracking-[-0.02em] text-zinc-950"
-                  >
-                    Statement file
-                  </h2>
-                  <p className="mt-1 text-xs leading-5 text-zinc-500">
-                    Choose a CSV export up to 25 MB. You can review every row before importing.
-                  </p>
-                </div>
+                <h2
+                  id="csv-upload-heading"
+                  className="mb-4 text-sm font-medium tracking-[-0.02em] text-zinc-950"
+                >
+                  Statement file
+                </h2>
                 <CsvFileDropzone
                   file={file}
                   disabled={pending}
@@ -314,17 +354,74 @@ export function CsvImportPage() {
               </p>
             ) : null}
 
+            {deleteError ? (
+              <p role="alert" className="mt-3 text-xs text-red-600">
+                {deleteError}
+              </p>
+            ) : null}
+
             <CsvImportHistory
               sessions={sessions}
               loading={historyLoading}
               error={historyError}
-              actionPending={pending}
-              onOpenSession={setActiveSession}
+              actionPending={pending || deletingSessionId !== null}
+              deletingSessionId={deletingSessionId}
+              onOpenSession={(session) => {
+                setWorkspaceSetupOpen(false)
+                setActiveSession(session)
+              }}
+              onDeleteSession={(session) => {
+                setDeleteError(null)
+                setSessionPendingDelete(session)
+              }}
               onRetry={() => void loadHistory()}
             />
           </div>
         </main>
       )}
+
+      <AlertDialog
+        open={sessionPendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open && !deletingSessionId) {
+            setSessionPendingDelete(null)
+          }
+        }}
+      >
+        <AlertDialogContent className="max-w-md border-0 shadow-xl sm:max-w-md">
+          <div className="flex flex-col gap-3">
+            <h2 className="text-xl font-semibold tracking-tight">Delete import from history?</h2>
+            <AlertDialogDescription>
+              <span className="font-medium text-foreground">
+                {sessionPendingDelete?.filename ?? 'This import'}
+              </span>{' '}
+              will be removed from Import history, including its review session and staging rows.
+              Transactions already posted to your ledger stay.
+            </AlertDialogDescription>
+            <p className="text-xs text-muted-foreground">This action cannot be undone.</p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <AlertDialogCancel asChild>
+              <Button variant="ghost" size="sm" disabled={deletingSessionId !== null}>
+                Cancel
+              </Button>
+            </AlertDialogCancel>
+            <AlertDialogAction asChild>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={deletingSessionId !== null}
+                onClick={(event) => {
+                  event.preventDefault()
+                  void handleConfirmDelete()
+                }}
+              >
+                {deletingSessionId ? 'Deleting…' : 'Delete'}
+              </Button>
+            </AlertDialogAction>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

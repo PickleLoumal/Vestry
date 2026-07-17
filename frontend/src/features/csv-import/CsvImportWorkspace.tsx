@@ -12,8 +12,6 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
   Cancel01Icon,
   CancelCircleIcon,
   CheckmarkCircle02Icon,
@@ -22,6 +20,10 @@ import {
   FilterIcon,
   SourceCodeIcon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { type ReactNode, useEffect, useRef, useState } from 'react'

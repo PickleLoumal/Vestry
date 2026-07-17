@@ -10,7 +10,12 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { useGSAP } from '@gsap/react'
-import { ArrowDown01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import {
+  Tick02Icon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import gsap from 'gsap'
 import { useMemo, useRef, useState } from 'react'
@@ -37,7 +42,10 @@ export interface CurrencyPickerProps {
   currencyCodes: string[]
   userCurrencyCodes?: string[]
   disabled?: boolean
-  variant?: 'standalone' | 'embedded' | 'settings'
+  variant?: 'standalone' | 'embedded' | 'settings' | 'pill'
+  /** Dashed outline for the pill variant (unconfirmed / prefill contexts). */
+  dashed?: boolean
+  ariaLabel?: string
   onValueChange: (value: string) => void
 }
 
@@ -108,6 +116,8 @@ export function CurrencyPicker({
   userCurrencyCodes = [],
   disabled = false,
   variant = 'standalone',
+  dashed = false,
+  ariaLabel,
   onValueChange,
 }: CurrencyPickerProps) {
   const [open, setOpen] = useState(false)
@@ -207,7 +217,7 @@ export function CurrencyPicker({
             variant="ghost"
             // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
             role="combobox"
-            aria-label="Currency"
+            aria-label={ariaLabel ?? 'Currency'}
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker
@@ -217,6 +227,48 @@ export function CurrencyPicker({
             <span className="truncate text-[16px] font-semibold tracking-[-0.02em] text-zinc-950">
               {selected ? selected.code : 'Select Currency'}
             </span>
+          </Button>
+        ) : variant === 'pill' ? (
+          <Button
+            id={id}
+            type="button"
+            variant="ghost"
+            // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
+            role="combobox"
+            aria-label={ariaLabel ?? 'Currency'}
+            aria-expanded={open}
+            disabled={disabled}
+            data-currency-picker
+            className={cn(
+              'h-6 min-w-[4.5rem] shrink-0 justify-between gap-1.5 rounded-full bg-white px-2 py-0 text-left shadow-none hover:bg-zinc-50 disabled:opacity-50',
+              dashed
+                ? 'border border-dashed border-zinc-300 hover:border-zinc-400'
+                : 'border-[0.5px] border-black/[0.08]'
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <CurrencyFlag
+                key={selected?.code ?? normalizedValue}
+                code={normalizedValue}
+                variant="small"
+                className="size-3"
+              />
+              <span
+                className={cn(
+                  'whitespace-nowrap text-[11px] font-medium',
+                  selected ? 'text-zinc-700' : 'text-zinc-500'
+                )}
+              >
+                {selected ? selected.code : 'Add currency'}
+              </span>
+            </span>
+            <HugeiconsIcon
+              icon={ArrowDown01Icon}
+              size={11}
+              strokeWidth={1.7}
+              className="shrink-0 text-zinc-400"
+              aria-hidden
+            />
           </Button>
         ) : (
           <Button
@@ -265,7 +317,9 @@ export function CurrencyPicker({
           'rounded-[18px] border border-zinc-100 bg-white/98 p-4 shadow-[0_24px_70px_-38px_rgba(24,24,27,0.5)] backdrop-blur',
           variant === 'standalone'
             ? 'w-[min(34rem,var(--radix-popover-trigger-width))]'
-            : 'w-[min(34rem,calc(100vw-2rem))]'
+            : variant === 'pill'
+              ? 'w-72 p-2'
+              : 'w-[min(34rem,calc(100vw-2rem))]'
         )}
       >
         <Command

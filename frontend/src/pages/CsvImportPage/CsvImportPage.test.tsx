@@ -13,9 +13,13 @@ vi.mock('@/features/csv-import/CsvImportReviewWorkspace', () => ({
   CsvImportReviewWorkspace: ({
     session,
     onSessionChange,
+    setupOpen,
+    onSetupOpenChange,
   }: {
     session: CsvImportSession
     onSessionChange: (session: CsvImportSession) => void
+    setupOpen?: boolean
+    onSetupOpenChange?: (open: boolean) => void
   }) => {
     reviewWorkspaceHarness.reportSessionChange = onSessionChange
     return (
@@ -23,6 +27,10 @@ vi.mock('@/features/csv-import/CsvImportReviewWorkspace', () => ({
         <h2>Review CSV import</h2>
         <p>{session.filename}</p>
         <p>Workspace status: {session.status}</p>
+        <p>Workspace view: {setupOpen ? 'file setup' : 'row review'}</p>
+        <button type="button" onClick={() => onSetupOpenChange?.(true)}>
+          Open file setup
+        </button>
         <button
           type="button"
           onClick={() =>
@@ -341,6 +349,39 @@ describe('CsvImportPage', () => {
     expect(screen.getByRole('article', { name: 'CSV import previous.csv' })).toBeInTheDocument()
   })
 
+  it('deletes an import from history after confirmation', async () => {
+    const keepSession = makeSession({
+      id: 'import-keep',
+      filename: 'keep.csv',
+      status: 'ready',
+      updatedAt: '2026-07-12T00:00:00Z',
+    })
+    const deleteSession = makeSession({
+      id: 'import-delete',
+      filename: 'delete-me.csv',
+      status: 'ready',
+      updatedAt: '2026-07-11T00:00:00Z',
+    })
+    vi.mocked(customFetch)
+      .mockResolvedValueOnce([keepSession, deleteSession])
+      .mockResolvedValueOnce(undefined)
+
+    render(<CsvImportPage />)
+    const deleteRow = await screen.findByRole('article', { name: 'CSV import delete-me.csv' })
+    fireEvent.click(within(deleteRow).getByRole('button', { name: 'Delete' }))
+
+    expect(screen.getByRole('heading', { name: 'Delete import from history?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('article', { name: 'CSV import delete-me.csv' })
+      ).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole('article', { name: 'CSV import keep.csv' })).toBeInTheDocument()
+    expect(customFetch).toHaveBeenCalledWith('/imports/import-delete', { method: 'DELETE' })
+  })
+
   it('keeps uploads available when import history cannot be loaded', async () => {
     const restoredSession = makeSession({ filename: 'restored.csv' })
     vi.mocked(customFetch)
@@ -358,6 +399,24 @@ describe('CsvImportPage', () => {
       await screen.findByRole('article', { name: 'CSV import restored.csv' })
     ).toBeInTheDocument()
     expect(csvListCalls()).toHaveLength(2)
+  })
+
+  it('adds file setup to the workspace breadcrumb and navigates back to row review', async () => {
+    const session = makeSession({ filename: 'cashbook.csv' })
+    vi.mocked(customFetch).mockResolvedValueOnce([session])
+    render(<CsvImportPage />)
+
+    const historyRow = await screen.findByRole('article', { name: 'CSV import cashbook.csv' })
+    fireEvent.click(within(historyRow).getByRole('button', { name: 'Review' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open file setup' }))
+
+    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
+    expect(within(breadcrumb).getByText('File setup')).toBeInTheDocument()
+    expect(screen.getByText('Workspace view: file setup')).toBeInTheDocument()
+
+    fireEvent.click(within(breadcrumb).getByRole('button', { name: 'cashbook.csv' }))
+    expect(within(breadcrumb).queryByText('File setup')).not.toBeInTheDocument()
+    expect(screen.getByText('Workspace view: row review')).toBeInTheDocument()
   })
 
   it('accepts a CSV dropped onto the file picker without uploading it immediately', () => {

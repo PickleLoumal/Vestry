@@ -2,11 +2,13 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import {
   AlertCircleIcon,
-  ArrowRight01Icon,
   File02Icon,
   ReceiptTextIcon,
   RefreshIcon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { CsvImportJourney } from './CsvImportJourney'
 import type { CsvImportSession, CsvImportStatus } from './types'

@@ -1,24 +1,50 @@
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
+import {
+  CategoryTreeChildConnector,
+  CategoryTreeMarker,
+} from '@/components/common/CategoryTreeBranch'
+import { CurrencyFlag } from '@/components/common/CurrencyFlag'
+import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionCard'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { Button } from '@/components/ui/Button'
+import { CompactTabs } from '@/components/ui/compact-tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { ApiError } from '@/shared/api'
+import currencyCodes from '@/shared/currency-codes.json'
 import {
+  Alert02Icon,
   AlertCircleIcon,
-  ArrowRight01Icon,
+  Analytics02Icon,
+  Calendar03Icon,
+  Cancel01Icon,
+  ChartHistogramIcon,
   CheckmarkCircle02Icon,
-  File02Icon,
+  MinusSignIcon,
+  PlusSignIcon,
+  Tag01Icon,
+  Task01Icon,
+  Tick02Icon,
+  WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+  ArrowRight01Icon,
+  ArrowUp01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { defaultColorForName } from '@/features/categories/categoryTree'
 import { motion, useReducedMotion } from 'framer-motion'
-import { type MutableRefObject, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CsvImportJourney } from './CsvImportJourney'
+import { CsvImportReviewBulkBar } from './CsvImportReviewBulkBar'
+import { CsvImportReviewQueue } from './CsvImportReviewQueue'
 import {
   approveCsvImport,
   approveCsvImportProposalGroup,
+  assignCsvImportRows,
   getCsvImport,
   getCsvImportProposalGroup,
   getCsvImportRows,
@@ -26,9 +52,13 @@ import {
   rejectCsvImportProposalGroup,
   retryCsvImport,
   updateCsvImportMapping,
+  updateCsvImportRow,
+  updateCsvImportRowCurrency,
   updateCsvImportRowDecisions,
+  updateCsvImportRowSettlement,
 } from './api'
 import type {
+  CsvImportAssignmentOption,
   CsvImportCanonicalField,
   CsvImportConfidenceBand,
   CsvImportEntityMatch,
@@ -41,6 +71,7 @@ import type {
 } from './types'
 
 const DEFAULT_PAGE_SIZE = 50
+const CURRENCY_CODES = currencyCodes as string[]
 const POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
 const REVIEW_STATUSES = new Set(['needs_input', 'ready'])
 const FIELD_LABELS: Record<CsvImportCanonicalField, string> = {
@@ -72,6 +103,8 @@ export interface CsvImportReviewWorkspaceProps {
   session: CsvImportSession
   onSessionChange: (session: CsvImportSession) => void
   pageSize?: number
+  setupOpen?: boolean
+  onSetupOpenChange?: (open: boolean) => void
 }
 
 function transactionLabel(count: number): string {
@@ -118,8 +151,6 @@ function rowTitle(row: CsvImportRow): string {
 
 function rowReasons(row: CsvImportRow): string[] {
   const reasons = [...row.issues]
-  if (row.semantic?.reason && !reasons.includes(row.semantic.reason))
-    reasons.push(row.semantic.reason)
   if (reasons.length === 0 && row.duplicate_status !== 'none') {
     reasons.push(
       row.duplicate_status === 'exact'
@@ -127,10 +158,7 @@ function rowReasons(row: CsvImportRow): string[] {
         : 'This row may match an existing transaction.'
     )
   }
-  if (reasons.length > 0) return reasons
-  if (row.decision === 'include') return ['This row is currently included in the import.']
-  if (row.decision === 'exclude') return ['This row is currently excluded from the import.']
-  return ['This row needs a decision before import.']
+  return reasons
 }
 
 function entityIdentity(entity: CsvImportRow['account']): string | null {
@@ -195,8 +223,15 @@ function mappingTransformation(field: CsvImportCanonicalField): string {
   return 'identity'
 }
 
+function isCrossCurrencySettlementFailure(error?: string | null): boolean {
+  return /cross-currency transfer.*actual received amount/i.test(error ?? '')
+}
+
 function userFacingImportFailure(error?: string | null): string {
   if (!error) return 'This import could not continue.'
+  if (isCrossCurrencySettlementFailure(error)) {
+    return 'Retry analysis to identify the affected transfers. Then map the actual received amount or executed FX rate in File setup, or exclude those rows.'
+  }
   if (
     /(?:Traceback|__init__|unexpected keyword argument|TransactionWriteService|IntegrityError|ProgrammingError|SQLAlchemy)/i.test(
       error
@@ -264,37 +299,47 @@ function optionsForQuestion(question: CsvImportQuestion, rawHeaders: string[]) {
   return []
 }
 
-function WorkspaceHeader({
-  title,
-  description,
-  session,
-}: {
-  title: string
-  description: string
-  session: CsvImportSession
-}) {
+const ENTITY_RESOLUTION_LABEL: Record<CsvImportEntityMatch['resolution'], string> = {
+  reuse: 'Matched existing account',
+  create: 'Will be created',
+  unresolved: 'Unresolved',
+}
+
+function ReviewOverview({ session }: { session: CsvImportSession }) {
+  const accountMatches = session.account_matches ?? []
+  if (accountMatches.length === 0) return null
+
   return (
-    <header className="flex shrink-0 items-start gap-4 border-b border-zinc-100 px-6 py-4 lg:px-8">
-      <HugeiconsIcon
-        icon={File02Icon}
-        size={17}
-        strokeWidth={1.6}
-        className="mt-1 shrink-0 text-zinc-400"
-        aria-hidden
-      />
-      <div className="min-w-0 flex-1">
-        <h1
-          id="csv-review-workspace-title"
-          className="text-lg font-medium tracking-[-0.025em] text-zinc-950"
-        >
-          {title}
-        </h1>
-        <p className="mt-1 text-xs leading-5 text-zinc-500">{description}</p>
-        <p className="mt-1 truncate text-[10px] tabular-nums text-zinc-400">
-          {session.filename} · {session.counts.total.toLocaleString()} rows
-        </p>
-      </div>
-    </header>
+    <div className="flex shrink-0 items-center border-b border-zinc-100 px-6 py-3 lg:px-8">
+      <ul
+        aria-label="Account matching"
+        className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5"
+      >
+        {accountMatches.map((match) => {
+          const resolutionLabel = ENTITY_RESOLUTION_LABEL[match.resolution]
+          const label =
+            match.path?.join(' / ') ||
+            match.entity_name ||
+            (match.resolution === 'unresolved' ? 'No account' : match.source_value)
+          return (
+            <li key={match.source_value}>
+              <span
+                title={resolutionLabel}
+                aria-label={`${label}, ${resolutionLabel}`}
+                className={cn(
+                  'inline-flex max-w-full items-center truncate rounded-full px-2.5 py-1 text-[11px] font-medium',
+                  match.resolution === 'unresolved'
+                    ? 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80'
+                    : 'bg-zinc-100 text-zinc-700'
+                )}
+              >
+                {label}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 
@@ -316,150 +361,163 @@ function InitialRowsSkeleton() {
   )
 }
 
-function QueueDecisionStatus({ decision }: { decision: CsvImportRowDecision }) {
-  if (decision === 'include') {
-    return (
-      <span
-        className="inline-flex items-center text-zinc-700"
-        aria-label="Included"
-        title="Included"
-      >
-        <HugeiconsIcon icon={CheckmarkCircle02Icon} size={15} strokeWidth={1.7} aria-hidden />
-      </span>
-    )
-  }
-
+function DetailPropertyRow({
+  icon,
+  label,
+  children,
+}: {
+  icon: ReactNode
+  label: string
+  children: ReactNode
+}) {
   return (
-    <span className={cn('text-[11px]', decision === 'pending' ? 'text-zinc-700' : 'text-zinc-400')}>
-      {decision === 'pending' ? 'Pending' : 'Excluded'}
-    </span>
+    <div className="flex min-h-9 items-center gap-2.5 rounded-md px-1 text-[13px] text-zinc-700">
+      <span className="grid size-4 shrink-0 place-items-center text-zinc-400" aria-hidden>
+        {icon}
+      </span>
+      <dt className="sr-only">{label}</dt>
+      <dd className="min-w-0 flex-1 break-words">{children}</dd>
+    </div>
   )
 }
 
-function ReviewQueue({
-  data,
-  selectedRowId,
-  refreshing,
-  onSelect,
-  buttonRefs,
+function AddValuePill({
+  label,
+  disabled,
+  onClick,
+  ariaLabel,
 }: {
-  data: CsvImportRowsResponse
-  selectedRowId: string | null
-  refreshing: boolean
-  onSelect: (rowId: string) => void
-  buttonRefs: MutableRefObject<Map<string, HTMLButtonElement>>
+  label: string
+  disabled?: boolean
+  onClick: () => void
+  ariaLabel?: string
 }) {
-  if (data.items.length === 0) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      aria-label={ariaLabel ?? label}
+      className="inline-flex h-6 items-center gap-1.5 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-500 transition-[background-color,border-color,color,transform] hover:border-zinc-400 hover:text-zinc-800 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+    >
+      <HugeiconsIcon icon={PlusSignIcon} size={11} strokeWidth={1.9} aria-hidden />
+      <span className="truncate">{label}</span>
+    </button>
+  )
+}
+
+function proposalAssignmentOptions(
+  matches: CsvImportEntityMatch[]
+): CsvImportAssignmentOption[] {
+  const seen = new Set<string>()
+  const options: CsvImportAssignmentOption[] = []
+  for (const match of matches) {
+    const proposalKey = match.proposal_key ?? ''
+    if (match.resolution !== 'create' || !proposalKey || seen.has(proposalKey)) continue
+    seen.add(proposalKey)
+    const name = match.entity_name?.trim() || match.source_value
+    options.push({
+      id: `proposal:${proposalKey}`,
+      name,
+      path: match.path?.length ? match.path.join(' / ') : null,
+      type: match.entity_type ?? null,
+      proposal_key: proposalKey,
+    })
+  }
+  return options
+}
+
+function CategoryTreePreview({
+  category,
+  leafSlot,
+}: {
+  category: NonNullable<CsvImportRow['category']>
+  /** Replaces the leaf node (e.g. a picker pill) and treats the whole path as the parent chain. */
+  leafSlot?: ReactNode
+}) {
+  const path = category.path?.length ? category.path : [category.name]
+  const leaf = path.at(-1) || category.name
+  const parents = leafSlot ? path : path.slice(0, -1)
+  const parent = parents.length ? parents.join(' / ') : null
+
+  const leafRow = leafSlot ?? (
+    <>
+      <span className="flex size-4 shrink-0 items-center justify-center">
+        <CategoryTreeMarker color={defaultColorForName(leaf)} />
+      </span>
+      <span className="min-w-0 truncate font-medium text-zinc-900">{leaf}</span>
+    </>
+  )
+
+  if (!parent) {
     return (
-      <div className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
-        <HugeiconsIcon
-          icon={CheckmarkCircle02Icon}
-          size={22}
-          strokeWidth={1.5}
-          className="text-zinc-400"
-          aria-hidden
-        />
-        <p className="mt-3 text-sm font-medium text-zinc-800">No rows in this queue</p>
-        <p className="mt-1 text-xs text-zinc-500">
-          Change the filters or continue when the import is ready.
-        </p>
+      <div className="flex min-h-7 items-center gap-2 px-1 text-[13px] text-zinc-700">
+        {leafRow}
       </div>
     )
   }
 
   return (
-    <table
-      className="w-full min-w-[700px] table-fixed border-collapse"
-      aria-label="CSV rows awaiting review"
-    >
-      <thead className="sticky top-0 z-10 bg-white">
-        <tr className="border-b border-zinc-100">
-          <th scope="col" className="h-8 w-14 px-3 text-left text-[11px] font-normal text-zinc-400">
-            Row
-          </th>
-          <th scope="col" className="h-8 px-3 text-left text-[11px] font-normal text-zinc-400">
-            Transaction
-          </th>
-          <th
-            scope="col"
-            className="h-8 w-32 px-3 text-right text-[11px] font-normal text-zinc-400"
-          >
-            Amount
-          </th>
-          <th
-            scope="col"
-            className="h-8 w-24 px-3 text-right text-[11px] font-normal text-zinc-400"
-          >
-            Confidence
-          </th>
-          <th
-            scope="col"
-            className="h-8 w-20 px-3 text-right text-[11px] font-normal text-zinc-400"
-          >
-            Status
-          </th>
-        </tr>
-      </thead>
-      <tbody aria-busy={refreshing}>
-        {data.items.map((row) => {
-          const selected = row.id === selectedRowId
-          const percent = confidencePercent(row.confidence)
-          return (
-            <tr
-              key={row.id}
-              className={cn(
-                'border-b border-zinc-100 hover:bg-zinc-50/60',
-                selected && 'bg-zinc-50'
-              )}
-            >
-              <td className="px-3 py-3 align-middle text-[11px] tabular-nums text-zinc-400">
-                {row.row_number}
-              </td>
-              <td className="p-0">
-                <button
-                  ref={(node) => {
-                    if (node) buttonRefs.current.set(row.id, node)
-                    else buttonRefs.current.delete(row.id)
-                  }}
-                  type="button"
-                  disabled={refreshing}
-                  aria-current={selected ? 'true' : undefined}
-                  aria-label={`Review row ${row.row_number}: ${rowTitle(row)}`}
-                  onClick={() => onSelect(row.id)}
-                  className="block w-full min-w-0 px-3 py-3 text-left outline-none transition-[background-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300"
-                >
-                  <span className="block truncate text-[13px] font-normal leading-snug text-zinc-900">
-                    {rowTitle(row)}
-                  </span>
-                </button>
-              </td>
-              <td className="px-3 py-3 text-right align-middle text-[13px] tabular-nums text-zinc-900">
-                {row.amount !== null && row.amount !== undefined && row.currency ? (
-                  <MoneyParts
-                    amount={row.amount}
-                    currency={row.currency}
-                    options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                  />
-                ) : (
-                  '—'
-                )}
-              </td>
-              <td className="px-3 py-3 text-right align-middle">
-                <ConfidenceMeter
-                  level={confidenceLevel(row.confidence)}
-                  percent={percent}
-                  title={`${percent}% confidence`}
-                  aria-label={`${percent}% confidence`}
-                />
-              </td>
-              <td className="px-3 py-3 text-right align-middle">
-                <QueueDecisionStatus decision={row.decision} />
-              </td>
-            </tr>
-          )
-        })}
-      </tbody>
-    </table>
+    <div className="px-1">
+      <div className="flex min-h-7 items-center gap-2 text-[13px] text-zinc-700">
+        <span className="flex size-4 shrink-0 items-center justify-center">
+          <CategoryTreeMarker color={defaultColorForName(parent)} group />
+        </span>
+        <span className="min-w-0 truncate font-medium text-zinc-900">{parent}</span>
+      </div>
+      <div className="relative flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-zinc-700">
+        <CategoryTreeChildConnector
+          isLast
+          showEndMask={false}
+          connectorClassName="left-[7.5px] top-1/2 h-3 w-2 -translate-y-full rounded-bl-[8px]"
+        />
+        {leafRow}
+      </div>
+    </div>
+  )
+}
+
+function PrefillPill({
+  children,
+  confirmLabel,
+  dismissLabel,
+  disabled,
+  onConfirm,
+  onDismiss,
+}: {
+  children: ReactNode
+  confirmLabel: string
+  dismissLabel: string
+  disabled?: boolean
+  onConfirm: () => void
+  onDismiss: () => void
+}) {
+  return (
+    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-dashed border-zinc-300 bg-white pl-2.5 pr-1 text-[12px] font-medium text-zinc-700">
+      {children}
+      <span className="ml-0.5 flex items-center">
+        <button
+          type="button"
+          aria-label={confirmLabel}
+          title={confirmLabel}
+          disabled={disabled}
+          onClick={onConfirm}
+          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
+        >
+          <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label={dismissLabel}
+          title={dismissLabel}
+          disabled={disabled}
+          onClick={onDismiss}
+          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
+        >
+          <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} aria-hidden />
+        </button>
+      </span>
+    </span>
   )
 }
 
@@ -467,76 +525,101 @@ function RowDetail({
   row,
   pending,
   reduceMotion,
-  canEditSetup,
   accountMatches,
   onDecision,
-  onEditSetup,
+  onEditEntity,
+  onUpdateCurrency,
+  onUpdateSettlement,
 }: {
   row: CsvImportRow
   pending: boolean
   reduceMotion: boolean
-  canEditSetup: boolean
   accountMatches: CsvImportEntityMatch[]
   onDecision: (decision: 'include' | 'exclude') => void
-  onEditSetup: () => void
+  onEditEntity: (field: 'account' | 'category') => void
+  onUpdateCurrency: (currency: string) => void
+  onUpdateSettlement: (amount: number, currency: string) => void
 }) {
+  const [settlementEditing, setSettlementEditing] = useState(false)
+  const [settlementAmount, setSettlementAmount] = useState('')
+  const [settlementCurrency, setSettlementCurrency] = useState('')
+  const [currencyPrefillDismissed, setCurrencyPrefillDismissed] = useState(false)
+  useEffect(() => {
+    setSettlementEditing(false)
+    setSettlementAmount('')
+    setSettlementCurrency('')
+    setCurrencyPrefillDismissed(false)
+  }, [row.id])
   const percent = confidencePercent(row.confidence)
   const blockers = includeBlockers(row, accountMatches)
-  const contextTitle = row.decision === 'pending' ? 'Why this needs review' : 'Decision context'
+  const reasons = rowReasons(row)
   const transfer = row.transaction_type === 'transfer'
-  const interpretationRows = transfer
-    ? [
-        [
-          'Decision',
-          row.decision === 'pending'
-            ? 'Pending'
-            : row.decision === 'include'
-              ? 'Included'
-              : 'Excluded',
-        ],
-        ['From account', entityName(row.account)],
-        ['To account', entityName(row.counter_account)],
-        [
-          'Related rows',
-          row.semantic?.related_row_numbers.length
-            ? row.semantic.related_row_numbers.map((rowNumber) => `Row ${rowNumber}`).join(', ')
-            : 'None linked',
-        ],
-        [
-          'Duplicate check',
-          row.duplicate_status === 'none'
-            ? 'No match found'
-            : row.duplicate_status === 'exact'
-              ? 'Exact match'
-              : 'Possible match',
-        ],
-      ]
-    : [
-        [
-          'Decision',
-          row.decision === 'pending'
-            ? 'Pending'
-            : row.decision === 'include'
-              ? 'Included'
-              : 'Excluded',
-        ],
-        ['Account', entityName(row.account)],
-        ['Category', entityName(row.category)],
-        [
-          'Classification',
-          row.semantic?.classification?.replaceAll('_', ' ') ||
-            row.transaction_type ||
-            'Not detected',
-        ],
-        [
-          'Duplicate check',
-          row.duplicate_status === 'none'
-            ? 'No match found'
-            : row.duplicate_status === 'exact'
-              ? 'Exact match'
-              : 'Possible match',
-        ],
-      ]
+  const duplicateLabel =
+    row.duplicate_status === 'none'
+      ? 'No match found'
+      : row.duplicate_status === 'exact'
+        ? 'Exact match'
+        : 'Possible match'
+  const classification =
+    row.semantic?.classification?.replaceAll('_', ' ') || row.transaction_type || 'Not detected'
+  const reviewText = [...reasons, ...blockers].join(' ').toLocaleLowerCase()
+  const needsRowCurrency =
+    !row.currency ||
+    (reviewText.includes('currency') &&
+      !reviewText.includes('settled') &&
+      !reviewText.includes('received'))
+  const accountResolved = entityCanCommit(row.account, accountMatches)
+  const counterAccountResolved = entityCanCommit(row.counter_account, accountMatches)
+  const categoryResolved = Boolean(row.category)
+  const needsLeafCategory = Boolean(row.category) && reviewText.includes('leaf category')
+  const decisionLabel =
+    row.decision === 'include'
+      ? 'Included'
+      : row.decision === 'exclude'
+        ? 'Excluded'
+        : 'Needs review'
+  const decisionIcon =
+    row.decision === 'include'
+      ? CheckmarkCircle02Icon
+      : row.decision === 'exclude'
+        ? MinusSignIcon
+        : AlertCircleIcon
+  const openSettlementEditor = () => {
+    setSettlementCurrency(row.settled_currency ?? row.currency ?? '')
+    setSettlementAmount(
+      row.settled_amount !== null && row.settled_amount !== undefined
+        ? String(Math.abs(row.settled_amount))
+        : ''
+    )
+    setSettlementEditing(true)
+  }
+  const currencyControl =
+    row.currency && !currencyPrefillDismissed ? (
+      <PrefillPill
+        confirmLabel={`Confirm currency ${row.currency} for row ${row.row_number}`}
+        dismissLabel={`Clear suggested currency for row ${row.row_number}`}
+        disabled={pending}
+        onConfirm={() => {
+          if (row.currency) onUpdateCurrency(row.currency)
+        }}
+        onDismiss={() => setCurrencyPrefillDismissed(true)}
+      >
+        <CurrencyFlag code={row.currency} variant="small" className="size-3" />
+        <span>{row.currency}</span>
+      </PrefillPill>
+    ) : (
+      <CurrencyPicker
+        id={`csv-row-${row.id}-currency`}
+        value={currencyPrefillDismissed ? '' : (row.currency ?? '')}
+        currencyCodes={CURRENCY_CODES}
+        userCurrencyCodes={[row.currency ?? ''].filter(Boolean)}
+        disabled={pending}
+        variant="pill"
+        dashed
+        ariaLabel={`Currency for row ${row.row_number}`}
+        onValueChange={onUpdateCurrency}
+      />
+    )
   return (
     <motion.div
       key={row.id}
@@ -545,34 +628,75 @@ function RowDetail({
       transition={{ duration: reduceMotion ? 0 : 0.16, ease: [0.2, 0, 0, 1] }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6 lg:px-8">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-24 pt-6 lg:px-7">
         <div
           data-testid="csv-row-detail-summary"
-          className="grid grid-cols-[minmax(0,1fr)_minmax(136px,max-content)] items-start gap-x-4 gap-y-2 border-b border-zinc-100 pb-5"
+          className="flex items-start justify-between gap-4 pb-7"
         >
-          <h2 className="min-w-0 break-words text-xl font-medium tracking-[-0.025em] text-zinc-950 [overflow-wrap:anywhere]">
+          <h2 className="min-w-0 text-pretty break-words text-[15px] font-medium leading-5 tracking-[-0.015em] text-zinc-950 [overflow-wrap:anywhere]">
             {rowTitle(row)}
           </h2>
-          <div className="min-w-0 justify-self-end text-right">
-            {transfer ? (
-              <dl className="space-y-1.5 whitespace-nowrap">
-                <div>
-                  <dt className="text-[10px] text-zinc-500">Sent</dt>
-                  <dd className="mt-0.5 text-lg font-medium text-zinc-950">
-                    {row.amount !== null && row.amount !== undefined && row.currency ? (
-                      <MoneyParts
-                        amount={Math.abs(row.amount)}
-                        currency={row.currency}
-                        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                      />
+          <span
+            className="grid size-6 shrink-0 place-items-center rounded-md text-zinc-400"
+            aria-label={decisionLabel}
+            title={decisionLabel}
+          >
+            <HugeiconsIcon icon={decisionIcon} size={15} strokeWidth={1.7} aria-hidden />
+          </span>
+        </div>
+
+        <section aria-labelledby="csv-row-properties-title">
+          <h3 id="csv-row-properties-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+            Properties
+          </h3>
+          <dl className="space-y-0.5">
+            <DetailPropertyRow
+              label="Row"
+              icon={<HugeiconsIcon icon={Task01Icon} size={14} strokeWidth={1.7} />}
+            >
+              <span className="tabular-nums">Row {row.row_number}</span>
+            </DetailPropertyRow>
+            <DetailPropertyRow
+              label={transfer ? 'Amounts' : 'Amount'}
+              icon={<HugeiconsIcon icon={ChartHistogramIcon} size={14} strokeWidth={1.7} />}
+            >
+              {transfer ? (
+                <span className="flex min-w-0 items-center gap-2 tabular-nums">
+                  <span className="flex min-w-0 items-center gap-2">
+                    {row.amount !== null && row.amount !== undefined ? (
+                      needsRowCurrency ? (
+                        <>
+                          <span className="truncate">
+                            {Math.abs(row.amount).toLocaleString('en-US', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                          {currencyControl}
+                        </>
+                      ) : row.currency ? (
+                        <span className="truncate">
+                          <MoneyParts
+                            amount={Math.abs(row.amount)}
+                            currency={row.currency}
+                            options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                          />
+                        </span>
+                      ) : (
+                        'Amount not detected'
+                      )
                     ) : (
-                      'Not detected'
+                      'Amount not detected'
                     )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[10px] text-zinc-500">Received</dt>
-                  <dd className="mt-0.5 text-sm font-medium text-zinc-800">
+                  </span>
+                  <HugeiconsIcon
+                    icon={ArrowRight01Icon}
+                    size={12}
+                    strokeWidth={1.7}
+                    className="shrink-0 text-zinc-400"
+                    aria-hidden
+                  />
+                  <span className="min-w-0">
                     {row.settled_amount !== null &&
                     row.settled_amount !== undefined &&
                     row.settled_currency ? (
@@ -581,15 +705,83 @@ function RowDetail({
                         currency={row.settled_currency}
                         options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
                       />
+                    ) : settlementEditing ? (
+                      <span className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={settlementAmount}
+                          disabled={pending}
+                          onChange={(event) => setSettlementAmount(event.target.value)}
+                          aria-label={`Received amount for row ${row.row_number}`}
+                          placeholder="Amount"
+                          className="h-6 w-24 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] text-zinc-700 outline-none focus-visible:border-solid focus-visible:ring-2 focus-visible:ring-zinc-200"
+                        />
+                        <CurrencyPicker
+                          id={`csv-row-${row.id}-settled-currency`}
+                          value={settlementCurrency}
+                          currencyCodes={CURRENCY_CODES}
+                          userCurrencyCodes={[
+                            row.currency ?? '',
+                            row.settled_currency ?? '',
+                          ].filter(Boolean)}
+                          disabled={pending}
+                          variant="pill"
+                          dashed
+                          ariaLabel={`Received currency for row ${row.row_number}`}
+                          onValueChange={(currency) => {
+                            setSettlementCurrency(currency)
+                            if (
+                              currency &&
+                              currency === row.currency &&
+                              !settlementAmount &&
+                              row.amount !== null &&
+                              row.amount !== undefined
+                            ) {
+                              setSettlementAmount(String(Math.abs(row.amount)))
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            pending ||
+                            !settlementCurrency ||
+                            !Number.isFinite(Number(settlementAmount)) ||
+                            Number(settlementAmount) <= 0
+                          }
+                          onClick={() => {
+                            onUpdateSettlement(Number(settlementAmount), settlementCurrency)
+                            setSettlementEditing(false)
+                          }}
+                          className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+                        >
+                          Save
+                        </button>
+                      </span>
                     ) : (
-                      'Not detected'
+                      <AddValuePill
+                        label="Received amount"
+                        ariaLabel={`Add received amount for row ${row.row_number}`}
+                        disabled={pending}
+                        onClick={openSettlementEditor}
+                      />
                     )}
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <p className="whitespace-nowrap text-lg font-medium text-zinc-950">
-                {row.amount !== null && row.amount !== undefined && row.currency ? (
+                  </span>
+                </span>
+              ) : row.amount !== null && row.amount !== undefined ? (
+                needsRowCurrency ? (
+                  <span className="flex min-w-0 items-center gap-2 tabular-nums">
+                    <span className="truncate">
+                      {row.amount.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </span>
+                    {currencyControl}
+                  </span>
+                ) : row.currency ? (
                   <MoneyParts
                     amount={row.amount}
                     currency={row.currency}
@@ -597,96 +789,281 @@ function RowDetail({
                   />
                 ) : (
                   'Amount not detected'
-                )}
-              </p>
-            )}
-          </div>
-          <p className="min-w-0 text-xs text-zinc-500">{formatDate(row.date)}</p>
-          <div className="justify-self-end">
-            <ConfidenceMeter
-              level={confidenceLevel(row.confidence)}
-              percent={percent}
-              title={`${percent}% confidence`}
-              aria-label={`${percent}% confidence`}
-            />
-          </div>
-        </div>
-
-        <section className="border-b border-zinc-100 py-5" aria-labelledby="csv-row-reason-title">
-          <h3 id="csv-row-reason-title" className="text-xs font-medium text-zinc-900">
-            {contextTitle}
-          </h3>
-          <ul className="mt-2 space-y-1.5 text-xs leading-5 text-zinc-600">
-            {rowReasons(row).map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="py-5" aria-labelledby="csv-row-interpretation-title">
-          <h3 id="csv-row-interpretation-title" className="text-xs font-medium text-zinc-900">
-            Current interpretation
-          </h3>
-          <dl className="mt-3 border-y border-zinc-100 text-xs">
-            {interpretationRows.map(([label, value]) => (
-              <div
-                key={label}
-                className="grid grid-cols-[130px_minmax(0,1fr)] gap-4 border-b border-zinc-100 px-1 py-3 last:border-b-0"
-              >
-                <dt className="text-zinc-500">{label}</dt>
-                <dd className="break-words font-medium text-zinc-800">{value}</dd>
-              </div>
-            ))}
+                )
+              ) : (
+                'Amount not detected'
+              )}
+            </DetailPropertyRow>
+            <DetailPropertyRow
+              label="Date"
+              icon={<HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} />}
+            >
+              {formatDate(row.date)}
+            </DetailPropertyRow>
+            <DetailPropertyRow
+              label="Confidence"
+              icon={<HugeiconsIcon icon={Analytics02Icon} size={14} strokeWidth={1.7} />}
+            >
+              <ConfidenceMeter
+                level={confidenceLevel(row.confidence)}
+                percent={percent}
+                title={`${percent}% confidence`}
+                aria-label={`${percent}% confidence`}
+              />
+            </DetailPropertyRow>
+            <DetailPropertyRow
+              label={transfer ? 'Accounts' : 'Account'}
+              icon={<HugeiconsIcon icon={WalletCardsIcon} size={14} strokeWidth={1.7} />}
+            >
+              {transfer ? (
+                <span className="flex min-w-0 items-center gap-2">
+                  {accountResolved ? (
+                    <span className="truncate">{entityName(row.account)}</span>
+                  ) : (
+                    <AddValuePill
+                      label={row.account ? entityName(row.account) : 'Add account'}
+                      ariaLabel={`Set source account for row ${row.row_number}`}
+                      disabled={pending}
+                      onClick={() => onEditEntity('account')}
+                    />
+                  )}
+                  <HugeiconsIcon
+                    icon={ArrowRight01Icon}
+                    size={12}
+                    strokeWidth={1.7}
+                    className="shrink-0 text-zinc-400"
+                    aria-hidden
+                  />
+                  {counterAccountResolved ? (
+                    <span className="truncate">{entityName(row.counter_account)}</span>
+                  ) : (
+                    <AddValuePill
+                      label={
+                        row.counter_account ? entityName(row.counter_account) : 'Add account'
+                      }
+                      ariaLabel={`Set destination account for row ${row.row_number}`}
+                      disabled={pending}
+                      onClick={() => onEditEntity('account')}
+                    />
+                  )}
+                </span>
+              ) : accountResolved ? (
+                entityName(row.account)
+              ) : (
+                <AddValuePill
+                  label={row.account ? entityName(row.account) : 'Add account'}
+                  ariaLabel={`Set account for row ${row.row_number}`}
+                  disabled={pending}
+                  onClick={() => onEditEntity('account')}
+                />
+              )}
+            </DetailPropertyRow>
+            <DetailPropertyRow
+              label="Classification"
+              icon={<HugeiconsIcon icon={Tag01Icon} size={14} strokeWidth={1.7} />}
+            >
+              {classification}
+            </DetailPropertyRow>
           </dl>
         </section>
 
-        {blockers.length > 0 ? (
-          <section
-            className="border-t border-zinc-100 py-5"
-            aria-labelledby="csv-row-blockers-title"
-          >
-            <h3 id="csv-row-blockers-title" className="text-xs font-medium text-zinc-900">
-              Include is unavailable
+        {!transfer ? (
+          <section className="mt-8" aria-labelledby="csv-row-category-title">
+            <h3 id="csv-row-category-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+              Category
             </h3>
-            <p className="mt-2 text-xs leading-5 text-zinc-600">
-              This row is missing {blockers.join(', ')}. Correct the file setup and reanalyze before
-              including it.
-            </p>
-            {canEditSetup ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-3"
-                disabled={pending}
-                onClick={onEditSetup}
-              >
-                Edit file setup
-              </Button>
-            ) : null}
+            {categoryResolved && row.category ? (
+              <CategoryTreePreview
+                category={row.category}
+                leafSlot={
+                  needsLeafCategory ? (
+                    <AddValuePill
+                      label="Choose leaf category"
+                      ariaLabel={`Choose a leaf category for row ${row.row_number}`}
+                      disabled={pending}
+                      onClick={() => onEditEntity('category')}
+                    />
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="px-1">
+                <AddValuePill
+                  label="Add category"
+                  ariaLabel={`Set category for row ${row.row_number}`}
+                  disabled={pending}
+                  onClick={() => onEditEntity('category')}
+                />
+              </div>
+            )}
+          </section>
+        ) : null}
+
+        {reasons.length > 0 || blockers.length > 0 ? (
+          <section className="mt-8" aria-labelledby="csv-row-review-title">
+            <h3 id="csv-row-review-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+              Review
+            </h3>
+            <ul className="space-y-1">
+              {reasons.map((reason) => (
+                <li
+                  key={reason}
+                  className="flex min-h-10 items-start gap-2.5 rounded-md px-1 text-[13px] leading-5 text-zinc-600"
+                >
+                  <HugeiconsIcon
+                    icon={AlertCircleIcon}
+                    size={14}
+                    strokeWidth={1.7}
+                    className="mt-3 shrink-0 text-zinc-400"
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 py-2.5 text-pretty">{reason}</span>
+                </li>
+              ))}
+              {blockers.length > 0 ? (
+                <li className="flex min-h-10 items-start gap-2.5 rounded-md px-1 text-[13px] leading-5 text-zinc-600">
+                  <HugeiconsIcon
+                    icon={Alert02Icon}
+                    size={14}
+                    strokeWidth={1.7}
+                    className="mt-3 shrink-0 text-amber-600"
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 py-2.5 text-pretty">
+                    Include needs {blockers.join(', ')}.
+                  </span>
+                </li>
+              ) : null}
+            </ul>
+          </section>
+        ) : null}
+
+        <section className="mt-8" aria-labelledby="csv-row-actions-title">
+          <h3 id="csv-row-actions-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+            Actions
+          </h3>
+          <fieldset aria-label="Row decision" className="space-y-0.5">
+            <button
+              type="button"
+              aria-pressed={row.decision === 'exclude'}
+              disabled={pending || row.decision === 'exclude'}
+              onClick={() => onDecision('exclude')}
+              className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-1 text-left text-[13px] text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:opacity-40"
+            >
+              <span className="grid size-4 place-items-center text-zinc-400">
+                <HugeiconsIcon icon={MinusSignIcon} size={14} strokeWidth={1.7} aria-hidden />
+              </span>
+              Exclude row
+            </button>
+            <button
+              type="button"
+              aria-pressed={row.decision === 'include'}
+              disabled={pending || row.decision === 'include' || blockers.length > 0}
+              onClick={() => onDecision('include')}
+              className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-1 text-left text-[13px] text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:opacity-40"
+            >
+              <span className="grid size-4 place-items-center text-zinc-400">
+                <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.7} aria-hidden />
+              </span>
+              Include row
+            </button>
+          </fieldset>
+        </section>
+
+        {(row.semantic?.related_row_numbers.length ?? 0) > 0 || row.duplicate_status !== 'none' ? (
+          <section className="mt-8" aria-labelledby="csv-row-related-title">
+            <h3 id="csv-row-related-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+              Related
+            </h3>
+            <div className="space-y-0.5">
+              {row.semantic?.related_row_numbers.map((rowNumber) => (
+                <div
+                  key={rowNumber}
+                  className="flex min-h-10 items-center gap-2.5 rounded-md px-1 text-[13px] text-zinc-700"
+                >
+                  <span className="grid size-4 shrink-0 place-items-center text-zinc-400">
+                    <HugeiconsIcon
+                      icon={ArrowRight01Icon}
+                      size={14}
+                      strokeWidth={1.7}
+                      aria-hidden
+                    />
+                  </span>
+                  <span className="tabular-nums">CSV row {rowNumber}</span>
+                </div>
+              ))}
+              {row.duplicate_status !== 'none'
+                ? (row.duplicate_matches?.length ? row.duplicate_matches : [null]).map(
+                    (match, index) => {
+                      const csvRowNumber = match?.transaction_id.startsWith('csv-row:')
+                        ? match.transaction_id.slice('csv-row:'.length)
+                        : null
+                      const detailParts = match
+                        ? [
+                            match.description?.trim() || null,
+                            match.date ? formatDate(match.date) : null,
+                          ].filter((part): part is string => Boolean(part))
+                        : []
+                      const hasAmount =
+                        match?.amount !== null &&
+                        match?.amount !== undefined &&
+                        Boolean(match?.currency)
+                      return (
+                        <div
+                          key={match?.transaction_id ?? `duplicate-${index}`}
+                          className="flex min-h-10 items-start gap-2.5 rounded-md px-1 py-2 text-[13px] text-zinc-700"
+                        >
+                          <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-zinc-400">
+                            <HugeiconsIcon
+                              icon={
+                                row.duplicate_status === 'exact'
+                                  ? CheckmarkCircle02Icon
+                                  : AlertCircleIcon
+                              }
+                              size={14}
+                              strokeWidth={1.7}
+                              aria-hidden
+                            />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block truncate">
+                              {duplicateLabel}
+                              {' · '}
+                              {csvRowNumber
+                                ? `CSV row ${csvRowNumber} in this file`
+                                : 'Existing transaction'}
+                            </span>
+                            {match && (detailParts.length > 0 || hasAmount) ? (
+                              <span className="mt-0.5 block truncate text-[12px] tabular-nums text-zinc-500">
+                                {detailParts.join(' · ')}
+                                {hasAmount ? (
+                                  <>
+                                    {detailParts.length > 0 ? ' · ' : ''}
+                                    <MoneyParts
+                                      amount={Math.abs(match.amount as number)}
+                                      currency={match.currency as string}
+                                      options={{
+                                        minimumFractionDigits: 2,
+                                        maximumFractionDigits: 2,
+                                      }}
+                                    />
+                                  </>
+                                ) : null}
+                                {row.duplicate_status === 'possible'
+                                  ? ` · ${confidencePercent(match.confidence)}% similar`
+                                  : ''}
+                              </span>
+                            ) : null}
+                          </span>
+                        </div>
+                      )
+                    }
+                  )
+                : null}
+            </div>
           </section>
         ) : null}
       </div>
-
-      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-zinc-100 px-6 py-3 lg:px-8">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={pending || row.decision === 'exclude'}
-          onClick={() => onDecision('exclude')}
-        >
-          {row.decision === 'exclude' ? 'Row excluded' : 'Exclude row'}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={pending || row.decision === 'include' || blockers.length > 0}
-          onClick={() => onDecision('include')}
-        >
-          {pending ? 'Saving…' : row.decision === 'include' ? 'Row included' : 'Include row'}
-        </Button>
-      </footer>
     </motion.div>
   )
 }
@@ -694,6 +1071,7 @@ function RowDetail({
 function FileSetup({
   session,
   rawHeaders,
+  previewRows,
   questionAnswers,
   mappingEdits,
   pending,
@@ -705,6 +1083,7 @@ function FileSetup({
 }: {
   session: CsvImportSession
   rawHeaders: string[]
+  previewRows: Record<string, string | null>[]
   questionAnswers: Record<string, string>
   mappingEdits: Partial<Record<CsvImportCanonicalField, string>>
   pending: boolean
@@ -731,19 +1110,49 @@ function FileSetup({
     (session.mapping?.fields ?? []).map((field) => field.canonical_field)
   )
   const optionalFxFields = FX_MAPPING_FIELDS.filter((field) => !mappedCanonicalFields.has(field))
+  const debitCreditField = (session.mapping?.fields ?? []).find(
+    (field) =>
+      field.canonical_field === 'amount' &&
+      (field.transformation === 'debit_credit' ||
+        session.mapping?.amount_direction === 'debit_credit') &&
+      field.source_columns.length >= 2
+  )
+  const assignmentByHeader = new Map<string, CsvImportCanonicalField>()
+  if (debitCreditField) {
+    assignmentByHeader.set(mappingEdits.debit || debitCreditField.source_columns[0], 'debit')
+    assignmentByHeader.set(mappingEdits.credit || debitCreditField.source_columns[1], 'credit')
+  }
+  for (const field of session.mapping?.fields ?? []) {
+    if (field === debitCreditField) continue
+    const header = mappingEdits[field.canonical_field] || field.source_columns[0]
+    if (header) assignmentByHeader.set(header, field.canonical_field)
+  }
+  for (const [canonicalField, header] of Object.entries(mappingEdits) as [
+    CsvImportCanonicalField,
+    string | undefined,
+  ][]) {
+    if (!header || mappedCanonicalFields.has(canonicalField)) continue
+    if (canonicalField === 'debit' || canonicalField === 'credit') continue
+    assignmentByHeader.set(header, canonicalField)
+  }
+  const assignableFields: CsvImportCanonicalField[] = Array.from(
+    new Set([
+      ...(debitCreditField ? (['debit', 'credit'] as const) : []),
+      ...(session.mapping?.fields ?? [])
+        .filter((field) => field !== debitCreditField)
+        .map((field) => field.canonical_field),
+      ...(session.mapping?.requires_historical_fx_input ? optionalFxFields : []),
+    ])
+  )
+  const mappingColumns = Array.from(
+    new Set([...rawHeaders, ...assignmentByHeader.keys()])
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6 lg:px-8">
         <div className="max-w-4xl">
-          <p className="text-[10px] font-medium text-zinc-400">File setup</p>
-          <h2 className="mt-1 text-xl font-medium tracking-[-0.025em] text-zinc-950">
-            Resolve the file structure first
-          </h2>
-          <p className="mt-2 max-w-2xl text-xs leading-5 text-zinc-500">
-            Correct the source columns below before deciding individual rows. Reanalysis rebuilds
-            the preview and recalculates row decisions.
-          </p>
+          <h2 className="text-xl font-medium tracking-[-0.025em] text-zinc-950">File setup</h2>
 
           {answerableQuestions.length > 0 ? (
             <section className="mt-6" aria-labelledby="csv-setup-questions-title">
@@ -789,9 +1198,6 @@ function FileSetup({
                   </p>
                 ))}
               </div>
-              <p className="mt-2 text-[10px] leading-4 text-zinc-500">
-                Review the column mapping below, then run reanalysis to rebuild the row queue.
-              </p>
             </section>
           ) : null}
 
@@ -827,103 +1233,127 @@ function FileSetup({
             </section>
           ) : null}
 
-          {session.mapping?.fields.length ? (
-            <section className="mt-6" aria-labelledby="csv-column-mapping-title">
+          {session.mapping?.fields.length && mappingColumns.length ? (
+            <section className="mt-8" aria-labelledby="csv-column-mapping-title">
               <h3 id="csv-column-mapping-title" className="text-xs font-medium text-zinc-900">
                 Column mapping
               </h3>
-              <div className="mt-3 divide-y divide-zinc-100 border-y border-zinc-100">
-                {session.mapping.fields.map((field) => {
-                  const debitCreditAmount =
-                    field.canonical_field === 'amount' &&
-                    (field.transformation === 'debit_credit' ||
-                      session.mapping?.amount_direction === 'debit_credit') &&
-                    field.source_columns.length >= 2
-                  if (debitCreditAmount) {
+              <p className="mt-1 text-[11px] leading-4 text-zinc-500">
+                Each column of your file feeds the Vestry field above it. Change a pill to remap.
+              </p>
+              <div className="mt-6 overflow-x-auto pb-2">
+                <div
+                  className="grid gap-x-3"
+                  style={{
+                    gridTemplateColumns: `repeat(${mappingColumns.length}, 160px)`,
+                  }}
+                >
+                  {mappingColumns.map((header) => {
+                    const assigned = assignmentByHeader.get(header)
                     return (
-                      <div key="debit-credit-amount" className="divide-y divide-zinc-100">
-                        {(
-                          [
-                            ['debit', 'Debit', field.source_columns[0]],
-                            ['credit', 'Credit', field.source_columns[1]],
-                          ] as const
-                        ).map(([canonicalField, label, originalSource]) => (
-                          <label
-                            key={canonicalField}
-                            className="grid gap-2 py-3 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-8"
+                      <div key={`field-${header}`} className="flex justify-center">
+                        <span className="relative inline-flex">
+                          <select
+                            aria-label={`Vestry field for ${header}`}
+                            value={assigned ?? ''}
+                            disabled={pending}
+                            onChange={(event) => {
+                              const nextField = event.target.value as
+                                | CsvImportCanonicalField
+                                | ''
+                              if (nextField) onMappingChange(nextField, header)
+                            }}
+                            className={cn(
+                              'h-6 max-w-[152px] appearance-none truncate rounded-full bg-white pl-2.5 pr-7 text-[11px] font-medium outline-none transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-zinc-200 disabled:opacity-50',
+                              assigned
+                                ? 'border-[0.5px] border-black/[0.12] text-zinc-800'
+                                : 'border border-dashed border-zinc-300 text-zinc-400 hover:border-zinc-400'
+                            )}
                           >
-                            <span className="text-xs font-medium text-zinc-700">{label}</span>
-                            <select
-                              aria-label={`Source column for ${label}`}
-                              value={mappingEdits[canonicalField] ?? originalSource}
-                              disabled={pending}
-                              onChange={(event) =>
-                                onMappingChange(canonicalField, event.target.value)
-                              }
-                              className="h-8 w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800 outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200"
-                            >
-                              {Array.from(new Set([...rawHeaders, ...field.source_columns])).map(
-                                (header) => (
-                                  <option key={header} value={header}>
-                                    {header}
-                                  </option>
-                                )
-                              )}
-                            </select>
-                          </label>
-                        ))}
+                            {!assigned ? <option value="">Not imported</option> : null}
+                            {assignableFields.map((field) => (
+                              <option key={field} value={field}>
+                                {FIELD_LABELS[field]}
+                              </option>
+                            ))}
+                          </select>
+                          <HugeiconsIcon
+                            icon={ArrowDown01Icon}
+                            size={11}
+                            strokeWidth={1.7}
+                            className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400"
+                            aria-hidden
+                          />
+                        </span>
                       </div>
                     )
-                  }
-                  const currentValue =
-                    mappingEdits[field.canonical_field] ?? field.source_columns[0] ?? ''
-                  const options = Array.from(new Set([...rawHeaders, ...field.source_columns]))
-                  return (
-                    <label
-                      key={field.canonical_field}
-                      className="grid gap-2 py-3 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-8"
-                    >
-                      <span className="text-xs font-medium text-zinc-700">
-                        {FIELD_LABELS[field.canonical_field]}
-                      </span>
-                      <select
-                        aria-label={`Source column for ${FIELD_LABELS[field.canonical_field]}`}
-                        value={currentValue}
-                        disabled={pending}
-                        onChange={(event) =>
-                          onMappingChange(field.canonical_field, event.target.value)
-                        }
-                        className="h-8 w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800 outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200"
+                  })}
+                  {mappingColumns.map((header) => {
+                    const assigned = assignmentByHeader.get(header)
+                    return (
+                      <div
+                        key={`arrow-${header}`}
+                        aria-hidden
+                        className={cn(
+                          'flex flex-col items-center pb-1 pt-1.5',
+                          assigned ? 'text-zinc-400' : 'text-zinc-200'
+                        )}
                       >
-                        {options.map((header) => (
-                          <option key={header} value={header}>
-                            {header}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )
-                })}
+                        <HugeiconsIcon icon={ArrowUp01Icon} size={11} strokeWidth={1.7} />
+                        <span className="-mt-[3px] h-4 w-px bg-current" />
+                      </div>
+                    )
+                  })}
+                </div>
+                <div
+                  className="relative grid gap-x-3"
+                  style={{
+                    gridTemplateColumns: `repeat(${mappingColumns.length}, 160px)`,
+                  }}
+                >
+                  {mappingColumns.map((header) => (
+                    <div
+                      key={`header-${header}`}
+                      className="truncate border-b border-zinc-200 px-1 pb-1.5 text-[11px] font-medium text-zinc-700"
+                      title={header}
+                    >
+                      {header}
+                    </div>
+                  ))}
+                  {previewRows.slice(0, 5).map((row, rowIndex) =>
+                    mappingColumns.map((header) => (
+                      <div
+                        // biome-ignore lint/suspicious/noArrayIndexKey: preview rows are positional file excerpts.
+                        key={`cell-${rowIndex}-${header}`}
+                        className="truncate px-1 py-1.5 text-[11px] tabular-nums text-zinc-600"
+                        title={row[header] ?? undefined}
+                      >
+                        {row[header]?.trim() ? row[header] : '—'}
+                      </div>
+                    ))
+                  )}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-white to-transparent" />
+                </div>
+                {previewRows.length === 0 ? (
+                  <p className="mt-2 text-[11px] text-zinc-400">
+                    File preview is unavailable until the first analysis finishes.
+                  </p>
+                ) : null}
               </div>
             </section>
           ) : null}
         </div>
       </div>
 
-      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-zinc-100 px-6 py-3 lg:px-8">
-        <p className="text-[10px] leading-4 text-zinc-500">
-          Row decisions will be recalculated after reanalysis.
-        </p>
-        <div className="flex items-center gap-2">
-          {!required ? (
-            <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onCancel}>
-              Back to row review
-            </Button>
-          ) : null}
-          <Button type="button" size="sm" disabled={!canSubmit || pending} onClick={onSubmit}>
-            {pending ? 'Reanalyzing…' : 'Save setup and reanalyze'}
+      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-zinc-100 px-6 py-3 lg:px-8">
+        {!required ? (
+          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onCancel}>
+            Back to row review
           </Button>
-        </div>
+        ) : null}
+        <Button type="button" size="sm" disabled={!canSubmit || pending} onClick={onSubmit}>
+          {pending ? 'Reanalyzing…' : 'Save setup and reanalyze'}
+        </Button>
       </footer>
     </div>
   )
@@ -973,249 +1403,231 @@ function ConfirmSurface({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-10 lg:px-16 lg:pt-12">
-        <div className="mx-auto w-full max-w-4xl">
-          <div
-            data-testid="csv-confirm-card"
-            className="divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200 bg-white"
-          >
-            <section className="p-6" aria-label="Import facts">
-              <dl className="divide-y divide-zinc-100 text-xs">
-                <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
-                  <dt className="text-zinc-500">File</dt>
-                  <dd className="break-words font-medium text-zinc-900">{session.filename}</dd>
-                </div>
-                <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
-                  <dt className="text-zinc-500">Date range</dt>
-                  <dd className="break-words font-medium text-zinc-900">
-                    {formatDateRange(session)}
-                  </dd>
-                </div>
-                <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
-                  <dt className="text-zinc-500">Currencies</dt>
-                  <dd className="break-words font-medium text-zinc-900">
-                    {currencies.length ? currencies.join(', ') : 'Not detected'}
-                  </dd>
-                </div>
-                <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
-                  <dt className="text-zinc-500">Accounts</dt>
-                  <dd className="break-words font-medium text-zinc-900">
-                    {accountLabels.length ? accountLabels.join('; ') : 'Not detected'}
-                  </dd>
-                </div>
-                <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
-                  <dt className="text-zinc-500">Categories</dt>
-                  <dd className="break-words font-medium text-zinc-900">
-                    {categoryLabels.length ? categoryLabels.join('; ') : 'Not detected'}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-            <dl className="grid grid-cols-2 sm:grid-cols-4">
-              {[
-                ['Included', session.counts.included],
-                ['Excluded', session.counts.excluded],
-                ['Duplicates', session.counts.duplicates],
-                ['Exceptions', session.counts.exceptions],
-              ].map(([label, value], index) => (
-                <div
-                  key={label}
-                  className={cn(
-                    'px-6 py-5',
-                    index >= 2 && 'border-t border-zinc-200 sm:border-t-0',
-                    index > 0 && 'sm:border-l sm:border-zinc-200'
-                  )}
-                >
-                  <dt className="text-[10px] text-zinc-500">{label}</dt>
-                  <dd className="mt-1 text-lg font-medium tabular-nums text-zinc-950">
-                    {Number(value).toLocaleString()}
-                  </dd>
-                </div>
-              ))}
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6 lg:px-8">
+        <div data-testid="csv-confirm-card" className="max-w-4xl">
+          <section className="border-b border-zinc-100 pb-5" aria-label="Import facts">
+            <dl className="divide-y divide-zinc-100 text-xs">
+              <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
+                <dt className="text-zinc-500">File</dt>
+                <dd className="break-words font-medium text-zinc-900">{session.filename}</dd>
+              </div>
+              <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
+                <dt className="text-zinc-500">Date range</dt>
+                <dd className="break-words font-medium text-zinc-900">
+                  {formatDateRange(session)}
+                </dd>
+              </div>
+              <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
+                <dt className="text-zinc-500">Currencies</dt>
+                <dd className="break-words font-medium text-zinc-900">
+                  {currencies.length ? currencies.join(', ') : 'Not detected'}
+                </dd>
+              </div>
+              <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
+                <dt className="text-zinc-500">Accounts</dt>
+                <dd className="break-words font-medium text-zinc-900">
+                  {accountLabels.length ? accountLabels.join('; ') : 'Not detected'}
+                </dd>
+              </div>
+              <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
+                <dt className="text-zinc-500">Categories</dt>
+                <dd className="break-words font-medium text-zinc-900">
+                  {categoryLabels.length ? categoryLabels.join('; ') : 'Not detected'}
+                </dd>
+              </div>
             </dl>
-            <section className="p-6" aria-labelledby="csv-confirm-preview-title">
-              <div className="flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <h3 id="csv-confirm-preview-title" className="text-xs font-medium text-zinc-900">
-                    Included transaction preview
-                  </h3>
-                  <p className="mt-1 text-[10px] text-zinc-500">
-                    First {Math.min(preview?.total ?? session.counts.included, 10).toLocaleString()}{' '}
-                    of {session.counts.included.toLocaleString()} included rows
-                  </p>
-                </div>
-                {previewLoading ? (
-                  <output className="text-[10px] text-zinc-400">Loading preview…</output>
+          </section>
+          <dl className="flex flex-wrap items-start gap-8 border-b border-zinc-100 py-5">
+            {[
+              ['Included', session.counts.included],
+              ['Excluded', session.counts.excluded],
+              ['Duplicates', session.counts.duplicates],
+              ['Exceptions', session.counts.exceptions],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-[10px] text-zinc-500">{label}</dt>
+                <dd className="mt-0.5 text-lg font-medium tabular-nums text-zinc-950">
+                  {Number(value).toLocaleString()}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <section className="py-5" aria-labelledby="csv-confirm-preview-title">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h3 id="csv-confirm-preview-title" className="text-xs font-medium text-zinc-900">
+                  Included transaction preview
+                </h3>
+                <p className="mt-1 text-[10px] tabular-nums text-zinc-500">
+                  First {Math.min(preview?.total ?? session.counts.included, 10).toLocaleString()}{' '}
+                  of {session.counts.included.toLocaleString()} included rows
+                </p>
+              </div>
+              {previewLoading ? (
+                <output className="text-[10px] text-zinc-400">Loading preview…</output>
+              ) : null}
+            </div>
+            {previewError ? (
+              <div className="mt-3 border-t border-zinc-100 pt-3">
+                <p role="alert" className="text-xs text-red-600">
+                  {previewError}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={onRetryPreview}
+                >
+                  Retry preview
+                </Button>
+              </div>
+            ) : previewLoading && !preview ? (
+              <div
+                data-testid="csv-confirm-preview-skeleton"
+                className="mt-3 space-y-2 border-t border-zinc-100 pt-3"
+              >
+                {[0, 1, 2].map((item) => (
+                  <Skeleton key={item} className="h-8 w-full" />
+                ))}
+              </div>
+            ) : (
+              <div className="mt-3 overflow-x-auto border-t border-zinc-100">
+                <table
+                  className="w-full min-w-[760px] border-collapse text-xs"
+                  aria-label="Included transaction preview"
+                >
+                  <thead>
+                    <tr className="border-b border-zinc-100 text-[10px] font-medium text-zinc-500">
+                      <th scope="col" className="px-2 py-2 text-left">
+                        Date
+                      </th>
+                      <th scope="col" className="px-2 py-2 text-left">
+                        Description
+                      </th>
+                      <th scope="col" className="px-2 py-2 text-left">
+                        Account / flow
+                      </th>
+                      <th scope="col" className="px-2 py-2 text-left">
+                        Category
+                      </th>
+                      <th scope="col" className="px-2 py-2 text-right">
+                        Amount
+                      </th>
+                      <th scope="col" className="px-2 py-2 text-right">
+                        Confidence
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewRows.map((row) => {
+                      const percent = confidencePercent(row.confidence)
+                      return (
+                        <tr key={row.id} className="border-b border-zinc-100 last:border-b-0">
+                          <td className="whitespace-nowrap px-2 py-2 text-zinc-600">
+                            {formatDate(row.date)}
+                          </td>
+                          <td className="max-w-56 px-2 py-2 font-medium text-zinc-900">
+                            <span className="block truncate">{rowTitle(row)}</span>
+                            {row.transaction_type === 'transfer' &&
+                            row.semantic?.related_row_numbers.length ? (
+                              <span className="mt-0.5 block truncate text-[10px] font-normal text-zinc-500">
+                                Related{' '}
+                                {row.semantic.related_row_numbers
+                                  .map((rowNumber) => `row ${rowNumber}`)
+                                  .join(', ')}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="max-w-48 truncate px-2 py-2 text-zinc-600">
+                            {row.transaction_type === 'transfer'
+                              ? `${entityName(row.account)} → ${entityName(row.counter_account)}`
+                              : entityName(row.account)}
+                          </td>
+                          <td className="max-w-48 truncate px-2 py-2 text-zinc-600">
+                            {row.transaction_type === 'transfer' ? '—' : entityName(row.category)}
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-2 text-right text-zinc-900">
+                            {row.transaction_type === 'transfer' ? (
+                              <span className="inline-flex flex-col items-end gap-0.5">
+                                <span>
+                                  Sent{' '}
+                                  {row.amount !== null &&
+                                  row.amount !== undefined &&
+                                  row.currency ? (
+                                    <MoneyParts
+                                      amount={Math.abs(row.amount)}
+                                      currency={row.currency}
+                                      options={{
+                                        minimumFractionDigits: 2,
+                                        maximumFractionDigits: 2,
+                                      }}
+                                    />
+                                  ) : (
+                                    '—'
+                                  )}
+                                </span>
+                                <span className="text-[10px] text-zinc-500">
+                                  Received{' '}
+                                  {row.settled_amount !== null &&
+                                  row.settled_amount !== undefined &&
+                                  row.settled_currency ? (
+                                    <MoneyParts
+                                      amount={Math.abs(row.settled_amount)}
+                                      currency={row.settled_currency}
+                                      options={{
+                                        minimumFractionDigits: 2,
+                                        maximumFractionDigits: 2,
+                                      }}
+                                    />
+                                  ) : (
+                                    '—'
+                                  )}
+                                </span>
+                              </span>
+                            ) : row.amount !== null && row.amount !== undefined && row.currency ? (
+                              <MoneyParts
+                                amount={row.amount}
+                                currency={row.currency}
+                                options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                              />
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="px-2 py-2 text-right">
+                            <ConfidenceMeter
+                              level={confidenceLevel(row.confidence)}
+                              percent={percent}
+                              title={`${percent}% confidence`}
+                              aria-label={`${percent}% confidence`}
+                            />
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+                {!previewLoading && previewRows.length === 0 ? (
+                  <p className="px-2 py-4 text-xs text-zinc-500">No included rows were returned.</p>
                 ) : null}
               </div>
-              {previewError ? (
-                <div className="mt-3 border-t border-zinc-100 pt-3">
-                  <p role="alert" className="text-xs text-red-600">
-                    {previewError}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="mt-2"
-                    onClick={onRetryPreview}
-                  >
-                    Retry preview
-                  </Button>
-                </div>
-              ) : previewLoading && !preview ? (
-                <div
-                  data-testid="csv-confirm-preview-skeleton"
-                  className="mt-3 space-y-2 border-t border-zinc-100 pt-3"
-                >
-                  {[0, 1, 2].map((item) => (
-                    <Skeleton key={item} className="h-8 w-full" />
-                  ))}
-                </div>
-              ) : (
-                <div className="mt-3 overflow-x-auto border-t border-zinc-100">
-                  <table
-                    className="w-full min-w-[760px] border-collapse text-xs"
-                    aria-label="Included transaction preview"
-                  >
-                    <thead>
-                      <tr className="border-b border-zinc-100 text-[10px] font-medium text-zinc-500">
-                        <th scope="col" className="px-2 py-2 text-left">
-                          Date
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-left">
-                          Description
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-left">
-                          Account / flow
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-left">
-                          Category
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right">
-                          Amount
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right">
-                          Confidence
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {previewRows.map((row) => {
-                        const percent = confidencePercent(row.confidence)
-                        return (
-                          <tr key={row.id} className="border-b border-zinc-100 last:border-b-0">
-                            <td className="whitespace-nowrap px-2 py-2 text-zinc-600">
-                              {formatDate(row.date)}
-                            </td>
-                            <td className="max-w-56 px-2 py-2 font-medium text-zinc-900">
-                              <span className="block truncate">{rowTitle(row)}</span>
-                              {row.transaction_type === 'transfer' &&
-                              row.semantic?.related_row_numbers.length ? (
-                                <span className="mt-0.5 block truncate text-[10px] font-normal text-zinc-500">
-                                  Related{' '}
-                                  {row.semantic.related_row_numbers
-                                    .map((rowNumber) => `row ${rowNumber}`)
-                                    .join(', ')}
-                                </span>
-                              ) : null}
-                            </td>
-                            <td className="max-w-48 truncate px-2 py-2 text-zinc-600">
-                              {row.transaction_type === 'transfer'
-                                ? `${entityName(row.account)} → ${entityName(row.counter_account)}`
-                                : entityName(row.account)}
-                            </td>
-                            <td className="max-w-48 truncate px-2 py-2 text-zinc-600">
-                              {row.transaction_type === 'transfer' ? '—' : entityName(row.category)}
-                            </td>
-                            <td className="whitespace-nowrap px-2 py-2 text-right text-zinc-900">
-                              {row.transaction_type === 'transfer' ? (
-                                <span className="inline-flex flex-col items-end gap-0.5">
-                                  <span>
-                                    Sent{' '}
-                                    {row.amount !== null &&
-                                    row.amount !== undefined &&
-                                    row.currency ? (
-                                      <MoneyParts
-                                        amount={Math.abs(row.amount)}
-                                        currency={row.currency}
-                                        options={{
-                                          minimumFractionDigits: 2,
-                                          maximumFractionDigits: 2,
-                                        }}
-                                      />
-                                    ) : (
-                                      '—'
-                                    )}
-                                  </span>
-                                  <span className="text-[10px] text-zinc-500">
-                                    Received{' '}
-                                    {row.settled_amount !== null &&
-                                    row.settled_amount !== undefined &&
-                                    row.settled_currency ? (
-                                      <MoneyParts
-                                        amount={Math.abs(row.settled_amount)}
-                                        currency={row.settled_currency}
-                                        options={{
-                                          minimumFractionDigits: 2,
-                                          maximumFractionDigits: 2,
-                                        }}
-                                      />
-                                    ) : (
-                                      '—'
-                                    )}
-                                  </span>
-                                </span>
-                              ) : row.amount !== null &&
-                                row.amount !== undefined &&
-                                row.currency ? (
-                                <MoneyParts
-                                  amount={row.amount}
-                                  currency={row.currency}
-                                  options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                                />
-                              ) : (
-                                '—'
-                              )}
-                            </td>
-                            <td className="px-2 py-2 text-right">
-                              <ConfidenceMeter
-                                level={confidenceLevel(row.confidence)}
-                                percent={percent}
-                                title={`${percent}% confidence`}
-                                aria-label={`${percent}% confidence`}
-                              />
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                  {!previewLoading && previewRows.length === 0 ? (
-                    <p className="px-2 py-4 text-xs text-zinc-500">
-                      No included rows were returned.
-                    </p>
-                  ) : null}
-                </div>
-              )}
-            </section>
-            {error ? (
-              <p role="alert" className="p-6 text-xs text-red-600">
-                {error}
-              </p>
-            ) : null}
-          </div>
+            )}
+          </section>
+          {error ? (
+            <p role="alert" className="border-t border-zinc-100 py-4 text-xs text-red-600">
+              {error}
+            </p>
+          ) : null}
         </div>
       </div>
-      <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
-        <div className="mx-auto flex w-full max-w-4xl items-center justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onBack}>
-            Back to review
-          </Button>
-          <Button type="button" size="sm" disabled={pending || !previewReady} onClick={onApprove}>
-            {pending ? 'Submitting…' : `Import ${transactionLabel(session.counts.included)}`}
-          </Button>
-        </div>
+      <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-zinc-100 bg-white px-6 py-3 lg:px-8">
+        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onBack}>
+          Back to review
+        </Button>
+        <Button type="button" size="sm" disabled={pending || !previewReady} onClick={onApprove}>
+          {pending ? 'Submitting…' : `Import ${transactionLabel(session.counts.included)}`}
+        </Button>
       </footer>
     </div>
   )
@@ -1416,6 +1828,8 @@ export function CsvImportReviewWorkspace({
   session,
   onSessionChange,
   pageSize = DEFAULT_PAGE_SIZE,
+  setupOpen,
+  onSetupOpenChange,
 }: CsvImportReviewWorkspaceProps) {
   const reduceMotion = Boolean(useReducedMotion())
   const initialDecision: CsvImportRowDecision | 'all' =
@@ -1427,8 +1841,11 @@ export function CsvImportReviewWorkspace({
   const [decision, setDecision] = useState<CsvImportRowDecision | 'all'>(initialDecision)
   const [confidence, setConfidence] = useState<CsvImportConfidenceBand | 'all'>('all')
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null)
+  const [checkedRowIds, setCheckedRowIds] = useState<Set<string>>(() => new Set())
+  const [requestedBulkView, setRequestedBulkView] = useState<'account' | 'category' | null>(null)
   const [currentVersion, setCurrentVersion] = useState(session.version)
   const [pendingRowId, setPendingRowId] = useState<string | null>(null)
+  const [bulkPending, setBulkPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
   const [requestNotice, setRequestNotice] = useState<string | null>(null)
   const [actionAnnouncement, setActionAnnouncement] = useState('')
@@ -1445,7 +1862,7 @@ export function CsvImportReviewWorkspace({
   const [confirmPreviewError, setConfirmPreviewError] = useState<string | null>(null)
   const [confirmPreviewNonce, setConfirmPreviewNonce] = useState(0)
   const [rowsRefreshNonce, setRowsRefreshNonce] = useState(0)
-  const [showSetup, setShowSetup] = useState(false)
+  const [localSetupOpen, setLocalSetupOpen] = useState(false)
   const [setupPending, setSetupPending] = useState(false)
   const [questionAnswers, setQuestionAnswers] = useState<Record<string, string>>(
     () => session.mapping?.answers ?? {}
@@ -1458,10 +1875,26 @@ export function CsvImportReviewWorkspace({
   const committedProposalRefreshesRef = useRef(new Set<string>())
   const onSessionChangeRef = useRef(onSessionChange)
   const queueButtonRefs = useRef(new Map<string, HTMLButtonElement>())
+  const showSetup = setupOpen ?? localSetupOpen
+  const setShowSetup = useCallback(
+    (open: boolean) => {
+      if (setupOpen === undefined) setLocalSetupOpen(open)
+      onSetupOpenChange?.(open)
+    },
+    [onSetupOpenChange, setupOpen]
+  )
 
   const actionableQuestions = useMemo(
     () => (session.questions ?? []).filter((question) => question.id !== 'rows'),
     [session.questions]
+  )
+  const proposedAccountOptions = useMemo(
+    () => proposalAssignmentOptions(session.account_matches ?? []),
+    [session.account_matches]
+  )
+  const proposedCategoryOptions = useMemo(
+    () => proposalAssignmentOptions(session.category_matches ?? []),
+    [session.category_matches]
   )
   const setupRequired = session.status === 'needs_input' && actionableQuestions.length > 0
   const selectedRow = data?.items.find((row) => row.id === selectedRowId) ?? null
@@ -1496,6 +1929,11 @@ export function CsvImportReviewWorkspace({
     return Array.from(values)
   }, [data?.items, session.mapping?.fields, session.questions])
 
+  const previewRows = useMemo(
+    () => (data?.items ?? []).slice(0, 5).map((row) => row.raw ?? {}),
+    [data?.items]
+  )
+
   useEffect(() => {
     onSessionChangeRef.current = onSessionChange
   }, [onSessionChange])
@@ -1507,6 +1945,7 @@ export function CsvImportReviewWorkspace({
     setDecision(session.status === 'needs_input' ? 'pending' : 'all')
     setConfidence('all')
     setSelectedRowId(null)
+    setCheckedRowIds(new Set())
     setSurface('review')
     setConfirmPreview(null)
     setConfirmPreviewError(null)
@@ -1517,7 +1956,7 @@ export function CsvImportReviewWorkspace({
     setProposalPendingGroupId(null)
     setProposalLoading(false)
     setProposalError(null)
-  }, [session.id])
+  }, [actionableQuestions.length, session.id, session.status, setShowSetup])
 
   useEffect(() => {
     setCurrentVersion(session.version)
@@ -1527,7 +1966,13 @@ export function CsvImportReviewWorkspace({
     setQuestionAnswers(session.mapping?.answers ?? {})
     setMappingEdits({})
     if (session.status === 'needs_input' && actionableQuestions.length > 0) setShowSetup(true)
-  }, [actionableQuestions.length, session.mapping?.answers, session.status, session.version])
+  }, [
+    actionableQuestions.length,
+    session.mapping?.answers,
+    session.status,
+    session.version,
+    setShowSetup,
+  ])
 
   useEffect(() => {
     setApprovalSubmitted(session.status !== 'ready')
@@ -1755,6 +2200,266 @@ export function CsvImportReviewWorkspace({
     }
   }
 
+  const handleDescriptionUpdate = async (rowId: string, description: string): Promise<boolean> => {
+    if (pendingRowId || refreshing || !data) return false
+    const row = data.items.find((item) => item.id === rowId)
+    if (!row) return false
+    setPendingRowId(rowId)
+    setRequestError(null)
+    setRequestNotice(null)
+    try {
+      const updatedSession = await updateCsvImportRow(session.id, rowId, {
+        version: currentVersion,
+        description,
+      })
+      setCurrentVersion(updatedSession.version)
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              items: current.items.map((item) =>
+                item.id === rowId ? { ...item, description } : item
+              ),
+            }
+          : current
+      )
+      onSessionChange(updatedSession)
+      setActionAnnouncement(`Row ${row.row_number} description updated.`)
+      return true
+    } catch (error: unknown) {
+      if (!(await synchronizeAfterConflict(error))) {
+        setRequestError(
+          error instanceof Error ? error.message : 'Unable to update this description'
+        )
+      }
+      return false
+    } finally {
+      setPendingRowId(null)
+    }
+  }
+
+  const handleCurrencyUpdate = async (rowId: string, currency: string) => {
+    if (pendingRowId || refreshing || !data) return
+    setPendingRowId(rowId)
+    setRequestError(null)
+    setRequestNotice(null)
+    try {
+      const updatedSession = await updateCsvImportRowCurrency(session.id, rowId, {
+        version: currentVersion,
+        currency,
+      })
+      setCurrentVersion(updatedSession.version)
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              items: current.items.map((row) =>
+                row.id === rowId
+                  ? {
+                      ...row,
+                      currency,
+                      issues: row.issues.filter(
+                        (issue) =>
+                          !issue.toLocaleLowerCase().includes('confirm the currency') &&
+                          !issue.toLocaleLowerCase().includes('three-letter currency')
+                      ),
+                    }
+                  : row
+              ),
+            }
+          : current
+      )
+      onSessionChange(updatedSession)
+      setActionAnnouncement(`Row currency set to ${currency}.`)
+    } catch (error: unknown) {
+      if (!(await synchronizeAfterConflict(error))) {
+        setRequestError(error instanceof Error ? error.message : 'Unable to update row currency')
+      }
+    } finally {
+      setPendingRowId(null)
+    }
+  }
+
+  const handleSettlementUpdate = async (
+    rowId: string,
+    settledAmount: number,
+    settledCurrency: string
+  ) => {
+    if (pendingRowId || refreshing || !data) return
+    setPendingRowId(rowId)
+    setRequestError(null)
+    setRequestNotice(null)
+    try {
+      const updatedSession = await updateCsvImportRowSettlement(session.id, rowId, {
+        version: currentVersion,
+        settled_amount: settledAmount,
+        settled_currency: settledCurrency,
+      })
+      setCurrentVersion(updatedSession.version)
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              items: current.items.map((row) =>
+                row.id === rowId
+                  ? {
+                      ...row,
+                      settled_amount: settledAmount,
+                      settled_currency: settledCurrency,
+                      issues: row.issues.filter((issue) => {
+                        const normalized = issue.toLocaleLowerCase()
+                        return (
+                          !normalized.includes('received amount') &&
+                          !normalized.includes('historical fx') &&
+                          !normalized.includes('settled currency') &&
+                          !normalized.includes('settled amount')
+                        )
+                      }),
+                    }
+                  : row
+              ),
+            }
+          : current
+      )
+      onSessionChange(updatedSession)
+      setActionAnnouncement(`Row received amount updated in ${settledCurrency}.`)
+    } catch (error: unknown) {
+      if (!(await synchronizeAfterConflict(error))) {
+        setRequestError(error instanceof Error ? error.message : 'Unable to update received amount')
+      }
+    } finally {
+      setPendingRowId(null)
+    }
+  }
+
+  const toggleCheckedRow = useCallback((rowId: string) => {
+    setCheckedRowIds((current) => {
+      const next = new Set(current)
+      if (next.has(rowId)) next.delete(rowId)
+      else next.add(rowId)
+      return next
+    })
+  }, [])
+
+  const toggleCheckedAll = useCallback((ids: string[]) => {
+    setCheckedRowIds((current) => {
+      const allSelected = ids.length > 0 && ids.every((id) => current.has(id))
+      if (allSelected) return new Set()
+      return new Set(ids)
+    })
+  }, [])
+
+  const handleBulkDecision = async (nextDecision: 'include' | 'exclude') => {
+    if (checkedRowIds.size === 0 || bulkPending || pendingRowId || refreshing || !data) return
+    const selectedIds = [...checkedRowIds]
+    const currentData = data
+    setBulkPending(true)
+    setRequestError(null)
+    setRequestNotice(null)
+    try {
+      const updatedSession = await updateCsvImportRowDecisions(session.id, {
+        version: currentVersion,
+        decisions: selectedIds.map((rowId) => ({
+          row_id: rowId,
+          decision: nextDecision,
+        })),
+      })
+      setCurrentVersion(updatedSession.version)
+      onSessionChange(updatedSession)
+      setCheckedRowIds(new Set())
+
+      const staysInFilter = decision === 'all' || decision === nextDecision
+      const items = staysInFilter
+        ? currentData.items.map((item) =>
+            checkedRowIds.has(item.id) ? { ...item, decision: nextDecision } : item
+          )
+        : currentData.items.filter((item) => !checkedRowIds.has(item.id))
+      const visibleSelectedCount = currentData.items.filter((item) =>
+        checkedRowIds.has(item.id)
+      ).length
+      const removedCount = staysInFilter ? 0 : visibleSelectedCount
+      const nextTotal = Math.max(0, currentData.total - removedCount)
+      const nextPages = Math.max(1, Math.ceil(nextTotal / pageSize))
+      const activeStillVisible = selectedRowId
+        ? items.some((item) => item.id === selectedRowId)
+        : false
+      const nextActiveId = activeStillVisible ? selectedRowId : (items[0]?.id ?? null)
+      setData({
+        ...currentData,
+        page: Math.min(currentData.page, nextPages),
+        items,
+        total: nextTotal,
+        pages: nextPages,
+      })
+      if (page > nextPages) setPage(nextPages)
+      setSelectedRowId(nextActiveId)
+      setActionAnnouncement(
+        `${selectedIds.length.toLocaleString()} ${
+          selectedIds.length === 1 ? 'row' : 'rows'
+        } ${nextDecision === 'include' ? 'included' : 'excluded'}. ${nextTotal.toLocaleString()} remaining.`
+      )
+    } catch (error: unknown) {
+      if (!(await synchronizeAfterConflict(error))) {
+        setRequestError(error instanceof Error ? error.message : 'Unable to update selected rows')
+      }
+    } finally {
+      setBulkPending(false)
+    }
+  }
+
+  const handleBulkAssignment = async (
+    field: 'account' | 'category',
+    option: CsvImportAssignmentOption
+  ) => {
+    if (checkedRowIds.size === 0 || bulkPending || pendingRowId || refreshing || !data) return
+    const selectedIds = [...checkedRowIds]
+    setBulkPending(true)
+    setRequestError(null)
+    setRequestNotice(null)
+    try {
+      const updatedSession = await assignCsvImportRows(session.id, {
+        version: currentVersion,
+        row_ids: selectedIds,
+        field,
+        ...(option.proposal_key
+          ? { proposal_key: option.proposal_key }
+          : { entity_id: option.id }),
+      })
+      const entity = {
+        id: option.proposal_key ? null : option.id,
+        name: option.name,
+        path:
+          field === 'category'
+            ? (option.path?.split(' / ').filter(Boolean) ?? [option.name])
+            : undefined,
+      }
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              items: current.items.map((row) =>
+                checkedRowIds.has(row.id) ? { ...row, [field]: entity } : row
+              ),
+            }
+          : current
+      )
+      setCurrentVersion(updatedSession.version)
+      onSessionChange(updatedSession)
+      setCheckedRowIds(new Set())
+      setActionAnnouncement(
+        `${selectedIds.length.toLocaleString()} ${
+          selectedIds.length === 1 ? 'row' : 'rows'
+        } assigned to ${option.name}.`
+      )
+    } catch (error: unknown) {
+      if (!(await synchronizeAfterConflict(error))) {
+        setRequestError(error instanceof Error ? error.message : `Unable to update ${field}`)
+      }
+    } finally {
+      setBulkPending(false)
+    }
+  }
+
   const handleSetupSubmit = async () => {
     if (!session.mapping || setupPending) return
     setSetupPending(true)
@@ -1887,37 +2592,14 @@ export function CsvImportReviewWorkspace({
     }
   }
 
-  const workspaceTitle =
-    effectiveSurface === 'confirm'
-      ? 'Confirm CSV import'
-      : effectiveSurface === 'committing'
-        ? localCommitting && approvePending
-          ? 'Starting background import'
-          : 'Importing transactions'
-        : effectiveSurface === 'committed'
-          ? 'Import receipt'
-          : 'Review CSV import'
-  const workspaceDescription =
-    effectiveSurface === 'review'
-      ? 'Resolve required file setup and row decisions before posting anything to the ledger.'
-      : effectiveSurface === 'confirm'
-        ? 'Review the final facts before posting this batch.'
-        : effectiveSurface === 'committing'
-          ? localCommitting && approvePending
-            ? 'Sending the approved batch to the background queue.'
-            : `${transactionLabel(session.counts.included)} ${session.counts.included === 1 ? 'is' : 'are'} continuing in the background.`
-          : 'The ledger returned a durable result for this import.'
+  const displayedFailure = requestError || session.error
+  const crossCurrencyFailure = isCrossCurrencySettlementFailure(displayedFailure)
 
   return (
     <section
-      aria-labelledby="csv-review-workspace-title"
+      aria-label="CSV review workspace"
       className="flex h-full min-h-0 w-full flex-1 flex-col bg-white"
     >
-      <WorkspaceHeader
-        title={workspaceTitle}
-        description={workspaceDescription}
-        session={session}
-      />
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {actionAnnouncement}
       </p>
@@ -1934,7 +2616,7 @@ export function CsvImportReviewWorkspace({
             />
             <h2 className="mt-4 text-xl font-medium text-zinc-950">Import paused</h2>
             <p role="alert" className="mt-2 text-xs leading-5 text-zinc-600">
-              {userFacingImportFailure(requestError || session.error)}
+              {userFacingImportFailure(displayedFailure)}
             </p>
             <Button
               type="button"
@@ -1943,7 +2625,11 @@ export function CsvImportReviewWorkspace({
               disabled={retryPending}
               onClick={handleRetry}
             >
-              {retryPending ? 'Retrying…' : 'Retry analysis'}
+              {retryPending
+                ? 'Retrying…'
+                : crossCurrencyFailure
+                  ? 'Review affected transfers'
+                  : 'Retry analysis'}
             </Button>
           </div>
         </div>
@@ -1981,6 +2667,7 @@ export function CsvImportReviewWorkspace({
         <FileSetup
           session={session}
           rawHeaders={rawHeaders}
+          previewRows={previewRows}
           questionAnswers={questionAnswers}
           mappingEdits={mappingEdits}
           pending={setupPending}
@@ -1996,34 +2683,26 @@ export function CsvImportReviewWorkspace({
         />
       ) : REVIEW_STATUSES.has(session.status) ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-6 py-3 lg:px-8">
-            <div>
-              <p className="text-xs font-medium text-zinc-900">Review queue</p>
-              <p className="mt-0.5 text-[10px] tabular-nums text-zinc-500">
-                {pendingCount.toLocaleString()} pending · {session.counts.included.toLocaleString()}{' '}
-                included
-              </p>
-            </div>
+          <ReviewOverview session={session} />
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-6 py-2.5 lg:px-8">
+            <CompactTabs
+              ariaLabel="Decision filter"
+              value={decision}
+              onValueChange={(value) => {
+                setDecision(value as CsvImportRowDecision | 'all')
+                setPage(1)
+              }}
+              options={[
+                { value: 'pending', label: 'To review' },
+                { value: 'all', label: 'All rows' },
+                { value: 'include', label: 'Included' },
+                { value: 'exclude', label: 'Excluded' },
+              ]}
+            />
             <div className="flex flex-wrap items-center gap-2">
-              {session.mapping?.fields.length ? (
-                <Button type="button" variant="ghost" size="sm" onClick={() => setShowSetup(true)}>
-                  File setup
-                </Button>
+              {refreshing ? (
+                <output className="text-[10px] text-zinc-400">Updating rows…</output>
               ) : null}
-              <select
-                aria-label="Decision filter"
-                value={decision}
-                onChange={(event) => {
-                  setDecision(event.target.value as CsvImportRowDecision | 'all')
-                  setPage(1)
-                }}
-                className="h-7 rounded-lg border border-zinc-200 bg-white px-2 text-[11px] text-zinc-700 outline-none focus-visible:ring-2 focus-visible:ring-zinc-200"
-              >
-                <option value="pending">Pending</option>
-                <option value="all">All rows</option>
-                <option value="include">Included</option>
-                <option value="exclude">Excluded</option>
-              </select>
               <select
                 aria-label="Confidence filter"
                 value={confidence}
@@ -2038,8 +2717,10 @@ export function CsvImportReviewWorkspace({
                 <option value="medium">Medium confidence</option>
                 <option value="low">Low confidence</option>
               </select>
-              {refreshing ? (
-                <output className="text-[10px] text-zinc-400">Updating rows…</output>
+              {session.mapping?.fields.length ? (
+                <Button type="button" variant="ghost" size="sm" onClick={() => setShowSetup(true)}>
+                  File setup
+                </Button>
               ) : null}
             </div>
           </div>
@@ -2057,63 +2738,98 @@ export function CsvImportReviewWorkspace({
               {requestNotice}
             </output>
           ) : null}
-          <div className="grid min-h-0 flex-1 grid-rows-[minmax(240px,0.9fr)_minmax(0,1.1fr)] xl:grid-cols-[minmax(0,1fr)_clamp(420px,35%,520px)] xl:grid-rows-1">
-            <div className="flex min-h-0 flex-col overflow-hidden">
-              <div className="min-h-0 flex-1 overflow-auto">
+          <div className="relative grid min-h-0 flex-1 grid-rows-[minmax(240px,0.9fr)_minmax(0,1.1fr)] xl:grid-cols-[minmax(0,1fr)_clamp(420px,35%,520px)] xl:grid-rows-1">
+            <div className="relative flex min-h-0 min-w-0 flex-col overflow-hidden">
+              <div className="min-h-0 flex-1 overflow-hidden">
                 {initialLoading && !data ? (
                   <InitialRowsSkeleton />
                 ) : data ? (
-                  <ReviewQueue
+                  <CsvImportReviewQueue
                     data={data}
-                    selectedRowId={selectedRowId}
+                    activeRowId={selectedRowId}
+                    selectedIds={checkedRowIds}
                     refreshing={refreshing}
-                    onSelect={setSelectedRowId}
+                    onActivate={setSelectedRowId}
+                    onUpdateDescription={handleDescriptionUpdate}
+                    onToggleSelect={toggleCheckedRow}
+                    onToggleSelectAll={toggleCheckedAll}
                     buttonRefs={queueButtonRefs}
                   />
                 ) : null}
               </div>
-              <div className="flex shrink-0 items-center justify-between border-t border-zinc-100 px-4 py-2.5">
-                <p className="text-[10px] tabular-nums text-zinc-500">
-                  Page {data?.page ?? page} of {totalPages}
-                  {data
-                    ? ` · ${data.total.toLocaleString()} ${data.total === 1 ? 'row' : 'rows'}`
-                    : ''}
-                </p>
-                <div className="flex items-center gap-1">
+              <CsvImportReviewBulkBar
+                selectedCount={checkedRowIds.size}
+                busy={bulkPending || Boolean(pendingRowId) || refreshing}
+                onClear={() => {
+                  setCheckedRowIds(new Set())
+                  setRequestedBulkView(null)
+                }}
+                onAssignAccount={(option) => void handleBulkAssignment('account', option)}
+                onAssignCategory={(option) => void handleBulkAssignment('category', option)}
+                onInclude={() => void handleBulkDecision('include')}
+                onExclude={() => void handleBulkDecision('exclude')}
+                requestedView={requestedBulkView}
+                onRequestedViewHandled={() => setRequestedBulkView(null)}
+                proposedAccountOptions={proposedAccountOptions}
+                proposedCategoryOptions={proposedCategoryOptions}
+              />
+              {data ? (
+                <div
+                  className="absolute bottom-6 left-6 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
+                  data-csv-pagination-pill
+                >
+                  <p className="mr-1 flex items-baseline gap-3 whitespace-nowrap text-[12px] font-medium tabular-nums text-zinc-700">
+                    <span>
+                      Page {data.page} of {totalPages}
+                    </span>
+                    <span className="text-zinc-400">
+                      {data.total.toLocaleString()} {data.total === 1 ? 'row' : 'rows'}
+                    </span>
+                  </p>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     disabled={page <= 1 || refreshing}
                     onClick={() => setPage((current) => Math.max(1, current - 1))}
+                    className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
                   >
                     Previous
                   </Button>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     disabled={page >= totalPages || refreshing}
                     onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                    className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
                   >
                     Next
                   </Button>
                 </div>
-              </div>
+              ) : null}
             </div>
             <aside
               aria-label="Selected CSV row"
-              className="flex min-h-0 flex-col border-t border-zinc-100 xl:border-l xl:border-t-0"
+              className="relative flex min-h-0 flex-col border-t border-zinc-100 xl:border-l xl:border-t-0"
             >
               {selectedRow ? (
                 <RowDetail
                   row={selectedRow}
                   pending={refreshing || pendingRowId === selectedRow.id}
                   reduceMotion={reduceMotion}
-                  canEditSetup={Boolean(session.mapping)}
                   accountMatches={session.account_matches ?? []}
                   onDecision={handleDecision}
-                  onEditSetup={() => setShowSetup(true)}
+                  onEditEntity={(field) => {
+                    setCheckedRowIds(new Set([selectedRow.id]))
+                    setRequestedBulkView(field)
+                  }}
+                  onUpdateCurrency={(currency) =>
+                    void handleCurrencyUpdate(selectedRow.id, currency)
+                  }
+                  onUpdateSettlement={(amount, currency) =>
+                    void handleSettlementUpdate(selectedRow.id, amount, currency)
+                  }
                 />
               ) : (
                 <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
@@ -2125,43 +2841,56 @@ export function CsvImportReviewWorkspace({
                       className="mx-auto text-zinc-400"
                       aria-hidden
                     />
-                    <p className="mt-3 text-sm font-medium text-zinc-800">Queue clear</p>
-                    <p className="mt-1 text-xs text-zinc-500">No row is selected.</p>
+                    <p className="mt-3 text-sm font-medium text-zinc-800">No row selected</p>
                   </div>
                 </div>
               )}
+              <div
+                className="absolute bottom-6 right-6 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
+                data-csv-approve-pill
+              >
+                <p className="mr-1 flex items-center gap-1.5 whitespace-nowrap text-[12px] font-medium tabular-nums text-zinc-700">
+                  {canApprove ? (
+                    <>
+                      <HugeiconsIcon
+                        icon={Tick02Icon}
+                        size={12}
+                        strokeWidth={2}
+                        className="text-[#504B04]"
+                        aria-hidden
+                      />
+                      {session.counts.included.toLocaleString()} ready to import
+                    </>
+                  ) : session.counts.included <= 0 && session.status === 'ready' ? (
+                    'No rows included yet'
+                  ) : (
+                    <>
+                      <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
+                      {pendingCount.toLocaleString()} to review
+                    </>
+                  )}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!canApprove || pendingRowId !== null}
+                  onClick={() => {
+                    setRequestError(null)
+                    setSurface('confirm')
+                  }}
+                  className="h-7 rounded-full px-2.5 text-[12px]"
+                >
+                  Continue to confirm
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
+                </Button>
+              </div>
             </aside>
           </div>
-          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-zinc-100 px-6 py-3 lg:px-8">
-            <p className="text-[10px] text-zinc-500">
-              {canApprove
-                ? `All required items are resolved · ${session.counts.included.toLocaleString()} included`
-                : session.counts.included <= 0 && session.status === 'ready'
-                  ? 'Choose at least one row to import.'
-                  : `${pendingCount.toLocaleString()} pending rows remain`}
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!canApprove || pendingRowId !== null}
-              onClick={() => {
-                setRequestError(null)
-                setSurface('confirm')
-              }}
-            >
-              Continue to confirm
-              <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
-            </Button>
-          </footer>
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-12">
           <div className="w-full max-w-xl">
             <CsvImportJourney status={session.status} />
-            <h2 className="mt-7 text-xl font-medium text-zinc-950">Rebuilding the review queue</h2>
-            <p className="mt-2 text-xs leading-5 text-zinc-500">
-              Vestry is reading the updated file setup and recalculating row decisions.
-            </p>
           </div>
         </div>
       )}
