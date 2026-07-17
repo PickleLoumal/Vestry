@@ -470,3 +470,122 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
     assert stored.parent_interaction_id == "parent-1"
     assert stored.branch_id == "branch-1"
     assert stored.branch_origin_id == "origin-1"
+
+
+@pytest.mark.asyncio
+async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget() -> None:
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-onboarding-1",
+            actor="dev-token",
+            call_id="call-risk-question",
+            tool_name="ask_user_question",
+            arguments={
+                "request_id": "call-risk-question",
+                "questions": [
+                    {
+                        "question_id": "risk_posture",
+                        "header": "风险偏好",
+                        "question": "哪种态度最符合您的风险偏好?",
+                        "multiSelect": False,
+                        "options": [
+                            {"label": "保守型", "description": "优先控制波动"},
+                            {"label": "平衡型", "description": "平衡风险和增长"},
+                        ],
+                    }
+                ],
+            },
+            previous_response_id="resp-risk-question",
+            provider="xai",
+            provider_model="grok-test",
+            original_query="18-24岁",
+            run_id="run-onboarding-1",
+            runtime_metadata={
+                "session_id": "sess-onboarding-1",
+                "actor": "dev-token",
+                "user_id": "tenant-1",
+                "provider": "xai",
+                "provider_model": "grok-test",
+                "current_route": "/onboarding",
+            },
+            loop_state={
+                "schema_version": 2,
+                "accumulated_usage": {
+                    "input_tokens": 20,
+                    "output_tokens": 10,
+                    "reasoning_tokens": 5,
+                },
+                "executed_tool_call_count": 6,
+                "turn_index": 6,
+                "onboarding_text_only_closeout": False,
+                "resolved_max_tool_calls": 6,
+                "accumulated_facts": [],
+                "response_items": [
+                    {
+                        "type": "function_call",
+                        "call_id": "call-risk-question",
+                        "tool_name": "ask_user_question",
+                        "arguments": "{}",
+                        "response_id": "resp-risk-question",
+                    }
+                ],
+            },
+        )
+    )
+    received_arguments: list[dict[str, object]] = []
+
+    async def ask_user_question(arguments: dict[str, object]) -> dict[str, object]:
+        received_arguments.append(arguments)
+        return {"kind": "ask_user_question_result", "status": "answered"}
+
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={"ask_user_question": ask_user_question},
+        tool_defs=(
+            ToolDef(
+                name="ask_user_question",
+                input_schema={"type": "object", "properties": {}},
+                handler=ask_user_question,
+                description_builder="Ask an onboarding question.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+                display=ToolDisplaySpec(
+                    user_facing_name="Onboarding question",
+                    capability_kind="action",
+                    interaction_kind="question",
+                ),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(
+            provider="xai",
+            model="grok-test",
+        ),
+    )
+    runtime = _FakeRuntimeService()
+    memory = SimpleNamespace(
+        complete_tool_continuation=AsyncMock(return_value=True),
+        store_interaction=AsyncMock(),
+    )
+    service = LangGraphChatService(
+        runtime_service=runtime,  # type: ignore[arg-type]
+        memory_service=memory,  # type: ignore[arg-type]
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+    )
+
+    events = [
+        event
+        async for event in service.stream_tool_permission_continuation(
+            session_id="sess-onboarding-1",
+            call_id="call-risk-question",
+            approved=True,
+            actor="dev-token",
+            user_id="tenant-1",
+            answers={"哪种态度最符合您的风险偏好?": "保守型"},
+        )
+    ]
+
+    assert events[-1].event == "run_completed"
+    assert list(received_arguments[0]["answers"].values()) == ["保守型"]
+    resume = thaw_json_value(runtime.requests[0].metadata["tool_permission_resume"])
+    assert resume["loop_state"]["executed_tool_call_count"] == 0

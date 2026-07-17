@@ -2147,6 +2147,8 @@ export type LlmPricingTier = {
 export const LLM_PRICING_BY_MODEL: Record<string, LlmPricingTier> = {
   'gemini-3.5-flash': { inputPerMTok: 1.5, outputPerMTok: 9.0, billReasoningAsOutput: true },
   'gemini-3-flash-preview': { inputPerMTok: 0.5, outputPerMTok: 3.0, billReasoningAsOutput: true },
+  'grok-4.5': { inputPerMTok: 2.0, outputPerMTok: 6.0 },
+  'grok-4.5-latest': { inputPerMTok: 2.0, outputPerMTok: 6.0 },
   'grok-4.3-latest': { inputPerMTok: 1.25, outputPerMTok: 2.5 },
   'grok-4.3': { inputPerMTok: 1.25, outputPerMTok: 2.5 },
   'grok-4-1-fast-reasoning': { inputPerMTok: 1.25, outputPerMTok: 2.5 },

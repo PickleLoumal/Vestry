@@ -798,6 +798,21 @@ def _loop_state_with_facts(
     return updated
 
 
+def _loop_state_after_user_answer(
+    loop_state: Mapping[str, Any] | None,
+    *,
+    deferred_call_count: int,
+) -> dict[str, Any] | None:
+    """Start a fresh tool-call budget after a real human answer."""
+
+    if loop_state is None:
+        return None
+    updated = dict(loop_state)
+    updated["executed_tool_call_count"] = max(0, deferred_call_count)
+    updated["onboarding_text_only_closeout"] = False
+    return updated
+
+
 def _loop_state_with_tool_outputs(
     loop_state: Mapping[str, Any] | None,
     outputs: Iterable[Mapping[str, Any]],
@@ -1721,6 +1736,11 @@ class LangGraphChatService:
                 loop_state,
                 prepared_outputs,
             )
+            if approved and pending.tool_name == ASK_USER_QUESTION_TOOL_NAME:
+                loop_state = _loop_state_after_user_answer(
+                    loop_state,
+                    deferred_call_count=len(pending.deferred_calls),
+                )
 
             if resumed_batch is not None and resumed_batch.pending_permission_requests:
                 next_request = resumed_batch.pending_permission_requests[0]

@@ -1432,7 +1432,7 @@ async def test_xai_responses_client_yields_reasoning_update_for_generic_reasonin
                         "summary": [
                             {
                                 "type": "summary_text",
-                                "text": "raw private xAI reasoning summary",
+                                "text": "provider compaction summary",
                             }
                         ],
                         "encrypted_content": "ciphertext",
@@ -1471,5 +1471,5 @@ async def test_xai_responses_client_yields_reasoning_update_for_generic_reasonin
     assert completed.usage["reasoning_tokens"] == 3
     assert completed.continuation_state is not None
     serialized_checkpoint = json.dumps(completed.continuation_state)
-    assert "raw private xAI reasoning summary" not in serialized_checkpoint
+    assert "provider compaction summary" in serialized_checkpoint
     assert "ciphertext" in serialized_checkpoint

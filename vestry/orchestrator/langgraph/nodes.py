@@ -264,8 +264,7 @@ def _derive_permission_summary(
     return PermissionSummary(
         ask_gated_tools=tuple(ask),
         has_propose_tools=any(
-            td.display.interaction_kind == "proposal"
-            for td in tool_registry.tool_defs
+            td.display.interaction_kind == "proposal" for td in tool_registry.tool_defs
         ),
     )
 
@@ -312,13 +311,8 @@ def _request_scoped_tool_registry(
 
     base_ctx = request_ctx or registry.request_ctx or ToolPoolRequest()
     disabled_tool_names = set(base_ctx.disabled_tool_names)
-    automation_web_search_enabled = (
-        base_ctx.automation_id is not None
-        and bool(
-            base_ctx.enabled_tool_names.intersection(
-                _MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES
-            )
-        )
+    automation_web_search_enabled = base_ctx.automation_id is not None and bool(
+        base_ctx.enabled_tool_names.intersection(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
     )
     if (
         request_metadata.get("native_web_search_enabled") is True
@@ -395,6 +389,7 @@ def _finalize_answer_text(answer_text: str, *, known_fact_ids: set[str]) -> str:
     sanitized = re.sub(r"\s+([,.;:!?])", r"\1", sanitized)
     sanitized = re.sub(r" {2,}", " ", sanitized).strip()
     return sanitized
+
 
 def _truncate(value: str, *, limit: int) -> str:
     if len(value) <= limit:
@@ -862,9 +857,7 @@ class SynthesisNodeService:
         # Layer 3 — collect the background skill-discovery recommendations here
         # (single call site) so we can both inject them into the prompt and
         # surface a "Loaded N skills" visibility event once sequencing starts.
-        recommended_skill_ids: list[str] = list(
-            turn_context.automation_skill_ids()
-        )
+        recommended_skill_ids: list[str] = list(turn_context.automation_skill_ids())
         if is_resume:
             # Resume builds loop_input solely from prepared_outputs; the system
             # prompt is never read, so skip the DB-backed prompt build entirely.
@@ -1000,16 +993,12 @@ class SynthesisNodeService:
             )
             raw_loop_state = resume_payload.get("loop_state")
             resume_loop_state = (
-                dict(raw_loop_state)
-                if isinstance(raw_loop_state, Mapping)
-                else None
+                dict(raw_loop_state) if isinstance(raw_loop_state, Mapping) else None
             )
             # Preserve current behavior: resume + revise still appends the
             # revise block after the prepared outputs.
             if is_revise and revise_context_block:
-                loop_input.append(
-                    {"role": "system", "content": revise_context_block}
-                )
+                loop_input.append({"role": "system", "content": revise_context_block})
         else:
             # Non-resume path: ContextManager owns loop_input assembly. It
             # injects prior session conversation as real user/assistant message
@@ -1051,9 +1040,7 @@ class SynthesisNodeService:
             # skill_discovery attachment), not only as a hint buried in the
             # system prompt. Skipped on revise (tool_choice="none" anyway).
             if recommended_skill_ids and not is_revise:
-                skill_reminder = build_skill_discovery_reminder(
-                    recommended_skill_ids
-                )
+                skill_reminder = build_skill_discovery_reminder(recommended_skill_ids)
                 if skill_reminder:
                     loop_input.append({"role": "user", "content": skill_reminder})
 
@@ -1096,6 +1083,13 @@ class SynthesisNodeService:
             loop_kwargs["extra_body"] = {
                 "provider_options": dict(turn_context.provider_options)
             }
+            reasoning_effort = turn_context.provider_options.get("reasoning_effort")
+            if context.provider.name is ProviderName.XAI and reasoning_effort in {
+                "low",
+                "medium",
+                "high",
+            }:
+                loop_kwargs["reasoning"] = {"effort": reasoning_effort}
         metadata = turn_context.to_provider_metadata(
             provider=context.provider.name.value,
         )
@@ -1133,9 +1127,7 @@ class SynthesisNodeService:
             known_fact_ids.update(seed_ids)
         normalizer = CitationNormalizer(known_fact_ids)
         usage: TokenUsage | None = None
-        rollout_response_items = [
-            dict(item) for item in context.rollout_response_items
-        ]
+        rollout_response_items = [dict(item) for item in context.rollout_response_items]
         final_response_identity = (
             dict(context.final_response_identity)
             if context.final_response_identity is not None
@@ -1237,9 +1229,7 @@ class SynthesisNodeService:
                     commentary_raw_chunks[event.item_id].append(event.text)
                     rendered_delta = normalizer.feed(event.text)
                     if rendered_delta:
-                        commentary_rendered_chunks[event.item_id].append(
-                            rendered_delta
-                        )
+                        commentary_rendered_chunks[event.item_id].append(rendered_delta)
                         writer(
                             AssistantMessageDeltaEvent(
                                 run_id=run_id,
@@ -1639,9 +1629,7 @@ class SynthesisNodeService:
                         else current_response_items
                     )
                     if event.final_response_identity is not None:
-                        final_response_identity = dict(
-                            event.final_response_identity
-                        )
+                        final_response_identity = dict(event.final_response_identity)
                     continue
         except Exception as exc:
             loop_error = exc
@@ -2126,8 +2114,7 @@ class AiCriticNodeService:
                     verifier="ai_critic",
                     status="failed",
                     summary=(
-                        "AI critic could not run because the draft answer was "
-                        "empty."
+                        "AI critic could not run because the draft answer was empty."
                     ),
                     issues=(
                         VerificationIssue(

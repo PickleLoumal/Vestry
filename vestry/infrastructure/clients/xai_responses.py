@@ -55,7 +55,7 @@ def _load_continuation_state(state: dict[str, Any]) -> tuple[list[Any], str | No
 
 
 def _continuation_output_items(value: Any) -> list[Any]:
-    """Keep replay items while excluding plaintext provider reasoning."""
+    """Keep replay items in the exact shape required by xAI continuations."""
 
     if not isinstance(value, list):
         return []
@@ -63,9 +63,16 @@ def _continuation_output_items(value: Any) -> list[Any]:
     for item in items:
         if not isinstance(item, dict) or item.get("type") != "reasoning":
             continue
-        # Stateless hydration keeps only the provider's opaque encrypted
-        # payload. Plaintext reasoning and summaries are neither rendered nor
-        # persisted in Vestry's continuation envelope.
+        # Grok 4.5 treats encrypted_content and the surrounding reasoning item
+        # as one opaque compaction envelope. Removing even an empty `summary`
+        # makes the next Responses request fail with "Could not decode the
+        # compaction blob". Preserve encrypted items byte-for-byte at the JSON
+        # value level; they remain internal and are never rendered to the user.
+        if isinstance(item.get("encrypted_content"), str):
+            continue
+
+        # Older responses without an encrypted continuation blob can still be
+        # sanitized because they are not replayable compaction envelopes.
         item.pop("content", None)
         item.pop("text", None)
         item.pop("reasoning_text", None)
@@ -367,7 +374,10 @@ class XAIResponsesClient:
 
         if not stream:
             resp = await client.post("/responses", content=json.dumps(body))
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise RuntimeError(
+                    f"xAI API error {resp.status_code}: {resp.text[:1000]}"
+                )
             return resp.json()
 
         return self._stream_sse(client, body)
@@ -388,7 +398,12 @@ class XAIResponsesClient:
             "/responses",
             content=json.dumps(body),
         ) as resp:
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                error_body = await resp.aread()
+                raise RuntimeError(
+                    f"xAI API error {resp.status_code}: "
+                    f"{error_body.decode(errors='replace')[:1000]}"
+                )
             buffer = ""
             async for chunk in resp.aiter_text():
                 buffer += chunk
