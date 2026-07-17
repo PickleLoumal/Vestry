@@ -5,9 +5,10 @@ Replaces test_firefly_sql_repo.py after Firefly/MariaDB removal.
 """
 
 from contextlib import asynccontextmanager
+from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -129,6 +130,34 @@ def test_resolve_last_complete_months_excludes_current_month() -> None:
     assert start.day == 1
     assert end < repo._start_of_month(repo._today())
     assert end.day >= 28
+
+
+@pytest.mark.parametrize("day_offset", [-14, 0, 14])
+@pytest.mark.asyncio
+async def test_projection_fx_rate_date_policy(day_offset: int) -> None:
+    repo = LedgerAnalyticsRepository()
+    ledger_id = uuid4()
+    projection_date = date.today() + timedelta(days=day_offset)
+    repo._fx_service.get_rate = AsyncMock(return_value=Decimal("7.8"))
+
+    class _Session:
+        async def scalar(self, _statement):
+            return "HKD"
+
+    converted = await repo.convert_projection_amounts_to_base(
+        [(Decimal("10"), "USD", projection_date)],
+        session=_Session(),
+        ledger_id=ledger_id,
+    )
+
+    assert converted == [Decimal("78.0")]
+    repo._fx_service.get_rate.assert_awaited_once_with(
+        "USD",
+        "HKD",
+        as_of=None if day_offset > 0 else projection_date,
+        session=ANY,
+        ledger_id=ledger_id,
+    )
 
 
 def test_budget_category_diagnostic_marks_repeated_amount_as_fixed_candidate() -> None:

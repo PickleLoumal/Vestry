@@ -211,13 +211,21 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         normalized_currency = (currency or base_currency).upper()
         if normalized_currency == base_currency:
             return amount
-        cache_key = (normalized_currency, base_currency, as_of.isoformat())
+        # Future obligations are projections, not historical settlements. Use
+        # the latest available quote instead of requesting a close that cannot
+        # exist yet for the projected billing date.
+        fx_as_of = as_of if as_of <= self._today() else None
+        cache_key = (
+            normalized_currency,
+            base_currency,
+            fx_as_of.isoformat() if fx_as_of is not None else "current",
+        )
         rate = rate_cache.get(cache_key)
         if rate is None:
             rate = await self._fx_service.get_rate(
                 normalized_currency,
                 base_currency,
-                as_of=as_of,
+                as_of=fx_as_of,
                 session=session,
                 ledger_id=ledger_id,
             )

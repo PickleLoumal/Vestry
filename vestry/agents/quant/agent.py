@@ -1133,6 +1133,25 @@ class QuantAgent:
                         )
                         raise
 
+                async def _optional_timed(name: str, coro, default):
+                    t0 = time.time()
+                    try:
+                        result = await coro
+                        logger.info(
+                            "quant_subquery_complete",
+                            query=name,
+                            elapsed_ms=int((time.time() - t0) * 1000),
+                        )
+                        return result
+                    except Exception as exc:
+                        logger.warning(
+                            "quant_optional_subquery_unavailable",
+                            query=name,
+                            error=str(exc),
+                            elapsed_ms=int((time.time() - t0) * 1000),
+                        )
+                        return default
+
                 (
                     cash_flow,
                     expenses,
@@ -1171,9 +1190,10 @@ class QuantAgent:
                             tag="Unexpected Expenses",
                         ),
                     ),
-                    _timed(
+                    _optional_timed(
                         "resilience_floor_inputs",
                         repo.get_resilience_floor_inputs(as_of=overview_anchor, horizon_days=30),
+                        {},
                     ),
                 )
                 parallel_elapsed_ms = int((time.time() - query_start) * 1000)
