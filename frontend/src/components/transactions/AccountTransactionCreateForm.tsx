@@ -36,10 +36,6 @@ import type { MarketQuote } from '@/shared/api/generated/model'
 import { ledgerBusinessTagCoveredByOptions, longBusinessTagLabel } from '@/shared/businessTags'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
-  ArrowDownLeft01Icon,
-  ArrowLeftRightIcon,
-  ArrowRight01Icon,
-  ArrowUpRight01Icon,
   Calendar03Icon,
   Cancel01Icon,
   InvoiceIcon,
@@ -48,6 +44,12 @@ import {
   Tick02Icon,
   Wallet01Icon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowDownLeft01Icon,
+  ArrowLeftRightIcon,
+  ArrowRight01Icon,
+  ArrowUpRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ButtonHTMLAttributes, ComponentProps, FormEvent, ReactNode } from 'react'
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'

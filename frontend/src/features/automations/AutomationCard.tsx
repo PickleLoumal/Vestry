@@ -2,7 +2,6 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { CHAT_MODEL_PROVIDERS } from '@/pages/ChatPage/chatModelSelection'
 import {
-  ArrowRight01Icon,
   Calendar03Icon,
   Delete02Icon,
   Edit02Icon,
@@ -11,6 +10,9 @@ import {
   PlayIcon,
   RepeatIcon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link } from 'react-router-dom'
 import type { Automation, AutomationSchedule, AutomationTriggerNode } from './types'

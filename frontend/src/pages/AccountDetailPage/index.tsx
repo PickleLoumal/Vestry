@@ -1,4 +1,9 @@
-import { ArrowRight01Icon, CreditCardIcon } from '@hugeicons/core-free-icons'
+import {
+  CreditCardIcon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDownIcon } from '@radix-ui/react-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'

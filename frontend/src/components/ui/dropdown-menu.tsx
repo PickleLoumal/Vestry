@@ -1,4 +1,10 @@
-import { ArrowRight01Icon, CircleIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import {
+  CircleIcon,
+  Tick02Icon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import * as React from 'react'

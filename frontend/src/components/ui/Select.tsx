@@ -1,4 +1,7 @@
-import { ArrowDown01Icon, ArrowUp01Icon } from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+  ArrowUp01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { Check } from 'lucide-react'

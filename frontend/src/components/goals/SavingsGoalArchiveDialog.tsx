@@ -23,7 +23,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { currencyAmountInputToWire } from '@/shared/currencyMoney'
-import { ArrowRight01Icon, Cancel01Icon } from '@hugeicons/core-free-icons'
+import {
+  Cancel01Icon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
 

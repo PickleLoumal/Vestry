@@ -4,7 +4,6 @@ import { isLocalAppMode } from '@/shared/api/runtime'
 import {
   AiSettingIcon,
   Archive03Icon,
-  ArrowLeft01Icon,
   Bookmark02Icon,
   ChartHistogramIcon,
   File02Icon,
@@ -14,6 +13,9 @@ import {
   SecurityCheckIcon,
   UserCircleIcon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowLeft01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'

@@ -3,7 +3,9 @@ import { MetricCard } from '@/components/ui/MetricCard'
 import { cn } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'

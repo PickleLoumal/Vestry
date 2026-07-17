@@ -21,7 +21,6 @@ import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
-  ArrowDown01Icon,
   Calendar03Icon,
   ChartHistogramIcon,
   CreditCardChangeIcon,
@@ -39,6 +38,9 @@ import {
   WalletCardsIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow from '@number-flow/react'
 import type {

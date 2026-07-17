@@ -11,7 +11,12 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import currencyCodes from '@/shared/currency-codes.json'
 import { currencyAmountInputToWire } from '@/shared/currencyMoney'
-import { ArrowRight01Icon, PencilEdit02Icon } from '@hugeicons/core-free-icons'
+import {
+  PencilEdit02Icon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ProposalItemView } from '../../proposals/types'
 import { ProposalDraftSelect, renderDraftInput } from '../shared/controls'

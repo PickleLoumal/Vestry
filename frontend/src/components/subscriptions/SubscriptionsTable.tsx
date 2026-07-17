@@ -9,7 +9,9 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
-import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useState } from 'react'
 import { SubscriptionAmountStack } from './SubscriptionAmountStack'

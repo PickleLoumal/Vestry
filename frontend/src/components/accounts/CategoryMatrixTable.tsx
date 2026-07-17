@@ -3,10 +3,12 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
   InformationCircleIcon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'

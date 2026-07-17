@@ -1,6 +1,8 @@
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import type { AccountResponse } from '@/shared/api/generated/model'
-import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { useEffect, useMemo, useState } from 'react'

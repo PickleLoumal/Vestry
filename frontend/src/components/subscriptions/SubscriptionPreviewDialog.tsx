@@ -2,7 +2,12 @@ import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
-import { ArrowRight01Icon, Calendar02Icon } from '@hugeicons/core-free-icons'
+import {
+  Calendar02Icon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import type { LinkedCharge, SubscriptionChargeStats } from './ledger'

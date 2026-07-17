@@ -15,7 +15,13 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import { ArrowDown01Icon, Tick02Icon, Wallet01Icon } from '@hugeicons/core-free-icons'
+import {
+  Tick02Icon,
+  Wallet01Icon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
 

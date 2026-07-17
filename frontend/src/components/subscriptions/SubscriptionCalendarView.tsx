@@ -3,7 +3,10 @@ import { MoneyParts } from '@/components/common/MoneyParts'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
-import { ArrowLeft01Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import {
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
 import {

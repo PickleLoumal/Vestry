@@ -5,8 +5,6 @@ import { cn } from '@/lib/utils'
 import { ApiError, customFetch } from '@/shared/api'
 import {
   Alert02Icon,
-  ArrowDown01Icon,
-  ArrowReloadHorizontalIcon,
   CheckmarkCircle02Icon,
   CodeIcon,
   FileBracesIcon,
@@ -14,6 +12,10 @@ import {
   PlayIcon,
   Search01Icon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+  ArrowReloadHorizontalIcon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { type KeyboardEvent, useEffect, useMemo, useState } from 'react'

@@ -5,12 +5,14 @@ import {
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { cn } from '@/lib/utils'
 import {
-  ArrowDown01Icon,
-  ArrowUp01Icon,
   CheckmarkCircle01Icon,
   Copy01Icon,
   PencilEdit01Icon,
 } from '@hugeicons/core-free-icons'
+import {
+  ArrowDown01Icon,
+  ArrowUp01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'

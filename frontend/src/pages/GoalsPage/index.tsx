@@ -21,7 +21,13 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import type { QuantReport } from '@/shared/api/types'
-import { ArrowReloadHorizontalIcon, PlusSignIcon, Target02Icon } from '@hugeicons/core-free-icons'
+import {
+  PlusSignIcon,
+  Target02Icon,
+} from '@hugeicons/core-free-icons'
+import {
+  ArrowReloadHorizontalIcon,
+} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 
