@@ -8,9 +8,9 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import type { CsvImportStatus } from './types'
+import type { CsvImportEntitySetup, CsvImportStatus } from './types'
 
-const JOURNEY_STAGES = ['Upload', 'Analyze', 'Review', 'Import'] as const
+const JOURNEY_STAGES = ['Upload', 'Analyze', 'Accounts', 'Categories', 'Review', 'Import'] as const
 const ENTER_EASE = [0.2, 0, 0, 1] as const
 const EXIT_EASE = [0.4, 0, 1, 1] as const
 
@@ -24,7 +24,16 @@ interface StatusCopy {
   tone: 'neutral' | 'attention' | 'danger' | 'success'
 }
 
-function stageForStatus(status: CsvImportStatus): JourneyStage {
+function reviewStage(entitySetup?: CsvImportEntitySetup | null): JourneyStage {
+  if (!entitySetup?.accounts_confirmed_at) return 'Accounts'
+  if (!entitySetup?.categories_confirmed_at) return 'Categories'
+  return 'Review'
+}
+
+function stageForStatus(
+  status: CsvImportStatus,
+  entitySetup?: CsvImportEntitySetup | null
+): JourneyStage {
   switch (status) {
     case 'uploaded':
       return 'Upload'
@@ -35,14 +44,14 @@ function stageForStatus(status: CsvImportStatus): JourneyStage {
     case 'needs_input':
     case 'ready':
     case 'failed':
-      return 'Review'
+      return reviewStage(entitySetup)
     case 'committing':
     case 'committed':
       return 'Import'
   }
 }
 
-function copyForStatus(status: CsvImportStatus): StatusCopy {
+function copyForStatus(status: CsvImportStatus, stage: JourneyStage): StatusCopy {
   switch (status) {
     case 'uploaded':
       return {
@@ -70,19 +79,38 @@ function copyForStatus(status: CsvImportStatus): StatusCopy {
         tone: 'neutral',
       }
     case 'needs_input':
-      return {
-        title: 'Needs input',
-        detail: 'Review the unresolved rows before importing.',
-        icon: AlertCircleIcon,
-        tone: 'attention',
+    case 'ready': {
+      if (stage === 'Accounts') {
+        return {
+          title: 'Confirm accounts',
+          detail: 'Check the detected accounts before they are created in your ledger.',
+          icon: AlertCircleIcon,
+          tone: 'attention',
+        }
       }
-    case 'ready':
+      if (stage === 'Categories') {
+        return {
+          title: 'Confirm categories',
+          detail: 'Set up the category tree these transactions will use.',
+          icon: AlertCircleIcon,
+          tone: 'attention',
+        }
+      }
+      if (status === 'needs_input') {
+        return {
+          title: 'Needs input',
+          detail: 'Review the unresolved rows before importing.',
+          icon: AlertCircleIcon,
+          tone: 'attention',
+        }
+      }
       return {
         title: 'Ready to import',
         detail: 'Review the included transactions before they are added to your ledger.',
         icon: CheckmarkCircle02Icon,
         tone: 'success',
       }
+    }
     case 'failed':
       return {
         title: 'Import failed',
@@ -159,28 +187,6 @@ function JourneyMarker({ state, status }: JourneyMarkerProps) {
   )
 }
 
-interface JourneyLabelProps {
-  stage: JourneyStage
-  state: JourneyStageState
-  status: CsvImportStatus
-}
-
-function JourneyLabel({ stage, state, status }: JourneyLabelProps) {
-  const terminalFailure = status === 'failed' && state === 'current'
-
-  return (
-    <span
-      className={cn(
-        'mt-1.5 text-[10px] leading-4',
-        state === 'upcoming' ? 'text-zinc-400' : 'font-medium text-zinc-700',
-        terminalFailure && 'text-red-700'
-      )}
-    >
-      {stage}
-    </span>
-  )
-}
-
 interface JourneyConnectorProps {
   visible: boolean
   completed: boolean
@@ -191,7 +197,7 @@ function JourneyConnector({ visible, completed, reduceMotion }: JourneyConnector
   if (!visible) return null
 
   return (
-    <span className="relative mt-[5px] h-px min-w-4 flex-1 overflow-hidden bg-zinc-200" aria-hidden>
+    <span className="relative h-px min-w-4 flex-1 overflow-hidden bg-zinc-200" aria-hidden>
       <motion.span
         className="absolute inset-0 origin-left bg-[#504B04]"
         initial={false}
@@ -209,16 +215,13 @@ function JourneyStep({ stage, index, currentIndex, status, reduceMotion }: Journ
 
   return (
     <li
-      className={cn('flex min-w-0', hasConnector ? 'flex-1' : 'flex-none')}
+      className={cn('flex min-w-0 items-center', hasConnector ? 'flex-1' : 'flex-none')}
       data-stage={stage.toLowerCase()}
       data-stage-state={state}
       aria-current={state === 'current' ? 'step' : undefined}
+      aria-label={stage}
     >
-      <div className="flex w-14 shrink-0 flex-col items-center sm:w-16">
-        <JourneyMarker state={state} status={status} />
-        <JourneyLabel stage={stage} state={state} status={status} />
-      </div>
-
+      <JourneyMarker state={state} status={status} />
       <JourneyConnector
         visible={hasConnector}
         completed={index < currentIndex}
@@ -230,22 +233,25 @@ function JourneyStep({ stage, index, currentIndex, status, reduceMotion }: Journ
 
 export interface CsvImportJourneyProps {
   status: CsvImportStatus
+  entitySetup?: CsvImportEntitySetup | null
   className?: string
   showStatusCopy?: boolean
 }
 
 export function CsvImportJourney({
   status,
+  entitySetup,
   className,
   showStatusCopy = true,
 }: CsvImportJourneyProps) {
   const reduceMotion = useReducedMotion() ?? false
-  const currentIndex = JOURNEY_STAGES.indexOf(stageForStatus(status))
-  const statusCopy = copyForStatus(status)
+  const stage = stageForStatus(status, entitySetup)
+  const currentIndex = JOURNEY_STAGES.indexOf(stage)
+  const statusCopy = copyForStatus(status, stage)
 
   return (
     <section className={cn('space-y-3', className)} aria-label="CSV import journey">
-      <ol className="flex w-full" aria-label="CSV import progress">
+      <ol className="flex w-full items-center" aria-label="CSV import progress">
         {JOURNEY_STAGES.map((stage, index) => (
           <JourneyStep
             key={stage}
@@ -262,7 +268,7 @@ export function CsvImportJourney({
         <div className="min-h-9" aria-live="polite" aria-atomic="true">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
-              key={status}
+              key={`${status}:${stage}`}
               initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }}
               animate={{
                 opacity: 1,

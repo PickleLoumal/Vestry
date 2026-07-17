@@ -273,7 +273,11 @@ export function CsvImportCard({
     >
       <div className="px-5 py-4 sm:px-6">
         <FileHeader session={session} />
-        <CsvImportJourney status={session.status} className="mt-4 border-t border-zinc-100 pt-4" />
+        <CsvImportJourney
+          status={session.status}
+          entitySetup={session.entity_setup}
+          className="mt-4 border-t border-zinc-100 pt-4"
+        />
         <ImportCounts session={session} />
         <p className="mt-3 text-[9px] leading-4 text-zinc-400">{aiSummary(session)}</p>
         <ImportFailure session={session} />

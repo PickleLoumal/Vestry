@@ -444,6 +444,12 @@ export function makeSession(overrides: Partial<CsvImportSession> = {}): CsvImpor
     },
     mapping: SAMPLE_MAPPING,
     ...SAMPLE_MATCHES,
+    entity_setup: {
+      accounts_confirmed_at: '2026-07-17T01:02:00Z',
+      categories_confirmed_at: '2026-07-17T01:03:00Z',
+      category_source: 'csv',
+      strategy_id: null,
+    },
     questions: [],
     proposal_groups: [],
     proposal_warnings: [],

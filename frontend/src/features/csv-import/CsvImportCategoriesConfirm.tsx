@@ -1,0 +1,631 @@
+import { CategoryTreeBranch, CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { Button } from '@/components/ui/Button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
+import { CategoryBulkBar } from '@/features/categories/CategoryBulkBar'
+import { CategoryTreeTable } from '@/features/categories/CategoryTreeTable'
+import {
+  buildCategoryTree,
+  defaultColorForName,
+  toggleCategoryTreeSelection,
+} from '@/features/categories/categoryTree'
+import type { CategoryRecord, CategoryType } from '@/features/categories/types'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowDown01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
+import { useEffect, useMemo, useState } from 'react'
+import { listCsvImportCategoryStrategies } from './api'
+import type {
+  CsvImportCategoryStrategy,
+  CsvImportCategoryStrategyNode,
+  CsvImportCategoryTreeNode,
+  CsvImportEntityMatch,
+  CsvImportSession,
+} from './types'
+
+interface EditableCategoryNode {
+  id: string
+  name: string
+  /** Name the node had when the tree was built; renames clear the ledger link. */
+  originalName: string
+  categoryType: CategoryType
+  entityId: string | null
+  sourceValues: string[]
+  notes: string | null
+  color: string | null
+  /** CSV rows tagged with this node (own rows only; parents also roll up children). */
+  transactionCount: number
+  children: EditableCategoryNode[]
+}
+
+let nodeIdCounter = 0
+function nextNodeId(): string {
+  nodeIdCounter += 1
+  return `csv-category-node-${nodeIdCounter}`
+}
+
+function makeNode(
+  name: string,
+  categoryType: CategoryType,
+  overrides?: Partial<EditableCategoryNode>
+): EditableCategoryNode {
+  return {
+    id: nextNodeId(),
+    name,
+    originalName: name,
+    categoryType,
+    entityId: null,
+    sourceValues: [],
+    notes: null,
+    color: null,
+    transactionCount: 0,
+    children: [],
+    ...overrides,
+  }
+}
+
+function matchCategoryType(match: CsvImportEntityMatch): CategoryType {
+  return match.entity_type === 'income' ? 'income' : 'expense'
+}
+
+export function buildCsvCategoryTree(
+  matches: CsvImportEntityMatch[]
+): EditableCategoryNode[] {
+  const roots: EditableCategoryNode[] = []
+  for (const match of matches) {
+    const path = match.path?.length ? match.path : [match.source_value]
+    const categoryType = matchCategoryType(match)
+    let siblings = roots
+    let node: EditableCategoryNode | null = null
+    for (const segment of path) {
+      const name = segment.trim()
+      if (!name) continue
+      let existing = siblings.find(
+        (item) =>
+          item.name.toLocaleLowerCase() === name.toLocaleLowerCase() &&
+          item.categoryType === categoryType
+      )
+      if (!existing) {
+        existing = makeNode(name, categoryType)
+        siblings.push(existing)
+      }
+      node = existing
+      siblings = existing.children
+    }
+    if (node) {
+      node.sourceValues = Array.from(new Set([...node.sourceValues, match.source_value]))
+      if (match.resolution === 'reuse' && match.entity_id) node.entityId = match.entity_id
+      node.transactionCount += Math.max(0, match.transaction_count ?? 0)
+    }
+  }
+  return roots
+}
+
+function strategyNodeToEditable(node: CsvImportCategoryStrategyNode): EditableCategoryNode {
+  return makeNode(node.name, node.category_type, {
+    children: node.children.map(strategyNodeToEditable),
+  })
+}
+
+export function toCategoryRequestTree(
+  nodes: EditableCategoryNode[]
+): CsvImportCategoryTreeNode[] {
+  return nodes.map((node) => ({
+    name: node.name.trim(),
+    category_type: node.categoryType,
+    // A rename means the user wants a different category than the matched one.
+    entity_id: node.name.trim() === node.originalName ? node.entityId : null,
+    source_values: node.sourceValues,
+    children: toCategoryRequestTree(node.children),
+  }))
+}
+
+function mapNodes(
+  nodes: EditableCategoryNode[],
+  transform: (node: EditableCategoryNode) => EditableCategoryNode
+): EditableCategoryNode[] {
+  return nodes.map((node) =>
+    transform({ ...node, children: mapNodes(node.children, transform) })
+  )
+}
+
+function findNode(
+  nodes: EditableCategoryNode[],
+  id: string
+): EditableCategoryNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node
+    const found = findNode(node.children, id)
+    if (found) return found
+  }
+  return null
+}
+
+function removeNode(
+  nodes: EditableCategoryNode[],
+  id: string
+): EditableCategoryNode[] {
+  return nodes.flatMap((node) => {
+    if (node.id === id) return []
+    return [{ ...node, children: removeNode(node.children, id) }]
+  })
+}
+
+function collectIds(node: EditableCategoryNode): string[] {
+  return [node.id, ...node.children.flatMap(collectIds)]
+}
+
+function hasEmptyName(nodes: EditableCategoryNode[]): boolean {
+  return nodes.some((node) => !node.name.trim() || hasEmptyName(node.children))
+}
+
+export function moveCategoryNode(
+  nodes: EditableCategoryNode[],
+  id: string,
+  newParentId: string | null
+): EditableCategoryNode[] {
+  const node = findNode(nodes, id)
+  if (!node) return nodes
+  if (newParentId && collectIds(node).includes(newParentId)) return nodes
+  const without = removeNode(nodes, id)
+  if (!newParentId) return [...without, node]
+  let attached = false
+  const attach = (candidates: EditableCategoryNode[]): EditableCategoryNode[] =>
+    candidates.map((candidate) => {
+      if (candidate.id === newParentId) {
+        attached = true
+        return { ...candidate, children: [...candidate.children, node] }
+      }
+      return { ...candidate, children: attach(candidate.children) }
+    })
+  const next = attach(without)
+  return attached ? next : nodes
+}
+
+function currentParentId(
+  nodes: EditableCategoryNode[],
+  id: string,
+  parent: EditableCategoryNode | null = null
+): string | null | undefined {
+  for (const node of nodes) {
+    if (node.id === id) return parent?.id ?? null
+    const found = currentParentId(node.children, id, node)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+function subtreeTransactionCount(node: EditableCategoryNode): number {
+  return (
+    node.transactionCount +
+    node.children.reduce((sum, child) => sum + subtreeTransactionCount(child), 0)
+  )
+}
+
+/** Flatten editable nodes into draft CategoryRecords for the real table. */
+function toDraftRecords(
+  nodes: EditableCategoryNode[],
+  parent: EditableCategoryNode | null = null
+): CategoryRecord[] {
+  return nodes.flatMap((node) => {
+    const record: CategoryRecord = {
+      id: node.id,
+      name: node.name,
+      type: node.categoryType,
+      parent_id: parent?.id ?? null,
+      full_path: parent ? `${parent.name} / ${node.name}` : node.name,
+      depth: parent ? 1 : 0,
+      is_leaf: node.children.length === 0,
+      notes: node.notes,
+      color: node.color ?? defaultColorForName(node.name || 'Category'),
+      // Groups show the rolled-up CSV row count for the subtree.
+      transaction_count: subtreeTransactionCount(node),
+    }
+    return [record, ...toDraftRecords(node.children, node)]
+  })
+}
+
+function CategoryTypeSection({
+  label,
+  records,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAll,
+  onPatch,
+  onDelete,
+  onReorder,
+}: {
+  label: string
+  records: CategoryRecord[]
+  selectedIds: Set<string>
+  onToggleSelect: (id: string) => void
+  onToggleSelectAll: (ids: string[]) => void
+  onPatch: (
+    id: string,
+    patch: {
+      name?: string
+      notes?: string | null
+      color?: string | null
+      parent_id?: string | null
+    }
+  ) => Promise<void>
+  onDelete: (item: CategoryRecord) => void
+  onReorder: (activeId: string, overId: string) => void
+}) {
+  const nodes = useMemo(() => buildCategoryTree(records), [records])
+  const roots = useMemo(() => records.filter((record) => !record.parent_id), [records])
+  if (nodes.length === 0) return null
+  return (
+    <section className="mt-8" aria-label={`${label} categories`}>
+      <h3 className="text-sm font-medium tracking-[-0.01em] text-zinc-950">{label}</h3>
+      <div className="-ml-[72px] -mr-16 w-[calc(100%+8.5rem)] min-w-0 overflow-x-auto pl-[72px] pr-16">
+        <CategoryTreeTable
+          mode="import-draft"
+          nodes={nodes}
+          selectedIds={selectedIds}
+          onToggleSelect={onToggleSelect}
+          onToggleSelectAll={onToggleSelectAll}
+          onPatch={onPatch}
+          onDelete={onDelete}
+          onReorder={onReorder}
+          draft={null}
+          roots={roots}
+          onCancelDraft={() => undefined}
+          onCreateDraft={async () => undefined}
+        />
+      </div>
+    </section>
+  )
+}
+
+function StrategyPreviewTree({ nodes }: { nodes: CsvImportCategoryStrategyNode[] }) {
+  return (
+    <div role="tree" aria-label="Strategy preview" className="space-y-1.5">
+      {nodes.map((node, index) => (
+        <CategoryTreeBranch
+          key={`${node.name}-${node.category_type}`}
+          node={node}
+          getNodeId={(item) => `${item.name}:${item.category_type}`}
+          getChildren={(item) => item.children}
+          isLast={index === nodes.length - 1}
+          renderNode={(item, depth) => (
+            <div className="flex min-h-6 items-center gap-2 text-[12px] text-zinc-700">
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                <CategoryTreeMarker
+                  color={defaultColorForName(item.name)}
+                  group={depth === 0 && item.children.length > 0}
+                />
+              </span>
+              <span className="min-w-0 truncate font-medium text-zinc-900">{item.name}</span>
+            </div>
+          )}
+        />
+      ))}
+    </div>
+  )
+}
+
+export interface CsvImportCategoriesConfirmProps {
+  session: CsvImportSession
+  pending: boolean
+  error: string | null
+  onConfirm: (payload: {
+    source: 'csv' | 'strategy'
+    strategyId: string | null
+    tree: CsvImportCategoryTreeNode[]
+  }) => void
+}
+
+export function CsvImportCategoriesConfirm({
+  session,
+  pending,
+  error,
+  onConfirm,
+}: CsvImportCategoriesConfirmProps) {
+  const csvMatches = session.category_matches ?? []
+  const csvMode = csvMatches.length > 0
+
+  const [tree, setTree] = useState<EditableCategoryNode[]>(() =>
+    csvMode ? buildCsvCategoryTree(csvMatches) : []
+  )
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [strategies, setStrategies] = useState<CsvImportCategoryStrategy[] | null>(null)
+  const [strategiesError, setStrategiesError] = useState<string | null>(null)
+  const [expandedStrategyId, setExpandedStrategyId] = useState<string | null>(null)
+  const [selectedStrategyId, setSelectedStrategyId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (csvMode) return
+    const controller = new AbortController()
+    setStrategiesError(null)
+    listCsvImportCategoryStrategies(session.id, controller.signal)
+      .then(setStrategies)
+      .catch((requestError: unknown) => {
+        if (controller.signal.aborted) return
+        setStrategiesError(
+          requestError instanceof Error
+            ? requestError.message
+            : 'Unable to load category suggestions'
+        )
+      })
+    return () => controller.abort()
+  }, [csvMode, session.id])
+
+  const expenseRecords = useMemo(
+    () => toDraftRecords(tree.filter((node) => node.categoryType === 'expense')),
+    [tree]
+  )
+  const incomeRecords = useMemo(
+    () => toDraftRecords(tree.filter((node) => node.categoryType === 'income')),
+    [tree]
+  )
+  const allTableNodes = useMemo(
+    () => [...buildCategoryTree(expenseRecords), ...buildCategoryTree(incomeRecords)],
+    [expenseRecords, incomeRecords]
+  )
+  const roots = useMemo(
+    () => [...expenseRecords, ...incomeRecords].filter((record) => !record.parent_id),
+    [expenseRecords, incomeRecords]
+  )
+
+  const handlePatch = async (
+    id: string,
+    patch: {
+      name?: string
+      notes?: string | null
+      color?: string | null
+      parent_id?: string | null
+    }
+  ) => {
+    if (patch.parent_id !== undefined) {
+      setTree((current) => moveCategoryNode(current, id, patch.parent_id ?? null))
+    }
+    if (patch.name !== undefined || patch.notes !== undefined || patch.color !== undefined) {
+      setTree((current) =>
+        mapNodes(current, (node) =>
+          node.id === id
+            ? {
+                ...node,
+                ...(patch.name !== undefined ? { name: patch.name } : {}),
+                ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+                ...(patch.color !== undefined ? { color: patch.color } : {}),
+              }
+            : node
+        )
+      )
+    }
+  }
+
+  const handleDelete = (item: CategoryRecord) => {
+    setTree((current) => removeNode(current, item.id))
+    setSelectedIds((current) => {
+      if (!current.has(item.id)) return current
+      const next = new Set(current)
+      next.delete(item.id)
+      return next
+    })
+  }
+
+  const handleReorder = (activeId: string, overId: string) => {
+    if (activeId === overId) return
+    setTree((current) => {
+      const active = findNode(current, activeId)
+      const over = findNode(current, overId)
+      if (!active || !over) return current
+      if (active.categoryType !== over.categoryType) return current
+      if (active.children.length > 0) return current
+      const overParent = currentParentId(current, overId) ?? null
+      const activeParent = currentParentId(current, activeId) ?? null
+      // Dropping a label onto a root nests it there; onto a child adopts its group.
+      const nextParent = overParent === null ? overId : overParent
+      if (nextParent === activeParent || nextParent === activeId) return current
+      return moveCategoryNode(current, activeId, nextParent)
+    })
+  }
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => toggleCategoryTreeSelection(prev, allTableNodes, id))
+  }
+
+  const toggleSelectAll = (ids: string[]) => {
+    setSelectedIds((prev) => {
+      const allSelected = ids.length > 0 && ids.every((id) => prev.has(id))
+      if (allSelected) return new Set()
+      return new Set(ids)
+    })
+  }
+
+  const handleBulkDelete = () => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    setTree((current) => ids.reduce((next, id) => removeNode(next, id), current))
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkChangeGroup = (parentId: string | null) => {
+    const ids = [...selectedIds]
+    if (ids.length === 0) return
+    setTree((current) => {
+      let next = current
+      for (const id of ids) {
+        const node = findNode(next, id)
+        if (!node) continue
+        if (parentId) {
+          const parent = findNode(next, parentId)
+          if (!parent || parent.categoryType !== node.categoryType) continue
+          // Groups cannot nest under another group in this draft editor.
+          if (node.children.length > 0) continue
+        }
+        next = moveCategoryNode(next, id, parentId)
+      }
+      return next
+    })
+  }
+
+  const handleSelectStrategy = (strategy: CsvImportCategoryStrategy) => {
+    setSelectedStrategyId(strategy.id)
+    setTree(strategy.tree.map(strategyNodeToEditable))
+    setSelectedIds(new Set())
+  }
+
+  const canConfirm = csvMode
+    ? tree.length > 0 && !hasEmptyName(tree)
+    : Boolean(selectedStrategyId) && tree.length > 0 && !hasEmptyName(tree)
+
+  const handleConfirm = () => {
+    onConfirm({
+      source: csvMode ? 'csv' : 'strategy',
+      strategyId: csvMode ? null : selectedStrategyId,
+      tree: toCategoryRequestTree(tree),
+    })
+  }
+
+  const treeSections = (
+    <>
+      <CategoryTypeSection
+        label="Expense"
+        records={expenseRecords}
+        selectedIds={selectedIds}
+        onToggleSelect={toggleSelect}
+        onToggleSelectAll={toggleSelectAll}
+        onPatch={handlePatch}
+        onDelete={handleDelete}
+        onReorder={handleReorder}
+      />
+      <CategoryTypeSection
+        label="Income"
+        records={incomeRecords}
+        selectedIds={selectedIds}
+        onToggleSelect={toggleSelect}
+        onToggleSelectAll={toggleSelectAll}
+        onPatch={handlePatch}
+        onDelete={handleDelete}
+        onReorder={handleReorder}
+      />
+    </>
+  )
+
+  return (
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      data-testid="csv-categories-confirm"
+    >
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8 lg:px-8">
+        <div className="mx-auto w-full max-w-4xl">
+          <p className="text-[10px] font-medium text-zinc-500">Step 2 of 2 · Categories</p>
+          {csvMode ? (
+            <>
+              <h2 className="mt-1 text-xl font-medium tracking-[-0.03em] text-zinc-950">
+                Confirm your category tree
+              </h2>
+              <p className="mt-2 text-xs leading-5 text-zinc-500">
+                This tree was read from the category column in your file. Rename, recolor, or
+                regroup anything before it is created in your ledger.
+              </p>
+              {treeSections}
+            </>
+          ) : (
+            <>
+              <h2 className="mt-1 text-xl font-medium tracking-[-0.03em] text-zinc-950">
+                Pick a category setup
+              </h2>
+              <p className="mt-2 text-xs leading-5 text-zinc-500">
+                This file has no category column, so transactions arrive uncategorized. Start
+                from one of these suggested trees — you can rename anything before confirming.
+              </p>
+
+              {strategiesError ? (
+                <p role="alert" className="mt-6 text-xs text-red-600">
+                  {strategiesError}
+                </p>
+              ) : strategies === null ? (
+                <div className="mt-6 space-y-3" data-testid="csv-strategies-skeleton">
+                  {[0, 1].map((item) => (
+                    <Skeleton key={item} className="h-16 w-full rounded-xl" />
+                  ))}
+                </div>
+              ) : (
+                <ul className="mt-6 space-y-3" aria-label="Suggested category strategies">
+                  {strategies.map((strategy) => {
+                    const selected = selectedStrategyId === strategy.id
+                    const expanded = expandedStrategyId === strategy.id
+                    return (
+                      <li
+                        key={strategy.id}
+                        className={cn(
+                          'rounded-xl border bg-white px-4 py-3 transition-colors',
+                          selected ? 'border-zinc-900' : 'border-zinc-200'
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <button
+                            type="button"
+                            disabled={pending}
+                            onClick={() => handleSelectStrategy(strategy)}
+                            aria-pressed={selected}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <p className="text-[13px] font-medium text-zinc-900">
+                              {strategy.name}
+                            </p>
+                            <p className="mt-1 text-[11px] leading-4 text-zinc-500">
+                              {strategy.description}
+                            </p>
+                          </button>
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            aria-label={`${expanded ? 'Hide' : 'Preview'} ${strategy.name} tree`}
+                            onClick={() =>
+                              setExpandedStrategyId(expanded ? null : strategy.id)
+                            }
+                            className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-800"
+                          >
+                            <HugeiconsIcon
+                              icon={expanded ? ArrowDown01Icon : ArrowRight01Icon}
+                              size={13}
+                              strokeWidth={1.8}
+                              aria-hidden
+                            />
+                          </button>
+                        </div>
+                        {expanded ? (
+                          <div className="mt-3 border-t border-zinc-100 pt-3">
+                            <StrategyPreviewTree nodes={strategy.tree} />
+                          </div>
+                        ) : null}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+
+              {selectedStrategyId && tree.length > 0 ? treeSections : null}
+            </>
+          )}
+
+          {error ? (
+            <p role="alert" className="mt-4 text-xs text-red-600">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <CategoryBulkBar
+        selectedCount={selectedIds.size}
+        roots={roots}
+        busy={pending}
+        className="bottom-20"
+        onClear={() => setSelectedIds(new Set())}
+        onDelete={handleBulkDelete}
+        onChangeGroup={handleBulkChangeGroup}
+      />
+
+      <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-zinc-100 bg-white px-6 py-3 lg:px-8">
+        <Button type="button" size="sm" disabled={pending || !canConfirm} onClick={handleConfirm}>
+          {pending ? 'Confirming…' : 'Confirm categories'}
+        </Button>
+      </footer>
+    </div>
+  )
+}

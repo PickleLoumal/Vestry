@@ -7,11 +7,9 @@ import {
   AlertDialogDescription,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/Button'
-import { Switch } from '@/components/ui/switch'
 import {
   CsvFileDropzone,
   CsvImportReviewWorkspace,
-  CsvImportSessionStats,
   CsvImportStatusBadge,
   deleteCsvImport,
   listCsvImports,
@@ -88,11 +86,11 @@ function CsvImportHistory({
   onRetry,
 }: CsvImportHistoryProps) {
   return (
-    <section aria-labelledby="csv-history-heading" className="mt-10">
+    <section aria-labelledby="csv-history-heading" className="mt-8">
       <div className="flex min-h-8 items-center justify-between gap-4">
         <h2
           id="csv-history-heading"
-          className="text-sm font-medium tracking-[-0.02em] text-zinc-950"
+          className="text-base font-medium tracking-[-0.02em] text-zinc-950"
         >
           Import history
         </h2>
@@ -100,48 +98,50 @@ function CsvImportHistory({
       </div>
 
       {error ? (
-        <div role="alert" className="mt-3 flex items-center gap-2 text-xs text-zinc-600">
+        <div
+          role="alert"
+          className="mt-4 flex items-center gap-2 overflow-hidden rounded-[16px] border border-zinc-200 p-4 text-sm text-zinc-600"
+        >
           <span>{error}</span>
-          <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={onRetry}>
+          <Button type="button" variant="outline" size="sm" disabled={loading} onClick={onRetry}>
             Retry
           </Button>
         </div>
       ) : null}
 
       {sessions.length > 0 ? (
-        <div className="mt-4 divide-y divide-zinc-100 border-y border-zinc-100">
+        <div className="mt-4 divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200">
           {sessions.map((session) => {
             const rowBusy = actionPending || deletingSessionId === session.id
             return (
               <article
                 key={session.id}
                 aria-label={`CSV import ${session.filename}`}
-                className="grid gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+                className="grid min-h-20 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8"
               >
                 <div className="min-w-0">
-                  <h3 className="truncate text-[13px] font-medium tracking-[-0.01em] text-zinc-950">
+                  <h3 className="truncate text-base font-medium tracking-[-0.02em] text-zinc-950">
                     {session.filename}
                   </h3>
-                  <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
+                  <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-500">
                     <CsvImportStatusBadge status={session.status} />
                     <span className="tabular-nums">{formatRowCount(session)}</span>
                     <span>Updated {formatUpdatedAt(session.updated_at)}</span>
                   </p>
                 </div>
-                <div className="flex items-center justify-end gap-1">
+                <div className="flex items-center justify-end gap-2">
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     disabled={rowBusy}
-                    className="text-zinc-500 hover:text-zinc-900"
                     onClick={() => onDeleteSession(session)}
                   >
                     {deletingSessionId === session.id ? 'Deleting…' : 'Delete'}
                   </Button>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     disabled={rowBusy}
                     onClick={() => onOpenSession(session)}
@@ -154,7 +154,7 @@ function CsvImportHistory({
           })}
         </div>
       ) : !loading && !error ? (
-        <p className="mt-4 border-y border-zinc-100 py-5 text-xs text-zinc-500">
+        <p className="mt-4 overflow-hidden rounded-[16px] border border-zinc-200 p-4 text-sm text-zinc-500">
           No CSV imports yet.
         </p>
       ) : null}
@@ -167,7 +167,6 @@ export function CsvImportPage() {
   const [sessions, setSessions] = useState<CsvImportSession[]>([])
   const [activeSession, setActiveSession] = useState<CsvImportSession | null>(null)
   const [pending, setPending] = useState(false)
-  const [aiEnabled, setAiEnabled] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [historyLoading, setHistoryLoading] = useState(true)
@@ -232,7 +231,7 @@ export function CsvImportPage() {
     setPending(true)
     setUploadError(null)
     try {
-      const uploadedSession = await uploadCsvImport(file, aiEnabled)
+      const uploadedSession = await uploadCsvImport(file)
       setSessions((current) => mergeSessionHistory([uploadedSession], current))
       setActiveSession(uploadedSession)
       setFile(null)
@@ -279,11 +278,10 @@ export function CsvImportPage() {
                   label: activeSession.filename,
                   onClick: workspaceSetupOpen ? () => setWorkspaceSetupOpen(false) : undefined,
                 },
-                ...(workspaceSetupOpen ? [{ label: 'File setup' }] : []),
+                ...(workspaceSetupOpen ? [{ label: 'Mapping' }] : []),
               ]
             : [{ label: 'CSV imports' }]
         }
-        actions={activeSession ? <CsvImportSessionStats session={activeSession} /> : undefined}
       />
       {activeSession ? (
         <main className="flex min-h-0 flex-1 overflow-hidden">
@@ -303,12 +301,12 @@ export function CsvImportPage() {
 
             <section
               aria-labelledby="csv-upload-heading"
-              className="divide-y divide-zinc-100 border-y border-zinc-100"
+              className="divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200"
             >
-              <div className="py-6">
+              <div className="p-4 sm:p-5">
                 <h2
                   id="csv-upload-heading"
-                  className="mb-4 text-sm font-medium tracking-[-0.02em] text-zinc-950"
+                  className="mb-4 text-base font-medium tracking-[-0.02em] text-zinc-950"
                 >
                   Statement file
                 </h2>
@@ -322,26 +320,7 @@ export function CsvImportPage() {
                 />
               </div>
 
-              <div className="grid min-h-20 gap-4 py-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
-                <div>
-                  <h2 className="text-sm font-medium tracking-[-0.02em] text-zinc-950">
-                    Use AI for uncertain rows
-                  </h2>
-                  <p className="mt-1 max-w-2xl text-xs leading-5 text-zinc-500">
-                    Off keeps this import deterministic. When enabled, relevant CSV data may be sent
-                    to your configured model provider for unresolved mapping or transaction meaning.
-                  </p>
-                </div>
-                <Switch
-                  checked={aiEnabled}
-                  onCheckedChange={setAiEnabled}
-                  disabled={pending}
-                  aria-label="Use AI for uncertain rows"
-                  className="focus-visible:ring-1 focus-visible:ring-zinc-300 focus-visible:ring-offset-1"
-                />
-              </div>
-
-              <div className="flex items-center justify-end py-4">
+              <div className="flex items-center justify-end p-4 sm:p-5">
                 <Button type="button" size="sm" disabled={!file || pending} onClick={handleUpload}>
                   {pending ? 'Uploading…' : 'Upload and analyze'}
                 </Button>

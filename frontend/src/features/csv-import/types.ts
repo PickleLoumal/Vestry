@@ -34,6 +34,8 @@ export interface CsvImportCounts {
   excluded: number
   duplicates: number
   exceptions: number
+  /** Status-incomplete rows that are not excluded. */
+  to_review?: number
   committed?: number
 }
 
@@ -82,6 +84,10 @@ export interface CsvImportEntityMatch {
   confidence?: number | null
   proposal_key?: string | null
   entity_type?: string | null
+  /** Dominant transaction currency inferred at analysis time (account matches). */
+  currency?: string | null
+  /** Included CSV rows that resolved to this match (category confirm table). */
+  transaction_count?: number | null
 }
 
 export interface CsvImportDateRange {
@@ -108,6 +114,13 @@ export interface CsvImportReconciliationAccount {
   name: string
 }
 
+export interface CsvImportEntitySetup {
+  accounts_confirmed_at?: string | null
+  categories_confirmed_at?: string | null
+  category_source?: 'csv' | 'strategy' | null
+  strategy_id?: string | null
+}
+
 export interface CsvImportSession {
   id: string
   status: CsvImportStatus
@@ -124,6 +137,7 @@ export interface CsvImportSession {
   mapping?: CsvImportMapping | null
   account_matches?: CsvImportEntityMatch[]
   category_matches?: CsvImportEntityMatch[]
+  entity_setup?: CsvImportEntitySetup | null
   questions?: CsvImportQuestion[]
   proposal_groups?: CsvImportProposalGroupReference[]
   proposal_warnings?: string[]
@@ -195,10 +209,14 @@ export interface CsvImportRowsResponse {
   pages: number
 }
 
+export type CsvImportRowAttention = 'incomplete'
+
 export interface CsvImportRowFilters {
   page?: number
   page_size?: number
   decision?: CsvImportRowDecision | 'all'
+  /** Status-incomplete and not excluded — drives the To review tab. */
+  attention?: CsvImportRowAttention
   confidence?: CsvImportConfidenceBand | 'all'
   account_id?: string
   category_id?: string
@@ -255,4 +273,68 @@ export interface CsvImportRowsAssignmentUpdate {
 export interface CsvImportApproveRequest {
   version: number
   idempotency_key: string
+}
+
+export type CsvImportAccountSubtype =
+  | 'checking'
+  | 'savings'
+  | 'cash'
+  | 'e_wallet'
+  | 'credit_card'
+  | 'loan'
+  | 'line_of_credit'
+
+export type CsvImportCardNetwork =
+  | 'generic'
+  | 'visa'
+  | 'mastercard'
+  | 'amex'
+  | 'unionpay'
+  | 'jcb'
+
+export interface CsvImportAccountConfirmation {
+  source_value: string
+  proposal_key?: string | null
+  entity_id?: string | null
+  name?: string | null
+  account_type?: 'asset' | 'liability' | null
+  subtype?: CsvImportAccountSubtype | null
+  currency?: string | null
+  card_network?: CsvImportCardNetwork | null
+  card_last4?: string | null
+  statement_day?: number | null
+  payment_due_day?: number | null
+}
+
+export interface CsvImportAccountsConfirmRequest {
+  version: number
+  accounts: CsvImportAccountConfirmation[]
+}
+
+export interface CsvImportCategoryTreeNode {
+  name: string
+  category_type: 'expense' | 'income'
+  entity_id?: string | null
+  source_values?: string[]
+  children?: CsvImportCategoryTreeNode[]
+}
+
+export interface CsvImportCategoriesConfirmRequest {
+  version: number
+  source: 'csv' | 'strategy'
+  strategy_id?: string | null
+  tree: CsvImportCategoryTreeNode[]
+}
+
+export interface CsvImportCategoryStrategyNode {
+  name: string
+  category_type: 'expense' | 'income'
+  children: CsvImportCategoryStrategyNode[]
+}
+
+export interface CsvImportCategoryStrategy {
+  id: string
+  name: string
+  description: string
+  tree: CsvImportCategoryStrategyNode[]
 }

@@ -1,0 +1,79 @@
+import { cn } from '@/lib/utils'
+import type { CsvImportEntityMatch, CsvImportRow } from './types'
+import { rowReadinessSummary } from './rowReadiness'
+
+const RING_SIZE = 14
+const RING_STROKE = 1.75
+const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+
+export function RowStatusRing({
+  row,
+  accountMatches,
+  className,
+  showFraction = true,
+}: {
+  row: CsvImportRow
+  accountMatches: CsvImportEntityMatch[]
+  className?: string
+  /** Queue/detail default: ring + `done/total`. */
+  showFraction?: boolean
+}) {
+  const { items, done, total, complete } = rowReadinessSummary(row, accountMatches)
+  const progress = total === 0 ? 1 : done / total
+  const remaining = items.filter((item) => !item.done).map((item) => item.label)
+  const title =
+    total === 0
+      ? 'Status unavailable'
+      : complete
+        ? `Status: ready (${done}/${total})`
+        : `Status: ${done}/${total} ready — remaining: ${remaining.join(', ')}`
+
+  return (
+    <span
+      className={cn('inline-flex items-center gap-1.5', className)}
+      title={title}
+      aria-label={title}
+    >
+      <svg
+        width={RING_SIZE}
+        height={RING_SIZE}
+        viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+        className="shrink-0 -rotate-90"
+        aria-hidden
+      >
+        <circle
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth={RING_STROKE}
+          className="stroke-zinc-200"
+        />
+        <circle
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth={RING_STROKE}
+          strokeLinecap="round"
+          strokeDasharray={RING_CIRCUMFERENCE}
+          strokeDashoffset={RING_CIRCUMFERENCE * (1 - progress)}
+          className={cn(
+            complete ? 'stroke-zinc-800' : done === 0 ? 'stroke-amber-500' : 'stroke-zinc-600'
+          )}
+        />
+      </svg>
+      {showFraction ? (
+        <span
+          className={cn(
+            'text-[11px] tabular-nums tracking-tight',
+            complete ? 'text-zinc-700' : 'text-zinc-500'
+          )}
+        >
+          {done}/{total}
+        </span>
+      ) : null}
+    </span>
+  )
+}

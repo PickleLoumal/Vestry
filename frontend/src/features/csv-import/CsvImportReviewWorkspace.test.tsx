@@ -1,17 +1,21 @@
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { ApiError } from '@/shared/api'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CsvImportReviewWorkspace } from './CsvImportReviewWorkspace'
 import {
   approveCsvImport,
   approveCsvImportProposalGroup,
   assignCsvImportRows,
+  confirmCsvImportAccounts,
+  confirmCsvImportCategories,
   getCsvImport,
   getCsvImportProposalGroup,
   getCsvImportRows,
   listCsvImportAccountOptions,
   listCsvImportCategoryOptions,
+  listCsvImportCategoryStrategies,
   reanalyzeCsvImport,
   rejectCsvImportProposalGroup,
   updateCsvImportMapping,
@@ -26,11 +30,14 @@ vi.mock('./api', () => ({
   approveCsvImport: vi.fn(),
   approveCsvImportProposalGroup: vi.fn(),
   assignCsvImportRows: vi.fn(),
+  confirmCsvImportAccounts: vi.fn(),
+  confirmCsvImportCategories: vi.fn(),
   getCsvImport: vi.fn(),
   getCsvImportProposalGroup: vi.fn(),
   getCsvImportRows: vi.fn(),
   listCsvImportAccountOptions: vi.fn(),
   listCsvImportCategoryOptions: vi.fn(),
+  listCsvImportCategoryStrategies: vi.fn(),
   reanalyzeCsvImport: vi.fn(),
   rejectCsvImportProposalGroup: vi.fn(),
   retryCsvImport: vi.fn(),
@@ -39,6 +46,27 @@ vi.mock('./api', () => ({
   updateCsvImportRowCurrency: vi.fn(),
   updateCsvImportRowDecisions: vi.fn(),
   updateCsvImportRowSettlement: vi.fn(),
+}))
+
+vi.mock('@/features/categories/hooks', () => ({
+  useCategories: () => ({
+    data: {
+      items: [
+        {
+          id: 'category-2',
+          name: 'Travel',
+          type: 'expense',
+          full_path: 'Expenses / Travel',
+          depth: 1,
+          is_leaf: true,
+          is_budgetable: true,
+          color: '#A1A1AA',
+        },
+      ],
+      total: 1,
+    },
+    isLoading: false,
+  }),
 }))
 
 vi.mock('@/components/tool-permission/ToolPermissionCard', () => ({
@@ -112,6 +140,12 @@ function makeSession(overrides: Partial<CsvImportSession> = {}): CsvImportSessio
         confidence: 0.96,
       },
     ],
+    entity_setup: {
+      accounts_confirmed_at: '2026-07-17T01:00:30Z',
+      categories_confirmed_at: '2026-07-17T01:00:45Z',
+      category_source: 'csv',
+      strategy_id: null,
+    },
     questions: [],
     allowed_actions: ['view', 'edit_mapping', 'edit_decisions'],
     created_at: '2026-07-17T01:00:00Z',
@@ -236,39 +270,51 @@ describe('CsvImportReviewWorkspace', () => {
     )
     expect(getCsvImportRows).toHaveBeenCalledWith(
       'import-1',
-      { page: 1, page_size: 2, decision: 'pending', confidence: 'all' },
+      { page: 1, page_size: 2, attention: 'incomplete' },
       expect.any(AbortSignal)
     )
     expect(screen.getAllByLabelText('72% confidence')).toHaveLength(2)
     const queue = screen.getByRole('table', { name: 'CSV rows awaiting review' })
+    expect(within(queue).getByRole('columnheader', { name: 'Account' })).toBeInTheDocument()
     expect(within(queue).getByRole('columnheader', { name: 'Status' })).toBeInTheDocument()
-    expect(within(queue).getAllByLabelText('Needs review')).toHaveLength(2)
+    expect(within(queue).getByRole('columnheader', { name: 'Include' })).toBeInTheDocument()
+    expect(within(queue).getAllByText('HSBC Current').length).toBeGreaterThan(0)
+    expect(within(queue).getAllByLabelText('Include unset')).toHaveLength(2)
     expect(within(queue).queryByText('Pending')).not.toBeInTheDocument()
     expect(within(queue).queryByText('Merchant needs confirmation.')).not.toBeInTheDocument()
-    const accountOverview = screen.getByRole('list', { name: 'Account matching' })
-    expect(
-      within(accountOverview).getByLabelText('HSBC Current, Matched existing account')
-    ).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'To review', selected: true })).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Account matching' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /To review/i, pressed: true })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Back to CSV imports' })).not.toBeInTheDocument()
     const selectedRowDetail = screen.getByRole('complementary', { name: 'Selected CSV row' })
-    expect(selectedRowDetail.parentElement).toHaveClass(
-      'xl:grid-cols-[minmax(0,1fr)_clamp(420px,35%,520px)]'
+    expect(selectedRowDetail).toHaveClass('xl:w-[clamp(420px,35%,520px)]')
+    expect(screen.getByRole('table', { name: 'CSV rows awaiting review' })).not.toHaveClass(
+      'max-w-[1500px]'
     )
     expect(screen.queryByRole('button', { name: 'Close row details' })).not.toBeInTheDocument()
-    expect(within(selectedRowDetail).getByText(/^Row 1$/)).toBeInTheDocument()
+    const hideDetails = screen.getByRole('button', { name: 'Hide row details' })
+    expect(hideDetails).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(hideDetails)
+    expect(screen.queryByRole('complementary', { name: 'Selected CSV row' })).not.toBeInTheDocument()
+    expect(selectedRowDetail).toHaveClass('xl:w-0')
+    expect(screen.getByRole('button', { name: 'Show row details' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Show row details' }))
+    const restoredRowDetail = screen.getByRole('complementary', { name: 'Selected CSV row' })
+    expect(within(restoredRowDetail).queryByText(/^Row 1$/)).not.toBeInTheDocument()
     const detailSummary = screen.getByTestId('csv-row-detail-summary')
     expect(detailSummary).toHaveClass('pb-7')
     expect(within(detailSummary).getByRole('heading', { name: 'Coffee' })).toHaveClass(
       '[overflow-wrap:anywhere]'
     )
-    expect(within(selectedRowDetail).getByLabelText('72% confidence')).toBeInTheDocument()
+    expect(within(restoredRowDetail).getByLabelText('72% confidence')).toBeInTheDocument()
 
     const secondRow = screen
       .getByRole('button', { name: 'Review row 2: Groceries' })
       .closest('[role="row"]')
     expect(secondRow).not.toBeNull()
-    fireEvent.click(within(secondRow as HTMLElement).getAllByRole('cell')[2])
+    fireEvent.click(within(secondRow as HTMLElement).getAllByRole('cell')[4])
     expect(screen.getByRole('button', { name: 'Review row 2: Groceries' })).toHaveAttribute(
       'aria-current',
       'true'
@@ -278,7 +324,7 @@ describe('CsvImportReviewWorkspace', () => {
       .getByRole('button', { name: 'Review row 1: Coffee' })
       .closest('[role="row"]')
     expect(firstRow).not.toBeNull()
-    fireEvent.click(within(firstRow as HTMLElement).getAllByRole('cell')[2])
+    fireEvent.click(within(firstRow as HTMLElement).getAllByRole('cell')[4])
     fireEvent.click(screen.getByRole('button', { name: 'Include row' }))
 
     await waitFor(() => {
@@ -458,10 +504,11 @@ describe('CsvImportReviewWorkspace', () => {
         counts: {
           total: 2,
           importable: 2,
-          included: 1,
-          excluded: 0,
+          included: 0,
+          excluded: 1,
           duplicates: 0,
           exceptions: 1,
+          to_review: 1,
         },
       })
     )
@@ -490,7 +537,8 @@ describe('CsvImportReviewWorkspace', () => {
     expect(await screen.findByRole('button', { name: 'Review row 2: Groceries' })).toBeEnabled()
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Include row' }))
+    // Exclude leaves To review; Include would stay (Status may still be incomplete).
+    fireEvent.click(screen.getByRole('button', { name: 'Exclude row' }))
     await waitFor(() => expect(getCsvImportRows).toHaveBeenCalledTimes(3))
     expect(await screen.findByText('Page 1 of 1')).toBeInTheDocument()
     expect(screen.getByText('Page 1 of 1').parentElement).toHaveTextContent('1 row')
@@ -539,7 +587,7 @@ describe('CsvImportReviewWorkspace', () => {
     const creditSelect = await screen.findByLabelText('Vestry field for Credit')
     expect(creditSelect).toHaveValue('credit')
     expect(screen.getByLabelText('Vestry field for Posting Date')).toHaveValue('')
-    fireEvent.click(screen.getByRole('button', { name: 'Save setup and reanalyze' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save mapping and reanalyze' }))
 
     await waitFor(() => expect(updateCsvImportMapping).toHaveBeenCalledOnce())
     const mapping = vi.mocked(updateCsvImportMapping).mock.calls[0][1].mapping
@@ -645,11 +693,11 @@ describe('CsvImportReviewWorkspace', () => {
 
     expect(await screen.findByText(/Historical FX is unavailable/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Include row' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'File setup' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mapping' }))
 
     const settledAmount = await screen.findByLabelText('Source column for Actual settled amount')
     fireEvent.change(settledAmount, { target: { value: 'Statement settled' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save setup and reanalyze' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save mapping and reanalyze' }))
 
     await waitFor(() => expect(updateCsvImportMapping).toHaveBeenCalledOnce())
     expect(vi.mocked(updateCsvImportMapping).mock.calls[0][1].mapping.fields).toEqual(
@@ -660,6 +708,51 @@ describe('CsvImportReviewWorkspace', () => {
         }),
       ])
     )
+  })
+
+  it('keeps Mapping open when the page controls setupOpen', async () => {
+    const session = makeSession({
+      status: 'ready',
+      counts: {
+        total: 1,
+        importable: 1,
+        included: 1,
+        excluded: 0,
+        duplicates: 0,
+        exceptions: 0,
+      },
+      mapping: {
+        fields: [
+          { canonical_field: 'date', source_columns: ['Date'], confidence: 1 },
+          { canonical_field: 'amount', source_columns: ['Amount'], confidence: 1 },
+        ],
+      },
+      questions: [],
+    })
+    vi.mocked(getCsvImportRows).mockResolvedValue(page([makeRow({ decision: 'include' })]))
+
+    function Harness() {
+      const [setupOpen, setSetupOpen] = useState(false)
+      return (
+        <CsvImportReviewWorkspace
+          session={session}
+          setupOpen={setupOpen}
+          onSetupOpenChange={setSetupOpen}
+          onSessionChange={vi.fn()}
+        />
+      )
+    }
+
+    render(<Harness />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mapping' }))
+    expect(await screen.findByRole('heading', { name: 'Column mapping' })).toBeInTheDocument()
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.getByRole('heading', { name: 'Column mapping' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mapping' })).not.toBeInTheDocument()
   })
 
   it('keeps final import unavailable when the included preview fails', async () => {
@@ -920,7 +1013,7 @@ describe('CsvImportReviewWorkspace', () => {
     )
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Retry analysis to identify the affected transfers. Then map the actual received amount or executed FX rate in File setup, or exclude those rows.'
+      'Retry analysis to identify the affected transfers. Then map the actual received amount or executed FX rate in Mapping, or exclude those rows.'
     )
     expect(screen.getByRole('button', { name: 'Review affected transfers' })).toBeInTheDocument()
   })
@@ -994,6 +1087,77 @@ describe('CsvImportReviewWorkspace', () => {
     )
     expect(
       within(screen.getByRole('article', { name: 'Proposal: iCloud' })).getByText('rejected')
+    ).toBeInTheDocument()
+  })
+
+  it('gates row review behind accounts then categories confirmation', async () => {
+    const unconfirmed = makeSession({
+      entity_setup: {
+        accounts_confirmed_at: null,
+        categories_confirmed_at: null,
+      },
+    })
+    const accountsDone = makeSession({
+      version: 5,
+      entity_setup: {
+        accounts_confirmed_at: '2026-07-17T01:00:30Z',
+        categories_confirmed_at: null,
+      },
+    })
+    const categoriesDone = makeSession({
+      version: 6,
+      entity_setup: {
+        accounts_confirmed_at: '2026-07-17T01:00:30Z',
+        categories_confirmed_at: '2026-07-17T01:00:45Z',
+        category_source: 'csv',
+      },
+    })
+    vi.mocked(confirmCsvImportAccounts).mockResolvedValue(accountsDone)
+    vi.mocked(confirmCsvImportCategories).mockResolvedValue(categoriesDone)
+    vi.mocked(getCsvImportRows).mockResolvedValue(page([makeRow()]))
+    const onSessionChange = vi.fn()
+
+    const { rerender } = render(
+      <CsvImportReviewWorkspace
+        session={unconfirmed}
+        onSessionChange={onSessionChange}
+      />
+    )
+
+    expect(screen.getByTestId('csv-accounts-confirm')).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: 'CSV rows awaiting review' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm accounts' }))
+
+    await waitFor(() => {
+      expect(confirmCsvImportAccounts).toHaveBeenCalledWith(
+        'import-1',
+        expect.objectContaining({ version: 4 })
+      )
+      expect(onSessionChange).toHaveBeenCalledWith(accountsDone)
+    })
+
+    rerender(
+      <CsvImportReviewWorkspace
+        session={accountsDone}
+        onSessionChange={onSessionChange}
+      />
+    )
+    expect(await screen.findByTestId('csv-categories-confirm')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm categories' }))
+
+    await waitFor(() => {
+      expect(confirmCsvImportCategories).toHaveBeenCalled()
+      expect(onSessionChange).toHaveBeenCalledWith(categoriesDone)
+    })
+
+    rerender(
+      <CsvImportReviewWorkspace
+        session={categoriesDone}
+        onSessionChange={onSessionChange}
+      />
+    )
+    expect(
+      await screen.findByRole('table', { name: 'CSV rows awaiting review' })
     ).toBeInTheDocument()
   })
 

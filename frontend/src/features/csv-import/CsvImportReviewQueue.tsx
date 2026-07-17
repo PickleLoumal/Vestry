@@ -1,18 +1,23 @@
+import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { CategorySelectionCheckbox } from '@/features/categories/CategorySelectionCheckbox'
 import { cn } from '@/lib/utils'
-import {
-  CheckmarkCircle02Icon,
-  MinusSignIcon,
-  Tick02Icon,
-} from '@hugeicons/core-free-icons'
+import { CheckmarkCircle02Icon, MinusSignIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type MutableRefObject, useMemo, useRef, useState } from 'react'
-import type { CsvImportRow, CsvImportRowDecision, CsvImportRowsResponse } from './types'
+import { RowStatusRing } from './RowStatusRing'
+import type {
+  CsvImportEntityMatch,
+  CsvImportRow,
+  CsvImportRowDecision,
+  CsvImportRowEntity,
+  CsvImportRowsResponse,
+} from './types'
 
 export const CSV_IMPORT_REVIEW_QUEUE_GRID =
-  'grid-cols-[64px_minmax(280px,1.4fr)_minmax(180px,1.2fr)_110px_88px]'
+  'grid-cols-[40px_28px_minmax(200px,1.2fr)_minmax(140px,1fr)_minmax(140px,1fr)_96px_64px]'
 
 function confidenceLevel(confidence: number): MatchConfidence {
   if (confidence >= 0.9) return 'high'
@@ -28,7 +33,56 @@ function rowTitle(row: CsvImportRow): string {
   return row.description?.trim() || `Row ${row.row_number}`
 }
 
-function QueueDecisionStatus({ decision }: { decision: CsvImportRowDecision }) {
+function QueueAccountPill({ entity }: { entity?: CsvImportRowEntity | null }) {
+  const accountName = entity?.name?.trim()
+  if (!accountName) return null
+
+  return (
+    <AccountCardPill
+      value={accountName}
+      accountName={accountName}
+      variant="account"
+      size="xs"
+      className="max-w-full border-transparent bg-zinc-50/80"
+      textClassName="max-w-[7rem]"
+    />
+  )
+}
+
+function QueueAccountCell({ row }: { row: CsvImportRow }) {
+  const isTransfer = row.transaction_type === 'transfer'
+  if (isTransfer) {
+    const hasSource = Boolean(row.account?.name?.trim())
+    const hasDestination = Boolean(row.counter_account?.name?.trim())
+    if (!hasSource && !hasDestination) {
+      return <span className="text-zinc-300">—</span>
+    }
+    return (
+      <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+        <QueueAccountPill entity={row.account} />
+        {hasSource && hasDestination ? (
+          <HugeiconsIcon
+            icon={ArrowRight01Icon}
+            size={10}
+            strokeWidth={1.8}
+            className="shrink-0 text-zinc-400"
+            aria-hidden
+          />
+        ) : null}
+        <QueueAccountPill entity={row.counter_account} />
+      </span>
+    )
+  }
+
+  return row.account?.name?.trim() ? (
+    <QueueAccountPill entity={row.account} />
+  ) : (
+    <span className="text-zinc-300">—</span>
+  )
+}
+
+/** Include/exclude gate — not row readiness status. */
+function QueueIncludeGate({ decision }: { decision: CsvImportRowDecision }) {
   if (decision === 'include') {
     return (
       <span
@@ -52,14 +106,19 @@ function QueueDecisionStatus({ decision }: { decision: CsvImportRowDecision }) {
     )
   }
   return (
-    <span className="inline-flex items-center" aria-label="Needs review" title="Needs review">
-      <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
+    <span
+      className="inline-flex items-center text-zinc-300"
+      aria-label="Include unset"
+      title="Include unset"
+    >
+      —
     </span>
   )
 }
 
 function ReviewQueueRow({
   row,
+  accountMatches,
   active,
   selected,
   selectedAbove,
@@ -71,6 +130,7 @@ function ReviewQueueRow({
   buttonRefs,
 }: {
   row: CsvImportRow
+  accountMatches: CsvImportEntityMatch[]
   active: boolean
   selected: boolean
   selectedAbove: boolean
@@ -124,10 +184,10 @@ function ReviewQueueRow({
         aria-hidden
         data-csv-review-row-background
         className={cn(
-          'pointer-events-auto absolute inset-y-0 -left-[72px] -right-16 z-0 transition-colors',
+          'pointer-events-auto absolute inset-y-0 -left-11 -right-4 z-0 transition-colors',
           selected
             ? [
-                'bg-[#504B04]/[0.06] group-hover:bg-[#504B04]/[0.09]',
+                'bg-zinc-100 group-hover:bg-zinc-100',
                 selectedAbove ? 'rounded-t-none' : 'rounded-t-[10px]',
                 selectedBelow ? 'rounded-b-none' : 'rounded-b-[10px]',
               ]
@@ -141,11 +201,21 @@ function ReviewQueueRow({
           onCheckedChange={() => onToggleSelect(row.id)}
           label={`Select row ${row.row_number}: ${title}`}
           className={cn(
-            'absolute -left-14 top-1/2 z-[3] -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+            'absolute -left-8 top-1/2 z-[3] -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
             selected && 'opacity-100'
           )}
         />
         {row.row_number}
+      </div>
+
+      <div role="cell" className="relative z-[1] flex items-center justify-center text-zinc-500">
+        <ConfidenceMeter
+          level={confidenceLevel(row.confidence)}
+          percent={percent}
+          showPercent={false}
+          title={`${percent}% confidence`}
+          aria-label={`${percent}% confidence`}
+        />
       </div>
 
       <div role="cell" className="relative z-[1] min-w-0">
@@ -193,15 +263,20 @@ function ReviewQueueRow({
         )}
       </div>
 
+      <div role="cell" className="relative z-[1] min-w-0">
+        <QueueAccountCell row={row} />
+      </div>
+
       <div
         role="cell"
-        className="relative z-[1] min-w-0 truncate whitespace-nowrap text-zinc-500"
+        className="relative z-[1] min-w-0 truncate whitespace-nowrap text-zinc-900"
       >
         {row.amount !== null && row.amount !== undefined && row.currency ? (
           <MoneyParts
             amount={row.amount}
             currency={row.currency}
             options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+            className="text-zinc-900"
           />
         ) : (
           '—'
@@ -209,15 +284,10 @@ function ReviewQueueRow({
       </div>
 
       <div role="cell" className="relative z-[1] flex justify-end text-zinc-500">
-        <ConfidenceMeter
-          level={confidenceLevel(row.confidence)}
-          percent={percent}
-          title={`${percent}% confidence`}
-          aria-label={`${percent}% confidence`}
-        />
+        <RowStatusRing row={row} accountMatches={accountMatches} />
       </div>
       <div role="cell" className="relative z-[1] flex justify-end text-zinc-500">
-        <QueueDecisionStatus decision={row.decision} />
+        <QueueIncludeGate decision={row.decision} />
       </div>
     </div>
   )
@@ -225,6 +295,7 @@ function ReviewQueueRow({
 
 export function CsvImportReviewQueue({
   data,
+  accountMatches,
   activeRowId,
   selectedIds,
   refreshing,
@@ -235,6 +306,7 @@ export function CsvImportReviewQueue({
   buttonRefs,
 }: {
   data: CsvImportRowsResponse
+  accountMatches: CsvImportEntityMatch[]
   activeRowId: string | null
   selectedIds: Set<string>
   refreshing: boolean
@@ -276,13 +348,13 @@ export function CsvImportReviewQueue({
 
   return (
     <div
-      className="h-full w-full min-w-0 overflow-auto pl-[88px] pr-16"
+      className="scrollbar-hide h-full w-full min-w-0 overflow-auto pb-28 pl-6 pr-6 pt-1 lg:pr-8"
       aria-busy={refreshing}
     >
       <div
         role="table"
         aria-label="CSV rows awaiting review"
-        className="w-full min-w-[900px] max-w-[1500px] overflow-visible bg-white"
+        className="w-full min-w-[1100px] overflow-visible bg-white pl-10"
         data-csv-review-queue
       >
         <div
@@ -298,19 +370,21 @@ export function CsvImportReviewQueue({
               onCheckedChange={() => onToggleSelectAll(visibleIds)}
               label="Select all visible rows"
               className={cn(
-                'absolute -left-14 top-1/2 -translate-y-1/2 focus-visible:opacity-100',
+                'absolute -left-8 top-1/2 -translate-y-1/2 focus-visible:opacity-100',
                 someSelected ? 'opacity-100' : 'opacity-0 group-hover/header:opacity-100'
               )}
             />
             Row
           </div>
+          <div role="columnheader" aria-label="Confidence" />
           <div role="columnheader">Transaction</div>
+          <div role="columnheader">Account</div>
           <div role="columnheader">Amount</div>
           <div role="columnheader" className="text-right">
-            Confidence
+            Status
           </div>
           <div role="columnheader" className="text-right">
-            Status
+            Include
           </div>
         </div>
 
@@ -319,6 +393,7 @@ export function CsvImportReviewQueue({
             <ReviewQueueRow
               key={row.id}
               row={row}
+              accountMatches={accountMatches}
               active={row.id === activeRowId}
               selected={selectedIds.has(row.id)}
               selectedAbove={selectedAdjacency.get(row.id)?.above ?? false}

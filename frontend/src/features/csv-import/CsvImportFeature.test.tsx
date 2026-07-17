@@ -45,6 +45,12 @@ function makeSession(overrides: Partial<CsvImportSession> = {}): CsvImportSessio
       exceptions: 2,
     },
     progress: { stage: 'validate', completed: 248, total: 248, percent: 100 },
+    entity_setup: {
+      accounts_confirmed_at: '2026-07-11T01:01:00Z',
+      categories_confirmed_at: '2026-07-11T01:01:30Z',
+      category_source: 'csv',
+      strategy_id: null,
+    },
     created_at: '2026-07-11T01:00:00Z',
     updated_at: '2026-07-11T01:03:00Z',
     ...overrides,

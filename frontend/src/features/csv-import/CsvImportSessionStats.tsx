@@ -1,12 +1,16 @@
 import type { CsvImportSession } from './types'
 
-function pendingReviewCount(session: CsvImportSession): number {
+function toReviewCount(session: CsvImportSession): number {
+  if (typeof session.counts.to_review === 'number') {
+    return Math.max(0, session.counts.to_review)
+  }
+  // Legacy sessions without Status-based to_review.
   return Math.max(0, session.counts.total - session.counts.included - session.counts.excluded)
 }
 
 /** Compact import counts for the workspace header actions slot. */
 export function CsvImportSessionStats({ session }: { session: CsvImportSession }) {
-  const pendingCount = pendingReviewCount(session)
+  const pendingCount = toReviewCount(session)
   const stats: [string, number, boolean][] = [
     ['To review', pendingCount, pendingCount > 0],
     ['Included', session.counts.included, false],

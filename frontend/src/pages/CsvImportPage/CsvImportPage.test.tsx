@@ -130,7 +130,6 @@ describe('CsvImportPage', () => {
     })
 
     fireEvent.change(input, { target: { files: [file] } })
-    fireEvent.click(screen.getByRole('switch', { name: 'Use AI for uncertain rows' }))
     fireEvent.click(screen.getByRole('button', { name: 'Upload and analyze' }))
 
     const workspace = await screen.findByRole('region', { name: 'CSV review workspace' })
@@ -140,7 +139,7 @@ describe('CsvImportPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(() => expect(csvUploadCalls()).toHaveLength(1))
     const form = csvUploadCalls()[0][1]?.body as FormData
-    expect(form.get('ai_enabled')).toBe('true')
+    expect(form.get('ai_enabled')).toBe('false')
   })
 
   it('opens a ready import in the inline review workspace without a dialog', async () => {
@@ -401,7 +400,7 @@ describe('CsvImportPage', () => {
     expect(csvListCalls()).toHaveLength(2)
   })
 
-  it('adds file setup to the workspace breadcrumb and navigates back to row review', async () => {
+  it('adds Mapping to the workspace breadcrumb and navigates back to row review', async () => {
     const session = makeSession({ filename: 'cashbook.csv' })
     vi.mocked(customFetch).mockResolvedValueOnce([session])
     render(<CsvImportPage />)
@@ -411,11 +410,11 @@ describe('CsvImportPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open file setup' }))
 
     const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
-    expect(within(breadcrumb).getByText('File setup')).toBeInTheDocument()
+    expect(within(breadcrumb).getByText('Mapping')).toBeInTheDocument()
     expect(screen.getByText('Workspace view: file setup')).toBeInTheDocument()
 
     fireEvent.click(within(breadcrumb).getByRole('button', { name: 'cashbook.csv' }))
-    expect(within(breadcrumb).queryByText('File setup')).not.toBeInTheDocument()
+    expect(within(breadcrumb).queryByText('Mapping')).not.toBeInTheDocument()
     expect(screen.getByText('Workspace view: row review')).toBeInTheDocument()
   })
 

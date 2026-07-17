@@ -1,8 +1,11 @@
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { customFetch } from '@/shared/api/fetcher'
 import type {
+  CsvImportAccountsConfirmRequest,
   CsvImportApproveRequest,
   CsvImportAssignmentOption,
+  CsvImportCategoriesConfirmRequest,
+  CsvImportCategoryStrategy,
   CsvImportMappingUpdate,
   CsvImportRowCurrencyUpdate,
   CsvImportRowDecisionsUpdate,
@@ -46,7 +49,11 @@ export function getCsvImportRows(
   const query = new URLSearchParams()
   if (filters.page !== undefined) query.set('page', String(filters.page))
   if (filters.page_size !== undefined) query.set('page_size', String(filters.page_size))
-  if (filters.decision && filters.decision !== 'all') query.set('decision', filters.decision)
+  if (filters.attention) {
+    query.set('attention', filters.attention)
+  } else if (filters.decision && filters.decision !== 'all') {
+    query.set('decision', filters.decision)
+  }
   if (filters.confidence && filters.confidence !== 'all') {
     query.set('confidence', filters.confidence)
   }
@@ -165,6 +172,37 @@ export async function listCsvImportCategoryOptions(): Promise<CsvImportAssignmen
   return rows
     .map(assignmentOption)
     .filter((item): item is CsvImportAssignmentOption => item !== null)
+}
+
+export function confirmCsvImportAccounts(
+  id: string,
+  body: CsvImportAccountsConfirmRequest
+): Promise<CsvImportSession> {
+  return customFetch<CsvImportSession>(`/imports/${encodeURIComponent(id)}/accounts/confirm`, {
+    method: 'POST',
+    body,
+  })
+}
+
+export function confirmCsvImportCategories(
+  id: string,
+  body: CsvImportCategoriesConfirmRequest
+): Promise<CsvImportSession> {
+  return customFetch<CsvImportSession>(`/imports/${encodeURIComponent(id)}/categories/confirm`, {
+    method: 'POST',
+    body,
+  })
+}
+
+export function listCsvImportCategoryStrategies(
+  id: string,
+  signal?: AbortSignal
+): Promise<CsvImportCategoryStrategy[]> {
+  return customFetch<CsvImportCategoryStrategy[]>(
+    `/imports/${encodeURIComponent(id)}/category-strategies`,
+    { method: 'GET' },
+    signal
+  )
 }
 
 export function reanalyzeCsvImport(id: string, version: number): Promise<CsvImportSession> {

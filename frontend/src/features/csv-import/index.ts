@@ -2,6 +2,8 @@ export {
   approveCsvImport,
   approveCsvImportProposalGroup,
   assignCsvImportRows,
+  confirmCsvImportAccounts,
+  confirmCsvImportCategories,
   deleteCsvImport,
   deleteCsvImportRawData,
   getCsvImport,
@@ -10,6 +12,7 @@ export {
   listCsvImports,
   listCsvImportAccountOptions,
   listCsvImportCategoryOptions,
+  listCsvImportCategoryStrategies,
   reanalyzeCsvImport,
   retryCsvImport,
   rejectCsvImportProposalGroup,
@@ -20,8 +23,12 @@ export {
   updateCsvImportRowSettlement,
   uploadCsvImport,
 } from './api'
+export { CsvImportAccountsConfirm } from './CsvImportAccountsConfirm'
+export type { CsvImportAccountsConfirmProps } from './CsvImportAccountsConfirm'
 export { CsvImportCard } from './CsvImportCard'
 export type { CsvImportCardProps } from './CsvImportCard'
+export { CsvImportCategoriesConfirm } from './CsvImportCategoriesConfirm'
+export type { CsvImportCategoriesConfirmProps } from './CsvImportCategoriesConfirm'
 export { CsvFileDropzone } from './CsvFileDropzone'
 export type { CsvFileDropzoneProps } from './CsvFileDropzone'
 export { CsvImportReviewWorkspace } from './CsvImportReviewWorkspace'
