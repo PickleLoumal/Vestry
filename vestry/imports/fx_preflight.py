@@ -27,6 +27,44 @@ async def empty_historical_fx_rates(
     return {}
 
 
+def cross_currency_transfer_issue(
+    data: dict,
+    *,
+    accounts: tuple[ExistingAccount, ...],
+    account_matches: tuple[dict, ...],
+) -> dict | None:
+    if (
+        data.get("transaction_type") != "transfer"
+        or data.get("settled_amount") is not None
+    ):
+        return None
+    source_currency = _account_native_currency(
+        data.get("account"),
+        accounts=accounts,
+        account_matches=account_matches,
+    ) or str(data.get("currency") or "").upper()
+    destination_currency = _account_native_currency(
+        data.get("counter_account"),
+        accounts=accounts,
+        account_matches=account_matches,
+    )
+    if (
+        not source_currency
+        or not destination_currency
+        or source_currency == destination_currency
+    ):
+        return None
+    return {
+        "code": "cross_currency_transfer_missing_settlement",
+        "message": (
+            f"This transfer moves from {source_currency} to {destination_currency}. "
+            "Map the actual received amount or executed FX rate in File setup, "
+            "or exclude this row."
+        ),
+        "field": "settled_amount",
+    }
+
+
 def _account_native_currency(
     entity: object,
     *,
@@ -73,6 +111,7 @@ async def apply_historical_fx_preflight(
     actual_settlements = 0
     executed_rate_settlements = 0
     missing_transfer_settlements = 0
+    assumed_transfer_settlements = 0
     for row in rows:
         if row.decision == "exclude":
             prepared[row.row_number] = row
@@ -96,8 +135,32 @@ async def apply_historical_fx_preflight(
         except (InvalidOperation, ValueError):
             prepared[row.row_number] = row
             continue
-        if not native_currency or not source_currency or amount <= 0:
+        if not source_currency or amount <= 0:
             prepared[row.row_number] = row
+            continue
+        if not native_currency:
+            if (
+                transaction_type == "transfer"
+                and data.get("settled_amount") is None
+                and data.get("executed_fx_rate") is None
+            ):
+                # The destination account is new, so its native currency is
+                # unknown; it will be created in the row's currency, making
+                # the transfer same-currency by construction.
+                data.update(
+                    {
+                        "original_amount": data.get("amount"),
+                        "original_currency": source_currency,
+                        "settled_amount": float(
+                            quantize_currency_amount(amount, source_currency)
+                        ),
+                        "settled_currency": source_currency,
+                    }
+                )
+                prepared[row.row_number] = replace(row, normalized_data=data)
+                assumed_transfer_settlements += 1
+            else:
+                prepared[row.row_number] = row
             continue
 
         settled_currency = str(data.get("settled_currency") or "").upper()
@@ -160,18 +223,30 @@ async def apply_historical_fx_preflight(
                 continue
 
         if source_currency == native_currency:
-            prepared[row.row_number] = row
+            if transaction_type == "transfer":
+                data.update(
+                    {
+                        "original_amount": data.get("amount"),
+                        "original_currency": source_currency,
+                        "settled_amount": float(
+                            quantize_currency_amount(amount, native_currency)
+                        ),
+                        "settled_currency": native_currency,
+                    }
+                )
+                prepared[row.row_number] = replace(row, normalized_data=data)
+            else:
+                prepared[row.row_number] = row
             continue
         if transaction_type == "transfer":
-            issue = {
-                "code": "cross_currency_transfer_missing_settlement",
-                "message": (
-                    "This cross-currency transfer needs its actual received "
-                    "amount or executed FX rate. Map it in File setup, or "
-                    "exclude this row."
-                ),
-                "field": "fx",
-            }
+            issue = cross_currency_transfer_issue(
+                data,
+                accounts=accounts,
+                account_matches=account_matches,
+            )
+            if issue is None:
+                prepared[row.row_number] = row
+                continue
             issues = (
                 *(
                     item
@@ -255,6 +330,7 @@ async def apply_historical_fx_preflight(
         "available_rows": available_count,
         "actual_settlement_rows": actual_settlements,
         "executed_rate_rows": executed_rate_settlements,
+        "assumed_same_currency_transfer_rows": assumed_transfer_settlements,
         "missing_rows": missing_count + missing_transfer_settlements,
         "missing_historical_rate_rows": missing_count,
         "missing_transfer_settlement_rows": missing_transfer_settlements,
@@ -269,5 +345,6 @@ __all__ = [
     "HistoricalFxRateKey",
     "HistoricalFxRateProvider",
     "apply_historical_fx_preflight",
+    "cross_currency_transfer_issue",
     "empty_historical_fx_rates",
 ]

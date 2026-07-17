@@ -7,7 +7,7 @@ import json
 import re
 import unicodedata
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -17,7 +17,10 @@ from uuid import UUID
 from vestry.config import settings
 from vestry.imports.ai_mapping import CSV_MAPPING_PRIVACY_NOTICE, CsvMappingResult
 from vestry.imports.contracts import CsvImportRow, CsvImportSession, CsvImportStatus
-from vestry.imports.entity_inference import infer_deterministic_ledger_entities
+from vestry.imports.entity_inference import (
+    category_proposal_key,
+    infer_deterministic_ledger_entities,
+)
 from vestry.imports.fx_preflight import (
     HistoricalFxRateProvider,
     apply_historical_fx_preflight,
@@ -25,6 +28,7 @@ from vestry.imports.fx_preflight import (
 )
 from vestry.imports.matching import (
     AccountCandidate,
+    DuplicateMatch,
     ExistingAccount,
     ExistingCategory,
     ExistingTransaction,
@@ -859,6 +863,11 @@ class CsvImportAnalysisService:
             matches=category_matches,
             entity_fields=("category",),
         )
+        staged_rows, commit_readiness = _enforce_commit_readiness(
+            staged_rows,
+            account_matches=account_matches,
+        )
+        mapping["commit_readiness"] = commit_readiness
         deterministic_subscriptions = detect_deterministic_subscription_candidates(
             staged_rows,
             historical_transactions=context.transactions,
@@ -982,6 +991,8 @@ def _matches_used_by_included_rows(
                 continue
             match = matches_by_identity.get(identity)
             if match is None:
+                if shape.get("proposal_key"):
+                    continue
                 name = str(shape.get("name") or identity[1])
                 match = {
                     "source_value": str(shape.get("source_value") or name),
@@ -1004,6 +1015,92 @@ def _matches_used_by_included_rows(
             ),
         )
     )
+
+
+def _enforce_commit_readiness(
+    rows: tuple[CsvImportRow, ...],
+    *,
+    account_matches: tuple[dict, ...],
+) -> tuple[tuple[CsvImportRow, ...], dict[str, int]]:
+    approved_account_proposals = {
+        str(match["proposal_key"])
+        for match in account_matches
+        if match.get("resolution") == "create" and match.get("proposal_key")
+    }
+
+    def materializable_account(value: object) -> bool:
+        if not isinstance(value, dict):
+            return False
+        if value.get("id"):
+            return True
+        proposal_key = str(value.get("proposal_key") or "")
+        return bool(proposal_key and proposal_key in approved_account_proposals)
+
+    issue_codes = {
+        "unapproved_account",
+        "unapproved_counter_account",
+        "same_transfer_account",
+    }
+    output: list[CsvImportRow] = []
+    blocked_rows = 0
+    for row in rows:
+        if row.decision != "include":
+            output.append(row)
+            continue
+        issues = [
+            issue
+            for issue in row.issues
+            if not isinstance(issue, dict) or issue.get("code") not in issue_codes
+        ]
+        account = row.normalized_data.get("account")
+        if not materializable_account(account):
+            issues.append(
+                {
+                    "code": "unapproved_account",
+                    "message": (
+                        "Choose or approve an account before importing this row."
+                    ),
+                    "field": "account",
+                }
+            )
+        if row.normalized_data.get("transaction_type") == "transfer":
+            counter_account = row.normalized_data.get("counter_account")
+            if not materializable_account(counter_account):
+                issues.append(
+                    {
+                        "code": "unapproved_counter_account",
+                        "message": (
+                            "Choose or approve a destination account before "
+                            "importing this transfer."
+                        ),
+                        "field": "counter_account",
+                    }
+                )
+            elif (
+                materializable_account(account)
+                and isinstance(account, dict)
+                and isinstance(counter_account, dict)
+                and _entity_identity(account) == _entity_identity(counter_account)
+            ):
+                issues.append(
+                    {
+                        "code": "same_transfer_account",
+                        "message": (
+                            "Choose two different accounts before importing "
+                            "this transfer."
+                        ),
+                        "field": "counter_account",
+                    }
+                )
+        if issues:
+            blocked_rows += 1
+            output.append(replace(row, decision="pending", issues=tuple(issues)))
+        else:
+            output.append(row)
+    return tuple(output), {
+        "blocked_rows": blocked_rows,
+        "ready_rows": sum(row.decision == "include" for row in output),
+    }
 
 
 def _metadata_completeness(rows: tuple[CsvImportRow, ...], *, mapping: dict) -> dict:
@@ -1735,6 +1832,35 @@ def _resolve_final_row_categories(
     )
 
 
+def _duplicate_match_payloads(
+    matches: Sequence[DuplicateMatch],
+    scope: Sequence[ExistingTransaction],
+) -> list[dict]:
+    """Build persisted duplicate-match entries enriched with match identity.
+
+    The review UI needs to show *which* transaction matched, so each entry
+    carries the matched transaction's description, date, amount, and currency
+    when the transaction is still in scope.
+    """
+
+    by_id = {transaction.transaction_id: transaction for transaction in scope}
+    payloads: list[dict] = []
+    for match in matches:
+        payload: dict = {
+            "transaction_id": match.transaction_id,
+            "kind": match.match_kind,
+            "confidence": match.confidence,
+        }
+        existing = by_id.get(match.transaction_id)
+        if existing is not None:
+            payload["description"] = existing.description
+            payload["date"] = existing.booked_on.isoformat()
+            payload["amount"] = float(existing.amount)
+            payload["currency"] = existing.currency
+        payloads.append(payload)
+    return payloads
+
+
 def _recompute_duplicate_detection(
     rows: tuple[CsvImportRow, ...],
     *,
@@ -1805,27 +1931,13 @@ def _recompute_duplicate_detection(
         if external_matches:
             duplicate = {
                 "status": "exact",
-                "matches": [
-                    {
-                        "transaction_id": match.transaction_id,
-                        "kind": match.match_kind,
-                        "confidence": match.confidence,
-                    }
-                    for match in external_matches
-                ],
+                "matches": _duplicate_match_payloads(external_matches, scope),
             }
             decision = "exclude"
         elif matches:
             duplicate = {
                 "status": "possible",
-                "matches": [
-                    {
-                        "transaction_id": match.transaction_id,
-                        "kind": match.match_kind,
-                        "confidence": match.confidence,
-                    }
-                    for match in matches
-                ],
+                "matches": _duplicate_match_payloads(matches, scope),
             }
             issues.append(
                 {
@@ -2827,8 +2939,6 @@ def _category_proposal(
         confidence = float(ai_candidate.get("confidence") or 1.0)
     else:
         confidence = 1.0
-    identity = f"{category_type}:{'/'.join(source_path)}"
-    digest = hashlib.sha256(identity.casefold().encode("utf-8")).hexdigest()[:16]
     return {
         "source_value": source_value,
         "entity_id": None,
@@ -2837,7 +2947,7 @@ def _category_proposal(
         "resolution": "create",
         "confidence": confidence,
         "category_type": category_type,
-        "proposal_key": f"category-{digest}",
+        "proposal_key": category_proposal_key(category_type, source_path),
     }
 
 
@@ -2981,6 +3091,31 @@ def _source_account_setup(
             native_currency_by_label[source_label] = named_account.currency.upper()
             ledger_account_id_by_label[source_label] = named_account.account_id
             continue
+        highest_count = max(counts.values())
+        dominant_currencies = sorted(
+            currency for currency, count in counts.items() if count == highest_count
+        )
+        dominant_currency = (
+            dominant_currencies[0] if len(dominant_currencies) == 1 else None
+        )
+        fuzzy_resolution = (
+            resolve_account(
+                AccountCandidate(name=source_value, currency=dominant_currency),
+                context.accounts,
+            )
+            if dominant_currency is not None
+            else None
+        )
+        if fuzzy_resolution is not None and fuzzy_resolution.account_id is not None:
+            account_id = fuzzy_resolution.account_id
+            fuzzy_account = next(
+                account
+                for account in context.accounts
+                if account.account_id == account_id
+            )
+            native_currency_by_label[source_label] = fuzzy_account.currency.upper()
+            ledger_account_id_by_label[source_label] = fuzzy_account.account_id
+            continue
         same_name_accounts = sorted(
             (
                 account
@@ -3039,6 +3174,9 @@ def _source_account_setup(
         answer = str(answers.get(question_id) or "").strip().upper()
         if is_supported_currency(answer):
             native_currency_by_label[source_label] = answer
+            continue
+        if dominant_currency is not None:
+            native_currency_by_label[source_label] = dominant_currency
             continue
 
         unresolved_by_label[source_label] = (
@@ -3161,6 +3299,8 @@ def _analyze_rows(
                 "transaction_type": direction_value,
                 "external_id": draft.external_id,
             }
+            if draft.counterparty:
+                normalized_data["counterparty"] = draft.counterparty
             if draft.settled_amount is not None:
                 normalized_data["settled_amount"] = float(draft.settled_amount)
             if draft.settled_currency is not None:
@@ -3458,26 +3598,18 @@ def _analyze_rows(
                 if detection.exact_matches:
                     duplicate = {
                         "status": "exact",
-                        "matches": [
-                            {
-                                "transaction_id": match.transaction_id,
-                                "kind": match.match_kind,
-                                "confidence": match.confidence,
-                            }
-                            for match in detection.exact_matches
-                        ],
+                        "matches": _duplicate_match_payloads(
+                            detection.exact_matches,
+                            duplicate_scope,
+                        ),
                     }
                 elif detection.fuzzy_matches:
                     duplicate = {
                         "status": "possible",
-                        "matches": [
-                            {
-                                "transaction_id": match.transaction_id,
-                                "kind": match.match_kind,
-                                "confidence": match.confidence,
-                            }
-                            for match in detection.fuzzy_matches
-                        ],
+                        "matches": _duplicate_match_payloads(
+                            detection.fuzzy_matches,
+                            duplicate_scope,
+                        ),
                     }
                     issues.append(
                         {

@@ -207,7 +207,7 @@ async def test_description_semantics_reuse_an_existing_category_path() -> None:
     assert analyzed.mapping["deterministic_entity_inference"]["semantic_matches"] == 1
 
 
-async def test_repeated_unknown_merchant_proposes_one_leaf_under_other() -> None:
+async def test_repeated_unknown_merchant_stays_uncategorized() -> None:
     analyzed, rows = await _analyze(
         b"Date,Description,Amount,Account\n"
         b"2026-05-01,Acme Cloud,-40.00,Daily card\n"
@@ -216,17 +216,53 @@ async def test_repeated_unknown_merchant_proposes_one_leaf_under_other() -> None
         context=_ledger_context(categories=()),
     )
 
+    assert analyzed.category_matches == ()
+    assert all("category" not in row.normalized_data for row in rows)
+
+
+async def test_keyword_match_on_new_ledger_proposes_canonical_taxonomy_path() -> None:
+    analyzed, rows = await _analyze(
+        b"Date,Description,Amount,Account\n"
+        b"2026-07-01,McDonald's Central,-42.50,Daily card\n",
+        context=_ledger_context(categories=()),
+    )
+
     assert len(analyzed.category_matches) == 1
     match = analyzed.category_matches[0]
     assert match["resolution"] == "create"
-    assert match["path"] == ["Other", "Acme Cloud"]
-    assert match["matched_via"] == "repeated_description"
-    assert {row.normalized_data["category"]["proposal_key"] for row in rows} == {
+    assert match["path"] == ["Food", "Dining out"]
+    assert match["matched_via"] == "description_semantics"
+    assert rows[0].normalized_data["category"]["proposal_key"] == (
         match["proposal_key"]
-    }
-    assert analyzed.mapping["deterministic_entity_inference"][
-        "repeated_description_proposals"
-    ] == 1
+    )
+    assert analyzed.mapping["deterministic_entity_inference"]["semantic_matches"] == 1
+
+
+async def test_chinese_signal_on_new_ledger_prefers_localized_taxonomy_path() -> None:
+    analyzed, rows = await _analyze(
+        "Date,Description,Amount,Account\n"
+        "2026-07-01,美团外卖订单,-42.50,Daily card\n".encode(),
+        context=_ledger_context(categories=()),
+    )
+
+    assert len(analyzed.category_matches) == 1
+    match = analyzed.category_matches[0]
+    assert match["resolution"] == "create"
+    assert match["path"] == ["餐饮", "外出就餐"]
+    assert rows[0].normalized_data["category"]["path"] == ["餐饮", "外出就餐"]
+
+
+async def test_counterparty_signal_matches_when_description_is_boilerplate() -> None:
+    analyzed, rows = await _analyze(
+        "Date,Description,Payee,Amount,Account\n"
+        "2026-07-01,收款方备注:二维码收款,美团点餐订单,-42.50,Daily card\n".encode(),
+        context=_ledger_context(),
+    )
+
+    assert rows[0].normalized_data["counterparty"] == "美团点餐订单"
+    assert rows[0].normalized_data["category"]["id"] == _DINING_ID
+    assert analyzed.category_matches[0]["matched_via"] == "description_semantics"
+    assert analyzed.category_matches[0]["resolution"] == "reuse"
 
 
 async def test_history_parent_category_is_never_used_as_a_posting_category() -> None:
@@ -251,6 +287,35 @@ async def test_history_parent_category_is_never_used_as_a_posting_category() -> 
 
     assert "category" not in rows[0].normalized_data
     assert analyzed.category_matches == ()
+
+
+async def test_source_parent_category_never_gains_an_invented_merchant_leaf() -> None:
+    analyzed, rows = await _analyze(
+        b"Date,Description,Amount,Account,Category\n"
+        b"2026-07-01,Acme Store,-50.00,Daily card,Food\n",
+        context=_ledger_context(),
+    )
+
+    category = rows[0].normalized_data.get("category")
+    if isinstance(category, dict):
+        assert "Acme Store" not in list(category.get("path") or [])
+    assert rows[0].decision == "pending"
+    assert rows[0].issues[0]["code"] == "source_parent_category_requires_leaf"
+    assert all(
+        "Acme Store" not in list(match.get("path") or [])
+        for match in analyzed.category_matches
+    )
+
+
+async def test_source_parent_keyword_match_resolves_to_leaf_under_parent() -> None:
+    analyzed, rows = await _analyze(
+        b"Date,Description,Amount,Account,Category\n"
+        b"2026-07-01,McDonald's Central,-50.00,Daily card,Food\n",
+        context=_ledger_context(),
+    )
+
+    assert rows[0].normalized_data["category"]["id"] == _DINING_ID
+    assert analyzed.category_matches[0]["matched_via"] == "description_semantics"
 
 
 async def test_same_source_category_keeps_distinct_direction_proposals() -> None:

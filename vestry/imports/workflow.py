@@ -22,6 +22,7 @@ from vestry.imports.context import (
     load_csv_import_analysis_context,
     load_csv_import_historical_fx_rates,
 )
+from vestry.imports.contracts import CsvImportStatus
 from vestry.imports.parser import CsvImportParseError
 from vestry.imports.recurring import (
     create_csv_recurring_proposals,
@@ -154,6 +155,14 @@ async def run_csv_import_commit(
             error=str(exc),
         )
         return result
+    if session.status is not CsvImportStatus.COMMITTED:
+        return {
+            "session_id": session_id,
+            "status": session.status.value,
+            "version": session.version,
+            "committed": int(session.counts.get("committed", 0)),
+            "proposal_groups": 0,
+        }
 
     try:
         with ledger_owner_scope(owner_user_id):

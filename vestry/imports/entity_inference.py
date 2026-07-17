@@ -1,14 +1,17 @@
 """Deterministic ledger-history and description-based CSV entity inference.
 
 The importer uses this layer only after transaction direction and explicit source
-categories are resolved.  It is deliberately provider-free: existing ledger habits
-win, a small multilingual vocabulary handles unambiguous descriptions, and only a
-repeated unknown merchant may produce a reviewable new-category proposal.
+categories are resolved.  It follows the approach shared by mature importers
+(GnuCash Bayes matching, deb-sig/double-entry-generator rules): counterparty and
+description signals map onto ledger habits or the built-in canonical taxonomy,
+and anything unmatched stays uncategorized for manual review.  New categories are
+only ever proposed from the canonical taxonomy - never from merchant strings.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import unicodedata
 from collections import Counter, defaultdict
@@ -25,11 +28,11 @@ from vestry.imports.matching import (
     SourceCategoryPath,
     resolve_category,
 )
+from vestry.onboarding.category_recommendations import canonical_category_paths
 
 _HISTORY_SIMILARITY_THRESHOLD = 0.82
 _HISTORY_TOP_SHARE = 0.72
 _HISTORY_MARGIN = 0.20
-_REPEATED_DESCRIPTION_MINIMUM = 3
 
 _NOISE_WORDS = frozenset(
     {
@@ -58,34 +61,161 @@ _NOISE_WORDS = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class _SemanticCategoryRule:
+    """Maps multilingual keywords onto one canonical taxonomy node."""
+
     transaction_type: str
     keywords: tuple[str, ...]
-    paths: tuple[tuple[str, ...], ...]
+    semantic_id: str
+
+    @property
+    def paths(self) -> tuple[tuple[str, ...], ...]:
+        return canonical_category_paths(self.semantic_id)
 
 
+# Ordered specific-to-general: the first matching rule wins, mirroring the
+# rule-priority convention of deb-sig/double-entry-generator configs.
 _SEMANTIC_RULES = (
     _SemanticCategoryRule(
         "expense",
         (
+            "uber",
+            "lyft",
+            "grab",
+            "taxi",
+            "metro",
+            "railway",
+            "train ticket",
+            "flight",
+            "airline",
+            "airways",
+            "mtr",
+            "didi",
+            "滴滴",
+            "高德打车",
+            "花小猪",
+            "曹操出行",
+            "如祺出行",
+            "t3出行",
+            "嘀嗒出行",
+            "打车",
+            "打車",
+            "网约车",
+            "出租车",
+            "出租車",
+            "租车",
+            "租車",
+            "神州租车",
+            "一嗨租车",
+            "地铁",
+            "地鐵",
+            "港铁",
+            "港鐵",
+            "轨道交通",
+            "高铁",
+            "火车票",
+            "铁路",
+            "鐵路",
+            "12306",
+            "机票",
+            "航空",
+            "航班",
+            "巴士",
+            "公交",
+            "客运",
+            "轮渡",
+            "渡轮",
+            "共享单车",
+            "单车",
+            "哈啰",
+            "青桔",
+            "骑行",
+            "先乘车后付款",
+            "乘车",
+            "乘車",
+            "车票",
+            "車票",
+            "加油",
+            "中石化",
+            "中石油",
+            "petrol",
+            "gas station",
+            "停车",
+            "停車",
+            "parking",
+            "高速收费",
+            "过路费",
+            "过桥费",
+            "etc通行",
+            "充电桩",
+        ),
+        "expense.transport",
+    ),
+    _SemanticCategoryRule(
+        "expense",
+        (
             "mcdonald",
+            "kfc",
+            "burger king",
+            "pizza hut",
             "starbucks",
+            "星巴克",
+            "luckin",
             "restaurant",
             "coffee",
             "cafe",
+            "bakery",
             "deliveroo",
             "foodpanda",
             "itamama",
+            "maxim",
+            "sukiya",
+            "yoshinoya",
+            "麦当劳",
+            "金拱门",
+            "肯德基",
+            "必胜客",
+            "汉堡",
+            "瑞幸",
+            "库迪",
+            "喜茶",
+            "奈雪",
+            "蜜雪冰城",
+            "霸王茶姬",
+            "奶茶",
+            "茶饮",
+            "咖啡",
             "餐厅",
             "餐廳",
-            "咖啡",
+            "餐饮",
+            "餐飲",
+            "饭店",
+            "饭馆",
+            "酒楼",
+            "食堂",
+            "小吃",
+            "快餐",
+            "面馆",
+            "米线",
+            "米粉",
+            "麻辣烫",
+            "火锅",
+            "烧烤",
+            "烤肉",
+            "炸鸡",
+            "烘焙",
+            "蛋糕",
+            "甜品",
+            "点餐",
             "外卖",
             "外賣",
             "大众点评",
             "大眾點評",
             "美团",
             "美團",
+            "饿了么",
+            "餓了麼",
         ),
-        (("Food", "Dining out"), ("餐饮", "外出就餐"), ("餐飲", "外出用餐")),
+        "expense.food.dining_out",
     ),
     _SemanticCategoryRule(
         "expense",
@@ -95,42 +225,44 @@ _SEMANTIC_RULES = (
             "groceries",
             "wellcome",
             "citysuper",
+            "walmart",
+            "carrefour",
+            "aeon",
+            "costco",
+            "7-eleven",
+            "seven eleven",
+            "family mart",
+            "lawson",
             "超市",
+            "超級市場",
             "百佳",
             "惠康",
+            "永辉",
+            "物美",
+            "华润万家",
+            "大润发",
+            "盒马",
+            "山姆",
+            "沃尔玛",
+            "家乐福",
+            "便利店",
+            "便利",
+            "全家",
+            "罗森",
+            "美宜佳",
+            "菜市场",
+            "生鲜",
+            "水果店",
             "食品杂货",
             "食品雜貨",
+            "粮油",
         ),
-        (("Food", "Groceries"), ("餐饮", "食品杂货"), ("餐飲", "食品雜貨")),
+        "expense.food.groceries",
     ),
     _SemanticCategoryRule(
         "expense",
-        (
-            "uber",
-            "taxi",
-            "metro",
-            "railway",
-            "mtr",
-            "didi",
-            "滴滴",
-            "地铁",
-            "地鐵",
-            "港铁",
-            "港鐵",
-            "出租车",
-            "出租車",
-            "巴士",
-        ),
-        (("Transport",), ("交通",)),
-    ),
-    _SemanticCategoryRule(
-        "expense",
-        ("rent", "landlord", "房租", "租金"),
-        (
-            ("Housing & utilities", "Rent"),
-            ("住房与公用事业", "房租"),
-            ("住房與公用事業", "租金"),
-        ),
+        ("rent", "landlord", "房租", "房东", "房東"),
+        "expense.housing.rent",
     ),
     _SemanticCategoryRule(
         "expense",
@@ -140,20 +272,40 @@ _SEMANTIC_RULES = (
             "gas bill",
             "utility",
             "utilities",
+            "broadband",
+            "mobile plan",
             "电费",
             "電費",
             "水费",
             "水費",
             "煤气",
             "煤氣",
+            "燃气",
+            "燃氣",
+            "水电",
+            "水電",
             "公用事业",
             "公用事業",
+            "生活缴费",
+            "生活缴纳",
+            "话费",
+            "話費",
+            "手机充值",
+            "宽带",
+            "寬帶",
+            "中国移动",
+            "中國移動",
+            "中国联通",
+            "中国电信",
+            "china mobile",
+            "china unicom",
         ),
-        (
-            ("Housing & utilities", "Utilities"),
-            ("住房与公用事业", "水电与公用事业"),
-            ("住房與公用事業", "水電與公用事業"),
-        ),
+        "expense.housing.utilities",
+    ),
+    _SemanticCategoryRule(
+        "expense",
+        ("物业费", "物业管理", "物業費", "物業管理", "property management"),
+        "expense.housing.property_charges",
     ),
     _SemanticCategoryRule(
         "expense",
@@ -169,23 +321,23 @@ _SEMANTIC_RULES = (
             "診所",
             "药房",
             "藥房",
+            "药店",
+            "大药房",
             "医疗",
             "醫療",
+            "口腔",
+            "牙科",
+            "体检",
+            "體檢",
+            "挂号",
+            "掛號",
         ),
-        (
-            ("Health & protection", "Medical & care"),
-            ("健康与保障", "医疗与照护"),
-            ("健康與保障", "醫療與照護"),
-        ),
+        "expense.health_protection.medical_care",
     ),
     _SemanticCategoryRule(
         "expense",
         ("insurance", "insurance premium", "保费", "保費", "保险", "保險"),
-        (
-            ("Health & protection", "Insurance"),
-            ("健康与保障", "保险"),
-            ("健康與保障", "保險"),
-        ),
+        "expense.health_protection.insurance",
     ),
     _SemanticCategoryRule(
         "expense",
@@ -194,13 +346,61 @@ _SEMANTIC_RULES = (
             "course",
             "school fee",
             "education",
+            "udemy",
+            "coursera",
             "学费",
             "學費",
             "课程",
             "課程",
+            "培训",
+            "培訓",
             "教育",
+            "书店",
+            "書店",
+            "驾校",
+            "駕校",
         ),
-        (("Education & development",), ("教育与发展",), ("教育與發展",)),
+        "expense.education_development",
+    ),
+    _SemanticCategoryRule(
+        "expense",
+        (
+            "幼儿园",
+            "幼兒園",
+            "托儿所",
+            "托育",
+            "childcare",
+            "kindergarten",
+            "nursery",
+        ),
+        "expense.household_care.childcare",
+    ),
+    _SemanticCategoryRule(
+        "expense",
+        (
+            "宠物",
+            "寵物",
+            "兽医",
+            "獸醫",
+            "pet shop",
+            "petco",
+            "vet clinic",
+        ),
+        "expense.household_care.pet_care",
+    ),
+    _SemanticCategoryRule(
+        "expense",
+        (
+            "个人所得税",
+            "个税",
+            "税务局",
+            "社保",
+            "公积金",
+            "tax bureau",
+            "income tax",
+            "social security",
+        ),
+        "expense.work_taxes.taxes_professional_fees",
     ),
     _SemanticCategoryRule(
         "expense",
@@ -209,35 +409,123 @@ _SEMANTIC_RULES = (
             "spotify",
             "disney plus",
             "youtube premium",
+            "apple.com/bill",
+            "app store",
+            "icloud",
+            "steam",
+            "playstation",
+            "nintendo",
             "subscription",
             "会员",
             "會員",
             "订阅",
             "訂閱",
+            "电影",
+            "電影",
+            "影院",
+            "cinema",
+            "剧本杀",
+            "网咖",
+            "网吧",
+            "網咖",
+            "ktv",
+            "游戏",
+            "遊戲",
+            "bilibili",
+            "爱奇艺",
+            "腾讯视频",
+            "优酷",
+            "淘宝",
+            "天猫",
+            "京东",
+            "拼多多",
+            "唯品会",
+            "得物",
+            "闲鱼",
+            "amazon",
+            "taobao",
+            "苏宁",
+            "宜家",
+            "ikea",
+            "优衣库",
+            "uniqlo",
+            "无印良品",
+            "泡泡玛特",
+            "酒店",
+            "hotel",
+            "airbnb",
+            "booking.com",
+            "民宿",
+            "理发",
+            "理發",
+            "美发",
+            "美容",
+            "健身",
+            "gym",
         ),
-        (("Lifestyle", "Subscriptions"), ("生活方式", "订阅"), ("生活方式", "訂閱")),
+        "expense.lifestyle",
     ),
     _SemanticCategoryRule(
         "expense",
         (
             "bank fee",
             "service fee",
+            "annual fee",
             "finance charge",
             "手续费",
             "手續費",
+            "年费",
+            "年費",
             "银行费用",
             "銀行費用",
+            "利息支出",
         ),
-        (("Bank & financial fees",), ("银行与金融费用",), ("銀行與金融費用",)),
+        "expense.bank_financial_fees",
     ),
     _SemanticCategoryRule(
         "income",
-        ("salary", "payroll", "wages", "工资", "工資", "薪金", "薪水"),
         (
-            ("Income sources", "Salary & wages"),
-            ("收入来源", "工资与薪金"),
-            ("收入來源", "工資與薪金"),
+            "salary",
+            "payroll",
+            "wages",
+            "工资",
+            "工資",
+            "薪金",
+            "薪水",
+            "薪资",
+            "薪資",
+            "代发",
+            "代發",
+            "发薪",
+            "發薪",
         ),
+        "income.salary_wages",
+    ),
+    _SemanticCategoryRule(
+        "income",
+        (
+            "dividend",
+            "interest income",
+            "股息",
+            "分红",
+            "分紅",
+            "利息",
+            "理财收益",
+            "基金收益",
+            "收益发放",
+            "收益發放",
+        ),
+        "income.investment",
+    ),
+    _SemanticCategoryRule(
+        "income",
+        ("rental income", "租金收入", "房租收入"),
+        "income.rental",
+    ),
+    _SemanticCategoryRule(
+        "income",
+        ("货款", "貨款", "营业收入", "營業收入", "sales revenue"),
+        "income.business_revenue",
     ),
 )
 
@@ -267,6 +555,22 @@ def normalize_description_signature(value: object) -> str:
     text = re.sub(r"[^\w\u3400-\u9fff]+", " ", text, flags=re.UNICODE)
     tokens = [token for token in text.split() if token not in _NOISE_WORDS]
     return " ".join(tokens)
+
+
+def _row_signals(row: CsvImportRow) -> tuple[str, ...]:
+    """Counterparty-first matching signals, mirroring peer/item rule matching."""
+
+    data = row.normalized_data
+    return tuple(
+        dict.fromkeys(
+            signal
+            for signal in (
+                normalize_description_signature(data.get("counterparty")),
+                normalize_description_signature(data.get("description")),
+            )
+            if signal
+        )
+    )
 
 
 def _category_path(
@@ -321,7 +625,7 @@ def _row_account_id(row: CsvImportRow) -> str | None:
 def _history_category_choice(
     row: CsvImportRow,
     *,
-    signature: str,
+    signals: tuple[str, ...],
     transactions: Sequence[ExistingTransaction],
     categories_by_id: dict[str, ExistingCategory],
     leaf_ids: set[str],
@@ -347,7 +651,13 @@ def _history_category_choice(
         ):
             continue
         historical_signature = normalize_description_signature(transaction.description)
-        similarity = _description_similarity(signature, historical_signature)
+        similarity = max(
+            (
+                _description_similarity(signal, historical_signature)
+                for signal in signals
+            ),
+            default=0.0,
+        )
         if similarity < _HISTORY_SIMILARITY_THRESHOLD:
             continue
         score = min(
@@ -359,7 +669,7 @@ def _history_category_choice(
         votes[category_id] += score
         counts[category_id] += 1
         top_scores[category_id] = max(top_scores[category_id], score)
-        if signature == historical_signature:
+        if historical_signature in signals:
             exact_counts[category_id] += 1
 
     if not votes:
@@ -407,7 +717,7 @@ def _contains_keyword(signature: str, keyword: str) -> bool:
 
 
 def _semantic_rule(
-    signature: str,
+    signals: tuple[str, ...],
     transaction_type: str,
 ) -> _SemanticCategoryRule | None:
     return next(
@@ -415,19 +725,25 @@ def _semantic_rule(
             rule
             for rule in _SEMANTIC_RULES
             if rule.transaction_type == transaction_type
-            and any(_contains_keyword(signature, keyword) for keyword in rule.keywords)
+            and any(
+                _contains_keyword(signal, keyword)
+                for signal in signals
+                for keyword in rule.keywords
+            )
         ),
         None,
     )
 
 
 def _resolve_rule_category(
-    rule: _SemanticCategoryRule,
+    paths: Sequence[tuple[str, ...]],
+    *,
+    transaction_type: str,
     categories: Sequence[ExistingCategory],
 ) -> str | None:
-    for path in rule.paths:
+    for path in paths:
         resolution = resolve_category(
-            SourceCategoryPath(path=path, category_type=rule.transaction_type),
+            SourceCategoryPath(path=path, category_type=transaction_type),
             categories,
         )
         if resolution.category_id:
@@ -472,50 +788,6 @@ def _preferred_path(
     return localized or paths[0]
 
 
-def _display_merchant(description: object) -> str:
-    value = unicodedata.normalize("NFKC", str(description or "")).strip()
-    value = re.sub(r"\b[a-z]*\d[a-z\d-]{5,}\b", " ", value, flags=re.IGNORECASE)
-    value = re.sub(r"\b\d+\b", " ", value)
-    value = " ".join(value.split()).strip(" -_/.,")
-    return value[:60]
-
-
-def _other_path(
-    merchant: str,
-    *,
-    signature: str,
-    transaction_type: str,
-    categories: Sequence[ExistingCategory],
-) -> tuple[str, ...]:
-    roots = (
-        ("Other", "其他", "其他支出")
-        if transaction_type == "expense"
-        else ("Other income", "其他收入")
-    )
-    existing_root = next(
-        (
-            category.name
-            for category in categories
-            if category.parent_id is None
-            and category.category_type.casefold() == transaction_type.casefold()
-            and category.name.casefold() in {root.casefold() for root in roots}
-        ),
-        None,
-    )
-    if existing_root:
-        return (existing_root, merchant)
-    chinese = bool(re.search(r"[\u3400-\u9fff]", signature))
-    if chinese:
-        return (
-            "其他收入" if transaction_type == "income" else "其他",
-            merchant,
-        )
-    return (
-        "Other income" if transaction_type == "income" else "Other",
-        merchant,
-    )
-
-
 def _reuse_match(
     *,
     description: str,
@@ -550,10 +822,8 @@ def _proposal_match(
     transaction_type: str,
     confidence: float,
     matched_via: str,
-    repeat_count: int,
 ) -> dict:
-    identity = f"{transaction_type}:{'/'.join(path)}"
-    digest = hashlib.sha256(identity.casefold().encode("utf-8")).hexdigest()[:16]
+    proposal_key = category_proposal_key(transaction_type, path)
     return {
         "source_value": description,
         "entity_id": None,
@@ -562,13 +832,23 @@ def _proposal_match(
         "resolution": "create",
         "confidence": confidence,
         "category_type": transaction_type,
-        "proposal_key": f"category-{digest}",
+        "proposal_key": proposal_key,
         "matched_via": matched_via,
-        "evidence": {
-            "description_signature": signature,
-            "repeat_count": repeat_count,
-        },
+        "evidence": {"description_signature": signature},
     }
+
+
+def category_proposal_key(
+    transaction_type: str,
+    path: Sequence[str],
+) -> str:
+    identity = json.dumps(
+        [transaction_type, *path],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(identity.casefold().encode("utf-8")).hexdigest()[:16]
+    return f"category-{digest}"
 
 
 def _category_shape(match: dict) -> dict:
@@ -589,6 +869,20 @@ def _category_shape(match: dict) -> dict:
     }
 
 
+def _normalized_category_path(value: object) -> tuple[str, ...]:
+    if not isinstance(value, dict) or not isinstance(value.get("path"), list):
+        return ()
+    return tuple(
+        normalized
+        for item in value["path"]
+        if (normalized := unicodedata.normalize("NFKC", str(item)).strip())
+    )
+
+
+def _canonical_category_path(path: Sequence[str]) -> tuple[str, ...]:
+    return tuple(" ".join(item.casefold().split()) for item in path)
+
+
 def infer_deterministic_ledger_entities(
     rows: Sequence[CsvImportRow],
     *,
@@ -602,38 +896,125 @@ def infer_deterministic_ledger_entities(
         category.parent_id for category in categories if category.parent_id is not None
     }
     leaf_ids = set(categories_by_id) - parent_ids
+    known_parent_paths = {
+        (
+            category.category_type.casefold(),
+            _canonical_category_path(_category_path(category, categories_by_id)),
+        )
+        for category in categories
+        if category.category_id in parent_ids
+    }
+    source_paths = {
+        (
+            str(row.normalized_data.get("transaction_type") or "").casefold(),
+            _canonical_category_path(
+                _normalized_category_path(row.normalized_data.get("category"))
+            ),
+        )
+        for row in rows
+    }
+    source_parent_paths = {
+        (transaction_type, path[:depth])
+        for transaction_type, path in source_paths
+        for depth in range(1, len(path))
+    }
+
+    def incomplete_source_parent(row: CsvImportRow) -> tuple[str, ...]:
+        category = row.normalized_data.get("category")
+        path = _normalized_category_path(category)
+        if not path or not isinstance(category, dict):
+            return ()
+        transaction_type = str(row.normalized_data.get("transaction_type") or "")
+        canonical_path = _canonical_category_path(path)
+        category_id = str(category.get("id") or "")
+        if (
+            (transaction_type.casefold(), canonical_path) in source_parent_paths
+            or (transaction_type.casefold(), canonical_path) in known_parent_paths
+            or category_id in parent_ids
+        ):
+            return path
+        return ()
+
     candidates = [
         row
         for row in rows
         if row.decision != "exclude"
         and row.normalized_data.get("transaction_type") in {"expense", "income"}
-        and not isinstance(row.normalized_data.get("category"), dict)
-        and normalize_description_signature(row.normalized_data.get("description"))
+        and (
+            not isinstance(row.normalized_data.get("category"), dict)
+            or incomplete_source_parent(row)
+        )
+        and _row_signals(row)
     ]
-    signature_counts = Counter(
-        normalize_description_signature(row.normalized_data.get("description"))
-        for row in candidates
-    )
     output_by_id = {row.id: row for row in rows}
     matches_by_target: dict[str, dict] = {}
+    complete_source_categories: dict[
+        tuple[str, str],
+        dict[tuple[str, ...], dict[str, dict]],
+    ] = defaultdict(lambda: defaultdict(dict))
+    for row in rows:
+        if row.decision == "exclude" or incomplete_source_parent(row):
+            continue
+        category = row.normalized_data.get("category")
+        path = _normalized_category_path(category)
+        signature = " ".join(_row_signals(row))
+        transaction_type = str(row.normalized_data.get("transaction_type") or "")
+        if not path or not signature or not isinstance(category, dict):
+            continue
+        target_key = str(
+            category.get("id") or category.get("proposal_key") or "/".join(path)
+        )
+        canonical_path = _canonical_category_path(path)
+        complete_source_categories[(signature, transaction_type)][canonical_path][
+            target_key
+        ] = dict(category)
     history_rows = 0
     semantic_rows = 0
-    repeated_proposals: set[str] = set()
+    source_consensus_rows = 0
 
     for row in candidates:
         data = dict(row.normalized_data)
         description = str(data.get("description") or "").strip()
-        signature = normalize_description_signature(description)
+        signals = _row_signals(row)
+        signature = " ".join(signals)
         transaction_type = str(data.get("transaction_type") or "")
+        source_parent = incomplete_source_parent(row)
         match: dict | None = None
+
+        canonical_source_parent = _canonical_category_path(source_parent)
+        consensus_paths = {
+            path: targets
+            for path, targets in complete_source_categories.get(
+                (signature, transaction_type), {}
+            ).items()
+            if not source_parent
+            or path[: len(canonical_source_parent)] == canonical_source_parent
+        }
+        if len(consensus_paths) == 1 and all(
+            len(targets) == 1 for targets in consensus_paths.values()
+        ):
+            consensus_targets = next(iter(consensus_paths.values()))
+            data["category"] = dict(next(iter(consensus_targets.values())))
+            output_by_id[row.id] = replace(row, normalized_data=data)
+            source_consensus_rows += 1
+            continue
 
         history_choice = _history_category_choice(
             row,
-            signature=signature,
+            signals=signals,
             transactions=transactions,
             categories_by_id=categories_by_id,
             leaf_ids=leaf_ids,
         )
+        if history_choice is not None and source_parent:
+            history_path = _category_path(
+                categories_by_id[history_choice.category_id],
+                categories_by_id,
+            )
+            if _canonical_category_path(history_path)[: len(source_parent)] != (
+                canonical_source_parent
+            ):
+                history_choice = None
         if history_choice is not None:
             category = categories_by_id[history_choice.category_id]
             match = _reuse_match(
@@ -647,9 +1028,25 @@ def infer_deterministic_ledger_entities(
             )
             history_rows += 1
         else:
-            rule = _semantic_rule(signature, transaction_type)
-            if rule is not None:
-                category_id = _resolve_rule_category(rule, categories)
+            rule = _semantic_rule(signals, transaction_type)
+            rule_paths = rule.paths if rule is not None else ()
+            if rule is not None and source_parent:
+                # A source parent constrains matches to canonical nodes that
+                # extend it; otherwise the row keeps its source category.
+                rule_paths = tuple(
+                    path
+                    for path in rule_paths
+                    if _canonical_category_path(path)[
+                        : len(canonical_source_parent)
+                    ]
+                    == canonical_source_parent
+                )
+            if rule is not None and rule_paths:
+                category_id = _resolve_rule_category(
+                    rule_paths,
+                    transaction_type=rule.transaction_type,
+                    categories=categories,
+                )
                 if category_id:
                     category = categories_by_id[category_id]
                     match = _reuse_match(
@@ -662,7 +1059,7 @@ def infer_deterministic_ledger_entities(
                     )
                 else:
                     path = _preferred_path(
-                        rule.paths,
+                        rule_paths,
                         signature=signature,
                         transaction_type=transaction_type,
                         categories=categories,
@@ -674,30 +1071,40 @@ def infer_deterministic_ledger_entities(
                         transaction_type=transaction_type,
                         confidence=0.88,
                         matched_via="description_semantics",
-                        repeat_count=signature_counts[signature],
                     )
                 semantic_rows += 1
-            elif signature_counts[signature] >= _REPEATED_DESCRIPTION_MINIMUM:
-                merchant = _display_merchant(description)
-                if merchant:
-                    path = _other_path(
-                        merchant,
-                        signature=signature,
-                        transaction_type=transaction_type,
-                        categories=categories,
-                    )
-                    match = _proposal_match(
-                        description=description,
-                        signature=signature,
-                        path=path,
-                        transaction_type=transaction_type,
-                        confidence=0.78,
-                        matched_via="repeated_description",
-                        repeat_count=signature_counts[signature],
-                    )
-                    repeated_proposals.add(str(match["proposal_key"]))
 
         if match is None:
+            if source_parent:
+                issue_code = "source_parent_category_requires_leaf"
+                category = data.get("category")
+                if isinstance(category, dict):
+                    unresolved_category = dict(category)
+                    unresolved_category.pop("id", None)
+                    unresolved_category.pop("proposal_key", None)
+                    data["category"] = unresolved_category
+                issues = (
+                    *(
+                        issue
+                        for issue in row.issues
+                        if not isinstance(issue, dict)
+                        or issue.get("code") != issue_code
+                    ),
+                    {
+                        "code": issue_code,
+                        "message": (
+                            f"Choose a leaf category under "
+                            f"{' / '.join(source_parent)} before importing this row."
+                        ),
+                        "field": "category",
+                    },
+                )
+                output_by_id[row.id] = replace(
+                    row,
+                    decision="pending",
+                    normalized_data=data,
+                    issues=issues,
+                )
             continue
         data["category"] = _category_shape(match)
         output_by_id[row.id] = replace(row, normalized_data=data)
@@ -713,12 +1120,11 @@ def infer_deterministic_ledger_entities(
             "ai_used": False,
             "history_matches": history_rows,
             "semantic_matches": semantic_rows,
-            "repeated_description_proposals": len(repeated_proposals),
+            "source_consensus_matches": source_consensus_rows,
             "thresholds": {
                 "history_similarity": _HISTORY_SIMILARITY_THRESHOLD,
                 "history_top_share": _HISTORY_TOP_SHARE,
                 "history_margin": _HISTORY_MARGIN,
-                "repeated_description_minimum": _REPEATED_DESCRIPTION_MINIMUM,
             },
         },
     )

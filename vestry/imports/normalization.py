@@ -33,6 +33,7 @@ class CsvTransactionDraft:
     direction: CsvTransactionDirection | None
     currency: str
     description: str
+    counterparty: str | None
     external_id: str | None
     account_source_value: str | None
     category_source_value: str | None
@@ -80,7 +81,7 @@ def _mapped_value(
         unicodedata.normalize("NFKC", str(key)).strip().casefold(): str(value)
         for key, value in dict(rule.get("value_aliases") or {}).items()
     }
-    if field in {"account", "category", "external_id", "description"}:
+    if field in {"account", "category", "counterparty", "external_id", "description"}:
         placeholders.update({"/", "-", "--", "n/a", "null"})
     accepted: list[str] = []
     for column in columns:
@@ -410,6 +411,7 @@ def normalize_csv_row(
             direction=direction,
             currency=currency,
             description=_mapped_value(mapping, raw_row, "description") or "",
+            counterparty=_mapped_value(mapping, raw_row, "counterparty"),
             external_id=_mapped_value(mapping, raw_row, "external_id"),
             account_source_value=_mapped_value(mapping, raw_row, "account"),
             category_source_value=_mapped_value(mapping, raw_row, "category"),

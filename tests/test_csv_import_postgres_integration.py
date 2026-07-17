@@ -10,10 +10,15 @@ from vestry.application.services.transaction_write import TransactionWriteServic
 from vestry.imports.analysis import CsvImportAnalysisService
 from vestry.imports.commit import CsvImportCommitService
 from vestry.imports.context import load_csv_import_analysis_context
-from vestry.imports.models import CsvImportProfileModel, CsvImportSessionModel
+from vestry.imports.models import (
+    CsvImportProfileModel,
+    CsvImportRowModel,
+    CsvImportSessionModel,
+)
 from vestry.imports.service import CsvImportService
 from vestry.imports.store import PostgresCsvImportStore
 from vestry.ledger.db import session_scope
+from vestry.ledger.models import AccountModel
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 
@@ -42,6 +47,11 @@ class ImmediateRecordingDispatcher:
     ) -> str:
         _ = session_id, version, owner_user_id, idempotency_key
         return "commit-test-task"
+
+
+class RejectUnexpectedWriter:
+    async def create_transaction(self, *_args, **_kwargs):
+        raise AssertionError("commit guard must run before the transaction writer")
 
 
 async def test_postgres_new_user_import_commits_through_the_journal_writer() -> None:
@@ -145,3 +155,102 @@ async def test_postgres_new_user_import_commits_through_the_journal_writer() -> 
     assert "date_range" not in learned_profile_mapping
     assert "default_account_proposal" not in learned_profile_mapping
     assert "reconciliation_accounts" not in learned_profile_mapping
+
+
+async def test_postgres_commit_guard_loads_existing_account_currencies() -> None:
+    owner_user_id = f"csv-fx-guard-{uuid.uuid4().hex[:12]}"
+    with ledger_owner_scope(owner_user_id):
+        ledger_id = await LedgerRepository(
+            owner_user_id=owner_user_id
+        ).ensure_primary_ledger()
+
+        async def resolve_ledger(_owner: str):
+            return ledger_id
+
+        store = PostgresCsvImportStore()
+        service = CsvImportService(
+            store=store,
+            task_dispatcher=ImmediateRecordingDispatcher(),
+            ledger_id_resolver=resolve_ledger,
+        )
+        created = await service.create_import(
+            owner_user_id=owner_user_id,
+            filename="existing-account-transfer.csv",
+            content_type="text/csv",
+            raw_bytes=b"Date,Description,Amount\n2026-07-01,Transfer,100\n",
+        )
+        async with session_scope() as db:
+            source = AccountModel(
+                ledger_id=ledger_id,
+                name=f"HKD source {uuid.uuid4().hex[:6]}",
+                type="asset",
+                currency="HKD",
+            )
+            destination = AccountModel(
+                ledger_id=ledger_id,
+                name=f"USD destination {uuid.uuid4().hex[:6]}",
+                type="asset",
+                currency="USD",
+            )
+            db.add_all((source, destination))
+            await db.flush()
+            session_row = await db.get(CsvImportSessionModel, created.id)
+            assert session_row is not None
+            session_row.status = "committing"
+            session_row.version += 1
+            session_row.counts = {
+                "total": 1,
+                "included": 1,
+                "excluded": 0,
+                "issues": 0,
+            }
+            session_row.mapping = {"questions": []}
+            session_row.commit_idempotency_key = "existing-account-fx-guard"
+            session_row.progress_stage = "committing"
+            session_row.progress_completed = 0
+            session_row.progress_total = 1
+            db.add(
+                CsvImportRowModel(
+                    session_id=created.id,
+                    row_number=1,
+                    raw_data={},
+                    normalized_data={
+                        "date": "2026-07-01",
+                        "description": "Currency transfer",
+                        "amount": 100,
+                        "currency": "HKD",
+                        "transaction_type": "transfer",
+                        "account": {"id": str(source.id), "name": source.name},
+                        "counter_account": {
+                            "id": str(destination.id),
+                            "name": destination.name,
+                        },
+                    },
+                    confidence=1,
+                    decision="include",
+                    issues=[],
+                    fingerprint="f" * 64,
+                )
+            )
+            committing_version = session_row.version
+
+        result = await CsvImportCommitService(
+            store=store,
+            transaction_writer=RejectUnexpectedWriter(),
+        ).commit_import(
+            session_id=created.id,
+            owner_user_id=owner_user_id,
+            version=committing_version,
+            idempotency_key="existing-account-fx-guard",
+        )
+        rows = await store.get_rows_by_numbers(
+            session_id=created.id,
+            owner_user_id=owner_user_id,
+            row_numbers={1},
+        )
+
+    assert result.status.value == "needs_input"
+    assert rows[1].decision == "pending"
+    assert rows[1].issues[0]["code"] == (
+        "cross_currency_transfer_missing_settlement"
+    )

@@ -552,6 +552,73 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
 }
 
 
+_LOCALE_ORDER = ("zh-Hans", "zh-Hant", "es", "fr", "de", "pt", "ja", "ko")
+
+
+def canonical_category_nodes() -> tuple[_CatalogNode, ...]:
+    """Every canonical taxonomy node Vestry can seed, deduplicated by id."""
+
+    nodes = (
+        *_SHARED_SKELETON,
+        _HOUSING_CONTRIBUTION,
+        _MORTGAGE_PROPERTY_CHARGES,
+        _PROPERTY_CHARGES,
+        _HOME_MAINTENANCE,
+        _EDUCATION_DEVELOPMENT,
+        _SUPPORT_PART_TIME_INCOME,
+        *_WORK_TAXES,
+        _BUSINESS_REVENUE,
+        _CONTRACT_GIG_INCOME,
+        _SUPPORT_BENEFITS_INCOME,
+        _HOUSEHOLD_CARE,
+        *_HOUSEHOLD_CARE_BY_RESPONSIBILITY.values(),
+        *_HEALTH_PROTECTION,
+        _PENSION_INCOME,
+        _PROPERTY_COSTS,
+        _INVESTMENT_INCOME,
+        _RENTAL_INCOME,
+        _BANK_FINANCIAL_FEES,
+        _ASSET_INCOME,
+    )
+    unique: dict[str, _CatalogNode] = {}
+    for node in nodes:
+        unique.setdefault(node.semantic_id, node)
+    return tuple(unique.values())
+
+
+def canonical_category_type(semantic_id: str) -> str:
+    """Return the income/expense type of a canonical taxonomy node."""
+
+    node = next(
+        node
+        for node in canonical_category_nodes()
+        if node.semantic_id == semantic_id
+    )
+    return node.category_type
+
+
+def canonical_category_paths(semantic_id: str) -> tuple[tuple[str, ...], ...]:
+    """Localized root-to-leaf name paths for one canonical node, English first."""
+
+    nodes_by_id = {node.semantic_id: node for node in canonical_category_nodes()}
+    chain: list[_CatalogNode] = []
+    current: _CatalogNode | None = nodes_by_id[semantic_id]
+    while current is not None:
+        chain.append(current)
+        parent_id = current.parent_semantic_id
+        current = nodes_by_id.get(parent_id) if parent_id else None
+    chain.reverse()
+    paths = [tuple(node.name for node in chain)]
+    for locale in _LOCALE_ORDER:
+        translations = _TRANSLATIONS[locale]
+        paths.append(
+            tuple(
+                translations.get(node.semantic_id, node.name) for node in chain
+            )
+        )
+    return tuple(dict.fromkeys(paths))
+
+
 def _draft_id(semantic_id: str) -> str:
     return f"category-{semantic_id.replace('.', '-')}"
 
@@ -796,4 +863,9 @@ def recommended_categories_draft(
     return {"hierarchy_mode": "multi", "categories": rows}
 
 
-__all__ = ["recommended_categories_draft"]
+__all__ = [
+    "canonical_category_nodes",
+    "canonical_category_paths",
+    "canonical_category_type",
+    "recommended_categories_draft",
+]

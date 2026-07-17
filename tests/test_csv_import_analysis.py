@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
@@ -18,6 +19,7 @@ from vestry.imports.contracts import (
     CsvImportSession,
     CsvImportStatus,
 )
+from vestry.imports.entity_inference import category_proposal_key
 from vestry.imports.fx_preflight import apply_historical_fx_preflight
 from vestry.imports.matching import (
     ExistingAccount,
@@ -220,6 +222,68 @@ async def test_analysis_blocks_foreign_purchase_when_historical_fx_is_missing() 
     }
 
 
+async def test_analysis_marks_row_pending_when_account_cannot_be_materialized(
+    monkeypatch,
+) -> None:
+    store, session = await _seed_import(
+        b"Date,Description,Amount,Currency,Account\n"
+        b"2026-07-01,Coffee,-42.50,HKD,Daily card\n"
+    )
+
+    async def context_provider(_owner: str, _ledger: UUID) -> CsvImportAnalysisContext:
+        return CsvImportAnalysisContext(
+            accounts=(
+                ExistingAccount(
+                    account_id="00000000-0000-0000-0000-000000000333",
+                    name="Daily card",
+                    currency="HKD",
+                ),
+            ),
+        )
+
+    async def orphan_account_after_analysis(rows, **_kwargs):
+        return tuple(
+            replace(
+                row,
+                normalized_data={
+                    **row.normalized_data,
+                    "account": {
+                        "id": None,
+                        "name": "Daily card",
+                        "proposal_key": "orphan-account-proposal",
+                    },
+                },
+            )
+            for row in rows
+        )
+
+    monkeypatch.setattr(
+        "vestry.imports.analysis.apply_historical_fx_preflight",
+        orphan_account_after_analysis,
+    )
+    analyzed = await CsvImportAnalysisService(
+        store=store,
+        context_provider=context_provider,
+    ).analyze_import(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+    )
+    rows = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
+    assert rows is not None
+    assert rows.items[0].decision == "pending"
+    assert {issue["code"] for issue in rows.items[0].issues} >= {
+        "unapproved_account"
+    }
+
+
 async def test_analysis_uses_persisted_historical_fx_preflight_rate() -> None:
     store, session = await _seed_import(
         b"Date,Description,Amount,Currency,Account\n"
@@ -256,6 +320,7 @@ async def test_analysis_uses_persisted_historical_fx_preflight_rate() -> None:
         "available_rows": 1,
         "actual_settlement_rows": 0,
         "executed_rate_rows": 0,
+        "assumed_same_currency_transfer_rows": 0,
         "missing_rows": 0,
         "missing_historical_rate_rows": 0,
         "missing_transfer_settlement_rows": 0,
@@ -392,6 +457,54 @@ async def test_cross_currency_transfer_requires_actual_settlement(
         "cross_currency_transfer_missing_settlement"
     )
     assert mapping["requires_historical_fx_input"] is True
+
+
+async def test_transfer_to_unknown_currency_account_assumes_same_currency(
+) -> None:
+    """A transfer into a new account inherits the row currency as settlement."""
+
+    source_id = "00000000-0000-0000-0000-000000000333"
+    row = CsvImportRow(
+        id=UUID("00000000-0000-0000-0000-000000000555"),
+        row_number=1,
+        raw_data={},
+        normalized_data={
+            "date": "2026-05-24",
+            "amount": 1000,
+            "currency": "CNY",
+            "transaction_type": "transfer",
+            "account": {"id": source_id, "name": "招商银行"},
+            "counter_account": {"name": "工商银行"},
+        },
+        confidence=1,
+        decision="include",
+        issues=(),
+        duplicate=None,
+        relationship=None,
+        fingerprint=None,
+        transaction_id=None,
+    )
+
+    async def historical_rates(_owner, _ledger, _requests):
+        raise AssertionError("a same-currency transfer needs no market rate")
+
+    mapping = {}
+    result = await apply_historical_fx_preflight(
+        (row,),
+        owner_user_id="owner-1",
+        ledger_id=UUID("00000000-0000-0000-0000-000000000222"),
+        accounts=(ExistingAccount(source_id, "招商银行", "CNY"),),
+        account_matches=(),
+        mapping=mapping,
+        rate_provider=historical_rates,
+    )
+
+    assert result[0].decision == "include"
+    assert result[0].issues == ()
+    assert result[0].normalized_data["settled_amount"] == 1000
+    assert result[0].normalized_data["settled_currency"] == "CNY"
+    assert mapping["fx_preflight"]["assumed_same_currency_transfer_rows"] == 1
+    assert mapping["requires_historical_fx_input"] is False
 
 
 async def test_complete_structural_mapping_skips_file_schema_ai() -> None:
@@ -591,6 +704,92 @@ async def test_analysis_preserves_primary_and_secondary_category_columns() -> No
     ]
 
 
+async def test_analysis_reuses_known_leaves_and_pends_unknown_parent_only_rows(
+) -> None:
+    store, session = await _seed_import(
+        (
+            "Date,Description,Amount,一级分类,二级分类\n"
+            "2026-07-01,iCloud+,-68.00,App 订阅,\n"
+            "2026-07-02,Linear,-18.00,App 订阅,\n"
+            "2026-07-03,Linear,-18.00,App 订阅,效率\n"
+            "2026-07-04,Spotify Premium,-19.41,App 订阅,影音娱乐\n"
+        ).encode()
+    )
+
+    analyzed = await CsvImportAnalysisService(store=store).analyze_import(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+    )
+    rows = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+
+    assert rows is not None
+    paths_by_description: dict[str, list[list[str]]] = {}
+    for row in rows.items:
+        paths_by_description.setdefault(
+            str(row.normalized_data["description"]), []
+        ).append(row.normalized_data["category"]["path"])
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
+    assert paths_by_description["iCloud+"] == [["App 订阅"]]
+    assert paths_by_description["Linear"] == [
+        ["App 订阅", "效率"],
+        ["App 订阅", "效率"],
+    ]
+    assert paths_by_description["Spotify Premium"] == [
+        ["App 订阅", "影音娱乐"]
+    ]
+    icloud_row = next(
+        row for row in rows.items if row.normalized_data["description"] == "iCloud+"
+    )
+    assert icloud_row.decision == "pending"
+    assert "source_parent_category_requires_leaf" in {
+        issue["code"] for issue in icloud_row.issues
+    }
+    assert ["App 订阅"] not in [
+        match["path"] for match in analyzed.category_matches
+    ]
+
+
+async def test_analysis_pends_parent_paths_across_case_variants() -> None:
+    store, session = await _seed_import(
+        (
+            "Date,Description,Amount,一级分类,二级分类\n"
+            "2026-07-01,Acme Cloud,-68.00,APP 订阅,\n"
+            "2026-07-02,Spotify Premium,-19.41,App 订阅,影音娱乐\n"
+        ).encode()
+    )
+
+    await CsvImportAnalysisService(store=store).analyze_import(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+    )
+    rows = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+
+    assert rows is not None
+    assert rows.items[0].normalized_data["category"]["path"] == ["APP 订阅"]
+    assert rows.items[0].decision == "pending"
+    assert "source_parent_category_requires_leaf" in {
+        issue["code"] for issue in rows.items[0].issues
+    }
+
+
+def test_category_proposal_keys_distinguish_separator_containing_leaves() -> None:
+    assert category_proposal_key("expense", ("A", "B/C")) != (
+        category_proposal_key("expense", ("A", "B", "C"))
+    )
+
+
 async def test_cookie_export_is_fully_mapped_without_ai() -> None:
     store, session = await _seed_import(
         (
@@ -614,37 +813,6 @@ async def test_cookie_export_is_fully_mapped_without_ai() -> None:
         owner_user_id=session.owner_user_id,
         version=session.version,
     )
-    currency_questions = [
-        question
-        for question in analyzed.mapping["questions"]
-        if str(question.get("id") or "").startswith("account_currency:")
-    ]
-    setup_questions = list(analyzed.mapping["questions"])
-    answers = {
-        question["id"]: (
-            "CNY" if "工商银行" in str(question.get("question") or "") else "HKD"
-        )
-        for question in currency_questions
-    }
-    saved = await store.update_mapping(
-        session_id=session.id,
-        owner_user_id=session.owner_user_id,
-        version=analyzed.version,
-        mapping={**analyzed.mapping, "clarification_answers": answers},
-    )
-    queued = await store.queue_analysis(
-        session_id=session.id,
-        owner_user_id=session.owner_user_id,
-        version=saved.version,
-    )
-    analyzed = await CsvImportAnalysisService(
-        store=store,
-        ai_mapping_analyzer=ai_analyzer,
-    ).analyze_import(
-        session_id=session.id,
-        owner_user_id=session.owner_user_id,
-        version=queued.version,
-    )
     rows = await store.list_rows(
         session_id=session.id,
         owner_user_id=session.owner_user_id,
@@ -658,18 +826,6 @@ async def test_cookie_export_is_fully_mapped_without_ai() -> None:
         "支出": "expense",
         "收入": "income",
     }
-    assert len(currency_questions) == 2
-    non_account_questions = [
-        question
-        for question in setup_questions
-        if question not in currency_questions
-    ]
-    assert non_account_questions == [
-        {
-            "field": "rows",
-            "question": "Resolve the issues on pending rows before import.",
-        }
-    ]
     assert len(analyzed.mapping["questions"]) == 0
     assert analyzed.status is CsvImportStatus.READY
     assert len(analyzed.account_matches) == 2
@@ -681,8 +837,7 @@ async def test_cookie_export_is_fully_mapped_without_ai() -> None:
     assert rows.items[0].normalized_data["description"] == "咖啡"
 
 
-async def test_transaction_currency_mix_never_silently_decides_native_currency(
-) -> None:
+async def test_transaction_currency_mix_uses_most_frequent_native_currency() -> None:
     store, session = await _seed_import(
         b"Date,Description,Amount,Currency,Account\n"
         b"2026-07-01,Coffee,-42.50,HKD,Wallet\n"
@@ -690,7 +845,13 @@ async def test_transaction_currency_mix_never_silently_decides_native_currency(
         b"2026-07-03,Lunch,-55.00,HKD,Wallet\n"
     )
 
-    analyzed = await CsvImportAnalysisService(store=store).analyze_import(
+    async def historical_rates(_owner, _ledger, requests):
+        return {request: Decimal("7.8") for request in requests}
+
+    analyzed = await CsvImportAnalysisService(
+        store=store,
+        historical_fx_rate_provider=historical_rates,
+    ).analyze_import(
         session_id=session.id,
         owner_user_id=session.owner_user_id,
         version=session.version,
@@ -703,17 +864,82 @@ async def test_transaction_currency_mix_never_silently_decides_native_currency(
     )
 
     assert rows is not None
-    currency_questions = [
-        question
-        for question in analyzed.mapping["questions"]
-        if str(question.get("id") or "").startswith("account_currency:")
-    ]
-    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
-    assert len(currency_questions) == 1
-    assert all(row.decision == "pending" for row in rows.items)
-    assert all(
-        row.issues[0]["code"] == "unresolved_account_currency" for row in rows.items
+    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.mapping["questions"] == []
+    assert [
+        (match["source_value"], match["currency"])
+        for match in analyzed.account_matches
+    ] == [("Wallet", "HKD")]
+    assert len(
+        {
+            row.normalized_data["account"]["proposal_key"]
+            for row in rows.items
+        }
+    ) == 1
+    assert analyzed.mapping["fx_preflight"] == {
+        "required_rows": 1,
+        "available_rows": 1,
+        "actual_settlement_rows": 0,
+        "executed_rate_rows": 0,
+        "assumed_same_currency_transfer_rows": 0,
+        "missing_rows": 0,
+        "missing_historical_rate_rows": 0,
+        "missing_transfer_settlement_rows": 0,
+    }
+
+
+async def test_multicurrency_source_alias_reuses_one_fuzzy_ledger_account() -> None:
+    store, session = await _seed_import(
+        (
+            "Date,Description,Amount,Currency,Account\n"
+            "2026-07-01,iCloud+,-68.00,CNY,工商银行\n"
+            "2026-07-02,Restaurant,-107.20,HKD,工商银行\n"
+            "2026-07-03,YouTube,-19.72,CNY,工商银行\n"
+        ).encode()
     )
+    account_id = "00000000-0000-0000-0000-000000000333"
+
+    async def context_provider(_owner: str, _ledger: UUID) -> CsvImportAnalysisContext:
+        return CsvImportAnalysisContext(
+            accounts=(
+                ExistingAccount(
+                    account_id=account_id,
+                    name="工商银行储蓄卡(3423)",
+                    currency="CNY",
+                    card_last4="3423",
+                ),
+            ),
+            default_currency="CNY",
+        )
+
+    async def historical_rates(_owner, _ledger, requests):
+        return {request: Decimal("0.92") for request in requests}
+
+    analyzed = await CsvImportAnalysisService(
+        store=store,
+        context_provider=context_provider,
+        historical_fx_rate_provider=historical_rates,
+    ).analyze_import(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+    )
+    rows = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+
+    assert analyzed.status is CsvImportStatus.READY
+    assert not any(
+        str(question.get("id") or "").startswith("account_")
+        for question in analyzed.mapping["questions"]
+    )
+    assert rows is not None
+    assert {
+        row.normalized_data["account"]["id"] for row in rows.items
+    } == {account_id}
 
 
 async def test_ambiguous_multi_currency_account_asks_in_file_setup() -> None:
@@ -798,7 +1024,7 @@ async def test_ambiguous_multi_currency_account_asks_in_file_setup() -> None:
     )
 
 
-async def test_single_foreign_transaction_asks_for_account_native_currency() -> None:
+async def test_single_currency_source_uses_that_currency_as_native() -> None:
     store, session = await _seed_import(
         b"Date,Description,Amount,Currency,Account\n"
         b"2026-07-01,Book,-12.00,USD,Travel card\n"
@@ -809,36 +1035,6 @@ async def test_single_foreign_transaction_asks_for_account_native_currency() -> 
         owner_user_id=session.owner_user_id,
         version=session.version,
     )
-    question = next(
-        question
-        for question in analyzed.mapping["questions"]
-        if str(question.get("id") or "").startswith("account_currency:")
-    )
-    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
-    assert question["options"][0] == {"value": "USD", "label": "USD"}
-    assert {option["value"] for option in question["options"]} == set(
-        supported_currency_codes()
-    )
-
-    saved = await store.update_mapping(
-        session_id=session.id,
-        owner_user_id=session.owner_user_id,
-        version=analyzed.version,
-        mapping={
-            **analyzed.mapping,
-            "clarification_answers": {question["id"]: "HKD"},
-        },
-    )
-    queued = await store.queue_analysis(
-        session_id=session.id,
-        owner_user_id=session.owner_user_id,
-        version=saved.version,
-    )
-    reanalyzed = await CsvImportAnalysisService(store=store).analyze_import(
-        session_id=session.id,
-        owner_user_id=session.owner_user_id,
-        version=queued.version,
-    )
     rows = await store.list_rows(
         session_id=session.id,
         owner_user_id=session.owner_user_id,
@@ -846,21 +1042,15 @@ async def test_single_foreign_transaction_asks_for_account_native_currency() -> 
         page_size=10,
     )
 
-    assert not any(
-        str(item.get("id") or "").startswith("account_currency:")
-        for item in reanalyzed.mapping["questions"]
-    )
+    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.mapping["questions"] == []
     assert [
         (match["source_value"], match["currency"])
-        for match in reanalyzed.account_matches
-    ] == [("Travel card", "HKD")]
+        for match in analyzed.account_matches
+    ] == [("Travel card", "USD")]
     assert rows is not None
     assert rows.items[0].normalized_data["account"]["proposal_key"] == (
-        "account-66a9ea0cb366a1d8"
-    )
-    assert all(
-        issue.get("code") != "unresolved_account_currency"
-        for issue in rows.items[0].issues
+        "account-816464282e17cdb7"
     )
 
 

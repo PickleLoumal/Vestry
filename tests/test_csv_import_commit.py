@@ -11,7 +11,12 @@ from vestry.imports.contracts import (
     CsvImportSession,
     CsvImportStatus,
 )
-from vestry.imports.store import InMemoryCsvImportStore, _rows_are_commit_ready
+from vestry.imports.matching import ExistingAccount
+from vestry.imports.store import (
+    InMemoryCsvImportStore,
+    _guard_cross_currency_transfers,
+    _rows_are_commit_ready,
+)
 
 
 class RecordingTransactionWriter:
@@ -67,6 +72,65 @@ def test_commit_readiness_rejects_unknown_and_incomplete_transfers() -> None:
         },
     )
     assert _rows_are_commit_ready([same_account_transfer]) is False
+    unsettled_transfer = replace(
+        incomplete_transfer,
+        normalized_data={
+            **incomplete_transfer.normalized_data,
+            "counter_account": {"id": "destination"},
+        },
+        issues=(
+            {
+                "code": "cross_currency_transfer_missing_settlement",
+                "message": "Actual received amount is required.",
+                "field": "settled_amount",
+            },
+        ),
+    )
+    assert _rows_are_commit_ready([unsettled_transfer]) is False
+
+
+def test_commit_guard_loads_native_currency_for_existing_account_ids() -> None:
+    source_id = "00000000-0000-0000-0000-000000000444"
+    destination_id = "00000000-0000-0000-0000-000000000555"
+    row = CsvImportRow(
+        id=UUID(int=1),
+        row_number=1,
+        raw_data={},
+        normalized_data={
+            "date": "2026-07-01",
+            "description": "Currency transfer",
+            "amount": 100,
+            "currency": "HKD",
+            "transaction_type": "transfer",
+            "account": {"id": source_id, "name": "HKD account"},
+            "counter_account": {
+                "id": destination_id,
+                "name": "USD account",
+            },
+        },
+        confidence=1,
+        decision="include",
+        issues=(),
+        duplicate=None,
+        relationship=None,
+        fingerprint=None,
+        transaction_id=None,
+    )
+
+    guarded, blocked = _guard_cross_currency_transfers(
+        [row],
+        account_matches=(),
+        accounts=(
+            ExistingAccount(source_id, "HKD account", "HKD"),
+            ExistingAccount(destination_id, "USD account", "USD"),
+        ),
+    )
+
+    assert blocked == 1
+    assert guarded[0].decision == "pending"
+    assert guarded[0].issues[0]["code"] == (
+        "cross_currency_transfer_missing_settlement"
+    )
 
 
 async def test_commit_posts_included_rows_once_through_transaction_writer() -> None:
@@ -151,6 +215,118 @@ async def test_commit_posts_included_rows_once_through_transaction_writer() -> N
     assert len(writer.payloads) == 1
     assert writer.payloads[0]["source_account_id"].endswith("444")
     assert writer.payloads[0]["external_ref"] == f"csv_import:{session_id}:1"
+
+
+async def test_commit_returns_cross_currency_transfer_to_row_review() -> None:
+    store = InMemoryCsvImportStore()
+    now = datetime.now(timezone.utc)
+    session_id = UUID("00000000-0000-0000-0000-000000000111")
+    source_key = "account-source-hkd"
+    destination_key = "account-destination-usd"
+    session = CsvImportSession(
+        id=session_id,
+        owner_user_id="owner-1",
+        ledger_id=UUID("00000000-0000-0000-0000-000000000222"),
+        status=CsvImportStatus.COMMITTING,
+        filename="statement.csv",
+        content_type="text/csv",
+        file_size_bytes=1,
+        file_sha256="a" * 64,
+        schema_fingerprint="b" * 64,
+        encoding="utf-8",
+        delimiter=",",
+        header_row=0,
+        version=1,
+        progress=CsvImportProgress(stage="committing", completed=0, total=1),
+        task_id=None,
+        counts={"total": 1, "included": 1, "excluded": 0, "issues": 0},
+        mapping={"questions": []},
+        account_matches=(
+            {
+                "proposal_key": source_key,
+                "resolution": "create",
+                "currency": "HKD",
+            },
+            {
+                "proposal_key": destination_key,
+                "resolution": "create",
+                "currency": "USD",
+            },
+        ),
+        category_matches=(),
+        allowed_actions=("view",),
+        last_error=None,
+        raw_expires_at=now + timedelta(days=7),
+        created_at=now,
+        updated_at=now,
+    )
+    await store.create_session(session, raw_bytes=b"x")
+    store._rows[session_id] = [
+        CsvImportRow(
+            id=UUID("00000000-0000-0000-0000-000000000333"),
+            row_number=1,
+            raw_data={},
+            normalized_data={
+                "date": "2026-07-01",
+                "description": "Currency transfer",
+                "amount": 100,
+                "currency": "HKD",
+                "transaction_type": "transfer",
+                "account": {
+                    "id": None,
+                    "name": "HKD account",
+                    "proposal_key": source_key,
+                },
+                "counter_account": {
+                    "id": None,
+                    "name": "USD account",
+                    "proposal_key": destination_key,
+                },
+            },
+            confidence=1,
+            decision="include",
+            issues=(),
+            duplicate=None,
+            relationship=None,
+            fingerprint="c" * 64,
+            transaction_id=None,
+        )
+    ]
+    store._commit_keys[session_id] = "approve-transfer"
+    writer = RecordingTransactionWriter()
+
+    result = await CsvImportCommitService(
+        store=store,
+        transaction_writer=writer,
+    ).commit_import(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        version=session.version,
+        idempotency_key="approve-transfer",
+    )
+    rows = await store.list_rows(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        page=1,
+        page_size=10,
+    )
+
+    assert result.status is CsvImportStatus.NEEDS_INPUT
+    assert result.counts["included"] == 0
+    assert result.counts["issues"] == 1
+    assert result.mapping["questions"] == [
+        {
+            "field": "rows",
+            "question": "Resolve the issues on pending rows before import.",
+        }
+    ]
+    assert writer.payloads == []
+    assert rows is not None
+    assert rows.items[0].decision == "pending"
+    assert rows.items[0].issues[0]["code"] == (
+        "cross_currency_transfer_missing_settlement"
+    )
+    assert "actual received amount" in rows.items[0].issues[0]["message"]
 
 
 async def test_commit_sends_both_accounts_for_semantic_transfer() -> None:
