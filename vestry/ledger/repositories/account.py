@@ -52,7 +52,9 @@ from vestry.ledger.services.installment_exposure import (
     load_active_installment_exposures,
 )
 
-_CARD_NETWORKS = frozenset({"generic", "visa", "mastercard", "unionpay"})
+_CARD_NETWORKS = frozenset(
+    {"generic", "visa", "mastercard", "amex", "unionpay", "jcb"}
+)
 _ACCOUNT_SUBTYPES = frozenset(
     {
         "checking",

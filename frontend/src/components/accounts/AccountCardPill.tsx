@@ -13,10 +13,12 @@ const SIZE_CLASS: Record<AccountCardPillSize, string> = {
 const defaultLogoClassName = (size: AccountCardPillSize, network: string): string => {
   if (size === 'xs') {
     if (network === 'visa') return 'h-1.5 shrink-0'
+    if (network === 'amex' || network === 'jcb') return 'h-2.5 shrink-0'
     if (network === 'unionpay') return 'h-2 shrink-0'
     return 'h-2.5 shrink-0'
   }
   if (network === 'visa') return 'h-2.5 shrink-0'
+  if (network === 'amex' || network === 'jcb') return 'h-4 shrink-0'
   if (network === 'unionpay') return 'h-3 shrink-0'
   return 'h-3.5 shrink-0'
 }

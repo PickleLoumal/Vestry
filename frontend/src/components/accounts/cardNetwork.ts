@@ -1,4 +1,4 @@
-export type CardNetwork = 'visa' | 'mastercard' | 'unionpay' | 'generic'
+export type CardNetwork = 'visa' | 'mastercard' | 'amex' | 'unionpay' | 'jcb' | 'generic'
 
 /** Fallback when `card_network` is missing (older API) or unknown. */
 export function inferCardNetwork(name: string): CardNetwork {
@@ -6,12 +6,21 @@ export function inferCardNetwork(name: string): CardNetwork {
   if (normalized.includes('visa')) return 'visa'
   if (normalized.includes('mastercard') || normalized.includes('master')) return 'mastercard'
   if (
+    normalized.includes('american express') ||
+    normalized.includes('amex') ||
+    normalized.includes('美國運通') ||
+    normalized.includes('美国运通')
+  ) {
+    return 'amex'
+  }
+  if (
     normalized.includes('unionpay') ||
     normalized.includes('银联') ||
     normalized.includes('銀聯')
   ) {
     return 'unionpay'
   }
+  if (normalized.includes('jcb')) return 'jcb'
   return 'generic'
 }
 
@@ -20,7 +29,9 @@ export function resolveCardNetwork(fromApi: string | null | undefined, name: str
   if (
     fromApi === 'visa' ||
     fromApi === 'mastercard' ||
+    fromApi === 'amex' ||
     fromApi === 'unionpay' ||
+    fromApi === 'jcb' ||
     fromApi === 'generic'
   ) {
     return fromApi

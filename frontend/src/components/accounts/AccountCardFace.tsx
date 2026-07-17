@@ -357,13 +357,15 @@ function ContactlessMark({ className }: { className?: string }) {
 }
 
 function NetworkMark({ network }: { network: CardNetwork }) {
-  return (
-    <CardNetworkLogo
-      network={network}
-      surface="dark"
-      className={network === 'visa' ? 'h-4' : network === 'unionpay' ? 'h-6' : 'h-7'}
-    />
-  )
+  const className =
+    network === 'visa'
+      ? 'h-4'
+      : network === 'amex' || network === 'jcb'
+        ? 'h-6'
+        : network === 'unionpay'
+          ? 'h-6'
+          : 'h-7'
+  return <CardNetworkLogo network={network} surface="dark" className={className} />
 }
 
 interface AccountCardFaceProps {

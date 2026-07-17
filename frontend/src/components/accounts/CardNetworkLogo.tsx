@@ -1,3 +1,5 @@
+import amexLogoUrl from '@/assets/cards/amex-logo.svg'
+import jcbLogoUrl from '@/assets/cards/jcb-logo.svg'
 import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
 import unionpayLogoUrl from '@/assets/cards/unionpay-logo.svg'
 import unionpayMonochromeLogoUrl from '@/assets/cards/unionpay-monochrome-logo.png'
@@ -51,6 +53,24 @@ export function CardNetworkLogo({
     )
   }
 
+  if (network === 'amex') {
+    return (
+      <img
+        src={amexLogoUrl}
+        alt=""
+        draggable={false}
+        aria-hidden
+        data-card-network={network}
+        className={cn(
+          'w-auto select-none opacity-90',
+          surface === 'dark' && 'brightness-0 invert',
+          // Amex wordmark reads small in the 24 box; match JCB optical weight.
+          className ?? 'h-7'
+        )}
+      />
+    )
+  }
+
   if (network === 'unionpay') {
     return (
       <img
@@ -63,6 +83,24 @@ export function CardNetworkLogo({
         className={cn(
           'w-auto select-none',
           tone === 'silver' ? 'opacity-90' : 'opacity-95',
+          className ?? 'h-7'
+        )}
+      />
+    )
+  }
+
+  if (network === 'jcb') {
+    return (
+      <img
+        src={jcbLogoUrl}
+        alt=""
+        draggable={false}
+        aria-hidden
+        data-card-network={network}
+        className={cn(
+          'w-auto select-none opacity-90',
+          surface === 'dark' && 'brightness-0 invert',
+          // JCB's Simple Icons glyph is optically smaller in the 24 box than Visa/MC.
           className ?? 'h-7'
         )}
       />
