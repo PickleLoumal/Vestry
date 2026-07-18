@@ -1,14 +1,22 @@
+import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
 import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
+import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
 import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { VestryThinkingLogo } from '@/components/brand/VestryThinkingLogo'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
-import { CategoryPicker } from '@/components/transactions/CategoryPicker'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import {
+  ArrowDownLeft01Icon,
+  ArrowLeftRightIcon,
+  ArrowRight01Icon,
+  ArrowUpRight01Icon,
+} from '@/components/common/sharpArrowIcons'
 import { convertMoneyAmount } from '@/components/subscriptions/currency'
+import { CategoryPicker } from '@/components/transactions/CategoryPicker'
 import { Button } from '@/components/ui/Button'
 import { Calendar } from '@/components/ui/calendar'
 import {
@@ -44,12 +52,6 @@ import {
   Tick02Icon,
   Wallet01Icon,
 } from '@hugeicons/core-free-icons'
-import {
-  ArrowDownLeft01Icon,
-  ArrowLeftRightIcon,
-  ArrowRight01Icon,
-  ArrowUpRight01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ButtonHTMLAttributes, ComponentProps, FormEvent, ReactNode } from 'react'
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
@@ -336,41 +338,55 @@ function SuggestionCandidate({
   )
 }
 
-function TypePicker({
+export type TransactionActionPickerOption<T extends string> = {
+  value: T
+  label: string
+  description: string
+  icon: HugeiconDefinition
+}
+
+export function TransactionActionPicker<T extends string>({
+  label,
+  menuAriaLabel,
   value,
+  options,
   onValueChange,
   disabled,
 }: {
-  value: TransactionType
-  onValueChange: (value: TransactionType) => void
+  label: string
+  menuAriaLabel?: string
+  value: T
+  options: TransactionActionPickerOption<T>[]
+  onValueChange: (value: T) => void
   disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const selected = TYPE_META[value]
+  const selected = options.find((option) => option.value === value) ?? options[0]
+
+  if (!selected) return null
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <AttributeChip
           icon={selected.icon}
-          label="Type"
+          label={label}
           value={selected.label}
           open={open}
           disabled={disabled}
         />
       </PopoverTrigger>
       <TransactionPickerPopoverContent align="start" sideOffset={8}>
-        <Command loop tabIndex={0} aria-label="Choose transaction type">
+        <Command loop tabIndex={0} aria-label={menuAriaLabel ?? `Choose ${label.toLowerCase()}`}>
           <CommandList className="max-h-none p-1.5">
             <CommandGroup className="p-0">
-              {(Object.keys(TYPE_META) as TransactionType[]).map((type) => {
-                const option = TYPE_META[type]
+              {options.map((option) => {
                 return (
                   <CommandItem
-                    key={type}
+                    key={option.value}
                     value={`${option.label} ${option.description}`}
                     onSelect={() => {
-                      onValueChange(type)
+                      onValueChange(option.value)
                       setOpen(false)
                     }}
                     className="min-h-11 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
@@ -390,7 +406,7 @@ function TypePicker({
                         {option.description}
                       </span>
                     </span>
-                    {type === value ? (
+                    {option.value === value ? (
                       <HugeiconsIcon
                         icon={Tick02Icon}
                         size={14}
@@ -407,6 +423,32 @@ function TypePicker({
         </Command>
       </TransactionPickerPopoverContent>
     </Popover>
+  )
+}
+
+function TypePicker({
+  value,
+  onValueChange,
+  disabled,
+}: {
+  value: TransactionType
+  onValueChange: (value: TransactionType) => void
+  disabled?: boolean
+}) {
+  const options = (Object.keys(TYPE_META) as TransactionType[]).map((type) => ({
+    value: type,
+    ...TYPE_META[type],
+  }))
+
+  return (
+    <TransactionActionPicker
+      label="Type"
+      menuAriaLabel="Choose transaction type"
+      value={value}
+      options={options}
+      onValueChange={onValueChange}
+      disabled={disabled}
+    />
   )
 }
 
@@ -442,7 +484,7 @@ function AccountPickerNetworkMark({
   )
 }
 
-function AccountPicker({
+export function AccountPicker({
   label,
   value,
   accounts,
@@ -451,6 +493,7 @@ function AccountPicker({
   disabled,
   loading,
   placeholder = label,
+  readOnly = false,
 }: {
   label: string
   value: string
@@ -460,20 +503,27 @@ function AccountPicker({
   disabled?: boolean
   loading?: boolean
   placeholder?: string
+  readOnly?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const selected = accounts.find((account) => account.id === value)
   const selectedMaskedLast4 = formatMaskedCardLast4(selected?.card_last4)
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={readOnly ? false : open}
+      onOpenChange={(nextOpen) => {
+        if (!readOnly) setOpen(nextOpen)
+      }}
+    >
       <PopoverTrigger asChild>
         <AttributeChip
           icon={Wallet01Icon}
           label={loading ? 'Loading accounts…' : placeholder}
           value={selected?.name}
           open={open}
-          disabled={disabled || loading}
+          disabled={disabled || loading || readOnly}
+          className={readOnly ? 'pointer-events-none cursor-default opacity-100' : undefined}
           aria-label={`${label}: ${selected?.name || `Choose ${label.toLowerCase()}`}`}
         >
           {selected ? (
@@ -549,7 +599,60 @@ function AccountPicker({
   )
 }
 
-function TransferMoneyPanel({
+function TransferAccountPicker({
+  variant,
+  label,
+  value,
+  accounts,
+  onValueChange,
+  disabledAccountId,
+  disabled,
+  loading,
+  placeholder,
+}: {
+  variant: 'transaction' | 'assignment'
+  label: string
+  value: string
+  accounts: AccountOption[]
+  onValueChange: (value: string) => void
+  disabledAccountId?: string
+  disabled?: boolean
+  loading?: boolean
+  placeholder: string
+}) {
+  const selected = accounts.find((account) => account.id === value)
+
+  if (variant === 'assignment') {
+    return (
+      <AccountAssignmentPicker
+        label={selected?.name ?? placeholder}
+        ariaLabel={`${label}: ${selected?.name || `Choose ${label.toLowerCase()}`}`}
+        filled={Boolean(selected)}
+        leading={selected ? <AccountNetworkMark account={selected} /> : undefined}
+        meta={formatMaskedCardLast4(selected?.card_last4)}
+        accounts={loading ? null : accounts}
+        disabledAccountId={disabledAccountId}
+        disabled={disabled || loading}
+        onSelect={(option) => onValueChange(option.id)}
+      />
+    )
+  }
+
+  return (
+    <AccountPicker
+      label={label}
+      value={value}
+      accounts={accounts}
+      onValueChange={onValueChange}
+      disabledAccountId={disabledAccountId}
+      disabled={disabled}
+      loading={loading}
+      placeholder={placeholder}
+    />
+  )
+}
+
+export function TransferMoneyPanel({
   amount,
   amountInputRef,
   amountInvalid,
@@ -573,6 +676,10 @@ function TransferMoneyPanel({
   onDestinationAccountChange,
   onSwap,
   canSwap,
+  amountReadOnly = false,
+  receivedAmountReadOnly = false,
+  destinationAccountLocked = false,
+  accountPickerVariant = 'transaction',
 }: {
   amount: string
   amountInputRef: ComponentProps<'input'>['ref']
@@ -597,6 +704,10 @@ function TransferMoneyPanel({
   onDestinationAccountChange: (value: string) => void
   onSwap: () => void
   canSwap: boolean
+  amountReadOnly?: boolean
+  receivedAmountReadOnly?: boolean
+  destinationAccountLocked?: boolean
+  accountPickerVariant?: 'transaction' | 'assignment'
 }) {
   const destinationAmount = crossCurrency ? receivedAmount : amount
   const exchangeRateLabel = crossCurrency
@@ -617,7 +728,8 @@ function TransferMoneyPanel({
       <section className="min-h-[112px] px-4 py-3.5">
         <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-zinc-500">
           <span className="shrink-0">From</span>
-          <AccountPicker
+          <TransferAccountPicker
+            variant={accountPickerVariant}
             label="From account"
             value={sourceAccountId}
             accounts={sourceAccounts}
@@ -642,6 +754,7 @@ function TransferMoneyPanel({
               placeholder="0.00"
               required
               disabled={disabled}
+              readOnly={amountReadOnly}
               className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[30px] font-light leading-none tabular-nums tracking-[-0.045em] text-zinc-950 outline-none placeholder:text-zinc-300 [font-family:var(--font-family-sans)]"
             />
             <span className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-normal text-zinc-400">
@@ -677,14 +790,15 @@ function TransferMoneyPanel({
       <section className="min-h-[120px] px-4 pt-3.5 pb-8">
         <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-zinc-500">
           <span className="shrink-0">To</span>
-          <AccountPicker
+          <TransferAccountPicker
+            variant={accountPickerVariant}
             label="To account"
             value={destinationAccountId}
             accounts={destinationAccounts}
             onValueChange={onDestinationAccountChange}
             disabledAccountId={sourceAccountId || undefined}
             loading={accountsLoading}
-            disabled={disabled || !sourceAccountId}
+            disabled={disabled || !sourceAccountId || destinationAccountLocked}
             placeholder="Account"
           />
         </div>
@@ -704,7 +818,8 @@ function TransferMoneyPanel({
               }
               placeholder="0.00"
               disabled={disabled || !destinationAccount}
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[30px] font-light leading-none tabular-nums tracking-[-0.045em] text-zinc-950 outline-none placeholder:text-zinc-300 disabled:text-zinc-400 [font-family:var(--font-family-sans)]"
+              readOnly={receivedAmountReadOnly}
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[30px] font-light leading-none tabular-nums tracking-[-0.045em] text-zinc-950 outline-none placeholder:text-zinc-300 read-only:text-zinc-400 disabled:text-zinc-400 [font-family:var(--font-family-sans)]"
             />
             <span className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-normal text-zinc-400">
               {destinationCurrency ? (
@@ -785,7 +900,7 @@ function TagPicker({
   )
 }
 
-function DatePickerChip({
+export function DatePickerChip({
   value,
   onValueChange,
   disabled,
@@ -1522,7 +1637,9 @@ export function AccountTransactionCreateForm({
           {isPanel ? (
             <>
               <h2 className="truncate text-[15px] font-medium leading-none tracking-[-0.015em] text-zinc-900">
-                {isEdit ? transaction?.description?.trim() || 'Edit transaction' : 'New transaction'}
+                {isEdit
+                  ? transaction?.description?.trim() || 'Edit transaction'
+                  : 'New transaction'}
               </h2>
               <p className="sr-only">
                 {isEdit

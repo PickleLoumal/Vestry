@@ -1,3 +1,4 @@
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import {
   Command,
@@ -10,12 +11,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { useGSAP } from '@gsap/react'
-import {
-  Tick02Icon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowDown01Icon,
-} from '@/components/common/sharpArrowIcons'
+import { Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import gsap from 'gsap'
 import { useMemo, useRef, useState } from 'react'
@@ -42,6 +38,7 @@ export interface CurrencyPickerProps {
   currencyCodes: string[]
   userCurrencyCodes?: string[]
   disabled?: boolean
+  readOnly?: boolean
   variant?: 'standalone' | 'embedded' | 'settings' | 'pill'
   /** Dashed outline for the pill variant (unconfirmed / prefill contexts). */
   dashed?: boolean
@@ -132,6 +129,7 @@ export function CurrencyPicker({
   currencyCodes,
   userCurrencyCodes = [],
   disabled = false,
+  readOnly = false,
   variant = 'standalone',
   dashed = false,
   ariaLabel,
@@ -177,11 +175,7 @@ export function CurrencyPicker({
       data-currency-option
       className={cn(
         'transition-colors data-[selected=true]:bg-zinc-50',
-        compact
-          ? 'h-8 rounded-md px-2'
-          : denseMenu
-            ? 'h-9 rounded-lg px-2'
-            : 'h-14 rounded-xl px-3'
+        compact ? 'h-8 rounded-md px-2' : denseMenu ? 'h-9 rounded-lg px-2' : 'h-14 rounded-xl px-3'
       )}
       onSelect={() => {
         onValueChange(option.code)
@@ -257,9 +251,13 @@ export function CurrencyPicker({
             role="combobox"
             aria-label={ariaLabel ?? 'Currency'}
             aria-expanded={open}
-            disabled={disabled}
+            aria-readonly={readOnly || undefined}
+            disabled={disabled || readOnly}
             data-currency-picker
-            className="h-10 w-auto min-w-0 shrink-0 justify-start gap-2 rounded-full bg-zinc-50 px-3 py-0 text-left shadow-none ring-1 ring-black/[0.02] hover:bg-zinc-100/70 disabled:opacity-50"
+            className={cn(
+              'h-10 w-auto min-w-0 shrink-0 justify-start gap-2 rounded-full bg-zinc-50 px-3 py-0 text-left shadow-none ring-1 ring-black/[0.02] hover:bg-zinc-100/70 disabled:opacity-50',
+              readOnly && 'disabled:cursor-default disabled:opacity-100'
+            )}
           >
             <CurrencyFlag
               key={selected?.code ?? normalizedValue}
@@ -386,11 +384,7 @@ export function CurrencyPicker({
             data-currency-command-list
             className={cn(
               'touch-pan-y overscroll-contain',
-              compact
-                ? 'max-h-64 pt-1'
-                : denseMenu
-                  ? 'max-h-72 pt-1.5'
-                  : 'max-h-[26rem] pt-3'
+              compact ? 'max-h-64 pt-1' : denseMenu ? 'max-h-72 pt-1.5' : 'max-h-[26rem] pt-3'
             )}
           >
             <CommandEmpty className={denseMenu ? 'py-4 text-[11px]' : undefined}>

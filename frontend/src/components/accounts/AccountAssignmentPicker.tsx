@@ -1,10 +1,7 @@
 import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { MoneyParts } from '@/components/common/MoneyParts'
-import {
-  DashedAddPill,
-  MetaFilledPill,
-} from '@/components/transactions/review-detail'
+import { DashedAddPill, MetaFilledPill } from '@/components/transactions/review-detail'
 import {
   Command,
   CommandEmpty,
@@ -103,6 +100,8 @@ export function AccountAssignmentPicker({
         side="bottom"
         align="start"
         sideOffset={8}
+        onWheelCapture={(event) => event.stopPropagation()}
+        onTouchMoveCapture={(event) => event.stopPropagation()}
         className="w-[min(17rem,calc(100vw-2rem))] overflow-hidden rounded-[14px] border border-zinc-100 bg-white p-0 shadow-[0_24px_65px_-34px_rgba(24,24,27,0.48)]"
       >
         <Command>
