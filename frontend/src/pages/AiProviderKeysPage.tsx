@@ -5,6 +5,7 @@ import {
   type DesktopApiKeysSaveState,
   isDesktopApp,
 } from '@/components/desktop/DesktopApiKeysCard'
+import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
 import { AiSettingIcon } from '@hugeicons/core-free-icons'
 import { useState } from 'react'
@@ -32,9 +33,7 @@ export function AiProviderKeysPage() {
             <DesktopApiKeysCard onSaveStateChange={setSaveState} />
           ) : (
             <div className="rounded-[18px] border border-zinc-200 bg-white p-6">
-              <h1 className="text-base font-medium tracking-[-0.02em] text-zinc-950">
-                Available in the desktop app
-              </h1>
+              <SettingsRowTitle>Available in the desktop app</SettingsRowTitle>
               <p className="mt-2 text-sm leading-6 text-zinc-600">
                 Provider keys are stored in the macOS Keychain and can only be managed from the
                 Vestry desktop app.

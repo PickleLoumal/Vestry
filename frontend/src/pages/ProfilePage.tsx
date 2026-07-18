@@ -1,5 +1,6 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
+import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -409,9 +410,7 @@ export function ProfilePage() {
               <div className="flex flex-col gap-4 p-4">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
                   <div className="min-w-0">
-                    <h2 className="text-base font-medium tracking-[-0.02em] text-zinc-950">
-                      Reporting currency
-                    </h2>
+                    <SettingsRowTitle>Reporting currency</SettingsRowTitle>
                     <p className="mt-1 text-sm leading-6 text-zinc-500">
                       Used for totals and financial summaries across Vestry.
                     </p>

@@ -27,7 +27,7 @@ export function VestrySelectionMenuContent({
 
 export function VestrySelectionMenuLabel({ children }: { children: ReactNode }) {
   return (
-    <p className="mb-1 text-[13px] font-medium leading-4 tracking-[-0.01em] text-zinc-400">
+    <p className="mb-1 text-[13px] font-normal leading-4 tracking-[-0.01em] text-zinc-400">
       {children}
     </p>
   )
@@ -61,7 +61,7 @@ export function VestrySelectionMenuOption({
     <button
       type="button"
       aria-pressed={selected}
-      className="-mx-2 flex h-7 w-[calc(100%+1rem)] items-center rounded-[8px] px-2 text-left text-[13px] font-medium tracking-[-0.01em] text-zinc-900 transition-colors hover:bg-zinc-100/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+      className="-mx-2 flex h-7 w-[calc(100%+1rem)] items-center rounded-[8px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors hover:bg-zinc-100/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
       onClick={onSelect}
     >
       <span className="flex w-5 shrink-0 items-center justify-start" aria-hidden>
