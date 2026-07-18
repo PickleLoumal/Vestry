@@ -4,7 +4,14 @@ from datetime import date
 from uuid import uuid4
 
 from vestry.infrastructure.ai_pricing import estimate_ai_cost_usd_ticks
-from vestry.infrastructure.ai_usage import normalize_ai_usage, range_start
+from vestry.infrastructure.ai_usage import (
+    format_usage_model_label,
+    normalize_ai_usage,
+    normalize_usage_page,
+    range_start,
+    resolve_reasoning_effort,
+    resolve_usage_date_bounds,
+)
 from vestry.presentation.routers.ai_usage import AiUsageResponse
 
 
@@ -64,6 +71,26 @@ def test_range_start_is_inclusive() -> None:
     assert range_start("all", today=today) is None
 
 
+def test_resolve_usage_date_bounds_prefers_explicit_dates() -> None:
+    today = date(2026, 7, 18)
+
+    assert resolve_usage_date_bounds(
+        start_date=date(2026, 6, 1),
+        end_date=date(2026, 6, 30),
+        selected_range="30d",
+        today=today,
+    ) == (date(2026, 6, 1), date(2026, 6, 30), None)
+    assert resolve_usage_date_bounds(
+        selected_range="30d",
+        today=today,
+    ) == (date(2026, 6, 19), date(2026, 7, 18), "30d")
+    assert resolve_usage_date_bounds(
+        start_date=date(2026, 7, 10),
+        end_date=date(2026, 7, 1),
+        today=today,
+    ) == (date(2026, 7, 1), date(2026, 7, 10), None)
+
+
 def test_glm_cost_estimate_applies_cached_input_rate() -> None:
     assert estimate_ai_cost_usd_ticks(
         provider="glm",
@@ -111,13 +138,46 @@ def test_free_and_unknown_model_costs_remain_distinct() -> None:
     )
 
 
+def test_format_usage_model_label_includes_effort() -> None:
+    assert format_usage_model_label("glm-5.2", "none") == "glm-5.2-none"
+    assert format_usage_model_label("glm-5.2", "max") == "glm-5.2-max"
+    assert format_usage_model_label("glm-5.2", None) == "glm-5.2"
+    assert format_usage_model_label("gemini-3.5-flash", "high") == "gemini-3.5-flash-high"
+
+
+def test_resolve_reasoning_effort_from_provider_options() -> None:
+    assert (
+        resolve_reasoning_effort(
+            metadata={"provider_options": {"thinking": False}},
+        )
+        == "none"
+    )
+    assert (
+        resolve_reasoning_effort(
+            explicit="max",
+            metadata={"provider_options": {"thinking": True, "reasoning_effort": "low"}},
+        )
+        == "max"
+    )
+    assert resolve_reasoning_effort(metadata={}) is None
+
+
+def test_normalize_usage_page_clamps_and_defaults() -> None:
+    assert normalize_usage_page(page=1, page_size=100, total=603) == (1, 100)
+    assert normalize_usage_page(page=9, page_size=100, total=603) == (7, 100)
+    # Invalid page size falls back to 100; with total=40 that is a single page.
+    assert normalize_usage_page(page=2, page_size=17, total=40) == (1, 100)
+    assert normalize_usage_page(page=2, page_size=25, total=40) == (2, 25)
+
+
 def test_ai_usage_response_accepts_native_database_uuid() -> None:
     event_id = uuid4()
 
     response = AiUsageResponse.model_validate(
         {
-            "range": "30d",
+            "range": None,
             "start_date": "2026-06-19",
+            "end_date": "2026-07-18",
             "totals": {
                 "requests": 1,
                 "input_tokens": 120,
@@ -134,6 +194,8 @@ def test_ai_usage_response_accepts_native_database_uuid() -> None:
                     "scenario": "chat",
                     "provider": "glm",
                     "model": "glm-5.2",
+                    "model_label": "glm-5.2-max",
+                    "reasoning_effort": "max",
                     "input_tokens": 120,
                     "cached_input_tokens": 80,
                     "output_tokens": 30,
@@ -144,10 +206,15 @@ def test_ai_usage_response_accepts_native_database_uuid() -> None:
                     "duration_ms": 250,
                 }
             ],
+            "recent_total": 1,
+            "page": 1,
+            "page_size": 100,
         }
     )
 
     assert response.recent[0].id == event_id
+    assert response.recent[0].model_label == "glm-5.2-max"
+    assert response.page_size == 100
     assert response.model_dump(mode="json")["recent"][0]["id"] == str(event_id)
     assert response.recent[0].cost_source == "estimated"
     assert response.recent[0].cost_usd_ticks == 2_088_000

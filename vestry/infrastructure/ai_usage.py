@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 
@@ -38,6 +38,21 @@ AI_USAGE_SCENARIOS = frozenset(
         "other",
     }
 )
+
+AI_USAGE_REASONING_EFFORTS = frozenset(
+    {
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    }
+)
+
+AI_USAGE_PAGE_SIZES = (25, 50, 100, 200)
+AI_USAGE_DEFAULT_PAGE_SIZE = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +97,59 @@ def _optional_nonnegative_int(value: object) -> int | None:
 
 def _mapping(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
+
+
+def normalize_reasoning_effort(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip().lower()
+    return normalized if normalized in AI_USAGE_REASONING_EFFORTS else None
+
+
+def resolve_reasoning_effort(
+    *,
+    explicit: str | None = None,
+    metadata: Mapping[str, Any] | None = None,
+) -> str | None:
+    """Resolve a persisted effort label from an explicit arg or request metadata."""
+
+    if (normalized := normalize_reasoning_effort(explicit)) is not None:
+        return normalized
+    request_metadata = metadata or {}
+    from_metadata = normalize_reasoning_effort(
+        request_metadata.get("reasoning_effort")
+    )
+    if from_metadata is not None:
+        return from_metadata
+    options = request_metadata.get("provider_options")
+    if not isinstance(options, Mapping):
+        return None
+    if options.get("thinking") is False:
+        return "none"
+    return normalize_reasoning_effort(options.get("reasoning_effort"))
+
+
+def format_usage_model_label(model: str, reasoning_effort: str | None) -> str:
+    """Compose the usage-table model label, e.g. ``glm-5.2-max``."""
+
+    model_id = model.strip() or "unknown"
+    effort = normalize_reasoning_effort(reasoning_effort)
+    return f"{model_id}-{effort}" if effort else model_id
+
+
+def normalize_usage_page(
+    *,
+    page: int,
+    page_size: int,
+    total: int,
+) -> tuple[int, int]:
+    size = (
+        page_size
+        if page_size in AI_USAGE_PAGE_SIZES
+        else AI_USAGE_DEFAULT_PAGE_SIZE
+    )
+    total_pages = max(1, (max(0, total) + size - 1) // size)
+    return max(1, min(int(page or 1), total_pages)), size
 
 
 def normalize_ai_usage(raw: object) -> NormalizedAiUsage:
@@ -246,6 +314,7 @@ async def record_ai_usage(
     metadata: Mapping[str, Any] | None = None,
     duration_ms: int | None = None,
     cost_usd_ticks: int | None = None,
+    reasoning_effort: str | None = None,
 ) -> None:
     """Persist one successful provider request; accounting failures never fail AI."""
 
@@ -284,6 +353,10 @@ async def record_ai_usage(
     scenario = _resolve_scenario(request_metadata, context)
     run_id = _metadata_text(request_metadata, "run_id") or context.run_id
     session_id = _metadata_text(request_metadata, "session_id") or context.session_id
+    effort = resolve_reasoning_effort(
+        explicit=reasoning_effort,
+        metadata=request_metadata,
+    )
     try:
         with ledger_owner_scope(user_id):
             async with session_scope() as session:
@@ -296,6 +369,7 @@ async def record_ai_usage(
                             scenario,
                             provider,
                             model,
+                            reasoning_effort,
                             input_tokens,
                             cached_input_tokens,
                             output_tokens,
@@ -312,6 +386,7 @@ async def record_ai_usage(
                             :scenario,
                             :provider,
                             :model,
+                            :reasoning_effort,
                             :input_tokens,
                             :cached_input_tokens,
                             :output_tokens,
@@ -331,6 +406,7 @@ async def record_ai_usage(
                         "scenario": scenario,
                         "provider": provider_id,
                         "model": model_id,
+                        "reasoning_effort": effort,
                         "input_tokens": normalized.input_tokens,
                         "cached_input_tokens": normalized.cached_input_tokens,
                         "output_tokens": normalized.output_tokens,
@@ -367,19 +443,59 @@ def range_start(
     return anchor - timedelta(days=days - 1)
 
 
+def resolve_usage_date_bounds(
+    *,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    selected_range: AiUsageRange | None = None,
+    today: date | None = None,
+) -> tuple[date | None, date | None, AiUsageRange | None]:
+    """Resolve inclusive calendar bounds for usage queries.
+
+    Explicit ``start_date`` / ``end_date`` win. Legacy ``range`` remains as a
+    fallback for older clients.
+    """
+
+    anchor = today or datetime.now(timezone.utc).date()
+    if start_date is not None or end_date is not None:
+        start = start_date
+        end = end_date
+        if start is not None and end is not None and start > end:
+            start, end = end, start
+        return start, end, None
+
+    legacy = selected_range or "30d"
+    start = range_start(legacy, today=anchor)
+    end = None if legacy == "all" else anchor
+    return start, end, legacy
+
+
 async def load_ai_usage_summary(
     *,
     user_id: str,
-    selected_range: AiUsageRange,
-    recent_limit: int = 50,
+    selected_range: AiUsageRange | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    page: int = 1,
+    page_size: int = AI_USAGE_DEFAULT_PAGE_SIZE,
 ) -> dict[str, Any]:
-    """Load totals, daily series, and recent request rows."""
+    """Load totals, daily series, and a page of recent request rows."""
 
-    start = range_start(selected_range)
-    params = {"user_id": user_id, "start_date": start, "recent_limit": recent_limit}
+    start, end, legacy_range = resolve_usage_date_bounds(
+        start_date=start_date,
+        end_date=end_date,
+        selected_range=selected_range,
+    )
+    params: dict[str, Any] = {
+        "user_id": user_id,
+        "start_date": start,
+        "end_date": end,
+    }
     where = "user_id = :user_id"
     if start is not None:
-        where += " AND created_at >= :start_date"
+        where += " AND created_at::date >= :start_date"
+    if end is not None:
+        where += " AND created_at::date <= :end_date"
 
     with ledger_owner_scope(user_id):
         async with session_scope() as session:
@@ -424,6 +540,17 @@ async def load_ai_usage_summary(
                     params,
                 )
             ).mappings().all()
+            recent_total = int(totals_row["requests"] or 0)
+            resolved_page, resolved_page_size = normalize_usage_page(
+                page=page,
+                page_size=page_size,
+                total=recent_total,
+            )
+            recent_params = {
+                **params,
+                "recent_limit": resolved_page_size,
+                "recent_offset": (resolved_page - 1) * resolved_page_size,
+            }
             recent_rows = (
                 await session.execute(
                     text(
@@ -434,6 +561,7 @@ async def load_ai_usage_summary(
                             scenario,
                             provider,
                             model,
+                            reasoning_effort,
                             input_tokens,
                             cached_input_tokens,
                             output_tokens,
@@ -446,22 +574,61 @@ async def load_ai_usage_summary(
                         WHERE {where}
                         ORDER BY created_at DESC
                         LIMIT :recent_limit
+                        OFFSET :recent_offset
                         """
                     ),
-                    params,
+                    recent_params,
                 )
             ).mappings().all()
 
-    def serialize(row: Mapping[str, Any]) -> dict[str, Any]:
-        return {
-            key: value.isoformat() if isinstance(value, date | datetime) else value
-            for key, value in row.items()
+    _int_keys = frozenset(
+        {
+            "requests",
+            "input_tokens",
+            "cached_input_tokens",
+            "output_tokens",
+            "reasoning_tokens",
+            "total_tokens",
+            "cost_usd_ticks",
+            "duration_ms",
         }
+    )
+
+    def serialize(row: Mapping[str, Any]) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        for key, value in row.items():
+            if isinstance(value, UUID):
+                payload[key] = str(value)
+            elif isinstance(value, date | datetime):
+                payload[key] = value.isoformat()
+            elif key in _int_keys and value is not None and not isinstance(value, bool):
+                # asyncpg/SQLAlchemy may yield bigint/Decimal counters.
+                try:
+                    payload[key] = int(value)
+                except (TypeError, ValueError):
+                    payload[key] = value
+            else:
+                payload[key] = value
+        return payload
+
+    def serialize_recent(row: Mapping[str, Any]) -> dict[str, Any]:
+        payload = serialize(row)
+        effort = normalize_reasoning_effort(payload.get("reasoning_effort"))
+        payload["reasoning_effort"] = effort
+        payload["model_label"] = format_usage_model_label(
+            str(payload.get("model") or "unknown"),
+            effort,
+        )
+        return payload
 
     return {
-        "range": selected_range,
+        "range": legacy_range,
         "start_date": start.isoformat() if start is not None else None,
+        "end_date": end.isoformat() if end is not None else None,
         "totals": serialize(totals_row),
         "daily": [serialize(row) for row in daily_rows],
-        "recent": [serialize(row) for row in recent_rows],
+        "recent": [serialize_recent(row) for row in recent_rows],
+        "recent_total": recent_total,
+        "page": resolved_page,
+        "page_size": resolved_page_size,
     }

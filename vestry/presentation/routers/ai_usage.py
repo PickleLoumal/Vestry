@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from vestry.infrastructure.ai_usage import load_ai_usage_summary
+from vestry.infrastructure.ai_usage import (
+    AI_USAGE_DEFAULT_PAGE_SIZE,
+    AI_USAGE_PAGE_SIZES,
+    load_ai_usage_summary,
+)
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 
 router = APIRouter(prefix="/ai/usage", tags=["AI Usage"])
 
 UsageRange = Literal["7d", "30d", "90d", "all"]
+UsagePageSize = Literal[25, 50, 100, 200]
 
 
 class _UsageModel(BaseModel):
@@ -39,6 +45,8 @@ class AiUsageRecentRow(_UsageModel):
     scenario: str
     provider: str
     model: str
+    model_label: str
+    reasoning_effort: str | None = None
     input_tokens: int = Field(default=0, ge=0)
     cached_input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
@@ -50,20 +58,34 @@ class AiUsageRecentRow(_UsageModel):
 
 
 class AiUsageResponse(_UsageModel):
-    range: UsageRange
+    range: UsageRange | None = None
     start_date: str | None = None
+    end_date: str | None = None
     totals: AiUsageTotals
     daily: list[AiUsageDailyPoint]
     recent: list[AiUsageRecentRow]
+    recent_total: int = Field(default=0, ge=0)
+    page: int = Field(default=1, ge=1)
+    page_size: UsagePageSize = AI_USAGE_DEFAULT_PAGE_SIZE
 
 
 @router.get("", response_model=AiUsageResponse)
 async def get_ai_usage(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    selected_range: Annotated[UsageRange, Query(alias="range")] = "30d",
+    selected_range: Annotated[UsageRange | None, Query(alias="range")] = None,
+    start_date: Annotated[date | None, Query()] = None,
+    end_date: Annotated[date | None, Query()] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query()] = AI_USAGE_DEFAULT_PAGE_SIZE,
 ) -> AiUsageResponse:
+    if page_size not in AI_USAGE_PAGE_SIZES:
+        page_size = AI_USAGE_DEFAULT_PAGE_SIZE
     payload = await load_ai_usage_summary(
         user_id=current_user.actor,
         selected_range=selected_range,
+        start_date=start_date,
+        end_date=end_date,
+        page=page,
+        page_size=page_size,
     )
     return AiUsageResponse.model_validate(payload)
