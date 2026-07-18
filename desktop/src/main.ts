@@ -411,6 +411,8 @@ function registerIpc(): void {
 function sidecarEnvironment(): Record<string, string | undefined> {
   return {
     ...decryptSecretsForEnv(),
+    VESTRY_DESKTOP_BUILD_ID: app.isPackaged ? app.getVersion() : 'dev',
+    VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : '1',
     SENTRY_DSN:
       appConfig.sentry?.enabled && readTelemetryPreferences().crashReports
         ? appConfig.sentry.sidecarDsn
@@ -486,9 +488,11 @@ async function boot(): Promise<void> {
     },
     path.join(app.getPath('logs'), 'vestry-backend.log')
   )
-  sidecar.start(sidecarEnvironment())
 
   try {
+    // Dev/tsup restarts Electron often; attach to a healthy API when present
+    // so Vite's proxy never sees a cold-boot ECONNREFUSED window.
+    await sidecar.ensureReady(sidecarEnvironment())
     const status = await sidecar.waitUntilReady()
     if (!status.apiPort) throw new Error('Backend reported ready without an API port')
     const backendUrl = `http://127.0.0.1:${status.apiPort}/`
@@ -539,6 +543,9 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', (event) => {
   if (shuttingDown || !sidecar) return
+  // Unpackaged/dev: leave the sidecar running so tsup --watch Electron
+  // restarts can attach instantly. Packaged builds always tear it down.
+  if (!app.isPackaged) return
   event.preventDefault()
   shuttingDown = true
   void sidecar.stop().finally(() => app.exit(0))

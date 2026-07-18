@@ -65,6 +65,19 @@ Useful env overrides (dev):
 - `VESTRY_DESKTOP_RENDERER_PATH` — initial desktop route (default `/quant`)
 - `VESTRY_DESKTOP_API_PORT` — local sidecar API port and Vite proxy target (default `8642`)
 
+### Development sidecar reuse
+
+Electron restarts from `tsup --watch` attach to the existing API only when
+`/health` reports a matching sidecar protocol, desktop build ID, and API route
+fingerprint. A healthy but outdated process is replaced before the renderer is
+loaded; an unrelated service occupying the port is never killed.
+
+The long-lived development sidecar runs Uvicorn's reloader. Python changes
+restart the API worker while the supervisor retains the `8642` listener, so
+Vite does not lose its proxy target during ordinary backend edits. `dev.sh`
+owns the complete development session and reaps the detached sidecar only when
+that session exits.
+
 `pgserver` does not ship wheels for Python 3.13+. Use `pip install pgembed`
 instead; the base wheel bundles PostgreSQL 17 and pgvector.
 

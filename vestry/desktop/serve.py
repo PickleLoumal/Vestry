@@ -36,13 +36,14 @@ from urllib.parse import urlsplit, urlunsplit
 from vestry.desktop.embedded_pg import (
     EmbeddedPostgres,
     EmbeddedPostgresError,
-    pick_port,
 )
 
 DEFAULT_API_PORT = 8642
 DEFAULT_PG_PORT = 5842
 LEDGER_DB_NAME = "vestry_ledger"
 RAG_DB_NAME = "vestry_rag"
+_STATIC_ROOT_ENV = "VESTRY_DESKTOP_STATIC_ROOT"
+_NO_SPA_ENV = "VESTRY_DESKTOP_NO_SPA"
 
 _SAFE_URL_PATH_SEGMENTS = {
     "accounts",
@@ -349,6 +350,24 @@ def _announce(tag: str, **fields: object) -> None:
     print(f"{tag} {payload}".strip(), flush=True)
 
 
+def create_desktop_app():
+    """Create the API in the Uvicorn worker after the parent exports its env."""
+    from vestry.desktop.spa import mount_spa
+    from vestry.presentation.app import create_app
+
+    _init_sentry()
+    app = create_app()
+    if os.environ.get(_NO_SPA_ENV) != "1":
+        static_root = Path(
+            os.environ.get(_STATIC_ROOT_ENV, backend_root() / "frontend" / "dist")
+        )
+        try:
+            mount_spa(app, static_root)
+        except FileNotFoundError as exc:
+            print(f"VESTRY_DESKTOP_WARN stage=spa error={exc}", flush=True)
+    return app
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     home: Path = args.home.expanduser()
@@ -396,22 +415,27 @@ def main(argv: list[str] | None = None) -> int:
     # Environment is final — safe to materialize Settings now.
     import uvicorn
 
-    from vestry.desktop.spa import mount_spa
-    from vestry.presentation.app import create_app
+    os.environ[_STATIC_ROOT_ENV] = str(args.static or (root / "frontend" / "dist"))
+    os.environ[_NO_SPA_ENV] = "1" if args.no_spa else "0"
 
-    app = create_app()
-
-    if not args.no_spa:
-        static_root = args.static or (root / "frontend" / "dist")
-        try:
-            mount_spa(app, static_root)
-        except FileNotFoundError as exc:
-            print(f"VESTRY_DESKTOP_WARN stage=spa error={exc}", flush=True)
-
-    api_port = pick_port(args.port)
+    # The renderer proxy and Electron main process share one fixed API-port
+    # contract. Silently drifting to the next free port leaves the UI talking
+    # to an obsolete listener and produces a permanent white screen. Port
+    # ownership/replacement is handled by SidecarManager before this process
+    # starts, so a bind conflict must fail visibly instead of changing ports.
+    api_port = args.port
     _announce("VESTRY_DESKTOP_READY", port=api_port)
 
-    uvicorn.run(app, host="127.0.0.1", port=api_port, log_level="info")
+    dev_reload = os.environ.get("VESTRY_DESKTOP_DEV") == "1"
+    uvicorn.run(
+        "vestry.desktop.serve:create_desktop_app",
+        factory=True,
+        host="127.0.0.1",
+        port=api_port,
+        log_level="info",
+        reload=dev_reload,
+        reload_dirs=[str(root / "vestry")] if dev_reload else None,
+    )
     return 0
 
 
