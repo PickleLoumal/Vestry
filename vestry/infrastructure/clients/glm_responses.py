@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 import uuid
 from collections.abc import AsyncGenerator, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
+from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_openai_chat,
 )
@@ -156,17 +158,7 @@ class _ToolBuffers:
 
 
 def _coerce_usage(raw: object | None) -> dict[str, int]:
-    if not isinstance(raw, Mapping):
-        return {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
-    completion_details = raw.get("completion_tokens_details")
-    reasoning_tokens = 0
-    if isinstance(completion_details, Mapping):
-        reasoning_tokens = int(completion_details.get("reasoning_tokens", 0) or 0)
-    return {
-        "input_tokens": int(raw.get("prompt_tokens", 0) or 0),
-        "output_tokens": int(raw.get("completion_tokens", 0) or 0),
-        "reasoning_tokens": reasoning_tokens,
-    }
+    return normalized_usage_dict(raw)
 
 
 def _normalize_base_url(base_url: str) -> str:
@@ -500,10 +492,11 @@ class GLMResponsesClient:
         continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
-        _ = (include, reasoning, instructions, metadata)
+        _ = (include, reasoning, instructions)
         raw_tools = list(tools) if tools is not None else None
+        started_at = time.perf_counter()
         if not stream:
-            return await self._create_non_stream(
+            response = await self._create_non_stream(
                 model=model,
                 input_payload=input,
                 tools=raw_tools,
@@ -515,6 +508,14 @@ class GLMResponsesClient:
                 parallel_tool_calls=parallel_tool_calls,
                 extra_body=extra_body,
             )
+            await record_ai_usage(
+                provider="glm",
+                model=model,
+                usage=response.get("usage_metadata") or response.get("usage"),
+                metadata=metadata,
+                duration_ms=int((time.perf_counter() - started_at) * 1000),
+            )
+            return response
         return self._stream_turn(
             model=model,
             input_payload=input,
@@ -527,6 +528,8 @@ class GLMResponsesClient:
             max_tool_calls=max_tool_calls,
             extra_body=extra_body,
             continuation_state=continuation_state,
+            metadata=metadata,
+            started_at=started_at,
         )
 
     def _request_body(
@@ -676,6 +679,8 @@ class GLMResponsesClient:
         max_tool_calls: int | None,
         extra_body: Mapping[str, Any] | None,
         continuation_state: dict[str, Any] | None,
+        metadata: dict[str, str] | None,
+        started_at: float,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         state = self._state_for_turn(
             input_payload=input_payload,
@@ -708,7 +713,12 @@ class GLMResponsesClient:
         assistant_reasoning_content = ""
         reasoning_started = False
         tool_buffers = _ToolBuffers()
-        usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+        usage = {
+            "input_tokens": 0,
+            "cached_input_tokens": 0,
+            "output_tokens": 0,
+            "reasoning_tokens": 0,
+        }
         buffered_output_events: list[
             tuple[ResponseStreamEvent, AssistantMessagePhase | None]
         ] = []
@@ -805,6 +815,13 @@ class GLMResponsesClient:
             response_id=response_id,
             tool_calls=len(assistant_tool_calls),
             usage=usage,
+        )
+        await record_ai_usage(
+            provider="glm",
+            model=model,
+            usage=usage,
+            metadata=metadata,
+            duration_ms=int((time.perf_counter() - started_at) * 1000),
         )
         yield ResponseCompleted(
             response_id=response_id,

@@ -7,7 +7,7 @@ Provides CRUD operations for daily bookkeeping with self-hosted ledger.
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -16,6 +16,7 @@ from vestry.application.services.transaction_defaults_suggestion import (
     TransactionDefaultsSuggestionService,
 )
 from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
@@ -24,7 +25,15 @@ from vestry.ledger.tag_query import (
     TAG_QUERY_UNTAGGED,
     normalize_tags_for_api,
 )
-from vestry.presentation.dependencies import get_current_user
+from vestry.presentation.dependencies import (
+    CurrentUser,
+    get_current_user,
+    get_memory_service,
+)
+from vestry.runtime.model_routing import (
+    load_user_model_preferences,
+    preferences_scope,
+)
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.ledger_reads import (
     LedgerRecentSpendingReadResponse,
@@ -381,9 +390,11 @@ async def transaction_category_breakdown(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.post("/parse", dependencies=[Depends(get_current_user)])
+@router.post("/parse")
 async def parse_transaction(
     request: TransactionParseRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> TransactionParseResponse:
     """
     Parse natural language into structured transaction data.
@@ -394,17 +405,21 @@ async def parse_transaction(
     """
     from vestry.application.services.transaction_parse import TransactionParseService
 
+    prefs = await load_user_model_preferences(
+        memory_service, actor=current_user.actor
+    )
     try:
-        service = TransactionParseService()
-        result = await service.parse(text=request.text)
+        with preferences_scope(prefs):
+            service = TransactionParseService()
+            result = await service.parse(text=request.text)
         return TransactionParseResponse(**result)
     except RuntimeError as exc:
         if "not configured" in str(exc).lower() or "api_key" in str(exc).lower():
             raise HTTPException(
                 status_code=503,
                 detail=(
-                    "Transaction parse uses xAI only. Set XAI_API_KEY or GROK_API_KEY "
-                    "and optionally TRANSACTION_PARSE_MODEL in config."
+                    "Transaction parse provider is not configured. "
+                    "Set the matching provider API key in AI providers."
                 ),
             ) from exc
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -415,18 +430,23 @@ async def parse_transaction(
 @router.post(
     "/suggest-defaults",
     response_model=TransactionDefaultsSuggestionResponse,
-    dependencies=[Depends(get_current_user)],
 )
 async def suggest_transaction_defaults(
     request: TransactionDefaultsSuggestionRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> TransactionDefaultsSuggestionResponse:
-    """Suggest validated defaults with GLM 5.2 and thinking disabled."""
+    """Suggest validated defaults through the transaction_defaults model slot."""
+    prefs = await load_user_model_preferences(
+        memory_service, actor=current_user.actor
+    )
     try:
-        result = await _get_defaults_service().suggest(
-            query=request.query,
-            amount=request.amount,
-            transaction_type=request.transaction_type,
-        )
+        with preferences_scope(prefs):
+            result = await _get_defaults_service().suggest(
+                query=request.query,
+                amount=request.amount,
+                transaction_type=request.transaction_type,
+            )
         return TransactionDefaultsSuggestionResponse.model_validate(result)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

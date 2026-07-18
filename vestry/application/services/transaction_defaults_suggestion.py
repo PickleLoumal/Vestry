@@ -20,10 +20,10 @@ from vestry.ledger.tag_query import (
     long_business_tag_label,
 )
 from vestry.logging import get_logger
+from vestry.runtime.model_routing import ModelSlot, open_llm, resolve_binding
 
 logger = get_logger(__name__)
 
-_MODEL = "glm-5.2"
 _CONFIDENCE_ORDER = {"none": 0, "low": 1, "medium": 2, "high": 3}
 
 
@@ -91,7 +91,7 @@ def _overall_confidence(account_confidence: str, category_confidence: str) -> st
 
 
 class TransactionDefaultsSuggestionService:
-    """Use GLM 5.2 without thinking to rerank safe ledger defaults."""
+    """Rerank safe ledger defaults through the transaction_defaults model slot."""
 
     def __init__(
         self,
@@ -101,7 +101,7 @@ class TransactionDefaultsSuggestionService:
         repository: LedgerTransactionRepository | None = None,
     ) -> None:
         self._deterministic = deterministic_service or BookkeepingDefaultsService()
-        self._llm = llm or AsyncLLMClient(provider="glm", timeout=30)
+        self._llm = llm
         self._owns_llm = llm is None
         self._repository = repository or LedgerTransactionRepository()
 
@@ -342,9 +342,24 @@ class TransactionDefaultsSuggestionService:
         )
         if not fallback["suggested_tags"]:
             fallback["tag_confidence"] = "none"
-        if normalized_type == "transfer" or not self._llm.enabled:
-            if self._owns_llm:
-                await self._llm.close()
+        if normalized_type == "transfer":
+            return fallback
+
+        if self._llm is None:
+            try:
+                llm, binding = open_llm(ModelSlot.TRANSACTION_DEFAULTS, timeout=30)
+            except RuntimeError:
+                return fallback
+            owns_llm = True
+        else:
+            # Injected client (tests) still uses the slot-resolved model id.
+            llm = self._llm
+            binding = resolve_binding(ModelSlot.TRANSACTION_DEFAULTS)
+            owns_llm = False
+
+        if not llm.enabled:
+            if owns_llm:
+                await llm.close()
             return fallback
 
         try:
@@ -353,22 +368,25 @@ class TransactionDefaultsSuggestionService:
                 self._canonical_categories(normalized_type),
             )
             allowed_tags = list(CANONICAL_LEDGER_TAGS)
-            content = await self._llm.chat(
-                messages=self._prompt(
-                    query=query,
-                    amount=amount,
-                    transaction_type=normalized_type,
-                    accounts=accounts,
-                    categories=categories,
-                    tags=allowed_tags,
-                    fallback=fallback,
-                ),
-                max_tokens=512,
-                temperature=0.0,
-                json_mode=True,
-                model=_MODEL,
-                provider_options={"thinking": False},
-            )
+            from vestry.infrastructure.ai_usage import ai_usage_scope
+
+            with ai_usage_scope(scenario="transaction_suggestions"):
+                content = await llm.chat(
+                    messages=self._prompt(
+                        query=query,
+                        amount=amount,
+                        transaction_type=normalized_type,
+                        accounts=accounts,
+                        categories=categories,
+                        tags=allowed_tags,
+                        fallback=fallback,
+                    ),
+                    max_tokens=512,
+                    temperature=0.0,
+                    json_mode=True,
+                    model=binding.model,
+                    provider_options={"thinking": False},
+                )
             raw = _parse_json_object(content)
             if raw is None:
                 return fallback
@@ -390,5 +408,5 @@ class TransactionDefaultsSuggestionService:
             )
             return fallback
         finally:
-            if self._owns_llm:
-                await self._llm.close()
+            if owns_llm:
+                await llm.close()

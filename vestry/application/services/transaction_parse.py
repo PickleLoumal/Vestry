@@ -12,10 +12,10 @@ import re
 from datetime import date
 from typing import Any
 
-from vestry.config import settings
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.logging import get_logger
+from vestry.runtime.model_routing import ModelSlot, open_llm, resolve_binding
 
 logger = get_logger(__name__)
 
@@ -114,9 +114,8 @@ class TransactionParseService:
         self,
         llm: AsyncLLMClient | None = None,
     ) -> None:
-        # Bookkeeping parse always uses xAI Responses + transaction_parse_model,
-        # independent of LLM_PROVIDER (chat/agents may use Gemini).
-        self._llm = llm or AsyncLLMClient(provider="xai")
+        # When ``llm`` is omitted, ``parse`` opens the slot-resolved client.
+        self._llm = llm
 
     async def parse(
         self,
@@ -133,6 +132,13 @@ class TransactionParseService:
             category_id, category_name, category_path, confidence. Ready for create API when source_account_id
             is set.
         """
+        if self._llm is None:
+            llm, binding = open_llm(ModelSlot.TRANSACTION_PARSE)
+        else:
+            # Injected client (tests) still uses the slot-resolved model id.
+            llm = self._llm
+            binding = resolve_binding(ModelSlot.TRANSACTION_PARSE)
+
         repo = LedgerTransactionRepository()
         accounts_data = await repo.get_all_accounts()
         categories_data = await repo.get_categories()
@@ -180,15 +186,18 @@ class TransactionParseService:
 
         user_msg = f"Extract transaction from: \"{text}\"\n\nReturn JSON:\n{schema}"
 
-        content = await self._llm.chat(
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user_msg},
-            ],
-            max_tokens=256,
-            temperature=0.1,
-            model=settings.transaction_parse_model,
-        )
+        from vestry.infrastructure.ai_usage import ai_usage_scope
+
+        with ai_usage_scope(scenario="transaction_parse"):
+            content = await llm.chat(
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user_msg},
+                ],
+                max_tokens=256,
+                temperature=0.1,
+                model=binding.model,
+            )
 
         raw = _parse_json_from_llm(content)
         if not raw:

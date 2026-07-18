@@ -3,10 +3,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import inspect
+import time
 from collections.abc import AsyncGenerator, Iterable
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from vestry.config import settings
+from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
 from vestry.infrastructure.clients.responses_types import (
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
@@ -80,9 +83,7 @@ def _restore_xai_messages(raw: dict[str, Any]) -> list[Any]:
 def _typed_assistant_turn_events(
     *,
     response_id: str,
-    buffered_events: list[
-        tuple[ResponseStreamEvent, AssistantMessagePhase | None]
-    ],
+    buffered_events: list[tuple[ResponseStreamEvent, AssistantMessagePhase | None]],
     authoritative_text: str | None = None,
 ) -> list[ResponseStreamEvent]:
     """Apply the xAI SDK chat fallback only at this adapter boundary.
@@ -144,8 +145,7 @@ def _typed_assistant_turn_events(
                     tool_name=event.tool_name,
                     arguments=event.arguments,
                     item_id=(
-                        event.item_id
-                        or f"xai_sdk_tool_{response_id}_{output_index}"
+                        event.item_id or f"xai_sdk_tool_{response_id}_{output_index}"
                     ),
                     output_index=output_index,
                 )
@@ -194,27 +194,54 @@ def _text_from_content(content: Any) -> str:
 
 def _coerce_sdk_usage(usage: Any) -> dict[str, int]:
     if usage is None:
-        return {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+        return normalized_usage_dict({})
 
+    input_details = _get_attr_or_item(usage, "input_tokens_details") or {}
     output_details = _get_attr_or_item(usage, "output_tokens_details") or {}
-    reasoning_tokens = (
-        _get_attr_or_item(usage, "reasoning_tokens")
-        or _get_attr_or_item(output_details, "reasoning_tokens")
-        or 0
+    return normalized_usage_dict(
+        {
+            "input_tokens": int(
+                _get_attr_or_item(usage, "input_tokens")
+                or _get_attr_or_item(usage, "prompt_tokens")
+                or 0
+            ),
+            "cached_input_tokens": int(
+                _get_attr_or_item(usage, "cached_input_tokens")
+                or _get_attr_or_item(usage, "cached_prompt_text_tokens")
+                or _get_attr_or_item(input_details, "cached_tokens")
+                or 0
+            ),
+            "output_tokens": int(
+                _get_attr_or_item(usage, "output_tokens")
+                or _get_attr_or_item(usage, "completion_tokens")
+                or 0
+            ),
+            "reasoning_tokens": int(
+                _get_attr_or_item(usage, "reasoning_tokens")
+                or _get_attr_or_item(output_details, "reasoning_tokens")
+                or 0
+            ),
+        }
     )
-    return {
-        "input_tokens": int(
-            _get_attr_or_item(usage, "input_tokens")
-            or _get_attr_or_item(usage, "prompt_tokens")
-            or 0
-        ),
-        "output_tokens": int(
-            _get_attr_or_item(usage, "output_tokens")
-            or _get_attr_or_item(usage, "completion_tokens")
-            or 0
-        ),
-        "reasoning_tokens": int(reasoning_tokens or 0),
-    }
+
+
+def _coerce_sdk_cost_ticks(response: Any) -> int | None:
+    usage = _get_attr_or_item(response, "usage")
+    raw_ticks = _get_attr_or_item(usage, "cost_in_usd_ticks")
+    if raw_ticks is not None and not isinstance(raw_ticks, bool):
+        try:
+            return max(0, int(raw_ticks))
+        except (TypeError, ValueError):
+            pass
+
+    raw_usd = _get_attr_or_item(response, "cost_usd")
+    if raw_usd is None or isinstance(raw_usd, bool):
+        return None
+    try:
+        ticks = Decimal(str(raw_usd)) * Decimal("10000000000")
+    except (InvalidOperation, ValueError):
+        return None
+    return max(0, int(ticks.to_integral_value(rounding=ROUND_HALF_UP)))
 
 
 def _add_source(
@@ -543,7 +570,6 @@ class XAISDKResponsesClient:
             text,
             tool_choice,
             parallel_tool_calls,
-            metadata,
             extra_body,
         )
         if not stream:
@@ -551,6 +577,7 @@ class XAISDKResponsesClient:
                 "XAISDKResponsesClient currently supports streaming only"
             )
 
+        started_at = time.perf_counter()
         chat = self._chat_for_request(
             model=model,
             input_value=input,
@@ -561,11 +588,20 @@ class XAISDKResponsesClient:
             max_tool_calls=max_tool_calls,
             continuation_state=continuation_state,
         )
-        return self._stream_chat(chat)
+        return self._stream_chat(
+            chat,
+            model=model,
+            metadata=metadata,
+            started_at=started_at,
+        )
 
     async def _stream_chat(
         self,
         chat: Any,
+        *,
+        model: str,
+        metadata: dict[str, str] | None,
+        started_at: float,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         queue: asyncio.Queue[object] = asyncio.Queue()
         loop = asyncio.get_running_loop()
@@ -580,6 +616,15 @@ class XAISDKResponsesClient:
                     break
                 if isinstance(item, BaseException):
                     raise item
+                if isinstance(item, ResponseCompleted):
+                    await record_ai_usage(
+                        provider="xai",
+                        model=model,
+                        usage=item.usage,
+                        cost_usd_ticks=item.cost_usd_ticks,
+                        metadata=metadata,
+                        duration_ms=int((time.perf_counter() - started_at) * 1000),
+                    )
                 yield item  # type: ignore[misc]
         finally:
             if producer.done():
@@ -624,9 +669,7 @@ class XAISDKResponsesClient:
                     reasoning_started = True
                 raw_phase = getattr(chunk, "phase", None)
                 native_phase: AssistantMessagePhase | None = (
-                    raw_phase
-                    if raw_phase in {"commentary", "final_answer"}
-                    else None
+                    raw_phase if raw_phase in {"commentary", "final_answer"} else None
                 )
                 for event in self._events_from_chunk(chunk, source_map):
                     if isinstance(event, ResponseTextDelta | ResponseToolCall):
@@ -664,6 +707,7 @@ class XAISDKResponsesClient:
                     usage=_coerce_sdk_usage(getattr(final_response, "usage", None)),
                     sources=list(source_map.values()),
                     continuation_state=continuation_state,
+                    cost_usd_ticks=_coerce_sdk_cost_ticks(final_response),
                 ),
             )
         except BaseException as exc:

@@ -9,6 +9,31 @@ import pytest
 
 from vestry.presentation.schemas.streaming import FactRow
 from vestry.runtime import AnswerPayload
+from vestry.runtime.model_routing import (
+    ModelSlot,
+    SlotOverride,
+    UserModelPreferences,
+    preferences_scope,
+)
+
+
+def _critic_prefs(*, enabled: bool) -> UserModelPreferences:
+    return UserModelPreferences(
+        overrides={
+            ModelSlot.AI_CRITIC: SlotOverride(
+                provider="xai",
+                model="grok-4-1-fast-reasoning",
+                enabled=enabled,
+            )
+        }
+    )
+
+
+@pytest.fixture(autouse=True)
+def _enable_ai_critic_slot():
+    """Enablement comes from the ai_critic model slot (settings page)."""
+    with preferences_scope(_critic_prefs(enabled=True)):
+        yield
 
 
 def _resolved_provider(*, enabled: bool = True, client: Any | None = None):
@@ -391,3 +416,27 @@ async def test_ai_critic_uses_pending_answer_chunks_when_final_answer_missing() 
     assert len(client.calls) == 1
     user_message = client.calls[0]["input"][1]["content"]
     assert "Runway is 8.4 months." in user_message
+
+
+@pytest.mark.asyncio
+async def test_ai_critic_skips_without_llm_call_when_slot_disabled() -> None:
+    from vestry.orchestrator.langgraph.nodes import AiCriticNodeService
+
+    client = _FakeXaiClient({"verdict": "revise"})  # must never be called
+    service = AiCriticNodeService(
+        provider_registry=_FakeProviderRegistry(client),
+    )
+
+    with preferences_scope(_critic_prefs(enabled=False)):
+        result = await service(
+            _critic_context(
+                answer_text="Runway is 12,400 months.",
+                facts=(_fact_row(),),
+            )
+        )
+
+    assert result.verification is not None
+    assert result.verification.status == "passed"
+    assert result.critic_directive is not None
+    assert result.critic_directive["should_revise"] is False
+    assert client.calls == []

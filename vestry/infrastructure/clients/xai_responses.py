@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import replace
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
+from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
 from vestry.infrastructure.clients.responses_types import (
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
@@ -99,6 +101,15 @@ def _event_output_index(value: Any) -> int | None:
     return None
 
 
+def _optional_nonnegative_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return None
+
+
 def _message_output_text(item: dict[str, Any]) -> str:
     text_parts: list[str] = []
     for part in item.get("content") or []:
@@ -111,15 +122,7 @@ def _message_output_text(item: dict[str, Any]) -> str:
 
 
 def _coerce_usage(usage: dict[str, Any] | None) -> dict[str, int]:
-    if not usage:
-        return {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
-
-    details = usage.get("output_tokens_details") or {}
-    return {
-        "input_tokens": int(usage.get("input_tokens", 0) or 0),
-        "output_tokens": int(usage.get("output_tokens", 0) or 0),
-        "reasoning_tokens": int(details.get("reasoning_tokens", 0) or 0),
-    }
+    return normalized_usage_dict(usage)
 
 
 def _response_output_text(response: dict[str, Any]) -> str:
@@ -371,6 +374,7 @@ class XAIResponsesClient:
         )
 
         client = self._get_http()
+        started_at = time.perf_counter()
 
         if not stream:
             resp = await client.post("/responses", content=json.dumps(body))
@@ -378,20 +382,39 @@ class XAIResponsesClient:
                 raise RuntimeError(
                     f"xAI API error {resp.status_code}: {resp.text[:1000]}"
                 )
-            return resp.json()
+            payload = resp.json()
+            await record_ai_usage(
+                provider="xai",
+                model=model,
+                usage=payload.get("usage"),
+                metadata=metadata,
+                duration_ms=int((time.perf_counter() - started_at) * 1000),
+            )
+            return payload
 
-        return self._stream_sse(client, body)
+        return self._stream_sse(
+            client,
+            body,
+            model=model,
+            metadata=metadata,
+            started_at=started_at,
+        )
 
     async def _stream_sse(
         self,
         client: httpx.AsyncClient,
         body: dict[str, Any],
+        *,
+        model: str,
+        metadata: dict[str, str] | None,
+        started_at: float,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         function_calls: dict[str, dict[str, Any]] = {}
         assistant_messages: dict[str, dict[str, Any]] = {}
         source_map: dict[str, ResponseSource] = {}
         buffered_turn_events: list[ResponseStreamEvent] = []
         reasoning_started = False
+        usage_recorded = False
 
         async with client.stream(
             "POST",
@@ -452,6 +475,18 @@ class XAIResponsesClient:
                                 yield result
                             continue
                         if isinstance(result, ResponseCompleted):
+                            if not usage_recorded:
+                                await record_ai_usage(
+                                    provider="xai",
+                                    model=model,
+                                    usage=result.usage,
+                                    cost_usd_ticks=result.cost_usd_ticks,
+                                    metadata=metadata,
+                                    duration_ms=int(
+                                        (time.perf_counter() - started_at) * 1000
+                                    ),
+                                )
+                                usage_recorded = True
                             fallback_phase: AssistantMessagePhase = (
                                 "commentary" if function_calls else "final_answer"
                             )
@@ -639,6 +674,10 @@ class XAIResponsesClient:
                     _collect_sources_from_item(item, source_map)
 
             usage = _coerce_usage(response.get("usage"))
+            raw_usage = response.get("usage") or {}
+            cost_usd_ticks = _optional_nonnegative_int(
+                raw_usage.get("cost_in_usd_ticks")
+            )
             response_id = str(response.get("id", ""))
             continuation = {
                 "schema_version": _CONTINUATION_SCHEMA_VERSION,
@@ -658,6 +697,7 @@ class XAIResponsesClient:
                     usage=usage,
                     sources=list(source_map.values()),
                     continuation_state=continuation,
+                    cost_usd_ticks=cost_usd_ticks,
                 )
             )
 

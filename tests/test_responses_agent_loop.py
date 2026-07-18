@@ -165,6 +165,7 @@ async def test_resumed_loop_accumulates_usage_and_deduplicates_prior_sources() -
     completed = next(event for event in events if isinstance(event, RuntimeCompleted))
     assert completed.usage == {
         "input_tokens": 18,
+        "cached_input_tokens": 0,
         "output_tokens": 8,
         "reasoning_tokens": 3,
     }
@@ -314,6 +315,7 @@ async def test_explicit_assistant_phases_preserve_item_identity_without_tool_heu
             response_id="resp_explicit",
             usage={
                 "input_tokens": 0,
+                "cached_input_tokens": 0,
                 "output_tokens": 0,
                 "reasoning_tokens": 0,
             },
@@ -1301,6 +1303,7 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
         response_id="resp_2",
         usage={
             "input_tokens": 14,
+            "cached_input_tokens": 0,
             "output_tokens": 22,
             "reasoning_tokens": 3,
         },
@@ -1560,6 +1563,7 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
     assert pending.loop_state["turn_index"] == 4
     assert pending.loop_state["accumulated_usage"] == {
         "input_tokens": 15,
+        "cached_input_tokens": 0,
         "output_tokens": 12,
         "reasoning_tokens": 3,
     }
@@ -1818,6 +1822,7 @@ async def test_responses_agent_loop_live_permission_resolution_wakes_suspended_t
         response_id="resp_done_live",
         usage={
             "input_tokens": 22,
+            "cached_input_tokens": 0,
             "output_tokens": 14,
             "reasoning_tokens": 0,
         },
@@ -2238,6 +2243,7 @@ async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_er
         response_id="resp_invalid_ask_2",
         usage={
             "input_tokens": 15,
+            "cached_input_tokens": 0,
             "output_tokens": 15,
             "reasoning_tokens": 0,
         },
@@ -2394,6 +2400,7 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
         response_id="resp_heavy_2",
         usage={
             "input_tokens": 14,
+            "cached_input_tokens": 0,
             "output_tokens": 14,
             "reasoning_tokens": 0,
         },
@@ -2647,6 +2654,7 @@ async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_di
         response_id="resp_risk_2",
         usage={
             "input_tokens": 24,
+            "cached_input_tokens": 0,
             "output_tokens": 20,
             "reasoning_tokens": 0,
         },
@@ -2818,6 +2826,7 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
         response_id="resp_fetch_2",
         usage={
             "input_tokens": 10,
+            "cached_input_tokens": 0,
             "output_tokens": 12,
             "reasoning_tokens": 0,
         },

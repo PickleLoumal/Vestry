@@ -106,6 +106,7 @@ def test_legacy_pipeline_build_done_event_fields() -> None:
     ]
     assert dumped["usage"] == {
         "input_tokens": 8,
+        "cached_input_tokens": 0,
         "output_tokens": 12,
         "reasoning_tokens": 5,
     }

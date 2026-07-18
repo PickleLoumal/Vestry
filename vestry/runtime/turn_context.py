@@ -496,7 +496,10 @@ class RuntimeTurnContext:
         *,
         memory_service: MemoryService | None,
         include_proposal_context: bool = False,
+        model_preferences: Any | None = None,
     ) -> Iterator[None]:
+        from vestry.runtime.model_routing import preferences_scope
+
         with (
             set_runtime_identity(
                 user_id=self.user_id,
@@ -521,6 +524,7 @@ class RuntimeTurnContext:
                 if isinstance(self.extra_metadata.get("actor_role"), str)
                 else None,
             ),
+            preferences_scope(model_preferences),
             ledger_owner_scope(self.user_id),
         ):
             if include_proposal_context:

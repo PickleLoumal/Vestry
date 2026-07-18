@@ -29,6 +29,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.logging import get_logger
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.visibility import skill_is_visible, visible_skill_manifests
@@ -180,16 +181,17 @@ async def classify_skills(
     started = time.monotonic()
     try:
         user_prompt = _build_user_prompt(query, manifests, max_recommendations=limit)
-        response = await client.create(
-            model=model,
-            input=[
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ],
-            stream=False,
-            temperature=_CLASSIFIER_TEMPERATURE,
-            max_output_tokens=_CLASSIFIER_MAX_OUTPUT_TOKENS,
-        )
+        with ai_usage_scope(scenario="skill_discovery"):
+            response = await client.create(
+                model=model,
+                input=[
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+                stream=False,
+                temperature=_CLASSIFIER_TEMPERATURE,
+                max_output_tokens=_CLASSIFIER_MAX_OUTPUT_TOKENS,
+            )
         text = _extract_response_text(response)
         ids = _parse_ids(text, valid_ids=valid_ids, limit=limit)
         logger.info(
@@ -227,24 +229,27 @@ def start_skill_discovery(
 ) -> asyncio.Task[list[str]] | None:
     """Fire-and-forget launcher used by the bootstrap node.
 
-    Checks the feature flag, resolves the xAI client, builds the visible
-    enabled-by-default manifest catalog, and schedules ``classify_skills`` as a
-    background task registered under ``run_id``. Returns the task (or ``None``
-    when disabled / not launchable). Every failure path is swallowed so a
-    broken discovery launch can never destabilize the run.
+    Resolves the ``skill_discovery`` model slot (enable flag + provider/model),
+    builds the visible manifest catalog, and schedules ``classify_skills``.
+    Returns the task (or ``None`` when disabled / not launchable). Every
+    failure path is swallowed so a broken discovery launch can never
+    destabilize the run.
     """
-    if settings is None:
-        from vestry.config import get_settings
-
-        settings = get_settings()
-    if not getattr(settings, "skill_discovery_enabled", False):
-        return None
+    _ = settings  # legacy arg; enablement/model come from model_routing
     if not run_id or not query:
         return None
 
     try:
-        from vestry.orchestrator.langgraph.types import ProviderName
+        from vestry.runtime.model_routing import (
+            ModelSlot,
+            resolve,
+            resolve_provider_client,
+        )
         from vestry.runtime.skills.registry import get_skill_registry
+
+        binding = resolve(ModelSlot.SKILL_DISCOVERY)
+        if not binding.enabled:
+            return None
 
         manifests = list(
             visible_skill_manifests(
@@ -255,19 +260,21 @@ def start_skill_discovery(
         )
         if not manifests:
             return None
-        resolved = provider_registry.resolve(provider=ProviderName.XAI)
-        client = resolved.client
-        model = (
-            getattr(settings, "skill_discovery_model", None) or settings.ai_critic_model
+        client, binding = resolve_provider_client(
+            ModelSlot.SKILL_DISCOVERY,
+            provider_registry=provider_registry,
         )
         task = asyncio.create_task(
-            classify_skills(query, manifests, client=client, model=model)
+            classify_skills(
+                query, manifests, client=client, model=binding.model
+            )
         )
         register_task(run_id, task)
         logger.info(
             "skill_discovery_launched",
             run_id=run_id,
-            model=model,
+            model=binding.model,
+            provider=binding.provider,
             candidate_count=len(manifests),
         )
         return task

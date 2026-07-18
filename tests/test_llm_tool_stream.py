@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncGenerator
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -59,12 +59,18 @@ def _usage(
     input_tokens: int = 12,
     output_tokens: int = 18,
     reasoning_tokens: int = 4,
+    cost_usd_ticks: int | None = None,
 ) -> object:
+    values = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": input_tokens + output_tokens,
+        "output_tokens_details": SimpleNamespace(reasoning_tokens=reasoning_tokens),
+    }
+    if cost_usd_ticks is not None:
+        values["cost_in_usd_ticks"] = cost_usd_ticks
     return SimpleNamespace(
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        total_tokens=input_tokens + output_tokens,
-        output_tokens_details=SimpleNamespace(reasoning_tokens=reasoning_tokens),
+        **values,
     )
 
 
@@ -269,7 +275,12 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
             response=_response(
                 response_id="resp_123",
                 output=[_message_item("Runway is healthy.")],
-                usage=_usage(input_tokens=9, output_tokens=21, reasoning_tokens=7),
+                usage=_usage(
+                    input_tokens=9,
+                    output_tokens=21,
+                    reasoning_tokens=7,
+                    cost_usd_ticks=1_585_000,
+                ),
             ),
             sequence_number=7,
         ),
@@ -330,9 +341,11 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
     assert completed.response_id == "resp_123"
     assert completed.usage == {
         "input_tokens": 9,
+        "cached_input_tokens": 0,
         "output_tokens": 21,
         "reasoning_tokens": 7,
     }
+    assert completed.cost_usd_ticks == 1_585_000
     assert [source.url for source in completed.sources] == [
         "https://example.com/a",
         "https://example.com/b",
@@ -592,6 +605,12 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
     )
     from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
 
+    usage_recorder = AsyncMock()
+    monkeypatch.setattr(
+        "vestry.infrastructure.clients.xai_sdk_responses.record_ai_usage",
+        usage_recorder,
+    )
+
     final_response = SimpleNamespace(
         id="sdk_resp_1",
         content="SDK text done authoritatively.",
@@ -728,6 +747,7 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
             response_id="sdk_resp_1",
             usage={
                 "input_tokens": 11,
+                "cached_input_tokens": 2,
                 "output_tokens": 17,
                 "reasoning_tokens": 5,
             },
@@ -767,6 +787,10 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
     )
     fake_chat.append.assert_any_call(("user", "Research current rates."))
     fake_chat.append.assert_any_call(final_response)
+    usage_recorder.assert_awaited_once()
+    assert usage_recorder.await_args.kwargs["provider"] == "xai"
+    assert usage_recorder.await_args.kwargs["model"] == "grok-4.3-latest"
+    assert usage_recorder.await_args.kwargs["usage"]["cached_input_tokens"] == 2
 
 
 @pytest.mark.asyncio
@@ -940,6 +964,7 @@ async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sd
             prompt_tokens=1,
             completion_tokens=2,
             reasoning_tokens=3,
+            cost_in_usd_ticks=1_585_000,
         ),
     )
     tool_chunk = SimpleNamespace(
@@ -1029,10 +1054,12 @@ async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sd
             response_id="sdk_resp_2",
             usage={
                 "input_tokens": 1,
+                "cached_input_tokens": 0,
                 "output_tokens": 2,
                 "reasoning_tokens": 3,
             },
             sources=[],
+            cost_usd_ticks=1_585_000,
         ),
     ]
     fake_client.chat.create.assert_called_once_with(

@@ -18,22 +18,28 @@ from vestry.orchestrator.langgraph.skill_discovery import (
     register_task,
     start_skill_discovery,
 )
+from vestry.runtime.model_routing import (
+    ModelSlot,
+    SlotOverride,
+    UserModelPreferences,
+    preferences_scope,
+)
 from vestry.runtime.skills.models import SkillManifest
 
 
-class _Settings:
-    """Minimal settings stub exposing only what the launcher reads."""
-
-    def __init__(
-        self,
-        *,
-        enabled: bool,
-        model: str | None = None,
-        ai_critic_model: str = "grok-critic",
-    ) -> None:
-        self.skill_discovery_enabled = enabled
-        self.skill_discovery_model = model
-        self.ai_critic_model = ai_critic_model
+def _discovery_prefs(*, enabled: bool, model: str = "glm-4.7-flash") -> UserModelPreferences:
+    provider = "glm" if model.startswith("glm") else "xai"
+    if model.startswith("gemini"):
+        provider = "gemini"
+    return UserModelPreferences(
+        overrides={
+            ModelSlot.SKILL_DISCOVERY: SlotOverride(
+                provider=provider,  # type: ignore[arg-type]
+                model=model,
+                enabled=enabled,
+            )
+        }
+    )
 
 
 class _FakeProviderRegistry:
@@ -41,9 +47,13 @@ class _FakeProviderRegistry:
         self._client = client
         self.resolve_calls: list[Any] = []
 
-    def resolve(self, *, provider: Any, **_kwargs: Any):
+    def resolve(self, *, provider: Any, provider_model: Any = None, **_kwargs: Any):
         self.resolve_calls.append(provider)
-        return type("_Resolved", (), {"client": self._client})()
+        return type(
+            "_Resolved",
+            (),
+            {"client": self._client, "model": provider_model},
+        )()
 
 
 class _FakeXaiClient:
@@ -254,12 +264,12 @@ async def test_collect_recommendations_timeout_retreats_to_empty() -> None:
 @pytest.mark.asyncio
 async def test_start_skill_discovery_disabled_returns_none() -> None:
     client = _FakeXaiClient(["inv-stock-eval"])
-    task = start_skill_discovery(
-        run_id="run-d",
-        query="q",
-        provider_registry=_FakeProviderRegistry(client),
-        settings=_Settings(enabled=False),
-    )
+    with preferences_scope(_discovery_prefs(enabled=False)):
+        task = start_skill_discovery(
+            run_id="run-d",
+            query="q",
+            provider_registry=_FakeProviderRegistry(client),
+        )
     assert task is None
     assert pop_task("run-d") is None
     assert not client.calls
@@ -267,20 +277,23 @@ async def test_start_skill_discovery_disabled_returns_none() -> None:
 
 @pytest.mark.asyncio
 async def test_start_skill_discovery_registers_and_classifies() -> None:
+    from vestry.orchestrator.langgraph.types import ProviderName
+
     client = _FakeXaiClient(["inv-stock-eval"])
     registry = _FakeProviderRegistry(client)
-    task = start_skill_discovery(
-        run_id="run-e",
-        query="评估苹果这只股票",
-        provider_registry=registry,
-        settings=_Settings(enabled=True, model="grok-fast"),
-    )
+    with preferences_scope(_discovery_prefs(enabled=True, model="glm-4.7-flash")):
+        task = start_skill_discovery(
+            run_id="run-e",
+            query="评估苹果这只股票",
+            provider_registry=registry,
+        )
     assert task is not None
     # Registered under run_id, collectable by the synthesis side.
     out = await collect_recommendations("run-e", timeout=2.0)
     assert out == ["inv-stock-eval"]
-    # Used the configured discovery model.
-    assert client.calls and client.calls[0]["model"] == "grok-fast"
+    # Used the GLM provider + configured discovery model.
+    assert registry.resolve_calls == [ProviderName.GLM]
+    assert client.calls and client.calls[0]["model"] == "glm-4.7-flash"
 
 
 @pytest.mark.asyncio
@@ -308,13 +321,13 @@ async def test_start_skill_discovery_filters_path_hidden_manifests(
         lambda: _FakeSkillRegistry([always, budget_only]),
     )
     client = _FakeXaiClient(["budget-only", "always-visible"])
-    task = start_skill_discovery(
-        run_id="run-path",
-        query="q",
-        provider_registry=_FakeProviderRegistry(client),
-        settings=_Settings(enabled=True),
-        activation_ctx={"current_route": "/quant"},
-    )
+    with preferences_scope(_discovery_prefs(enabled=True)):
+        task = start_skill_discovery(
+            run_id="run-path",
+            query="q",
+            provider_registry=_FakeProviderRegistry(client),
+            activation_ctx={"current_route": "/quant"},
+        )
     assert task is not None
 
     out = await collect_recommendations("run-path", timeout=2.0)
@@ -327,12 +340,12 @@ async def test_start_skill_discovery_filters_path_hidden_manifests(
 @pytest.mark.asyncio
 async def test_start_skill_discovery_empty_query_returns_none() -> None:
     client = _FakeXaiClient(["inv-stock-eval"])
-    task = start_skill_discovery(
-        run_id="run-f",
-        query="",
-        provider_registry=_FakeProviderRegistry(client),
-        settings=_Settings(enabled=True),
-    )
+    with preferences_scope(_discovery_prefs(enabled=True)):
+        task = start_skill_discovery(
+            run_id="run-f",
+            query="",
+            provider_registry=_FakeProviderRegistry(client),
+        )
     assert task is None
 
 

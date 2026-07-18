@@ -117,11 +117,14 @@ class XAISearchClient:
         )
 
         try:
-            result = await self.agent.search_with_agent(
-                query=combined_query,
-                max_turns=max_turns,
-                enable_citations=settings.xai_inline_citations_enabled,
-            )
+            from vestry.infrastructure.ai_usage import ai_usage_scope
+
+            with ai_usage_scope(scenario="scout"):
+                result = await self.agent.search_with_agent(
+                    query=combined_query,
+                    max_turns=max_turns,
+                    enable_citations=settings.xai_inline_citations_enabled,
+                )
 
             # Map citations to SearchResult format
             search_results = []
@@ -202,12 +205,15 @@ class XAISearchClient:
         )
 
         try:
-            result = await self.agent.search_with_social(
-                query=combined_query,
-                include_web=True,
-                include_x=include_x and settings.xai_x_search_enabled,
-                max_turns=max_turns,
-            )
+            from vestry.infrastructure.ai_usage import ai_usage_scope
+
+            with ai_usage_scope(scenario="scout"):
+                result = await self.agent.search_with_social(
+                    query=combined_query,
+                    include_web=True,
+                    include_x=include_x and settings.xai_x_search_enabled,
+                    max_turns=max_turns,
+                )
 
             # Map to SearchResult with source differentiation
             search_results = []
@@ -346,6 +352,7 @@ class GeminiSearchClient:
                 stream=True,
                 temperature=0.2,
                 max_output_tokens=max_output_tokens,
+                metadata={"usage_scenario": "scout"},
             )
 
             content_parts: list[str] = []

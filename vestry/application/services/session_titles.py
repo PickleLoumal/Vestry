@@ -117,16 +117,17 @@ class SessionTitleService:
 
 
 class ProviderSessionTitleGenerator:
-    """Generate titles through the existing non-streaming provider client."""
+    """Generate titles through the session_title model slot."""
 
     def __init__(
         self,
         *,
         provider_resolver: Any,
-        provider: str,
-        provider_model: str,
+        provider: str | None = None,
+        provider_model: str | None = None,
     ) -> None:
         self._provider_resolver = provider_resolver
+        # Legacy fallbacks when model_routing is unavailable (tests).
         self._provider = provider
         self._provider_model = provider_model
 
@@ -136,13 +137,19 @@ class ProviderSessionTitleGenerator:
         first_user_query: str,
         assistant_response_excerpt: str,
     ) -> str:
-        resolved = self._resolve_provider()
+        from vestry.runtime.model_routing import ModelSlot, resolve
+
+        binding = resolve(ModelSlot.SESSION_TITLE)
+        provider = self._provider or binding.provider
+        provider_model = self._provider_model or binding.model
+
+        resolved = self._resolve_provider(provider, provider_model)
         client = resolved.client
         if not getattr(client, "enabled", False):
-            raise RuntimeError(f"{self._provider} provider is disabled")
+            raise RuntimeError(f"{provider} provider is disabled")
 
         response = await client.create(
-            model=getattr(resolved, "model", self._provider_model),
+            model=getattr(resolved, "model", provider_model),
             input=[
                 {"role": "system", "content": _TITLE_SYSTEM_PROMPT},
                 {
@@ -168,14 +175,14 @@ class ProviderSessionTitleGenerator:
                 return output_text
         return ""
 
-    def _resolve_provider(self) -> Any:
+    def _resolve_provider(self, provider: str, provider_model: str) -> Any:
         try:
             return self._provider_resolver(
-                provider=self._provider,
-                provider_model=self._provider_model,
+                provider=provider,
+                provider_model=provider_model,
             )
         except TypeError:
-            return self._provider_resolver(self._provider, self._provider_model)
+            return self._provider_resolver(provider, provider_model)
 
 
 def normalize_session_title(value: str) -> str:

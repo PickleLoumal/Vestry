@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 import uuid
 from collections.abc import AsyncGenerator, Iterable
 from typing import Any
@@ -21,6 +22,7 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
+from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_gemini,
 )
@@ -175,13 +177,7 @@ def _typed_assistant_turn_events(
 
 
 def _coerce_gemini_usage(usage_meta: dict[str, Any] | None) -> dict[str, int]:
-    if not usage_meta:
-        return {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
-    return {
-        "input_tokens": int(usage_meta.get("promptTokenCount", 0) or 0),
-        "output_tokens": int(usage_meta.get("candidatesTokenCount", 0) or 0),
-        "reasoning_tokens": int(usage_meta.get("thoughtsTokenCount", 0) or 0),
-    }
+    return normalized_usage_dict(usage_meta)
 
 
 def _add_source(
@@ -524,10 +520,11 @@ class GeminiResponsesClient:
         continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
-        _ = (include, reasoning, tool_choice, metadata, extra_body)
+        _ = (include, reasoning, tool_choice, extra_body)
         raw_tools = list(tools) if tools is not None else None
+        started_at = time.perf_counter()
         if not stream:
-            return await self._create_non_stream(
+            response = await self._create_non_stream(
                 model=model,
                 input=input,
                 tools=raw_tools,
@@ -537,6 +534,14 @@ class GeminiResponsesClient:
                 max_output_tokens=max_output_tokens,
                 text=text,
             )
+            await record_ai_usage(
+                provider="gemini",
+                model=model,
+                usage=response.get("usage_metadata") or response.get("usage"),
+                metadata=metadata,
+                duration_ms=int((time.perf_counter() - started_at) * 1000),
+            )
+            return response
         return self._stream_sse(
             model=model,
             input=input,
@@ -548,6 +553,8 @@ class GeminiResponsesClient:
             parallel_tool_calls=parallel_tool_calls,
             max_tool_calls=max_tool_calls,
             continuation_state=continuation_state,
+            metadata=metadata,
+            started_at=started_at,
         )
 
     async def _create_non_stream(
@@ -628,6 +635,8 @@ class GeminiResponsesClient:
         parallel_tool_calls: bool | None,
         max_tool_calls: int | None,
         continuation_state: dict[str, Any] | None,
+        metadata: dict[str, str] | None,
+        started_at: float,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         _ = instructions
         state = (
@@ -712,6 +721,7 @@ class GeminiResponsesClient:
         )
         usage: dict[str, int] = {
             "input_tokens": 0,
+            "cached_input_tokens": 0,
             "output_tokens": 0,
             "reasoning_tokens": 0,
         }
@@ -803,6 +813,13 @@ class GeminiResponsesClient:
             parts_count=len(model_parts),
             tool_calls=len(function_calls),
             usage=usage,
+        )
+        await record_ai_usage(
+            provider="gemini",
+            model=model,
+            usage=usage,
+            metadata=metadata,
+            duration_ms=int((time.perf_counter() - started_at) * 1000),
         )
         yield ResponseCompleted(
             response_id=response_id,

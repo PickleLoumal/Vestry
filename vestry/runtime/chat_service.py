@@ -89,6 +89,11 @@ from vestry.runtime.answer_parts import (
     dump_analysis_parts,
 )
 from vestry.runtime.graph_service import GraphRuntimeService
+from vestry.runtime.model_routing import (
+    UserModelPreferences,
+    load_user_model_preferences,
+    preferences_scope,
+)
 from vestry.runtime.permission_session import (
     DurableToolContinuationState,
     PermissionSession,
@@ -1242,6 +1247,11 @@ class LangGraphChatService:
             background_tasks if background_tasks is not None else set()
         )
 
+    async def _load_model_preferences(self, actor: str) -> UserModelPreferences:
+        return await load_user_model_preferences(
+            self._memory_service, actor=actor
+        )
+
     async def stream(
         self,
         *,
@@ -1285,12 +1295,17 @@ class LangGraphChatService:
                     )
             except Exception as exc:
                 logger.warning("session_register_failed", error=str(exc))
-        await self._maybe_schedule_session_title_generation(
-            session_id=session_id,
-            user_id=data_user_id,
-            first_user_query=query,
-            assistant_response_excerpt="",
-        )
+        # Bind actor model preferences before any slot-resolving work: the
+        # session-title task copies this context at create_task time, and
+        # onboarding turn preparation resolves ModelSlot.ONBOARDING.
+        model_preferences = await self._load_model_preferences(actor)
+        with preferences_scope(model_preferences):
+            await self._maybe_schedule_session_title_generation(
+                session_id=session_id,
+                user_id=data_user_id,
+                first_user_query=query,
+                assistant_response_excerpt="",
+            )
         restored_tool_runtime_state = await self._restore_tool_runtime_state(
             session_id,
             user_id=data_user_id,
@@ -1315,28 +1330,29 @@ class LangGraphChatService:
             tool_runtime_state=restored_tool_runtime_state,
             extra_metadata=_runtime_metadata,
         )
-        if self._onboarding_facade_factory is not None:
-            try:
-                turn_context = await prepare_onboarding_turn_context(
-                    turn_context,
-                    facade_factory=self._onboarding_facade_factory,
-                )
-            except Exception as exc:
-                logger.exception(
-                    "onboarding_runtime_context_load_failed",
-                    user_id=data_user_id,
-                    session_id=session_id,
-                    error=str(exc),
-                )
+        with preferences_scope(model_preferences):
+            if self._onboarding_facade_factory is not None:
+                try:
+                    turn_context = await prepare_onboarding_turn_context(
+                        turn_context,
+                        facade_factory=self._onboarding_facade_factory,
+                    )
+                except Exception as exc:
+                    logger.exception(
+                        "onboarding_runtime_context_load_failed",
+                        user_id=data_user_id,
+                        session_id=session_id,
+                        error=str(exc),
+                    )
+                    turn_context = fail_closed_onboarding_turn_context(
+                        turn_context,
+                        reason="state_unavailable",
+                    )
+            elif is_onboarding_route(turn_context.current_route):
                 turn_context = fail_closed_onboarding_turn_context(
                     turn_context,
-                    reason="state_unavailable",
+                    reason="service_unavailable",
                 )
-        elif is_onboarding_route(turn_context.current_route):
-            turn_context = fail_closed_onboarding_turn_context(
-                turn_context,
-                reason="service_unavailable",
-            )
         request = turn_context.to_graph_request()
 
         emitted_events: list[RuntimeStreamEvent] = []
@@ -1346,7 +1362,10 @@ class LangGraphChatService:
         # must be scoped to the canonical data tenant (default_user_id) so
         # the admin UI sees writes back. RuntimeTurnContext keeps actor because
         # that's an auth context, not a data-ownership context.
-        with turn_context.install_runtime_scopes(memory_service=self._memory_service):
+        with turn_context.install_runtime_scopes(
+            memory_service=self._memory_service,
+            model_preferences=model_preferences,
+        ):
             try:
                 async for update in self._runtime_service.stream(request):
                     for event in update.events:
@@ -1569,6 +1588,33 @@ class LangGraphChatService:
         actor: str,
         user_id: str | None = None,
         answers: dict[str, str] | None = None,
+    ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        # Bind actor model preferences for the entire resumed turn: the
+        # approved tool handler, onboarding preparation, the graph resume,
+        # and the post-turn memory-extraction task all resolve model slots.
+        model_preferences = await self._load_model_preferences(actor)
+        with preferences_scope(model_preferences):
+            async for event in self._stream_tool_permission_continuation_impl(
+                session_id=session_id,
+                call_id=call_id,
+                approved=approved,
+                actor=actor,
+                user_id=user_id,
+                answers=answers,
+                model_preferences=model_preferences,
+            ):
+                yield event
+
+    async def _stream_tool_permission_continuation_impl(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        approved: bool,
+        actor: str,
+        user_id: str | None,
+        answers: dict[str, str] | None,
+        model_preferences: UserModelPreferences,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         if self._tool_permission_store is None:
             raise RuntimeError("Tool permission resolution is not configured")
@@ -1881,7 +1927,8 @@ class LangGraphChatService:
             request = resumed_context.to_graph_request()
 
             with resumed_context.install_runtime_scopes(
-                memory_service=self._memory_service
+                memory_service=self._memory_service,
+                model_preferences=model_preferences,
             ):
                 try:
                     async for update in self._runtime_service.stream(request):
@@ -2723,14 +2770,21 @@ class LangGraphChatService:
             return
 
         try:
-            result = await title_service.generate_title(
-                first_user_query=first_user_query,
-                assistant_response_excerpt=(
-                    _summarize_markdown(assistant_response_excerpt)
-                    if assistant_response_excerpt.strip()
-                    else ""
-                ),
-            )
+            from vestry.infrastructure.ai_usage import ai_usage_scope
+
+            with ai_usage_scope(
+                user_id=user_id,
+                scenario="session_title",
+                session_id=session_id,
+            ):
+                result = await title_service.generate_title(
+                    first_user_query=first_user_query,
+                    assistant_response_excerpt=(
+                        _summarize_markdown(assistant_response_excerpt)
+                        if assistant_response_excerpt.strip()
+                        else ""
+                    ),
+                )
             await memory.complete_session_title_generation(
                 session_id,
                 title=result.title,

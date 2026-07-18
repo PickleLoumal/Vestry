@@ -47,6 +47,16 @@ class IntelligenceSynthesizer:
         self.llm = llm_client
         self.prompts = prompt_assembler or get_prompt_assembler()
 
+    def _slot_client(self) -> tuple[AsyncLLMClient, str | None, bool]:
+        """Return (client, model, owns_client) for the scout model slot."""
+        from vestry.runtime.model_routing import ModelSlot, open_llm
+
+        try:
+            client, binding = open_llm(ModelSlot.SCOUT)
+            return client, binding.model, True
+        except RuntimeError:
+            return self.llm, None, False
+
     @observe(name="scout_plan")
     async def plan(
         self, task: ScoutTask, memory_context: list[MemoryItem] | None = None
@@ -72,8 +82,11 @@ class IntelligenceSynthesizer:
             requires_macro=False,
         )
 
-        if not self.llm.enabled:
+        llm, model, owns_llm = self._slot_client()
+        if not llm.enabled:
             logger.info("scout_plan_fallback", reason="llm_disabled")
+            if owns_llm:
+                await llm.close()
             return fallback
 
         try:
@@ -105,15 +118,19 @@ class IntelligenceSynthesizer:
 
             # LLM inference
             llm_start = time.time()
-            completion = await self.llm.chat(
-                [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                max_tokens=1024,
-                temperature=0.1,
-                json_mode=True,
-            )
+            from vestry.infrastructure.ai_usage import ai_usage_scope
+
+            with ai_usage_scope(scenario="scout"):
+                completion = await llm.chat(
+                    [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    max_tokens=1024,
+                    temperature=0.1,
+                    json_mode=True,
+                    model=model,
+                )
             llm_time = time.time() - llm_start
             logger.debug(
                 "scout_plan_llm_complete",
@@ -157,6 +174,9 @@ class IntelligenceSynthesizer:
                 query=task.query[:100] if task.query else "(empty)",
             )
             return fallback
+        finally:
+            if owns_llm:
+                await llm.close()
 
     @observe(name="scout_synthesize")
     async def synthesize(
@@ -184,8 +204,11 @@ class IntelligenceSynthesizer:
             memory_items=len(memory_context),
         )
 
-        if not self.llm.enabled:
+        llm, model, owns_llm = self._slot_client()
+        if not llm.enabled:
             logger.info("scout_synthesize_fallback", reason="llm_disabled")
+            if owns_llm:
+                await llm.close()
             return self._fallback_payload(
                 task, intent, search_results, market_data, macro_data
             )
@@ -216,15 +239,19 @@ class IntelligenceSynthesizer:
 
             # LLM inference
             llm_start = time.time()
-            completion = await self.llm.chat(
-                [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                max_tokens=20480,
-                temperature=0.1,
-                json_mode=True,
-            )
+            from vestry.infrastructure.ai_usage import ai_usage_scope
+
+            with ai_usage_scope(scenario="scout"):
+                completion = await llm.chat(
+                    [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    max_tokens=20480,
+                    temperature=0.1,
+                    json_mode=True,
+                    model=model,
+                )
             llm_time = time.time() - llm_start
             logger.debug(
                 "scout_synthesize_llm_complete",
@@ -299,6 +326,9 @@ class IntelligenceSynthesizer:
             return self._fallback_payload(
                 task, intent, search_results, market_data, macro_data
             )
+        finally:
+            if owns_llm:
+                await llm.close()
 
     def _build_synthesis_prompt(
         self,

@@ -39,7 +39,6 @@ from vestry.infrastructure.rag.curated import CuratedMemoryService
 from vestry.infrastructure.rag.models import CuratedMemory
 from vestry.logging import get_logger
 from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
-from vestry.orchestrator.langgraph.types import ProviderName
 from vestry.orchestrator.prompts.memory_extract import (
     EXTRACTOR_OP_SCHEMA,
     EXTRACTOR_SYSTEM_PROMPT,
@@ -105,15 +104,18 @@ class MemoryExtractorNodeService:
         self._curated = curated
         self._provider_registry = provider_registry
         self._settings = settings
-        # Falls back to the AI critic model when no explicit override
-        # is set — it's cheap, fast, and JSON-friendly.
-        self._model = model or settings.extract_memories_model or settings.ai_critic_model
+        # Legacy override for tests; production resolves ModelSlot.MEMORY_EXTRACTOR.
+        self._model_override = model
         self._states: dict[str, _PerUserState] = {}
         self._states_lock = asyncio.Lock()
 
     @property
     def model(self) -> str:
-        return self._model
+        from vestry.runtime.model_routing import ModelSlot, resolve
+
+        if self._model_override:
+            return self._model_override
+        return resolve(ModelSlot.MEMORY_EXTRACTOR).model
 
     async def _state_for(self, user_id: str) -> _PerUserState:
         async with self._states_lock:
@@ -159,7 +161,9 @@ class MemoryExtractorNodeService:
                 cursor_advanced=advanced,
             )
 
-        if not self._settings.extract_memories_enabled:
+        from vestry.runtime.model_routing import ModelSlot, resolve
+
+        if not resolve(ModelSlot.MEMORY_EXTRACTOR).enabled:
             advanced = self._advance_cursor(state, messages_since_cursor)
             return ExtractorResult(
                 status="skipped", reason="feature_off", cursor_advanced=advanced
@@ -362,16 +366,22 @@ class MemoryExtractorNodeService:
         manifest: str,
         transcript: str,
     ) -> list[dict[str, Any]]:
-        resolved = self._provider_registry.resolve(provider=ProviderName.XAI)
-        client = resolved.client
+        from vestry.runtime.model_routing import ModelSlot, resolve_provider_client
+
+        client, binding = resolve_provider_client(
+            ModelSlot.MEMORY_EXTRACTOR,
+            provider_registry=self._provider_registry,
+        )
         if not getattr(client, "enabled", False):
-            raise RuntimeError("xAI provider is disabled; memory extractor cannot run")
+            raise RuntimeError(
+                f"{binding.provider} provider is disabled; memory extractor cannot run"
+            )
 
         user_prompt = build_extractor_user_prompt(
             user_id=user_id, manifest=manifest, turn_transcript=transcript
         )
         response = await client.create(
-            model=self._model,
+            model=self.model,
             input=[
                 {"role": "system", "content": EXTRACTOR_SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
@@ -380,6 +390,10 @@ class MemoryExtractorNodeService:
             temperature=_DEFAULT_EXTRACT_TEMPERATURE,
             max_output_tokens=_DEFAULT_EXTRACT_MAX_OUTPUT_TOKENS,
             text={"format": {"type": "json_schema", **EXTRACTOR_OP_SCHEMA}},
+            metadata={
+                "usage_scenario": "memory_extractor",
+                "user_id": user_id,
+            },
         )
 
         text = self._extract_response_text(response)

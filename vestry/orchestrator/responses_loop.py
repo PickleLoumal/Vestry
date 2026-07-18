@@ -376,7 +376,12 @@ class RuntimeCompleted:
 
 _LOOP_STATE_SCHEMA_VERSION = 2
 _LOOP_STATE_LEGACY_SCHEMA_VERSION = 1
-_USAGE_KEYS = ("input_tokens", "output_tokens", "reasoning_tokens")
+_USAGE_KEYS = (
+    "input_tokens",
+    "cached_input_tokens",
+    "output_tokens",
+    "reasoning_tokens",
+)
 
 
 def _nonnegative_int(value: object, *, default: int = 0) -> int:
@@ -1556,6 +1561,9 @@ class ResponsesAgentLoop:
                 schema_free_closeout=text_only_closeout,
                 bookkeeping_write_followup=bookkeeping_write_followup,
                 input_tokens=_nonnegative_int(last_completed.usage.get("input_tokens")),
+                cached_input_tokens=_nonnegative_int(
+                    last_completed.usage.get("cached_input_tokens")
+                ),
                 output_tokens=_nonnegative_int(
                     last_completed.usage.get("output_tokens")
                 ),

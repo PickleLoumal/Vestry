@@ -1770,6 +1770,7 @@ class SynthesisNodeService:
             f"{message.get('role', 'unknown')}: {message.get('content', '')}"
             for message in messages
         )
+        turn_context = RuntimeTurnContext.from_graph_request(context.request)
         response = await context.provider.client.create(
             model=context.provider.model,
             input=[
@@ -1786,6 +1787,20 @@ class SynthesisNodeService:
             stream=False,
             temperature=0.0,
             max_output_tokens=min(1024, self._max_output_tokens),
+            metadata={
+                "usage_scenario": "context_compaction",
+                "run_id": context.request.run_id,
+                **(
+                    {"user_id": turn_context.user_id}
+                    if turn_context.user_id is not None
+                    else {}
+                ),
+                **(
+                    {"session_id": turn_context.session_id}
+                    if turn_context.session_id is not None
+                    else {}
+                ),
+            },
         )
         text = extract_response_text(response)
         if not text and isinstance(response, dict):
@@ -2067,9 +2082,8 @@ GuardianVerificationNodeService = VerificationNodeService
 class AiCriticNodeService:
     """LLM self-review node that audits the draft answer against fact rows.
 
-    Runs strictly on xAI's `grok-4-1-fast-reasoning` (or whatever
-    `critic_model` is configured) regardless of the synthesis-side provider so
-    the audit voice stays consistent. Emits a structured verdict that the
+    Provider/model/enablement resolve through ``ModelSlot.AI_CRITIC`` so the
+    settings page owns the binding. Emits a structured verdict that the
     LangGraph router uses to decide whether to revise.
     """
 
@@ -2077,13 +2091,14 @@ class AiCriticNodeService:
         self,
         *,
         provider_registry: ProviderRegistry,
-        critic_model: str = "grok-4-1-fast-reasoning",
+        critic_model: str | None = None,
         max_revisions: int = 1,
         temperature: float = 0.0,
         max_output_tokens: int = 1024,
     ) -> None:
         self._provider_registry = provider_registry
-        self._critic_model = critic_model
+        # Legacy constructor arg kept for tests; production resolves the slot.
+        self._critic_model_override = critic_model
         self._max_revisions = max(0, int(max_revisions))
         self._temperature = float(temperature)
         self._max_output_tokens = int(max_output_tokens)
@@ -2098,6 +2113,25 @@ class AiCriticNodeService:
             AI_CRITIC_SYSTEM_PROMPT,
             build_ai_critic_user_prompt,
         )
+        from vestry.runtime.model_routing import ModelSlot, resolve
+
+        binding = resolve(ModelSlot.AI_CRITIC)
+        if not binding.enabled:
+            directive = CriticDirective(
+                should_revise=False,
+                feedback="AI critic disabled for this actor.",
+            )
+            return GraphNodeResult(
+                message="AI critic skipped: disabled.",
+                verification=VerificationRecord(
+                    verifier="ai_critic",
+                    status="passed",
+                    summary="AI critic disabled via model preferences.",
+                    issues=(),
+                ),
+                critic_directive=directive.to_state(),
+                revise_count=context.revise_count,
+            )
 
         answer_text = self._answer_text_from_context(context)
         facts = tuple(context.collected_facts)
@@ -2382,10 +2416,17 @@ class AiCriticNodeService:
         schema: dict[str, Any],
         user_prompt_builder: Callable[..., str],
     ) -> dict[str, Any]:
-        resolved = self._provider_registry.resolve(provider=ProviderName.XAI)
-        client = resolved.client
+        from vestry.runtime.model_routing import ModelSlot, resolve_provider_client
+
+        client, binding = resolve_provider_client(
+            ModelSlot.AI_CRITIC,
+            provider_registry=self._provider_registry,
+        )
         if not getattr(client, "enabled", False):
-            raise RuntimeError("xAI provider is disabled; AI critic cannot run")
+            raise RuntimeError(
+                f"{binding.provider} provider is disabled; AI critic cannot run"
+            )
+        critic_model = self._critic_model_override or binding.model
 
         facts_block = self._format_facts_block(facts)
         user_prompt = user_prompt_builder(
@@ -2396,7 +2437,7 @@ class AiCriticNodeService:
         )
 
         response = await client.create(
-            model=self._critic_model,
+            model=critic_model,
             input=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -2405,6 +2446,7 @@ class AiCriticNodeService:
             temperature=self._temperature,
             max_output_tokens=self._max_output_tokens,
             text={"format": {"type": "json_schema", **schema}},
+            metadata={"usage_scenario": "ai_critic"},
         )
 
         text = self._extract_response_text(response)

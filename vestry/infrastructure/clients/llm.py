@@ -12,12 +12,14 @@ Compatibility path:
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Literal
 
 from vestry.config import settings
+from vestry.infrastructure.ai_usage import record_ai_usage
 from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
@@ -525,6 +527,7 @@ class AsyncLLMClient:
             base_url=self._base_url,
         )
 
+        started_at = time.perf_counter()
         response = await client.chat.completions.create(
             model=model,
             messages=messages,  # type: ignore[arg-type]
@@ -538,6 +541,15 @@ class AsyncLLMClient:
         )
 
         final_content = response.choices[0].message.content or ""
+        raw_usage = getattr(response, "usage", None)
+        if hasattr(raw_usage, "model_dump"):
+            raw_usage = raw_usage.model_dump()
+        await record_ai_usage(
+            provider=self._provider,
+            model=model,
+            usage=raw_usage,
+            duration_ms=int((time.perf_counter() - started_at) * 1000),
+        )
 
         logger.debug(
             "llm_chat_complete",
@@ -616,6 +628,19 @@ class AsyncLLMClient:
             content_len=len(final_content),
             tool_calls=len(all_tool_calls),
             citations=len(citations),
+        )
+
+        raw_usage = getattr(response, "usage", None)
+        await record_ai_usage(
+            provider="xai",
+            model=self._model,
+            usage={
+                "prompt_tokens": getattr(raw_usage, "prompt_tokens", 0),
+                "completion_tokens": getattr(raw_usage, "completion_tokens", 0),
+                "reasoning_tokens": getattr(raw_usage, "reasoning_tokens", 0),
+                "cached_tokens": getattr(raw_usage, "cached_prompt_text_tokens", 0),
+                "cost_in_usd_ticks": getattr(raw_usage, "cost_in_usd_ticks", None),
+            },
         )
 
         return {

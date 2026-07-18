@@ -98,6 +98,8 @@ class ScoutAgent:
         self.cache = TTLCache(ttl_seconds=cache_ttl_seconds)
         self.memory = ScoutMemory()
         self.market = AsyncMarketDataClient()
+        # Client is rebuilt per synthesis from ModelSlot.SCOUT so actor
+        # preferences apply even when this agent is a long-lived singleton.
         self.synthesizer = IntelligenceSynthesizer(AsyncLLMClient())
 
         # Initialize search clients based on settings or use injected client

@@ -217,6 +217,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
     )
     assert completed.usage == {
         "input_tokens": 5,
+        "cached_input_tokens": 0,
         "output_tokens": 7,
         "reasoning_tokens": 2,
     }

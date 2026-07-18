@@ -1659,10 +1659,13 @@ async def prepare_onboarding_turn_context(
     extra_metadata["onboarding_enabled_tool_names"] = list(
         _enabled_tool_names(active=active, current_step=current_step)
     )
+    from vestry.runtime.model_routing import ModelSlot, resolve
+
+    binding = resolve(ModelSlot.ONBOARDING)
     return replace(
         turn_context,
-        provider=ONBOARDING_PROVIDER,
-        provider_model=ONBOARDING_PROVIDER_MODEL,
+        provider=binding.provider,
+        provider_model=binding.model,
         provider_options=dict(ONBOARDING_PROVIDER_OPTIONS),
         current_route="/onboarding",
         extra_metadata=extra_metadata,
@@ -1678,6 +1681,9 @@ def fail_closed_onboarding_turn_context(
 
     from dataclasses import replace
 
+    from vestry.runtime.model_routing import ModelSlot, resolve
+
+    binding = resolve(ModelSlot.ONBOARDING)
     extra_metadata = dict(turn_context.extra_metadata)
     extra_metadata.pop("onboarding_state", None)
     extra_metadata["onboarding_active"] = False
@@ -1685,8 +1691,8 @@ def fail_closed_onboarding_turn_context(
     extra_metadata["onboarding_context_error"] = reason
     return replace(
         turn_context,
-        provider=ONBOARDING_PROVIDER,
-        provider_model=ONBOARDING_PROVIDER_MODEL,
+        provider=binding.provider,
+        provider_model=binding.model,
         provider_options=dict(ONBOARDING_PROVIDER_OPTIONS),
         current_route="/onboarding",
         extra_metadata=extra_metadata,

@@ -134,9 +134,15 @@ async def analyze_csv_with_configured_ai(
 ) -> CsvMappingResult | None:
     """Return no AI result when disabled or when no provider is configured."""
 
-    if not settings.csv_import_ai_enabled:
+    from vestry.runtime.model_routing import ModelSlot, open_llm, resolve
+
+    binding = resolve(ModelSlot.CSV_IMPORT)
+    if not binding.enabled:
         return None
-    client = AsyncLLMClient()
+    try:
+        client, _binding = open_llm(ModelSlot.CSV_IMPORT)
+    except RuntimeError:
+        return None
     try:
         if not client.enabled:
             return None
@@ -267,9 +273,15 @@ async def analyze_csv_semantics_with_configured_ai(
 ) -> CsvSemanticBatchResult | None:
     """Deep-analyze uncertain row patterns in bounded provider batches."""
 
-    if not rows or not settings.csv_import_ai_enabled:
+    from vestry.runtime.model_routing import ModelSlot, open_llm, resolve
+
+    binding = resolve(ModelSlot.CSV_IMPORT)
+    if not rows or not binding.enabled:
         return None
-    client = AsyncLLMClient()
+    try:
+        client, binding = open_llm(ModelSlot.CSV_IMPORT)
+    except RuntimeError:
+        return None
     try:
         if not client.enabled:
             return None

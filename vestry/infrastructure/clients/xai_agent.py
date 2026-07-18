@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any
 
 from vestry.config import settings
+from vestry.infrastructure.ai_usage import record_ai_usage
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -43,6 +46,7 @@ class XAISearchResult:
     tool_calls: list[XAIToolCall] = field(default_factory=list)
     usage: dict[str, int] = field(default_factory=dict)
     server_side_tool_usage: dict[str, int] = field(default_factory=dict)
+    cost_usd_ticks: int | None = None
 
 
 @dataclass
@@ -68,6 +72,26 @@ class AgentResult:
     server_side_tool_usage: dict[str, int] = field(default_factory=dict)
     turns_used: int = 0
     metadata: dict[str, Any] = field(default_factory=dict)
+    cost_usd_ticks: int | None = None
+
+
+def _response_cost_usd_ticks(response: Any) -> int | None:
+    usage = getattr(response, "usage", None)
+    raw_ticks = getattr(usage, "cost_in_usd_ticks", None)
+    if raw_ticks is not None and not isinstance(raw_ticks, bool):
+        try:
+            return max(0, int(raw_ticks))
+        except (TypeError, ValueError):
+            pass
+
+    raw_usd = getattr(response, "cost_usd", None)
+    if raw_usd is None or isinstance(raw_usd, bool):
+        return None
+    try:
+        ticks = Decimal(str(raw_usd)) * Decimal("10000000000")
+    except (InvalidOperation, ValueError):
+        return None
+    return max(0, int(ticks.to_integral_value(rounding=ROUND_HALF_UP)))
 
 
 class XAIAgentClient:
@@ -186,6 +210,13 @@ class XAIAgentClient:
             server_side_tool_usage=result.server_side_tool_usage,
         )
 
+        await record_ai_usage(
+            provider="xai",
+            model=self.model,
+            usage=result.usage,
+            cost_usd_ticks=result.cost_usd_ticks,
+        )
+
         return result
 
     def _stream_search(self, chat: Any, query: str) -> XAISearchResult:
@@ -242,6 +273,7 @@ class XAIAgentClient:
             tool_calls=all_tool_calls,
             usage=usage,
             server_side_tool_usage=server_side_tool_usage,
+            cost_usd_ticks=_response_cost_usd_ticks(response),
         )
 
     async def search_with_social(
@@ -306,6 +338,13 @@ class XAIAgentClient:
             citations_count=len(result.citations),
             inline_citations_count=len(result.inline_citations),
             server_side_tool_usage=result.server_side_tool_usage,
+        )
+
+        await record_ai_usage(
+            provider="xai",
+            model=self.model,
+            usage=result.usage,
+            cost_usd_ticks=result.cost_usd_ticks,
         )
 
         return result
@@ -374,6 +413,7 @@ class XAIAgentClient:
                 "web_search_calls": len(web_calls),
                 "x_search_calls": len(x_calls),
             },
+            cost_usd_ticks=_response_cost_usd_ticks(response),
         )
 
     async def execute_agentic(
@@ -463,6 +503,13 @@ class XAIAgentClient:
             citations_count=len(result.citations),
             inline_citations_count=len(result.inline_citations),
             server_side_tool_usage=result.server_side_tool_usage,
+        )
+
+        await record_ai_usage(
+            provider="xai",
+            model=self.model,
+            usage=result.usage,
+            cost_usd_ticks=result.cost_usd_ticks,
         )
 
         # Final progress callback
@@ -559,6 +606,7 @@ class XAIAgentClient:
             usage=usage,
             server_side_tool_usage=server_side_tool_usage,
             turns_used=turns_used,
+            cost_usd_ticks=_response_cost_usd_ticks(response),
         )
 
     def _parse_inline_citation(self, citation) -> dict[str, Any]:
@@ -586,4 +634,3 @@ class XAIAgentClient:
         # xai-sdk manages connections automatically
         self._client = None
         logger.debug("xai_client_closed")
-

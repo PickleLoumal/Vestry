@@ -264,6 +264,7 @@ async def test_gemini_client_supports_non_stream_structured_json_output() -> Non
     )
     assert response["usage"] == {
         "input_tokens": 7,
+        "cached_input_tokens": 0,
         "output_tokens": 3,
         "reasoning_tokens": 2,
     }
