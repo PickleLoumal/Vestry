@@ -76,6 +76,7 @@ import { toast } from 'sonner'
 import { CsvImportAccountsConfirm } from './CsvImportAccountsConfirm'
 import { CsvImportCategoriesConfirm } from './CsvImportCategoriesConfirm'
 import { CsvImportJourney } from './CsvImportJourney'
+import { CsvImportRecurringReviewDetail } from './CsvImportRecurringReviewDetail'
 import { CsvImportReviewBulkBar } from './CsvImportReviewBulkBar'
 import { CsvImportReviewQueue } from './CsvImportReviewQueue'
 import { RowStatusRing } from './RowStatusRing'
@@ -97,6 +98,7 @@ import {
   rejectCsvImportProposalGroup,
   rejectCsvReviewResolutionItem,
   retryCsvImport,
+  reviewCsvImportRecurringCandidate,
   startCsvReviewResolution,
   updateCsvImportDuplicateDecisions,
   updateCsvImportMapping,
@@ -118,6 +120,8 @@ import type {
   CsvImportLedgerAccount,
   CsvImportMapping,
   CsvImportQuestion,
+  CsvImportRecurringClassification,
+  CsvImportRecurringDetails,
   CsvImportResolutionFilter,
   CsvImportRow,
   CsvImportRowReadinessBlocker,
@@ -206,13 +210,6 @@ function formatDate(value?: string | null): string {
   const month = String(date.getUTCMonth() + 1).padStart(2, '0')
   const day = String(date.getUTCDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
-}
-
-function formatDateRange(session: CsvImportSession): string {
-  if (!session.date_range) return 'Not detected'
-  const start = formatDate(session.date_range.start)
-  const end = formatDate(session.date_range.end)
-  return start === end ? start : `${start} – ${end}`
 }
 
 function entityName(entity: CsvImportRow['account'] | CsvImportRow['category']): string {
@@ -2109,298 +2106,6 @@ function FileSetup({
   )
 }
 
-function ConfirmSurface({
-  session,
-  canApprove,
-  error,
-  pending,
-  preview,
-  previewLoading,
-  previewError,
-  onBack,
-  onApprove,
-  onRetryPreview,
-}: {
-  session: CsvImportSession
-  canApprove: boolean
-  error: string | null
-  pending: boolean
-  preview: CsvImportRowsResponse | null
-  previewLoading: boolean
-  previewError: string | null
-  onBack: () => void
-  onApprove: () => void
-  onRetryPreview: () => void
-}) {
-  const previewRows = preview?.items ?? []
-  const remainingCount = pendingTransactionCount(session)
-  const currencies = session.currencies ?? []
-  const accountMatches = session.account_matches ?? []
-  const accountLabels = Array.from(
-    new Set(
-      accountMatches.map(
-        (match) => match.path?.join(' / ') || match.entity_name || match.source_value
-      )
-    )
-  )
-  const categoryLabels = Array.from(
-    new Set(
-      (session.category_matches ?? []).map(
-        (match) => match.path?.join(' / ') || match.entity_name || match.source_value
-      )
-    )
-  )
-  const previewReady = Boolean(
-    preview && preview.items.length > 0 && !previewLoading && !previewError
-  )
-  const committedCount = session.counts.committed ?? 0
-  const decisionStats =
-    committedCount > 0
-      ? [
-          ['Remaining', remainingCount],
-          ['Already imported', committedCount],
-          ['Excluded', session.counts.excluded],
-          ['Exceptions', session.counts.exceptions],
-        ]
-      : [
-          ['Included', session.counts.included],
-          ['Excluded', session.counts.excluded],
-          ['Duplicates', session.counts.duplicates],
-          ['Exceptions', session.counts.exceptions],
-        ]
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6 lg:px-8">
-        <div data-testid="csv-confirm-card" className="max-w-4xl">
-          <section className="border-b border-zinc-100 pb-5" aria-label="Import facts">
-            <dl className="divide-y divide-zinc-100 text-xs">
-              <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
-                <dt className="text-zinc-500">File</dt>
-                <dd className="break-words font-medium text-zinc-900">{session.filename}</dd>
-              </div>
-              <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
-                <dt className="text-zinc-500">Date range</dt>
-                <dd className="break-words font-medium text-zinc-900">
-                  {formatDateRange(session)}
-                </dd>
-              </div>
-              <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
-                <dt className="text-zinc-500">Currencies</dt>
-                <dd className="break-words font-medium text-zinc-900">
-                  {currencies.length ? currencies.join(', ') : 'Not detected'}
-                </dd>
-              </div>
-              <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
-                <dt className="text-zinc-500">Accounts</dt>
-                <dd className="break-words font-medium text-zinc-900">
-                  {accountLabels.length ? accountLabels.join('; ') : 'Not detected'}
-                </dd>
-              </div>
-              <div className="grid gap-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-8">
-                <dt className="text-zinc-500">Categories</dt>
-                <dd className="break-words font-medium text-zinc-900">
-                  {categoryLabels.length ? categoryLabels.join('; ') : 'Not detected'}
-                </dd>
-              </div>
-            </dl>
-          </section>
-          <dl className="flex flex-wrap items-start gap-8 border-b border-zinc-100 py-5">
-            {decisionStats.map(([label, value]) => (
-              <div key={label}>
-                <dt className="text-[10px] text-zinc-500">{label}</dt>
-                <dd className="mt-0.5 text-lg font-medium tabular-nums text-zinc-950">
-                  {Number(value).toLocaleString()}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <section className="py-5" aria-labelledby="csv-confirm-preview-title">
-            <div className="flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <h3 id="csv-confirm-preview-title" className="text-xs font-medium text-zinc-900">
-                  Included transaction preview
-                </h3>
-                <p className="mt-1 text-[10px] tabular-nums text-zinc-500">
-                  First {Math.min(preview?.total ?? remainingCount, 10).toLocaleString()} of{' '}
-                  {remainingCount.toLocaleString()} remaining rows
-                </p>
-              </div>
-              {previewLoading ? (
-                <output className="text-[10px] text-zinc-400">Loading preview…</output>
-              ) : null}
-            </div>
-            {previewError ? (
-              <div className="mt-3 border-t border-zinc-100 pt-3">
-                <p role="alert" className="text-xs text-red-600">
-                  {previewError}
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="mt-2"
-                  onClick={onRetryPreview}
-                >
-                  Retry preview
-                </Button>
-              </div>
-            ) : previewLoading && !preview ? (
-              <div
-                data-testid="csv-confirm-preview-skeleton"
-                className="mt-3 space-y-2 border-t border-zinc-100 pt-3"
-              >
-                {[0, 1, 2].map((item) => (
-                  <Skeleton key={item} className="h-8 w-full" />
-                ))}
-              </div>
-            ) : (
-              <div className="mt-3 overflow-x-auto border-t border-zinc-100">
-                <table
-                  className="w-full min-w-[760px] border-collapse text-xs"
-                  aria-label="Included transaction preview"
-                >
-                  <thead>
-                    <tr className="border-b border-zinc-100 text-[10px] font-medium text-zinc-500">
-                      <th scope="col" className="px-2 py-2 text-left">
-                        Date
-                      </th>
-                      <th scope="col" className="px-2 py-2 text-left">
-                        Description
-                      </th>
-                      <th scope="col" className="px-2 py-2 text-left">
-                        Account / flow
-                      </th>
-                      <th scope="col" className="px-2 py-2 text-left">
-                        Category
-                      </th>
-                      <th scope="col" className="px-2 py-2 text-right">
-                        Amount
-                      </th>
-                      <th scope="col" className="px-2 py-2 text-right">
-                        Confidence
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {previewRows.map((row) => {
-                      const percent = confidencePercent(row.confidence)
-                      return (
-                        <tr key={row.id} className="border-b border-zinc-100 last:border-b-0">
-                          <td className="whitespace-nowrap px-2 py-2 text-zinc-600">
-                            {formatDate(row.date)}
-                          </td>
-                          <td className="max-w-56 px-2 py-2 font-medium text-zinc-900">
-                            <span className="block truncate">{rowTitle(row)}</span>
-                            {row.transaction_type === 'transfer' &&
-                            row.semantic?.related_row_numbers.length ? (
-                              <span className="mt-0.5 block truncate text-[10px] font-normal text-zinc-500">
-                                Related{' '}
-                                {row.semantic.related_row_numbers
-                                  .map((rowNumber) => `row ${rowNumber}`)
-                                  .join(', ')}
-                              </span>
-                            ) : null}
-                          </td>
-                          <td className="max-w-48 truncate px-2 py-2 text-zinc-600">
-                            {row.transaction_type === 'transfer'
-                              ? `${entityName(row.account)} ↔ ${entityName(row.counter_account)}`
-                              : entityName(row.account)}
-                          </td>
-                          <td className="max-w-48 truncate px-2 py-2 text-zinc-600">
-                            {row.transaction_type === 'transfer' ? '—' : entityName(row.category)}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2 text-right text-zinc-900">
-                            {row.transaction_type === 'transfer' ? (
-                              <span className="inline-flex flex-col items-end gap-0.5">
-                                <span>
-                                  Sent{' '}
-                                  {row.amount !== null &&
-                                  row.amount !== undefined &&
-                                  row.currency ? (
-                                    <MoneyParts
-                                      amount={Math.abs(row.amount)}
-                                      currency={row.currency}
-                                      options={{
-                                        minimumFractionDigits: 2,
-                                        maximumFractionDigits: 2,
-                                      }}
-                                    />
-                                  ) : (
-                                    '—'
-                                  )}
-                                </span>
-                                <span className="text-[10px] text-zinc-500">
-                                  Received{' '}
-                                  {row.settled_amount !== null &&
-                                  row.settled_amount !== undefined &&
-                                  row.settled_currency ? (
-                                    <MoneyParts
-                                      amount={Math.abs(row.settled_amount)}
-                                      currency={row.settled_currency}
-                                      options={{
-                                        minimumFractionDigits: 2,
-                                        maximumFractionDigits: 2,
-                                      }}
-                                    />
-                                  ) : (
-                                    '—'
-                                  )}
-                                </span>
-                              </span>
-                            ) : row.amount !== null && row.amount !== undefined && row.currency ? (
-                              <MoneyParts
-                                amount={row.amount}
-                                currency={row.currency}
-                                options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                              />
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="px-2 py-2 text-right">
-                            <ConfidenceMeter
-                              level={confidenceLevel(row.confidence)}
-                              percent={percent}
-                              title={`${percent}% confidence`}
-                              aria-label={`${percent}% confidence`}
-                            />
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-                {!previewLoading && previewRows.length === 0 ? (
-                  <p className="px-2 py-4 text-xs text-zinc-500">No included rows were returned.</p>
-                ) : null}
-              </div>
-            )}
-          </section>
-          {error ? (
-            <p role="alert" className="border-t border-zinc-100 py-4 text-xs text-red-600">
-              {error}
-            </p>
-          ) : null}
-        </div>
-      </div>
-      <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-zinc-100 bg-white px-6 py-3 lg:px-8">
-        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onBack}>
-          Back to review
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={!canApprove || pending || !previewReady}
-          onClick={onApprove}
-        >
-          {pending ? 'Submitting…' : `Import ${transactionLabel(remainingCount)}`}
-        </Button>
-      </footer>
-    </div>
-  )
-}
-
 function ReviewApprovePill({
   session,
   canApprove,
@@ -2687,8 +2392,15 @@ export function CsvImportReviewWorkspace({
   const ledgerAccountsState = useLedgerAccounts()
   type RowFilter = 'to_review' | 'all' | 'include' | 'exclude'
   type TransactionTypeFilter = Extract<CsvImportRowTransactionType, 'expense' | 'income'>
+  const initiallyNeedsRecurringReview = (session.recurring_candidates ?? []).some(
+    (candidate) => candidate.review_status === 'pending'
+  )
   const initialRowFilter: RowFilter =
-    session.status === 'needs_input' || (session.counts.to_review ?? 0) > 0 ? 'to_review' : 'all'
+    initiallyNeedsRecurringReview && (session.counts.to_review ?? 0) === 0
+      ? 'all'
+      : session.status === 'needs_input' || (session.counts.to_review ?? 0) > 0
+        ? 'to_review'
+        : 'all'
   const [data, setData] = useState<CsvImportRowsResponse | null>(null)
   const [initialLoading, setInitialLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -2698,7 +2410,7 @@ export function CsvImportReviewWorkspace({
     null
   )
   const [resolutionFilter, setResolutionFilter] = useState<CsvImportResolutionFilter | null>(null)
-  const [recurringOnly, setRecurringOnly] = useState(false)
+  const [recurringOnly, setRecurringOnly] = useState(initiallyNeedsRecurringReview)
   /**
    * Sidebar selection is first-class state, not derived from the filtered queue.
    * Queue membership can change after include/exclude *or* issue resolution
@@ -2731,13 +2443,15 @@ export function CsvImportReviewWorkspace({
   const [requestedBulkView, setRequestedBulkView] = useState<'account' | 'category' | null>(null)
   const [currentVersion, setCurrentVersion] = useState(session.version)
   const [pendingRowId, setPendingRowId] = useState<string | null>(null)
+  const [pendingRecurringCandidateId, setPendingRecurringCandidateId] = useState<string | null>(
+    null
+  )
   const [bulkPending, setBulkPending] = useState(false)
   const [resolutionRun, setResolutionRun] = useState<CsvReviewResolutionRun | null>(null)
   const [resolverPending, setResolverPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
   const [requestNotice, setRequestNotice] = useState<string | null>(null)
   const [actionAnnouncement, setActionAnnouncement] = useState('')
-  const [surface, setSurface] = useState<'review' | 'confirm'>('review')
   const [approvePending, setApprovePending] = useState(false)
   const [approvalSubmitted, setApprovalSubmitted] = useState(false)
   const [retryPending, setRetryPending] = useState(false)
@@ -2745,10 +2459,6 @@ export function CsvImportReviewWorkspace({
   const [proposalPendingGroupId, setProposalPendingGroupId] = useState<string | null>(null)
   const [proposalLoading, setProposalLoading] = useState(false)
   const [proposalError, setProposalError] = useState<string | null>(null)
-  const [confirmPreview, setConfirmPreview] = useState<CsvImportRowsResponse | null>(null)
-  const [confirmPreviewLoading, setConfirmPreviewLoading] = useState(false)
-  const [confirmPreviewError, setConfirmPreviewError] = useState<string | null>(null)
-  const [confirmPreviewNonce, setConfirmPreviewNonce] = useState(0)
   const [rowsRefreshNonce, setRowsRefreshNonce] = useState(0)
   const [localSetupOpen, setLocalSetupOpen] = useState(false)
   const [setupPending, setSetupPending] = useState(false)
@@ -2936,14 +2646,19 @@ export function CsvImportReviewWorkspace({
     })
   }, [categoriesQuery.data?.items, selectedRow?.transaction_type])
   const totalPages = Math.max(1, data?.pages ?? 1)
-  const pendingCount =
+  const pendingRowCount =
     rowFilter === 'to_review' && data
       ? data.total
       : typeof session.counts.to_review === 'number'
         ? Math.max(0, session.counts.to_review)
         : Math.max(0, session.counts.total - session.counts.included - session.counts.excluded)
+  const pendingRecurringCount = (session.recurring_candidates ?? []).filter(
+    (candidate) => candidate.review_status === 'pending'
+  ).length
+  const pendingCount = pendingRowCount + pendingRecurringCount
   const canApprove =
     session.status === 'ready' &&
+    pendingRecurringCount === 0 &&
     pendingTransactionCount(session) > 0 &&
     accountsConfirmed &&
     categoriesConfirmed &&
@@ -2956,7 +2671,7 @@ export function CsvImportReviewWorkspace({
       ? 'committed'
       : session.status === 'committing' || localCommitting
         ? 'committing'
-        : surface
+        : 'review'
   const resolverWorking =
     resolverPending || resolutionRun?.status === 'queued' || resolutionRun?.status === 'working'
   const requestedResolutionMatchesSelection = Boolean(
@@ -3082,19 +2797,20 @@ export function CsvImportReviewWorkspace({
     hasLoadedRowsRef.current = false
     setPage(1)
     setRowFilter(
-      session.status === 'needs_input' || (session.counts.to_review ?? 0) > 0 ? 'to_review' : 'all'
+      initiallyNeedsRecurringReview && (session.counts.to_review ?? 0) === 0
+        ? 'all'
+        : session.status === 'needs_input' || (session.counts.to_review ?? 0) > 0
+          ? 'to_review'
+          : 'all'
     )
     setTransactionTypeFilter(null)
     setResolutionFilter(null)
-    setRecurringOnly(false)
+    setRecurringOnly(initiallyNeedsRecurringReview)
     setActiveRow(null)
     setDetailSidebarOpen(false)
     setCheckedRowIds(new Set())
     setResolutionRun(null)
     setResolverPending(false)
-    setSurface('review')
-    setConfirmPreview(null)
-    setConfirmPreviewError(null)
     setShowSetup(session.status === 'needs_input' && actionableQuestions.length > 0)
     setApprovalSubmitted(false)
     setRequestError(null)
@@ -3364,39 +3080,11 @@ export function CsvImportReviewWorkspace({
     session.status,
   ])
 
-  useEffect(() => {
-    if (surface !== 'confirm' || session.status !== 'ready') return
-    const controller = new AbortController()
-    setConfirmPreview(null)
-    setConfirmPreviewLoading(true)
-    setConfirmPreviewError(null)
-    getCsvImportRows(
-      session.id,
-      { page: 1, page_size: 10, decision: 'include', pending_only: true },
-      controller.signal
-    )
-      .then(setConfirmPreview)
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setConfirmPreviewError(
-            error instanceof Error ? error.message : 'Unable to load included-row preview'
-          )
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setConfirmPreviewLoading(false)
-      })
-    return () => controller.abort()
-  }, [confirmPreviewNonce, session.id, session.status, session.version, surface])
-
   const synchronizeAfterConflict = async (error: unknown): Promise<boolean> => {
     if (csvImportConflictVersion(error) === null) return false
     try {
       const latest = await getCsvImport(session.id)
       setCurrentVersion(latest.version)
-      setSurface('review')
-      setConfirmPreview(null)
-      setConfirmPreviewError(null)
       setApprovalSubmitted(latest.status !== 'ready')
       requestRowsRefresh()
       setRequestError(null)
@@ -4126,6 +3814,50 @@ export function CsvImportReviewWorkspace({
     }
   }
 
+  const handleRecurringReview = async (
+    candidateId: string,
+    classification: CsvImportRecurringClassification,
+    details: CsvImportRecurringDetails
+  ) => {
+    if (pendingRecurringCandidateId) return
+    setPendingRecurringCandidateId(candidateId)
+    setRequestError(null)
+    setRequestNotice(null)
+    try {
+      const updatedSession = await reviewCsvImportRecurringCandidate(session.id, candidateId, {
+        version: currentVersion,
+        classification,
+        details: classification === 'not_recurring' ? {} : details,
+      })
+      setCurrentVersion(updatedSession.version)
+      const updatedCandidate = updatedSession.recurring_candidates?.find(
+        (candidate) => candidate.id === candidateId
+      )
+      if (updatedCandidate) {
+        setActiveRow((current) =>
+          current?.recurring?.id === candidateId
+            ? { ...current, recurring: updatedCandidate }
+            : current
+        )
+      }
+      requestRowsRefresh({ silent: true })
+      onSessionChange(updatedSession)
+      setActionAnnouncement(
+        classification === 'not_recurring'
+          ? 'Recurring candidate dismissed.'
+          : `Recurring candidate confirmed as ${classification}.`
+      )
+    } catch (error: unknown) {
+      if (!(await synchronizeAfterConflict(error))) {
+        setRequestError(
+          error instanceof Error ? error.message : 'Unable to save recurring review'
+        )
+      }
+    } finally {
+      setPendingRecurringCandidateId(null)
+    }
+  }
+
   const handleApprove = async () => {
     if (!canApprove || approvePending || approvalSubmitted) return
     setApprovePending(true)
@@ -4164,9 +3896,6 @@ export function CsvImportReviewWorkspace({
     try {
       const updatedSession = await retryCsvImport(session.id)
       setCurrentVersion(updatedSession.version)
-      setSurface('review')
-      setConfirmPreview(null)
-      setConfirmPreviewError(null)
       setApprovalSubmitted(false)
       requestRowsRefresh({ silent: true })
       onSessionChange(updatedSession)
@@ -4269,22 +3998,6 @@ export function CsvImportReviewWorkspace({
           proposalLoading={proposalLoading}
           proposalError={proposalError}
           onProposalGroupAction={handleProposalGroupAction}
-        />
-      ) : effectiveSurface === 'confirm' ? (
-        <ConfirmSurface
-          session={session}
-          canApprove={canApprove}
-          error={requestError}
-          pending={approvePending}
-          preview={confirmPreview}
-          previewLoading={confirmPreviewLoading}
-          previewError={confirmPreviewError}
-          onBack={() => {
-            setRequestError(null)
-            setSurface('review')
-          }}
-          onApprove={handleApprove}
-          onRetryPreview={() => setConfirmPreviewNonce((current) => current + 1)}
         />
       ) : showSetup || setupRequired ? (
         <FileSetup
@@ -4746,7 +4459,14 @@ export function CsvImportReviewWorkspace({
                 )}
               >
                 <div className="flex min-h-0 min-w-[min(100%,clamp(420px,35%,520px))] flex-1 flex-col xl:min-w-[clamp(420px,35%,520px)]">
-                  {selectedRow ? (
+                  {recurringOnly && selectedRow?.recurring ? (
+                    <CsvImportRecurringReviewDetail
+                      candidate={selectedRow.recurring}
+                      fallbackDate={selectedRow.date}
+                      pending={pendingRecurringCandidateId === selectedRow.recurring.id}
+                      onSave={handleRecurringReview}
+                    />
+                  ) : selectedRow ? (
                     <RowDetail
                       row={selectedRow}
                       pageRows={

@@ -8,6 +8,7 @@ import type {
   CsvImportCategoryStrategy,
   CsvImportLedgerAccount,
   CsvImportMappingUpdate,
+  CsvImportRecurringReviewRequest,
   CsvImportRow,
   CsvImportRowCurrencyUpdate,
   CsvImportRowDecisionsUpdate,
@@ -153,6 +154,17 @@ export function updateCsvImportMapping(
     method: 'PATCH',
     body,
   })
+}
+
+export function reviewCsvImportRecurringCandidate(
+  id: string,
+  candidateId: string,
+  body: CsvImportRecurringReviewRequest
+): Promise<CsvImportSession> {
+  return customFetch<CsvImportSession>(
+    `/imports/${encodeURIComponent(id)}/recurring/${encodeURIComponent(candidateId)}`,
+    { method: 'PATCH', body }
+  )
 }
 
 export function updateCsvImportRowDecisions(

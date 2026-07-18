@@ -443,7 +443,26 @@ const RecurringQueueRow = memo(function RecurringQueueRow({
       <div role="cell" className="relative z-[1] text-right text-zinc-600">
         {recurringCadenceLabel(recurring?.cadence)}
       </div>
-      <div role="cell" />
+      <div
+        role="cell"
+        className={cn(
+          'relative z-[1] flex justify-end',
+          recurring?.review_status === 'confirmed' ? 'text-emerald-500' : 'text-amber-500'
+        )}
+        aria-label={
+          recurring?.review_status === 'confirmed'
+            ? `Confirmed as ${recurring.classification?.replace('_', ' ') ?? 'recurring'}`
+            : 'Needs recurring review'
+        }
+        title={recurring?.review_status === 'confirmed' ? 'Confirmed' : 'Needs review'}
+      >
+        <HugeiconsIcon
+          icon={recurring?.review_status === 'confirmed' ? Tick02Icon : CircleIcon}
+          size={13}
+          strokeWidth={recurring?.review_status === 'confirmed' ? 2.2 : 1.8}
+          aria-hidden
+        />
+      </div>
     </div>
   )
 })
@@ -773,7 +792,9 @@ export function CsvImportReviewQueue({
             <div role="columnheader" className="text-right">
               Cadence
             </div>
-            <div role="columnheader" />
+            <div role="columnheader" className="text-right">
+              Review
+            </div>
           </div>
           <div role="rowgroup">
             {stableItems.map((row) => (

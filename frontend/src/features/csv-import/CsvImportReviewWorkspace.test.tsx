@@ -27,6 +27,7 @@ import {
   listCsvImportAccountOptions,
   listCsvImportCategoryOptions,
   reanalyzeCsvImport,
+  reviewCsvImportRecurringCandidate,
   rejectCsvImportProposalGroup,
   retryCsvImport,
   startCsvReviewResolution,
@@ -69,6 +70,7 @@ vi.mock('./api', () => ({
   listCsvImportCategoryOptions: vi.fn(),
   listCsvImportCategoryStrategies: vi.fn(),
   reanalyzeCsvImport: vi.fn(),
+  reviewCsvImportRecurringCandidate: vi.fn(),
   rejectCsvReviewResolutionItem: vi.fn(),
   rejectCsvImportProposalGroup: vi.fn(),
   retryCsvImport: vi.fn(),
@@ -847,6 +849,10 @@ describe('CsvImportReviewWorkspace', () => {
         [
           makeRow({
             recurring: {
+              id: 'recurring-coffee-plan',
+              detected_kind: 'subscription',
+              review_status: 'pending',
+              classification: null,
               merchant: 'Coffee plan',
               cadence: 'monthly',
               amount: 42,
@@ -854,6 +860,13 @@ describe('CsvImportReviewWorkspace', () => {
               confidence: 0.92,
               occurrences: 3,
               row_numbers: [1, 8, 15],
+              details: {
+                name: 'Coffee plan',
+                amount: '42',
+                currency: 'HKD',
+                frequency: 'monthly',
+                billing_anchor_date: '2026-06-03',
+              },
             },
           }),
         ],
@@ -924,6 +937,114 @@ describe('CsvImportReviewWorkspace', () => {
     expect(
       screen.getByRole('button', { name: 'Review recurring series: Coffee plan' })
     ).toBeInTheDocument()
+  })
+
+  it('requires recurring confirmation and captures installment progress and fees', async () => {
+    const candidate = {
+      id: 'recurring-laptop-plan',
+      detected_kind: 'subscription' as const,
+      review_status: 'pending' as const,
+      classification: null,
+      merchant: 'Macbook Air and LG 4k',
+      cadence: 'monthly',
+      amount: 432.31,
+      currency: 'CNY',
+      confidence: 0.94,
+      occurrences: 4,
+      row_numbers: [1, 2, 3, 4],
+      details: {
+        name: 'Macbook Air and LG 4k',
+        amount: '432.31',
+        currency: 'CNY',
+        frequency: 'monthly' as const,
+        billing_anchor_date: '2026-06-03',
+      },
+    }
+    const session = makeSession({
+      status: 'ready',
+      counts: {
+        ...makeSession().counts,
+        included: 2,
+        exceptions: 0,
+        to_review: 0,
+        pending: 2,
+      },
+      recurring_candidates: [candidate],
+      allowed_actions: ['view', 'approve'],
+    })
+    const row = makeRow({ recurring: candidate, issues: [] })
+    vi.mocked(getCsvImportRows).mockResolvedValue(page([row], { recurring_count: 1 }))
+    vi.mocked(reviewCsvImportRecurringCandidate).mockResolvedValue(
+      makeSession({
+        ...session,
+        version: 5,
+        recurring_candidates: [
+          {
+            ...candidate,
+            review_status: 'confirmed',
+            classification: 'installment',
+            details: {
+              ...candidate.details,
+              installments_total: 12,
+              installments_paid: 4,
+              installment_amount: '432.31',
+              total_amount: '5187.72',
+              original_amount: '4999',
+              fee_total: '188.72',
+              fee_per_period: '15.73',
+              start_date: '2026-03-03',
+            },
+          },
+        ],
+      })
+    )
+
+    render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
+
+    expect(await screen.findByRole('button', { name: 'Confirm & import' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Recurring 1', pressed: true })).toBeInTheDocument()
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Review recurring series: Macbook Air and LG 4k',
+      })
+    )
+    fireEvent.change(screen.getByLabelText('Recurring type'), {
+      target: { value: 'installment' },
+    })
+    fireEvent.change(screen.getByLabelText('Total installments'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('Already paid'), { target: { value: '4' } })
+    fireEvent.change(screen.getByLabelText('Payment per period'), {
+      target: { value: '432.31' },
+    })
+    fireEvent.change(screen.getByLabelText('Total repayment'), {
+      target: { value: '5187.72' },
+    })
+    fireEvent.change(screen.getByLabelText('Original principal'), {
+      target: { value: '4999' },
+    })
+    fireEvent.change(screen.getByLabelText('Total fees'), { target: { value: '188.72' } })
+    fireEvent.change(screen.getByLabelText('Fee per period'), { target: { value: '15.73' } })
+    fireEvent.change(screen.getByLabelText('First payment date'), {
+      target: { value: '2026-03-03' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    await waitFor(() =>
+      expect(reviewCsvImportRecurringCandidate).toHaveBeenCalledWith(
+        session.id,
+        candidate.id,
+        expect.objectContaining({
+          version: 4,
+          classification: 'installment',
+          details: expect.objectContaining({
+            installments_total: 12,
+            installments_paid: 4,
+            fee_total: '188.72',
+            fee_per_period: '15.73',
+          }),
+        })
+      )
+    )
   })
 
   it('retries a bulk assignment against the authoritative version after a stale response', async () => {

@@ -112,6 +112,10 @@ export interface CsvImportProposalGroupReference {
 }
 
 export interface CsvImportRecurringCandidate {
+  id: string
+  detected_kind: 'subscription' | 'installment'
+  review_status: 'pending' | 'confirmed'
+  classification?: CsvImportRecurringClassification | null
   merchant: string
   cadence: string
   amount?: number | null
@@ -119,6 +123,25 @@ export interface CsvImportRecurringCandidate {
   confidence: number
   occurrences: number
   row_numbers: number[]
+  details: CsvImportRecurringDetails
+}
+
+export type CsvImportRecurringClassification = 'subscription' | 'installment' | 'not_recurring'
+
+export interface CsvImportRecurringDetails {
+  name?: string
+  currency?: string
+  frequency?: 'weekly' | 'monthly' | 'quarterly' | 'yearly'
+  amount?: string
+  billing_anchor_date?: string
+  installments_total?: number | null
+  installments_paid?: number | null
+  installment_amount?: string
+  total_amount?: string
+  original_amount?: string
+  fee_total?: string | null
+  fee_per_period?: string | null
+  start_date?: string
 }
 
 export interface CsvImportReconciliationAccount {
@@ -176,6 +199,7 @@ export interface CsvImportRowEntity {
   id?: string | null
   name: string
   path?: string[] | null
+  type?: 'expense' | 'income' | null
 }
 
 export interface CsvImportRowSemantic {
@@ -424,6 +448,12 @@ export interface CsvImportRowsAssignmentUpdate {
 export interface CsvImportApproveRequest {
   version: number
   idempotency_key: string
+}
+
+export interface CsvImportRecurringReviewRequest {
+  version: number
+  classification: CsvImportRecurringClassification
+  details: CsvImportRecurringDetails
 }
 
 export type CsvImportAccountSubtype =
