@@ -158,19 +158,24 @@ describe('ChatInput', () => {
     expect(onStopGeneration).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the composer available while hiding model and web controls in focus mode', () => {
+  it('keeps the composer available while hiding model controls in focus mode', () => {
     renderChatInput({ focusMode: true, composerPlaceholder: '' })
 
     expect(screen.getByLabelText('Send message')).toBeInTheDocument()
     expect(screen.queryByText('Ask a follow-up')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Select model' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Enable web search' })).not.toBeInTheDocument()
     expect(document.querySelector('[data-chat-input-mode="focus"]')).toHaveClass(
       'min-h-11',
       'flex-row',
       'rounded-full'
     )
     expect(document.querySelector('[contenteditable]')).toHaveClass('min-h-7', 'max-h-[120px]')
+  })
+
+  it('does not expose a web search toggle (search is always on)', () => {
+    renderChatInput()
+    expect(screen.queryByRole('button', { name: 'Enable web search' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Disable web search' })).not.toBeInTheDocument()
   })
 
   it('passes a selected CSV file to the conversational import flow', () => {

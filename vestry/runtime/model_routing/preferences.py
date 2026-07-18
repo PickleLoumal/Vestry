@@ -21,6 +21,9 @@ class SlotOverride:
     enabled: bool | None = None
     """None means “leave enable flag at settings/catalog default”."""
 
+    mode: str | None = None
+    """Optional Chat-composer mode id (e.g. ``glm-5.2-effort-high``) for UI."""
+
 
 @dataclass(frozen=True, slots=True)
 class UserModelPreferences:
@@ -41,6 +44,8 @@ class UserModelPreferences:
             }
             if override.enabled is not None:
                 entry["enabled"] = override.enabled
+            if override.mode:
+                entry["mode"] = override.mode
             slots[slot.value] = entry
         return {"version": self.version, "slots": slots}
 
@@ -64,17 +69,28 @@ class UserModelPreferences:
             model = str(raw_value.get("model") or "").strip()
             if provider not in {"xai", "gemini", "glm"} or not model:
                 continue
-            definition = get_slot_definition(slot)
+            # Skip retired / non-settings slots (e.g. legacy chat_default).
+            try:
+                definition = get_slot_definition(slot)
+            except KeyError:
+                continue
             if option_key(provider, model) not in definition.allowed_keys:
                 continue
             if get_option(provider, model) is None:
                 continue
             enabled_raw = raw_value.get("enabled")
             enabled = enabled_raw if isinstance(enabled_raw, bool) else None
+            mode_raw = raw_value.get("mode")
+            mode = (
+                mode_raw.strip()
+                if isinstance(mode_raw, str) and mode_raw.strip()
+                else None
+            )
             overrides[slot] = SlotOverride(
                 provider=provider,  # type: ignore[arg-type]
                 model=model,
                 enabled=enabled,
+                mode=mode,
             )
         return cls(overrides=overrides, version=_as_version(payload.get("version")))
 

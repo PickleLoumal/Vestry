@@ -1,6 +1,6 @@
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import { type Dispatch, type SetStateAction, useCallback } from 'react'
-import { getModelById } from './chatModelSelection'
+import { getModelById, providerOptionsForChatModel } from './chatModelSelection'
 import { chatPageActions } from './chatPageReducer'
 import type { ChatMention } from './mentions/types'
 import type { ChatMessage, ToolPermissionState } from './types'
@@ -18,7 +18,6 @@ interface UseAgentAnalyzeStreamOptions {
   sessionId: string
   currentRoute?: string | null
   modelPreference: string
-  webSearchEnabled: boolean
   chatHistory: ChatMessage[]
 }
 
@@ -77,12 +76,7 @@ const mentionsStillPresent = (query: string, mentions: ChatMention[] | undefined
   (mentions ?? []).filter((mention) => query.includes(`@${mention.label_snapshot}`))
 
 const providerOptionsFor = (selectedModel: ReturnType<typeof getModelById>) =>
-  selectedModel.provider === 'glm'
-    ? {
-        thinking: selectedModel.id === 'glm-thinking',
-        ...(selectedModel.id === 'glm-thinking' ? { reasoning_effort: 'high' as const } : {}),
-      }
-    : undefined
+  providerOptionsForChatModel(selectedModel.id)
 
 export function useAgentAnalyzeStream({
   input,
@@ -92,7 +86,6 @@ export function useAgentAnalyzeStream({
   sessionId,
   currentRoute,
   modelPreference,
-  webSearchEnabled,
   chatHistory,
 }: UseAgentAnalyzeStreamOptions): UseAgentAnalyzeStreamResult {
   // Session binding (connect / replay) is owned by the controller — it knows
@@ -141,7 +134,7 @@ export function useAgentAnalyzeStream({
         provider_model: selectedModel.providerModel,
         ...(providerOptions ? { provider_options: providerOptions } : {}),
         current_route: currentRoute,
-        enable_web_search: webSearchEnabled,
+        enable_web_search: true,
         mentions: queryMentions as unknown as Record<string, unknown>[],
         mode: 'new',
       })
@@ -156,7 +149,6 @@ export function useAgentAnalyzeStream({
       setInput,
       setMentions,
       store,
-      webSearchEnabled,
     ]
   )
 
@@ -197,7 +189,7 @@ export function useAgentAnalyzeStream({
         provider_model: selectedModel.providerModel,
         ...(providerOptions ? { provider_options: providerOptions } : {}),
         current_route: currentRoute,
-        enable_web_search: webSearchEnabled,
+        enable_web_search: true,
         mentions: (editedUserMessage.mentions ?? []) as unknown as Record<string, unknown>[],
         expected_active_tip_interaction_id: expectedActiveTipInteractionId,
       })
@@ -211,7 +203,6 @@ export function useAgentAnalyzeStream({
       setInput,
       setMentions,
       store,
-      webSearchEnabled,
     ]
   )
 
@@ -252,12 +243,12 @@ export function useAgentAnalyzeStream({
         provider_model: selectedModel.providerModel,
         ...(providerOptions ? { provider_options: providerOptions } : {}),
         current_route: currentRoute,
-        enable_web_search: webSearchEnabled,
+        enable_web_search: true,
         mentions: (userMessage.mentions ?? []) as unknown as Record<string, unknown>[],
         expected_active_tip_interaction_id: expectedActiveTipInteractionId,
       })
     },
-    [chatHistory, currentRoute, modelPreference, sendUserTurn, sessionId, store, webSearchEnabled]
+    [chatHistory, currentRoute, modelPreference, sendUserTurn, sessionId, store]
   )
 
   // VES-168 B4: the run is long-lived, so the in-process permission waiter is

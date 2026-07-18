@@ -1235,18 +1235,12 @@ async def put_skills_preferences(
 def _model_preferences_response(
     prefs: UserModelPreferences,
 ) -> ModelPreferencesResponse:
-    options = [
-        ModelOptionSchema(
-            provider=option.provider,
-            model=option.model,
-            label=option.label,
-            key=option.key,
-        )
-        for option in MODEL_OPTIONS
-    ]
     slots: list[ModelSlotStateSchema] = []
+    allowed: set[str] = set()
     for binding in resolve_all(prefs=prefs):
         definition = get_slot_definition(binding.slot)
+        allowed.update(definition.allowed_keys)
+        override = prefs.override_for(binding.slot) if prefs else None
         slots.append(
             ModelSlotStateSchema(
                 slot=binding.slot.value,
@@ -1260,8 +1254,19 @@ def _model_preferences_response(
                 has_enable_flag=definition.has_enable_flag,
                 allowed_keys=sorted(definition.allowed_keys),
                 source=binding.source,
+                mode=override.mode if override is not None else None,
             )
         )
+    options = [
+        ModelOptionSchema(
+            provider=option.provider,
+            model=option.model,
+            label=option.label,
+            key=option.key,
+        )
+        for option in MODEL_OPTIONS
+        if option.key in allowed
+    ]
     return ModelPreferencesResponse(
         version=prefs.version,
         options=options,
@@ -1306,7 +1311,15 @@ async def put_model_preferences(
             raise HTTPException(
                 status_code=400, detail=f"Unknown model slot: {entry.slot}"
             ) from exc
-        definition = get_slot_definition(slot)
+        # Chat turn model lives in ChatInput — never accept settings overrides.
+        if slot is ModelSlot.CHAT_DEFAULT:
+            continue
+        try:
+            definition = get_slot_definition(slot)
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Unknown model slot: {entry.slot}"
+            ) from exc
         key = f"{entry.provider}:{entry.model}"
         if key not in definition.allowed_keys:
             raise HTTPException(
@@ -1314,10 +1327,16 @@ async def put_model_preferences(
                 detail=f"Model {key} is not allowed for slot {slot.value}",
             )
         enabled = entry.enabled if definition.has_enable_flag else None
+        mode = (
+            entry.mode.strip()
+            if isinstance(entry.mode, str) and entry.mode.strip()
+            else None
+        )
         overrides[slot] = SlotOverride(
             provider=entry.provider,
             model=entry.model,
             enabled=enabled,
+            mode=mode,
         )
 
     prefs = UserModelPreferences(overrides=overrides, version=1)

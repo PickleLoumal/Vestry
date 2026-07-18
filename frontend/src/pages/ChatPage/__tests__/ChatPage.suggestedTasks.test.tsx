@@ -113,8 +113,6 @@ vi.mock('../useChatPageController', async () => {
         setMentions: vi.fn(),
         modelPreference: 'reasoning',
         setModelPreference: vi.fn(),
-        webSearchEnabled: false,
-        setWebSearchEnabled: vi.fn(),
         sessionId: 'session-a',
         sessionRefreshTrigger: 0,
         chatHistory: [],

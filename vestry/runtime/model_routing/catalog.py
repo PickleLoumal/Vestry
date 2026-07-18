@@ -19,9 +19,13 @@ ProviderId = Literal["xai", "gemini", "glm"]
 
 
 class ModelSlot(StrEnum):
-    """Stable ids for every product LLM surface."""
+    """Stable ids for every product LLM surface.
 
-    CHAT_DEFAULT = "chat_default"
+    Chat turn models are chosen in the Chat composer (not a settings slot).
+    ``CHAT_DEFAULT`` remains only as a legacy id ignored when loading old prefs.
+    """
+
+    CHAT_DEFAULT = "chat_default"  # legacy — not in SLOT_DEFINITIONS / settings UI
     SKILL_DISCOVERY = "skill_discovery"
     TRANSACTION_PARSE = "transaction_parse"
     TRANSACTION_DEFAULTS = "transaction_defaults"
@@ -70,6 +74,7 @@ MODEL_OPTIONS: tuple[ModelOption, ...] = (
     ModelOption("xai", "grok-4.5", "Grok 4.5"),
     ModelOption("gemini", "gemini-3.5-flash", "Gemini 3.5 Flash"),
     ModelOption("glm", "glm-5.2", "GLM 5.2"),
+    ModelOption("glm", "glm-5.1", "GLM 5.1"),
     ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
 )
@@ -91,19 +96,12 @@ def _keys_for(*options: ModelOption) -> frozenset[str]:
     return frozenset(option.key for option in options)
 
 
-_ALL_KEYS = _keys_for(*MODEL_OPTIONS)
-_FAST_SIDE_KEYS = _keys_for(
-    ModelOption("xai", "grok-4.3-latest", "Grok 4.3"),
-    ModelOption("xai", "grok-4-1-fast-reasoning", "Grok 4.1 Fast Reasoning"),
-    ModelOption("gemini", "gemini-3.5-flash", "Gemini 3.5 Flash"),
+# Settings UI: Chat composer models (5.2 / 5.1) plus fast GLM 4.7 variants.
+_SETTINGS_MODEL_KEYS = _keys_for(
     ModelOption("glm", "glm-5.2", "GLM 5.2"),
+    ModelOption("glm", "glm-5.1", "GLM 5.1"),
     ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
-)
-_CHAT_KEYS = _keys_for(
-    ModelOption("xai", "grok-4.3-latest", "Grok 4.3"),
-    ModelOption("gemini", "gemini-3.5-flash", "Gemini 3.5 Flash"),
-    ModelOption("glm", "glm-5.2", "GLM 5.2"),
 )
 
 
@@ -111,15 +109,7 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
     """Build slot defaults. Env settings are applied in ``defaults_from_settings``."""
 
     return (
-        SlotDefinition(
-            slot=ModelSlot.CHAT_DEFAULT,
-            group="Chat",
-            title="Default chat model",
-            description="Used when a new chat turn does not pick another model.",
-            default_provider="xai",
-            default_model="grok-4.3-latest",
-            allowed_keys=_CHAT_KEYS,
-        ),
+        # Chat turn model is owned by ChatInput — not a settings slot.
         SlotDefinition(
             slot=ModelSlot.SKILL_DISCOVERY,
             group="Chat",
@@ -129,7 +119,7 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             ),
             default_provider="glm",
             default_model="glm-4.7-flash",
-            allowed_keys=_FAST_SIDE_KEYS,
+            allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=False,
         ),
@@ -138,9 +128,9 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             group="Chat",
             title="Session titles",
             description="Names new chat sessions from the first exchange.",
-            default_provider="xai",
-            default_model="grok-4.3-latest",
-            allowed_keys=_FAST_SIDE_KEYS,
+            default_provider="glm",
+            default_model="glm-4.7-flash",
+            allowed_keys=_SETTINGS_MODEL_KEYS,
         ),
         SlotDefinition(
             slot=ModelSlot.AI_CRITIC,
@@ -149,9 +139,9 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             description=(
                 "Checks drafted answers for unsupported numbers before they appear."
             ),
-            default_provider="xai",
-            default_model="grok-4-1-fast-reasoning",
-            allowed_keys=_FAST_SIDE_KEYS,
+            default_provider="glm",
+            default_model="glm-5.2",
+            allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=False,
         ),
@@ -160,9 +150,9 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             group="Chat",
             title="Memory extraction",
             description="Proposes lasting memories after a chat turn finishes.",
-            default_provider="xai",
-            default_model="grok-4-1-fast-reasoning",
-            allowed_keys=_FAST_SIDE_KEYS,
+            default_provider="glm",
+            default_model="glm-5.2",
+            allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=False,
         ),
@@ -171,20 +161,18 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             group="Chat",
             title="Onboarding",
             description="Powers the guided setup conversation.",
-            default_provider="xai",
-            default_model="grok-4.5",
-            allowed_keys=(
-                _CHAT_KEYS | _keys_for(ModelOption("xai", "grok-4.5", "Grok 4.5"))
-            ),
+            default_provider="glm",
+            default_model="glm-5.2",
+            allowed_keys=_SETTINGS_MODEL_KEYS,
         ),
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_PARSE,
             group="Transactions",
             title="Natural-language parse",
             description="Turns a sentence into a filled transaction draft.",
-            default_provider="xai",
-            default_model="grok-4.3-latest",
-            allowed_keys=_FAST_SIDE_KEYS,
+            default_provider="glm",
+            default_model="glm-5.2",
+            allowed_keys=_SETTINGS_MODEL_KEYS,
         ),
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_DEFAULTS,
@@ -195,7 +183,7 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             ),
             default_provider="glm",
             default_model="glm-5.2",
-            allowed_keys=_FAST_SIDE_KEYS,
+            allowed_keys=_SETTINGS_MODEL_KEYS,
         ),
         SlotDefinition(
             slot=ModelSlot.CSV_IMPORT,
@@ -205,9 +193,9 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
                 "Maps columns and classifies uncertain rows when AI is enabled "
                 "for an upload."
             ),
-            default_provider="xai",
-            default_model="grok-4.3-latest",
-            allowed_keys=_ALL_KEYS,
+            default_provider="glm",
+            default_model="glm-5.2",
+            allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=True,
         ),
@@ -218,9 +206,9 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             description=(
                 "Synthesizes web and market research when Scout tools run in chat."
             ),
-            default_provider="xai",
-            default_model="grok-4.3-latest",
-            allowed_keys=_ALL_KEYS,
+            default_provider="glm",
+            default_model="glm-5.2",
+            allowed_keys=_SETTINGS_MODEL_KEYS,
         ),
     )
 
@@ -247,17 +235,6 @@ def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
     from vestry.config import get_settings
 
     settings = get_settings()
-    llm_provider: ProviderId
-    if settings.llm_provider in {"xai", "gemini", "glm"}:
-        llm_provider = settings.llm_provider  # type: ignore[assignment]
-    else:
-        llm_provider = "xai"
-
-    provider_default_model: dict[ProviderId, str] = {
-        "xai": settings.xai_model or "grok-4.3-latest",
-        "gemini": settings.gemini_model or "gemini-3.5-flash",
-        "glm": settings.glm_model or "glm-5.2",
-    }
 
     def _pick(
         provider: ProviderId,
@@ -275,15 +252,7 @@ def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
 
     out: dict[ModelSlot, tuple[ProviderId, str, bool]] = {}
     for definition in SLOT_DEFINITIONS:
-        if definition.slot is ModelSlot.CHAT_DEFAULT:
-            provider, model = _pick(
-                llm_provider,
-                provider_default_model[llm_provider],
-                fallback_provider=definition.default_provider,
-                fallback_model=definition.default_model,
-            )
-            enabled = True
-        elif definition.slot is ModelSlot.SKILL_DISCOVERY:
+        if definition.slot is ModelSlot.SKILL_DISCOVERY:
             provider, model = _pick(
                 "glm",
                 getattr(settings, "skill_discovery_model", None),
@@ -292,30 +261,18 @@ def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
             )
             enabled = bool(getattr(settings, "skill_discovery_enabled", False))
         elif definition.slot is ModelSlot.TRANSACTION_PARSE:
+            # Settings slots are GLM-only; env model ids are interpreted as
+            # GLM models and fall back to the catalog default when invalid.
             provider, model = _pick(
-                "xai",
+                "glm",
                 settings.transaction_parse_model,
-                fallback_provider=definition.default_provider,
-                fallback_model=definition.default_model,
-            )
-            enabled = True
-        elif definition.slot is ModelSlot.TRANSACTION_DEFAULTS:
-            provider, model = (
-                definition.default_provider,
-                definition.default_model,
-            )
-            enabled = True
-        elif definition.slot is ModelSlot.SESSION_TITLE:
-            provider, model = _pick(
-                "xai",
-                "grok-4.3-latest",
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
             )
             enabled = True
         elif definition.slot is ModelSlot.AI_CRITIC:
             provider, model = _pick(
-                "xai",
+                "glm",
                 settings.ai_critic_model,
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
@@ -323,7 +280,7 @@ def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
             enabled = bool(settings.ai_critic_enabled)
         elif definition.slot is ModelSlot.MEMORY_EXTRACTOR:
             provider, model = _pick(
-                "xai",
+                "glm",
                 settings.extract_memories_model or settings.ai_critic_model,
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
@@ -334,22 +291,16 @@ def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
             )
         elif definition.slot is ModelSlot.CSV_IMPORT:
             provider, model = _pick(
-                llm_provider,
-                provider_default_model[llm_provider],
+                "glm",
+                settings.glm_model,
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
             )
             enabled = bool(settings.csv_import_ai_enabled)
-        elif definition.slot is ModelSlot.ONBOARDING:
-            provider, model = (
-                definition.default_provider,
-                definition.default_model,
-            )
-            enabled = True
         elif definition.slot is ModelSlot.SCOUT:
             provider, model = _pick(
-                llm_provider,
-                provider_default_model[llm_provider],
+                "glm",
+                settings.glm_model,
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
             )

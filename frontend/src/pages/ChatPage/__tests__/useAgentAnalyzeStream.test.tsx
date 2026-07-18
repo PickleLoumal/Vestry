@@ -24,10 +24,37 @@ vi.mock('../chatModelSelection', () => ({
     provider: modelId.startsWith('gemini') ? 'gemini' : modelId.startsWith('glm') ? 'glm' : 'xai',
     providerModel: modelId.startsWith('gemini')
       ? 'gemini-3-flash-preview'
-      : modelId.startsWith('glm')
-        ? 'glm-5.2'
-        : 'grok-4.3-latest',
+      : modelId.startsWith('glm-5.1')
+        ? 'glm-5.1'
+        : modelId.startsWith('glm')
+          ? 'glm-5.2'
+          : 'grok-4.3-latest',
   }),
+  providerOptionsForChatModel: (modelId: string) => {
+    if (!modelId.startsWith('glm')) return undefined
+    if (modelId.startsWith('glm-5.1')) {
+      return { thinking: modelId === 'glm-5.1-thinking' }
+    }
+    if (
+      modelId === 'glm-thinking-max' ||
+      modelId === 'glm-5.2-effort-max' ||
+      modelId.endsWith('-max')
+    ) {
+      return { thinking: true, reasoning_effort: 'max' as const }
+    }
+    if (
+      modelId === 'glm-thinking' ||
+      modelId === 'glm-5.2-effort-high' ||
+      modelId.includes('effort-high')
+    ) {
+      return { thinking: true, reasoning_effort: 'high' as const }
+    }
+    if (modelId.includes('effort-') && !modelId.endsWith('-none') && !modelId.endsWith('-minimal')) {
+      const effort = modelId.split('effort-')[1]
+      return { thinking: true, reasoning_effort: effort as 'high' }
+    }
+    return { thinking: false }
+  },
 }))
 
 vi.mock('../utils', () => ({ getTimeCode: () => '10:00:00' }))
@@ -92,7 +119,6 @@ function useHarness(options: HarnessOptions = {}) {
     sessionId: SESSION_ID,
     currentRoute: options.currentRoute,
     modelPreference: options.modelPreference ?? 'reasoning',
-    webSearchEnabled: false,
     chatHistory: options.chatHistory ?? [],
   })
   return { stream, analyze }
@@ -148,7 +174,7 @@ describe('useAgentAnalyzeStream — send', () => {
       query: 'hello world',
       mode: 'new',
       provider: 'xai',
-      enable_web_search: false,
+      enable_web_search: true,
     })
     expect(setInput).toHaveBeenCalledWith('')
   })
@@ -205,6 +231,24 @@ describe('useAgentAnalyzeStream — send', () => {
       provider: 'glm',
       provider_model: 'glm-5.2',
       provider_options: { thinking: true, reasoning_effort: 'high' },
+    })
+  })
+
+  it('sends GLM max reasoning effort for glm-thinking-max', async () => {
+    const { result } = renderHook(
+      () => useHarness({ input: 'hello glm max', modelPreference: 'glm-thinking-max' }),
+      { wrapper }
+    )
+
+    await act(async () => {
+      await result.current.analyze.handleSend()
+    })
+
+    expect(lastOp()).toMatchObject({
+      op: 'user_turn',
+      provider: 'glm',
+      provider_model: 'glm-5.2',
+      provider_options: { thinking: true, reasoning_effort: 'max' },
     })
   })
 

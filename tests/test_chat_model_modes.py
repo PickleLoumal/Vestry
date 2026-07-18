@@ -1,0 +1,75 @@
+from vestry.orchestrator.chat_model_modes import (
+    coerce_chat_model_mode_id,
+    expand_automation_provider_options,
+    provider_options_for_chat_model_mode,
+    resolve_chat_model_mode,
+)
+from vestry.orchestrator.langgraph.types import ProviderName
+
+
+def test_resolve_glm_thinking_max_mode() -> None:
+    mode = resolve_chat_model_mode("glm-thinking-max")
+    assert mode.id == "glm-thinking-max"
+    assert mode.provider is ProviderName.GLM
+    assert mode.provider_model == "glm-5.2"
+    assert mode.thinking is True
+    assert mode.reasoning_effort == "max"
+
+
+def test_resolve_glm_52_canonical_effort() -> None:
+    mode = resolve_chat_model_mode("glm-5.2-effort-high")
+    assert mode.provider_model == "glm-5.2"
+    assert mode.thinking is True
+    assert mode.reasoning_effort == "high"
+
+
+def test_resolve_glm_51_modes() -> None:
+    off = resolve_chat_model_mode("glm-5.1")
+    assert off.provider_model == "glm-5.1"
+    assert off.thinking is False
+    assert off.reasoning_effort is None
+
+    thinking = resolve_chat_model_mode("glm-5.1-thinking")
+    assert thinking.provider_model == "glm-5.1"
+    assert thinking.thinking is True
+    assert thinking.reasoning_effort is None
+
+
+def test_provider_options_for_glm_effort_levels() -> None:
+    assert provider_options_for_chat_model_mode("glm") == {"thinking": False}
+    assert provider_options_for_chat_model_mode("glm-thinking") == {
+        "thinking": True,
+        "reasoning_effort": "high",
+    }
+    assert provider_options_for_chat_model_mode("glm-thinking-max") == {
+        "thinking": True,
+        "reasoning_effort": "max",
+    }
+    assert provider_options_for_chat_model_mode("glm-5.2-effort-max") == {
+        "thinking": True,
+        "reasoning_effort": "max",
+    }
+    # GLM-5.1: thinking only — no reasoning_effort (unsupported by Z.AI).
+    assert provider_options_for_chat_model_mode("glm-5.1") == {"thinking": False}
+    assert provider_options_for_chat_model_mode("glm-5.1-thinking") == {"thinking": True}
+    assert provider_options_for_chat_model_mode("reasoning") is None
+
+
+def test_expand_automation_options_from_mode() -> None:
+    assert expand_automation_provider_options({"mode": "glm-thinking-max"}) == {
+        "mode": "glm-thinking-max",
+        "thinking": True,
+        "reasoning_effort": "max",
+    }
+    assert expand_automation_provider_options({"mode": "glm-5.1-thinking"}) == {
+        "mode": "glm-5.1-thinking",
+        "thinking": True,
+    }
+    # Explicit thinking wins over mode expansion.
+    assert expand_automation_provider_options(
+        {"mode": "glm-thinking-max", "thinking": False}
+    ) == {"mode": "glm-thinking-max", "thinking": False}
+
+
+def test_unknown_mode_coerces_to_default() -> None:
+    assert coerce_chat_model_mode_id("not-a-mode") == "glm-5.2-effort-high"

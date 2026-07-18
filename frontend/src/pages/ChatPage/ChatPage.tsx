@@ -261,8 +261,6 @@ export default function ChatPage({
     setMentions,
     modelPreference,
     setModelPreference,
-    webSearchEnabled,
-    setWebSearchEnabled,
     sessionId,
     sessionRefreshTrigger,
     chatHistory,
@@ -672,8 +670,6 @@ export default function ChatPage({
             focusKey={composerFocusKey}
             model={modelPreference}
             onModelChange={setModelPreference}
-            webSearchEnabled={webSearchEnabled}
-            onWebSearchEnabledChange={setWebSearchEnabled}
             focusMode={isOnboarding}
             onAddFiles={handleCsvFiles}
             dropUp
@@ -690,7 +686,7 @@ export default function ChatPage({
       data-testid="chat-page-surface"
       data-chat-page-mode={mode}
       className={cn(
-        'flex h-full min-h-0 flex-1 flex-col overflow-hidden text-[16px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white',
+        'flex h-full min-h-0 flex-1 flex-col overflow-hidden text-[15px] font-normal tracking-[-0.01em] text-zinc-900 [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white',
         isOnboarding ? 'relative z-10 bg-transparent' : 'bg-white'
       )}
     >

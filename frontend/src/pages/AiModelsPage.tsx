@@ -1,27 +1,20 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
-import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
+import { cn } from '@/lib/utils'
+import { ChatModelEffortPicker } from '@/pages/ChatPage/ChatModelEffortPicker'
 import {
-  VestrySelectionMenuContent,
-  VestrySelectionMenuLabel,
-  VestrySelectionMenuOption,
-} from '@/components/ui/vestry-selection-menu'
+  DEFAULT_CHAT_MODEL_ID,
+  SETTINGS_MODEL_PROVIDERS,
+  getModelById,
+} from '@/pages/ChatPage/chatModelSelection'
 import { customFetch } from '@/shared/api'
 import { AiBrowserIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronDown } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-
-type ModelOption = {
-  provider: 'xai' | 'gemini' | 'glm'
-  model: string
-  label: string
-  key: string
-}
 
 type ModelSlotApi = {
   slot: string
@@ -33,11 +26,11 @@ type ModelSlotApi = {
   description: string
   group: string
   allowed_keys: string[]
+  mode?: string | null
 }
 
 type ModelPreferencesResponse = {
   version: number
-  options: ModelOption[]
   slots: ModelSlotApi[]
 }
 
@@ -45,15 +38,35 @@ type DraftSlot = {
   slot: string
   provider: 'xai' | 'gemini' | 'glm'
   model: string
+  modeId: string
   enabled: boolean
   hasEnableFlag: boolean
   title: string
   description: string
   group: string
-  allowedKeys: string[]
 }
 
 const QUERY_KEY = ['agents', 'model-preferences'] as const
+
+/** Map a stored provider/model (+ optional mode) onto a ChatInput mode id. */
+function modeIdForSlot(slot: Pick<ModelSlotApi, 'provider' | 'model' | 'mode'>): string {
+  if (typeof slot.mode === 'string' && slot.mode.trim()) {
+    const resolved = getModelById(slot.mode.trim())
+    if (resolved.providerModel === slot.model || slot.provider === 'glm') {
+      return resolved.id
+    }
+  }
+  if (slot.provider === 'glm' && slot.model === 'glm-5.1') return 'glm-5.1'
+  if (slot.provider === 'glm' && slot.model === 'glm-5.2') return DEFAULT_CHAT_MODEL_ID
+  if (
+    slot.provider === 'glm' &&
+    (slot.model === 'glm-4.7-flash' || slot.model === 'glm-4.7-flashx')
+  ) {
+    return slot.model
+  }
+  // Legacy non-GLM bindings coerce onto the chat GLM ladder.
+  return DEFAULT_CHAT_MODEL_ID
+}
 
 async function fetchModelPreferences(): Promise<ModelPreferencesResponse> {
   return customFetch<ModelPreferencesResponse>('/agents/model-preferences')
@@ -67,6 +80,7 @@ async function saveModelPreferences(slots: DraftSlot[]): Promise<ModelPreference
         slot: slot.slot,
         provider: slot.provider,
         model: slot.model,
+        mode: slot.modeId,
         enabled: slot.hasEnableFlag ? slot.enabled : null,
       })),
     },
@@ -74,17 +88,25 @@ async function saveModelPreferences(slots: DraftSlot[]): Promise<ModelPreference
 }
 
 function toDraft(slots: ModelSlotApi[]): DraftSlot[] {
-  return slots.map((slot) => ({
-    slot: slot.slot,
-    provider: slot.provider,
-    model: slot.model,
-    enabled: slot.enabled,
-    hasEnableFlag: slot.has_enable_flag,
-    title: slot.title,
-    description: slot.description,
-    group: slot.group,
-    allowedKeys: slot.allowed_keys,
-  }))
+  // Chat turn model is owned by ChatInput — never surface chat_default here,
+  // even if an older API build still returns the legacy slot.
+  return slots
+    .filter((slot) => slot.slot !== 'chat_default')
+    .map((slot) => {
+      const modeId = modeIdForSlot(slot)
+      const selection = getModelById(modeId)
+      return {
+        slot: slot.slot,
+        provider: selection.provider,
+        model: selection.providerModel,
+        modeId: selection.id,
+        enabled: slot.enabled,
+        hasEnableFlag: slot.has_enable_flag,
+        title: slot.title,
+        description: slot.description,
+        group: slot.group,
+      }
+    })
 }
 
 function draftKey(slots: DraftSlot[]): string {
@@ -93,64 +115,9 @@ function draftKey(slots: DraftSlot[]): string {
       slot: slot.slot,
       provider: slot.provider,
       model: slot.model,
+      modeId: slot.modeId,
       enabled: slot.enabled,
     }))
-  )
-}
-
-function ModelSlotPicker({
-  label,
-  valueKey,
-  options,
-  disabled,
-  onSelect,
-}: {
-  label: string
-  valueKey: string
-  options: ModelOption[]
-  disabled?: boolean
-  onSelect: (option: ModelOption) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const selected = options.find((option) => option.key === valueKey)
-  const selectedLabel = selected?.label ?? 'Select model'
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          disabled={disabled}
-          aria-label={`Model for ${label}: ${selectedLabel}`}
-          className="group inline-flex h-8 max-w-[260px] items-center justify-end text-[12px] font-medium tracking-[-0.01em] text-zinc-700 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40"
-        >
-          <span className="flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-[8px] px-2 transition-colors group-hover:bg-zinc-100/90 group-focus-visible:ring-2 group-focus-visible:ring-zinc-300">
-            <span className="min-w-0 truncate">{selectedLabel}</span>
-            <HugeiconsIcon
-              icon={ArrowDown01Icon}
-              size={13}
-              strokeWidth={1.7}
-              className="shrink-0 text-zinc-400"
-              aria-hidden
-            />
-          </span>
-        </button>
-      </PopoverTrigger>
-      <VestrySelectionMenuContent align="end" side="bottom" sideOffset={6} className="w-[240px]">
-        <VestrySelectionMenuLabel>Model</VestrySelectionMenuLabel>
-        {options.map((option) => (
-          <VestrySelectionMenuOption
-            key={option.key}
-            label={option.label}
-            selected={option.key === valueKey}
-            onSelect={() => {
-              onSelect(option)
-              setOpen(false)
-            }}
-          />
-        ))}
-      </VestrySelectionMenuContent>
-    </Popover>
   )
 }
 
@@ -169,14 +136,6 @@ export function AiModelsPage() {
     setDraft(next)
     setSavedKey(draftKey(next))
   }, [query.data])
-
-  const optionsByKey = useMemo(() => {
-    const map = new Map<string, ModelOption>()
-    for (const option of query.data?.options ?? []) {
-      map.set(option.key, option)
-    }
-    return map
-  }, [query.data?.options])
 
   const groups = useMemo(() => {
     const order: string[] = []
@@ -217,9 +176,9 @@ export function AiModelsPage() {
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <header className="mb-2">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">AI models</h1>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
-              Choose which model powers each Vestry feature. Provider keys stay on the AI providers
-              page.
+            <p className="mt-2 text-sm leading-6 text-zinc-500">
+              Choose which model powers each Vestry feature. Chat turns use the model picker in
+              Chat. Provider keys stay on the AI providers page.
             </p>
           </header>
 
@@ -240,10 +199,7 @@ export function AiModelsPage() {
               <h2 className="text-sm font-medium text-zinc-500">{group}</h2>
               <div className="divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200">
                 {slots.map((slot) => {
-                  const allowed = slot.allowedKeys
-                    .map((key) => optionsByKey.get(key))
-                    .filter((option): option is ModelOption => Boolean(option))
-                  const valueKey = `${slot.provider}:${slot.model}`
+                  const disabled = slot.hasEnableFlag && !slot.enabled
                   return (
                     <div
                       key={slot.slot}
@@ -251,9 +207,7 @@ export function AiModelsPage() {
                     >
                       <div>
                         <SettingsRowTitle as="h3">{slot.title}</SettingsRowTitle>
-                        <p className="mt-1 max-w-2xl text-sm leading-6 text-zinc-500">
-                          {slot.description}
-                        </p>
+                        <p className="mt-1 text-sm leading-6 text-zinc-500">{slot.description}</p>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-3">
                         {slot.hasEnableFlag ? (
@@ -270,25 +224,64 @@ export function AiModelsPage() {
                             className="h-[18px] w-8 focus-visible:ring-0 focus-visible:ring-offset-0 [&>span]:size-3.5 [&>span]:data-[state=checked]:translate-x-3.5"
                           />
                         ) : null}
-                        <ModelSlotPicker
-                          label={slot.title}
-                          valueKey={valueKey}
-                          options={allowed}
-                          disabled={slot.hasEnableFlag && !slot.enabled}
-                          onSelect={(option) =>
-                            setDraft((current) =>
-                              current.map((row) =>
-                                row.slot === slot.slot
-                                  ? {
-                                      ...row,
-                                      provider: option.provider,
-                                      model: option.model,
-                                    }
-                                  : row
+                        <div className={cn(disabled && 'pointer-events-none opacity-40')}>
+                          <ChatModelEffortPicker
+                            model={slot.modeId}
+                            providers={SETTINGS_MODEL_PROVIDERS}
+                            ariaLabel={`Model for ${slot.title}`}
+                            onModelChange={(modeId) => {
+                              const selection = getModelById(modeId)
+                              setDraft((current) =>
+                                current.map((row) =>
+                                  row.slot === slot.slot
+                                    ? {
+                                        ...row,
+                                        modeId: selection.id,
+                                        provider: selection.provider,
+                                        model: selection.providerModel,
+                                      }
+                                    : row
+                                )
                               )
-                            )
-                          }
-                        />
+                            }}
+                            trigger={({ open, providerLabel, effortLabel, showEffortBadge }) => (
+                              <button
+                                type="button"
+                                disabled={disabled}
+                                aria-label={`Model for ${slot.title}: ${providerLabel}${
+                                  showEffortBadge ? ` ${effortLabel}` : ''
+                                }`}
+                                className={cn(
+                                  'group inline-flex h-8 max-w-[280px] items-center justify-end text-[12px] font-medium tracking-[-0.01em] text-zinc-700 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40'
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    'flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 transition-colors group-hover:bg-zinc-100',
+                                    open && 'bg-zinc-100'
+                                  )}
+                                >
+                                  <span className="min-w-0 truncate text-zinc-600">
+                                    {providerLabel}
+                                  </span>
+                                  {showEffortBadge ? (
+                                    <span className="shrink-0 font-normal text-zinc-400">
+                                      {effortLabel}
+                                    </span>
+                                  ) : null}
+                                  <ChevronDown
+                                    size={12}
+                                    strokeWidth={1.5}
+                                    className={cn(
+                                      'shrink-0 text-zinc-600 opacity-50 transition-opacity transition-transform duration-150 group-hover:opacity-100',
+                                      open && 'rotate-180 opacity-100'
+                                    )}
+                                  />
+                                </span>
+                              </button>
+                            )}
+                          />
+                        </div>
                       </div>
                     </div>
                   )

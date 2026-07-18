@@ -10,6 +10,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { DEFAULT_CHAT_MODEL_ID, isAllowedChatModelId } from './chatModelSelection'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   MODEL_STORAGE_KEY,
@@ -26,8 +27,7 @@ import type { MessageFeedback } from './types'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
 
-const DEFAULT_MODEL = 'reasoning'
-const ALLOWED_MODELS = ['fast', 'reasoning', 'gemini', 'gemini-thinking', 'glm', 'glm-thinking']
+const DEFAULT_MODEL = DEFAULT_CHAT_MODEL_ID
 const CHAT_DRAFT_PREFIX = 'vestry_chat_draft:'
 
 type InteractionFeedbackResponse = {
@@ -122,10 +122,8 @@ export function useChatPageController({
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
     const stored = getStorageItem(MODEL_STORAGE_KEY)
-    return stored && ALLOWED_MODELS.includes(stored) ? stored : DEFAULT_MODEL
+    return stored && isAllowedChatModelId(stored) ? stored : DEFAULT_MODEL
   })
-  const [webSearchEnabled, setWebSearchEnabled] = useState(false)
-
   const initialSessionId = useMemo(() => {
     return (
       fixedSessionId ??
@@ -222,7 +220,6 @@ export function useChatPageController({
     sessionId,
     currentRoute: location.pathname,
     modelPreference,
-    webSearchEnabled,
     chatHistory,
   })
 
@@ -983,8 +980,6 @@ export function useChatPageController({
     composerFocusKey,
     modelPreference,
     setModelPreference,
-    webSearchEnabled,
-    setWebSearchEnabled,
     sessionId,
     sessionRefreshTrigger,
     chatHistory,

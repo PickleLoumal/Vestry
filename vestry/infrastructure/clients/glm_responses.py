@@ -52,6 +52,44 @@ _GLM_REASONING_EFFORTS = {
 }
 
 
+def _supports_reasoning_effort(model: str) -> bool:
+    """Z.AI docs: ``reasoning_effort`` is only supported by GLM-5.2 and above."""
+    return model.strip().lower().startswith("glm-5.2")
+
+
+def _reasoning_effort(extra_body: Mapping[str, Any] | None) -> str | None:
+    """Effort sent on the wire; only meaningful when thinking is enabled."""
+    options = _provider_options(extra_body)
+    if options.get("thinking") is not True:
+        return None
+    raw = options.get("reasoning_effort")
+    if isinstance(raw, str):
+        normalized = raw.strip().lower()
+        if normalized in _GLM_REASONING_EFFORTS:
+            return normalized
+    # ``high`` is the interactive default.  Callers can still opt into
+    # ``max`` explicitly for unusually hard analysis, while routine agent
+    # tool turns avoid paying the maximum reasoning latency by accident.
+    return "high"
+
+
+def _usage_reasoning_effort(
+    model: str,
+    extra_body: Mapping[str, Any] | None,
+) -> str | None:
+    """Effort label persisted on usage rows (``none`` / ladder values)."""
+    options = _provider_options(extra_body)
+    if not options:
+        return None
+    if options.get("thinking") is False:
+        return "none"
+    if options.get("thinking") is not True:
+        return None
+    if _supports_reasoning_effort(model):
+        return _reasoning_effort(extra_body)
+    return None
+
+
 @dataclass
 class _GLMConversationState:
     messages: list[dict[str, Any]]
@@ -414,21 +452,6 @@ class GLMResponsesClient:
         return thinking
 
     @staticmethod
-    def _reasoning_effort(extra_body: Mapping[str, Any] | None) -> str | None:
-        options = _provider_options(extra_body)
-        if options.get("thinking") is not True:
-            return None
-        raw = options.get("reasoning_effort")
-        if isinstance(raw, str):
-            normalized = raw.strip().lower()
-            if normalized in _GLM_REASONING_EFFORTS:
-                return normalized
-        # ``high`` is the interactive default.  Callers can still opt into
-        # ``max`` explicitly for unusually hard analysis, while routine agent
-        # tool turns avoid paying the maximum reasoning latency by accident.
-        return "high"
-
-    @staticmethod
     def _provider_float_option(
         extra_body: Mapping[str, Any] | None,
         key: str,
@@ -514,6 +537,7 @@ class GLMResponsesClient:
                 usage=response.get("usage_metadata") or response.get("usage"),
                 metadata=metadata,
                 duration_ms=int((time.perf_counter() - started_at) * 1000),
+                reasoning_effort=_usage_reasoning_effort(model, extra_body),
             )
             return response
         return self._stream_turn(
@@ -554,9 +578,10 @@ class GLMResponsesClient:
             "thinking": self._thinking_config(extra_body),
         }
         _ = max_output_tokens
-        reasoning_effort = self._reasoning_effort(extra_body)
-        if reasoning_effort is not None:
-            body["reasoning_effort"] = reasoning_effort
+        if _supports_reasoning_effort(model):
+            reasoning_effort = _reasoning_effort(extra_body)
+            if reasoning_effort is not None:
+                body["reasoning_effort"] = reasoning_effort
         if openai_tools:
             body["tools"] = openai_tools
             if stream:
@@ -822,6 +847,7 @@ class GLMResponsesClient:
             usage=usage,
             metadata=metadata,
             duration_ms=int((time.perf_counter() - started_at) * 1000),
+            reasoning_effort=_usage_reasoning_effort(model, extra_body),
         )
         yield ResponseCompleted(
             response_id=response_id,

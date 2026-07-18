@@ -17,8 +17,6 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
     composerFocusKey,
     modelPreference,
     setModelPreference,
-    webSearchEnabled,
-    setWebSearchEnabled,
     abortActiveStream,
     handleSend,
     handleCancelMessageEdit,
@@ -61,8 +59,6 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
           focusKey={composerFocusKey}
           model={modelPreference}
           onModelChange={setModelPreference}
-          webSearchEnabled={webSearchEnabled}
-          onWebSearchEnabledChange={setWebSearchEnabled}
           dropUp
           containerClassName="max-w-none"
           composerPlaceholderVariant="welcome"

@@ -21,6 +21,8 @@ def test_catalog_covers_every_product_slot() -> None:
     assert ModelSlot.TRANSACTION_DEFAULTS in slots
     assert ModelSlot.AI_CRITIC in slots
     assert ModelSlot.CSV_IMPORT in slots
+    # Chat turn model is owned by ChatInput, not settings.
+    assert ModelSlot.CHAT_DEFAULT not in slots
     assert len(MODEL_OPTIONS) >= 5
 
 
@@ -36,15 +38,15 @@ def test_resolve_honors_actor_override() -> None:
     prefs = UserModelPreferences(
         overrides={
             ModelSlot.SKILL_DISCOVERY: SlotOverride(
-                provider="xai",
-                model="grok-4-1-fast-reasoning",
+                provider="glm",
+                model="glm-5.1",
                 enabled=True,
             )
         }
     )
     binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
-    assert binding.provider == "xai"
-    assert binding.model == "grok-4-1-fast-reasoning"
+    assert binding.provider == "glm"
+    assert binding.model == "glm-5.1"
     assert binding.enabled is True
     assert binding.source == "override"
 
@@ -54,13 +56,13 @@ def test_preferences_scope_binds_contextvar() -> None:
         overrides={
             ModelSlot.TRANSACTION_DEFAULTS: SlotOverride(
                 provider="glm",
-                model="glm-4.7-flash",
+                model="glm-5.1",
             )
         }
     )
     with preferences_scope(prefs):
         binding = resolve(ModelSlot.TRANSACTION_DEFAULTS)
-    assert binding.model == "glm-4.7-flash"
+    assert binding.model == "glm-5.1"
     assert binding.source == "override"
 
 
@@ -75,16 +77,35 @@ def test_user_preferences_round_trip_payload() -> None:
     prefs = UserModelPreferences(
         overrides={
             ModelSlot.SESSION_TITLE: SlotOverride(
-                provider="gemini",
-                model="gemini-3.5-flash",
+                provider="glm",
+                model="glm-5.1",
             )
         }
     )
     restored = UserModelPreferences.from_payload(prefs.to_payload())
     override = restored.override_for(ModelSlot.SESSION_TITLE)
     assert override is not None
-    assert override.provider == "gemini"
-    assert override.model == "gemini-3.5-flash"
+    assert override.provider == "glm"
+    assert override.model == "glm-5.1"
+
+
+def test_legacy_chat_default_prefs_are_ignored() -> None:
+    restored = UserModelPreferences.from_payload(
+        {
+            "slots": {
+                "chat_default": {
+                    "provider": "xai",
+                    "model": "grok-4.3-latest",
+                },
+                "session_title": {
+                    "provider": "glm",
+                    "model": "glm-5.2",
+                },
+            }
+        }
+    )
+    assert restored.override_for(ModelSlot.CHAT_DEFAULT) is None
+    assert restored.override_for(ModelSlot.SESSION_TITLE) is not None
 
 
 def test_rejects_disallowed_option_in_payload() -> None:

@@ -30,6 +30,7 @@ class ModelSlotStateSchema(BaseModel):
     has_enable_flag: bool
     allowed_keys: list[str] = Field(default_factory=list)
     source: str
+    mode: str | None = None
 
 
 class ModelPreferencesResponse(BaseModel):
@@ -47,6 +48,7 @@ class ModelSlotUpdateSchema(BaseModel):
     provider: Literal["xai", "gemini", "glm"]
     model: str
     enabled: bool | None = None
+    mode: str | None = None
 
 
 class ModelPreferencesUpdate(BaseModel):

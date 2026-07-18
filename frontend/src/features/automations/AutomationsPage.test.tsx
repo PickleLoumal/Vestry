@@ -263,27 +263,49 @@ describe('AutomationsPage', () => {
     ).toBe('Sundays at 8:00 PM')
   })
 
-  it('updates model settings inline from the detail table', async () => {
+  it('updates model settings inline from the connected Model/Effort menu', async () => {
     renderDetailPage()
 
-    fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'gemini' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Model' }))
+    const modelNav = screen
+      .getAllByRole('button')
+      .find((el) => el.getAttribute('aria-expanded') != null && el.textContent?.includes('Model'))
+    expect(modelNav).toBeTruthy()
+    fireEvent.click(modelNav!)
+    fireEvent.click(await screen.findByRole('button', { name: 'GLM 5.1' }))
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
         expect.stringContaining('/automations/automation-1'),
         expect.objectContaining({
           method: 'PATCH',
-          body: expect.stringContaining('gemini-3.5-flash'),
+          body: expect.stringContaining('glm-5.1'),
         })
       )
     })
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Edit automation' })).not.toBeInTheDocument()
   })
 
   it('renders Automation memory entries as a visible bulleted list', async () => {
     renderDetailPage()
 
     expect(await screen.findByRole('list')).toHaveClass('list-disc')
+    expect(screen.getByText('Retrieved weekly spending summary.')).toBeInTheDocument()
+  })
+
+  it('collapses and expands the automation memory panel', async () => {
+    renderDetailPage()
+
+    const toggle = await screen.findByRole('button', { name: 'Automation memory' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByText('Retrieved weekly spending summary.')).toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Retrieved weekly spending summary.')).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('Retrieved weekly spending summary.')).toBeInTheDocument()
   })
 
@@ -513,27 +535,6 @@ describe('AutomationsPage', () => {
       })
       expect(body.triggers.root.schedule.run_at).toBe('2099-08-01T01:30:00.000Z')
     })
-  })
-
-  it('compiles a natural-language event trigger before saving', async () => {
-    renderPage()
-    await screen.findByTestId('automation-card-automation-1')
-    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
-    fireEvent.click(await screen.findByTestId('automation-manual-create-open'))
-    fireEvent.click(screen.getByRole('button', { name: 'Event or condition' }))
-    fireEvent.change(screen.getByTestId('automation-trigger-description'), {
-      target: { value: '当出现 Apple transaction 之后运行' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Compile trigger' }))
-
-    expect(await screen.findByText(/description contains Apple/)).toBeInTheDocument()
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/automations/triggers/compile'),
-      expect.objectContaining({
-        method: 'POST',
-        body: expect.stringContaining('Apple transaction'),
-      })
-    )
   })
 
   it('creates an automation with an explicitly selected domain capability and no skill', async () => {

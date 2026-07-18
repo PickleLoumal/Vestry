@@ -64,10 +64,26 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 }))
 
 vi.mock('../chatModelSelection', () => ({
+  // Chat is GLM-only: mirror the real module's allowlist + default.
+  // biome-ignore lint/style/useNamingConvention: mock must match the exported constant.
+  DEFAULT_CHAT_MODEL_ID: 'glm-5.2-effort-high',
+  isAllowedChatModelId: (modelId: string) =>
+    modelId.startsWith('glm') || modelId.startsWith('glm-5.'),
   getModelById: (modelId: string) => ({
-    provider: modelId.startsWith('gemini') ? 'gemini' : 'xai',
-    providerModel: 'grok-4.3-latest',
+    id: modelId,
+    provider: modelId.startsWith('gemini')
+      ? 'gemini'
+      : modelId.startsWith('glm')
+        ? 'glm'
+        : 'xai',
+    providerModel: modelId.startsWith('glm') ? 'glm-5.2' : 'grok-4.3-latest',
   }),
+  providerOptionsForChatModel: (modelId: string) => {
+    if (!modelId.startsWith('glm')) return undefined
+    if (modelId === 'glm-thinking-max') return { thinking: true, reasoning_effort: 'max' as const }
+    if (modelId === 'glm-thinking') return { thinking: true, reasoning_effort: 'high' as const }
+    return { thinking: false }
+  },
 }))
 
 vi.mock('../useChatScroll', () => ({
@@ -219,7 +235,21 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     storage[MODEL_STORAGE_KEY] = 'deepseek-chat'
     const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
-    expect(result.current.modelPreference).toBe('reasoning')
+    expect(result.current.modelPreference).toBe('glm-5.2-effort-high')
+  })
+
+  it('falls back to the GLM default for retired non-GLM model ids', async () => {
+    storage[MODEL_STORAGE_KEY] = 'reasoning'
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
+    expect(result.current.modelPreference).toBe('glm-5.2-effort-high')
+  })
+
+  it('accepts a stored GLM 5.1 model preference', async () => {
+    storage[MODEL_STORAGE_KEY] = 'glm-5.1-thinking'
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
+    expect(result.current.modelPreference).toBe('glm-5.1-thinking')
   })
 
   it('accepts a stored GLM model preference', async () => {
@@ -227,6 +257,13 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-thinking')
+  })
+
+  it('accepts a stored GLM max-effort model preference', async () => {
+    storage[MODEL_STORAGE_KEY] = 'glm-thinking-max'
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper })
+    expect(result.current.modelPreference).toBe('glm-thinking-max')
   })
 
   it('starts a fresh session ready and empty when no session is stored', async () => {

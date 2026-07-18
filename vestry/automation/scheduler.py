@@ -13,6 +13,7 @@ from vestry.automation.models import AutomationRunTrigger
 from vestry.automation.service import AutomationService
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
+from vestry.orchestrator.chat_model_modes import expand_automation_provider_options
 
 logger = get_logger(__name__)
 
@@ -116,7 +117,9 @@ class AutomationScheduler:
 
         config = claimed.run.config_snapshot
         raw_options = config.get("options")
-        options = dict(raw_options) if isinstance(raw_options, dict) else {}
+        options = expand_automation_provider_options(
+            raw_options if isinstance(raw_options, dict) else {}
+        )
         request = AutomationDispatchRequest(
             automation_id=claimed.run.automation_id,
             automation_name=automation.name,
