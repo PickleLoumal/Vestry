@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import type { CsvImportEntityMatch, CsvImportRow } from './types'
+import type { CsvImportRow } from './types'
 import { rowReadinessSummary } from './rowReadiness'
 
 const RING_SIZE = 14
@@ -9,17 +9,15 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
 export function RowStatusRing({
   row,
-  accountMatches,
   className,
   showFraction = true,
 }: {
   row: CsvImportRow
-  accountMatches: CsvImportEntityMatch[]
   className?: string
   /** Queue/detail default: ring + `done/total`. */
   showFraction?: boolean
 }) {
-  const { items, done, total, complete } = rowReadinessSummary(row, accountMatches)
+  const { items, done, total, complete } = rowReadinessSummary(row)
   const progress = total === 0 ? 1 : done / total
   const remaining = items.filter((item) => !item.done).map((item) => item.label)
   const title =
@@ -35,6 +33,16 @@ export function RowStatusRing({
       title={title}
       aria-label={title}
     >
+      {showFraction ? (
+        <span
+          className={cn(
+            'text-[11px] tabular-nums tracking-tight',
+            complete ? 'text-zinc-700' : 'text-zinc-500'
+          )}
+        >
+          {done}/{total}
+        </span>
+      ) : null}
       <svg
         width={RING_SIZE}
         height={RING_SIZE}
@@ -60,20 +68,12 @@ export function RowStatusRing({
           strokeDasharray={RING_CIRCUMFERENCE}
           strokeDashoffset={RING_CIRCUMFERENCE * (1 - progress)}
           className={cn(
+            // Confirmations land as a smooth sweep instead of a dashoffset jump.
+            'motion-safe:transition-[stroke-dashoffset,stroke] motion-safe:duration-500 motion-safe:ease-out',
             complete ? 'stroke-zinc-800' : done === 0 ? 'stroke-amber-500' : 'stroke-zinc-600'
           )}
         />
       </svg>
-      {showFraction ? (
-        <span
-          className={cn(
-            'text-[11px] tabular-nums tracking-tight',
-            complete ? 'text-zinc-700' : 'text-zinc-500'
-          )}
-        >
-          {done}/{total}
-        </span>
-      ) : null}
     </span>
   )
 }

@@ -148,8 +148,14 @@ export interface CsvImportSession {
   updated_at: string
 }
 
-export type CsvImportRowDecision = 'pending' | 'include' | 'exclude'
+/**
+ * Include/exclude is an action, never a review state. Readiness (issues) is
+ * the single import gate; there is no third "pending" decision.
+ */
+export type CsvImportRowDecision = 'include' | 'exclude'
 export type CsvImportDuplicateStatus = 'none' | 'exact' | 'possible'
+/** User verdict on a duplicate signal; the detection itself is never erased. */
+export type CsvImportDuplicateDecision = 'none' | 'not_duplicate' | 'confirmed_duplicate'
 export type CsvImportConfidenceBand = 'high' | 'medium' | 'low'
 
 export interface CsvImportRowEntity {
@@ -177,6 +183,32 @@ export interface CsvImportDuplicateMatch {
   date?: string | null
   amount?: number | null
   currency?: string | null
+  decision?: CsvImportDuplicateDecision
+}
+
+/** Structured row issue: `code` drives behaviour, `field` anchors UI controls. */
+export interface CsvImportRowIssue {
+  code: string
+  message: string
+  field?: string | null
+}
+
+export interface CsvImportRowReadinessBlocker {
+  code: string
+  label: string
+}
+
+export interface CsvImportRowReadinessItem {
+  id: string
+  label: string
+  done: boolean
+}
+
+/** Server-computed Status checklist and Include gate — the single authority. */
+export interface CsvImportRowReadiness {
+  complete: boolean
+  blockers: CsvImportRowReadinessBlocker[]
+  checklist: CsvImportRowReadinessItem[]
 }
 
 export interface CsvImportRow {
@@ -195,9 +227,12 @@ export interface CsvImportRow {
   semantic?: CsvImportRowSemantic | null
   decision: CsvImportRowDecision
   duplicate_status: CsvImportDuplicateStatus
+  duplicate_decision?: CsvImportDuplicateDecision
   duplicate_matches?: CsvImportDuplicateMatch[]
   confidence: number
   issues: string[]
+  issue_details?: CsvImportRowIssue[]
+  readiness?: CsvImportRowReadiness
   raw?: Record<string, string | null>
 }
 
@@ -207,6 +242,7 @@ export interface CsvImportRowsResponse {
   page_size: number
   total: number
   pages: number
+  transaction_type_counts?: Partial<Record<CsvImportRowTransactionType, number>>
 }
 
 export type CsvImportRowAttention = 'incomplete'
@@ -217,6 +253,7 @@ export interface CsvImportRowFilters {
   decision?: CsvImportRowDecision | 'all'
   /** Status-incomplete and not excluded — drives the To review tab. */
   attention?: CsvImportRowAttention
+  transaction_type?: CsvImportRowTransactionType
   confidence?: CsvImportConfidenceBand | 'all'
   account_id?: string
   category_id?: string
@@ -229,7 +266,7 @@ export interface CsvImportMappingUpdate {
 
 export interface CsvImportRowDecisionUpdate {
   row_id: string
-  decision: Extract<CsvImportRowDecision, 'include' | 'exclude'>
+  decision: CsvImportRowDecision
 }
 
 export interface CsvImportRowDecisionsUpdate {
@@ -237,9 +274,20 @@ export interface CsvImportRowDecisionsUpdate {
   decisions: CsvImportRowDecisionUpdate[]
 }
 
+export type CsvImportRowTransactionType = 'expense' | 'income' | 'transfer'
+
 export interface CsvImportRowUpdate {
   version: number
-  description: string
+  description?: string
+  transaction_type?: CsvImportRowTransactionType
+}
+
+export interface CsvImportRowDuplicateDecisionUpdate {
+  version: number
+  row_ids: string[]
+  decision: Exclude<CsvImportDuplicateDecision, 'none'>
+  /** When set, only this Related match is decided; omit for bulk/all-matches. */
+  match_transaction_id?: string | null
 }
 
 export interface CsvImportRowCurrencyUpdate {
@@ -253,6 +301,17 @@ export interface CsvImportRowSettlementUpdate {
   settled_currency: string
 }
 
+/** Ledger account identity for rendering the system account pill (logo +
+ * last4) and the transaction-add style account picker rows. */
+export interface CsvImportLedgerAccount {
+  id: string
+  name: string
+  card_last4?: string | null
+  card_network?: string | null
+  currency_code?: string | null
+  current_balance?: number | null
+}
+
 export interface CsvImportAssignmentOption {
   id: string
   name: string
@@ -262,10 +321,12 @@ export interface CsvImportAssignmentOption {
   proposal_key?: string | null
 }
 
+export type CsvImportAssignmentField = 'account' | 'counter_account' | 'category'
+
 export interface CsvImportRowsAssignmentUpdate {
   version: number
   row_ids: string[]
-  field: 'account' | 'category'
+  field: CsvImportAssignmentField
   entity_id?: string
   proposal_key?: string
 }

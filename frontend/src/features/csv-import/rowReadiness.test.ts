@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { rowReadinessSummary } from './rowReadiness'
-import type { CsvImportRow } from './types'
+import { checklistItemDone, includeBlockers, rowReadinessSummary } from './rowReadiness'
+import type { CsvImportRow, CsvImportRowReadiness } from './types'
 
-function makeRow(overrides: Partial<CsvImportRow> = {}): CsvImportRow {
+function makeRow(readiness?: CsvImportRowReadiness): CsvImportRow {
   return {
     id: 'row-1',
     row_number: 1,
@@ -16,43 +16,60 @@ function makeRow(overrides: Partial<CsvImportRow> = {}): CsvImportRow {
     duplicate_status: 'none',
     confidence: 1,
     issues: [],
-    ...overrides,
+    issue_details: [],
+    readiness,
   }
 }
 
-describe('rowReadinessChecklist', () => {
-  it('treats missing category as incomplete for non-transfer WeChat-style rows', () => {
-    const summary = rowReadinessSummary(makeRow({ category: null }), [])
+describe('rowReadiness rendering helpers', () => {
+  it('summarizes the server checklist without local judgment', () => {
+    const summary = rowReadinessSummary(
+      makeRow({
+        complete: false,
+        blockers: [],
+        checklist: [
+          { id: 'date', label: 'Date', done: true },
+          { id: 'amount', label: 'Amount', done: true },
+          { id: 'category', label: 'Category', done: false },
+        ],
+      })
+    )
+    expect(summary.done).toBe(2)
+    expect(summary.total).toBe(3)
     expect(summary.complete).toBe(false)
     expect(summary.items.find((item) => item.id === 'category')).toEqual({
       id: 'category',
       label: 'Category',
       done: false,
     })
-    expect(summary.done).toBe(summary.total - 1)
   })
 
-  it('marks category complete once a leaf is present', () => {
-    const summary = rowReadinessSummary(
-      makeRow({
-        category: { id: 'cat-1', name: 'Refunds', path: ['Income', 'Refunds'] },
-      }),
-      []
-    )
-    expect(summary.items.find((item) => item.id === 'category')?.done).toBe(true)
-    expect(summary.complete).toBe(true)
+  it('maps server blockers to Include gate labels', () => {
+    const row = makeRow({
+      complete: false,
+      blockers: [
+        { code: 'unresolved_account', label: 'resolved account' },
+        { code: 'invalid_transaction_type', label: 'valid transaction type' },
+      ],
+      checklist: [],
+    })
+    expect(includeBlockers(row)).toEqual(['resolved account', 'valid transaction type'])
   })
 
-  it('does not require category for transfers', () => {
-    const summary = rowReadinessSummary(
-      makeRow({
-        transaction_type: 'transfer',
-        category: null,
-        counter_account: { id: 'acct-2', name: 'Bank' },
-      }),
-      []
-    )
-    expect(summary.items.some((item) => item.id === 'category')).toBe(false)
-    expect(summary.complete).toBe(true)
+  it('reports checklist item resolution from the server structure', () => {
+    const row = makeRow({
+      complete: true,
+      blockers: [],
+      checklist: [{ id: 'account', label: 'Account', done: true }],
+    })
+    expect(checklistItemDone(row, 'account')).toBe(true)
+    expect(checklistItemDone(row, 'destination')).toBe(false)
+  })
+
+  it('degrades to an empty checklist when readiness is missing', () => {
+    const summary = rowReadinessSummary(makeRow(undefined))
+    expect(summary.total).toBe(0)
+    expect(summary.complete).toBe(false)
+    expect(includeBlockers(makeRow(undefined))).toEqual([])
   })
 })

@@ -9,7 +9,6 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { type MutableRefObject, useMemo, useRef, useState } from 'react'
 import { RowStatusRing } from './RowStatusRing'
 import type {
-  CsvImportEntityMatch,
   CsvImportRow,
   CsvImportRowDecision,
   CsvImportRowEntity,
@@ -81,7 +80,7 @@ function QueueAccountCell({ row }: { row: CsvImportRow }) {
   )
 }
 
-/** Include/exclude gate — not row readiness status. */
+/** Include/exclude action — not row readiness status. */
 function QueueIncludeGate({ decision }: { decision: CsvImportRowDecision }) {
   if (decision === 'include') {
     return (
@@ -94,31 +93,19 @@ function QueueIncludeGate({ decision }: { decision: CsvImportRowDecision }) {
       </span>
     )
   }
-  if (decision === 'exclude') {
-    return (
-      <span
-        className="inline-flex items-center text-zinc-300"
-        aria-label="Excluded"
-        title="Excluded"
-      >
-        <HugeiconsIcon icon={MinusSignIcon} size={14} strokeWidth={2} aria-hidden />
-      </span>
-    )
-  }
   return (
     <span
       className="inline-flex items-center text-zinc-300"
-      aria-label="Include unset"
-      title="Include unset"
+      aria-label="Excluded"
+      title="Excluded"
     >
-      —
+      <HugeiconsIcon icon={MinusSignIcon} size={14} strokeWidth={2} aria-hidden />
     </span>
   )
 }
 
 function ReviewQueueRow({
   row,
-  accountMatches,
   active,
   selected,
   selectedAbove,
@@ -130,7 +117,6 @@ function ReviewQueueRow({
   buttonRefs,
 }: {
   row: CsvImportRow
-  accountMatches: CsvImportEntityMatch[]
   active: boolean
   selected: boolean
   selectedAbove: boolean
@@ -284,7 +270,7 @@ function ReviewQueueRow({
       </div>
 
       <div role="cell" className="relative z-[1] flex justify-end text-zinc-500">
-        <RowStatusRing row={row} accountMatches={accountMatches} />
+        <RowStatusRing row={row} />
       </div>
       <div role="cell" className="relative z-[1] flex justify-end text-zinc-500">
         <QueueIncludeGate decision={row.decision} />
@@ -295,7 +281,6 @@ function ReviewQueueRow({
 
 export function CsvImportReviewQueue({
   data,
-  accountMatches,
   activeRowId,
   selectedIds,
   refreshing,
@@ -306,7 +291,6 @@ export function CsvImportReviewQueue({
   buttonRefs,
 }: {
   data: CsvImportRowsResponse
-  accountMatches: CsvImportEntityMatch[]
   activeRowId: string | null
   selectedIds: Set<string>
   refreshing: boolean
@@ -393,7 +377,6 @@ export function CsvImportReviewQueue({
             <ReviewQueueRow
               key={row.id}
               row={row}
-              accountMatches={accountMatches}
               active={row.id === activeRowId}
               selected={selectedIds.has(row.id)}
               selectedAbove={selectedAdjacency.get(row.id)?.above ?? false}

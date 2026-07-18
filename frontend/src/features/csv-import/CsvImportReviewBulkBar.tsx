@@ -3,10 +3,12 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import {
   Cancel01Icon,
   CommandIcon,
+  Copy01Icon,
   Layers02Icon,
   MinusSignIcon,
   Search01Icon,
   Tick02Icon,
+  TickDouble02Icon,
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import {
@@ -25,6 +27,8 @@ export function CsvImportReviewBulkBar({
   onAssignCategory,
   onInclude,
   onExclude,
+  onNotDuplicate,
+  onSkipDuplicates,
   requestedView,
   onRequestedViewHandled,
   proposedAccountOptions,
@@ -37,6 +41,9 @@ export function CsvImportReviewBulkBar({
   onAssignCategory: (option: CsvImportAssignmentOption) => void
   onInclude: () => void
   onExclude: () => void
+  /** Bulk duplicate decisions (re-imported overlapping statements). */
+  onNotDuplicate?: () => void
+  onSkipDuplicates?: () => void
   requestedView?: 'account' | 'category' | null
   onRequestedViewHandled?: () => void
   /** CSV-proposed entities (not yet in the ledger) offered alongside existing ones. */
@@ -219,6 +226,25 @@ export function CsvImportReviewBulkBar({
                   disabled={busy}
                   onClick={() => runAction(onExclude)}
                 />
+                {onNotDuplicate || onSkipDuplicates ? (
+                  <div className="my-1 border-t border-zinc-100" />
+                ) : null}
+                {onNotDuplicate ? (
+                  <ActionMenuItem
+                    icon={TickDouble02Icon}
+                    label="Not duplicates — keep selected"
+                    disabled={busy}
+                    onClick={() => runAction(onNotDuplicate)}
+                  />
+                ) : null}
+                {onSkipDuplicates ? (
+                  <ActionMenuItem
+                    icon={Copy01Icon}
+                    label="Skip selected as duplicates"
+                    disabled={busy}
+                    onClick={() => runAction(onSkipDuplicates)}
+                  />
+                ) : null}
               </>
             ) : optionsLoading ? (
               <p className="px-2 py-8 text-center text-[12px] text-zinc-400">Loading…</p>

@@ -1,4 +1,6 @@
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
+import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
+import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import {
   CategoryTreeChildConnector,
@@ -11,15 +13,23 @@ import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionC
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
 import { Button } from '@/components/ui/Button'
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import { useCategories } from '@/features/categories/hooks'
 import type { CategoryRecord } from '@/features/categories/types'
 import { cn } from '@/lib/utils'
 import { ApiError } from '@/shared/api'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
-  Alert02Icon,
   AlertCircleIcon,
   Calendar03Icon,
   Cancel01Icon,
@@ -27,15 +37,14 @@ import {
   CheckmarkCircle02Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
-  MinusSignIcon,
   PlusSignIcon,
-  Search01Icon,
   Tag01Icon,
   Tick02Icon,
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import {
   ArrowDown01Icon,
+  ArrowLeftRightIcon,
   ArrowRight01Icon,
 } from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -51,13 +60,15 @@ import {
   useRef,
   useState,
 } from 'react'
+import { toast } from 'sonner'
 import { CsvImportAccountsConfirm } from './CsvImportAccountsConfirm'
 import { CsvImportCategoriesConfirm } from './CsvImportCategoriesConfirm'
 import { CsvImportJourney } from './CsvImportJourney'
 import { CsvImportReviewBulkBar } from './CsvImportReviewBulkBar'
 import { CsvImportReviewQueue } from './CsvImportReviewQueue'
 import { RowStatusRing } from './RowStatusRing'
-import { entityCanCommit, includeBlockers } from './rowReadiness'
+import { subcategoryRefineOptions } from './categoryRefine'
+import { rowReadiness } from './rowReadiness'
 import {
   approveCsvImport,
   approveCsvImportProposalGroup,
@@ -70,23 +81,28 @@ import {
   reanalyzeCsvImport,
   rejectCsvImportProposalGroup,
   retryCsvImport,
+  updateCsvImportDuplicateDecisions,
   updateCsvImportMapping,
   updateCsvImportRow,
-  listCsvImportAccountOptions,
+  listCsvImportLedgerAccounts,
   updateCsvImportRowCurrency,
   updateCsvImportRowDecisions,
   updateCsvImportRowSettlement,
 } from './api'
 import type {
   CsvImportAccountConfirmation,
+  CsvImportAssignmentField,
   CsvImportAssignmentOption,
   CsvImportCanonicalField,
+  CsvImportLedgerAccount,
   CsvImportCategoryTreeNode,
+  CsvImportDuplicateDecision,
   CsvImportEntityMatch,
   CsvImportMapping,
   CsvImportQuestion,
   CsvImportRow,
-  CsvImportRowDecision,
+  CsvImportRowReadinessBlocker,
+  CsvImportRowTransactionType,
   CsvImportRowsResponse,
   CsvImportSession,
 } from './types'
@@ -95,6 +111,16 @@ const DEFAULT_PAGE_SIZE = 50
 const CURRENCY_CODES = currencyCodes as string[]
 const POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
 const REVIEW_STATUSES = new Set(['needs_input', 'ready'])
+
+function csvImportConflictVersion(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  if (!error.body || typeof error.body !== 'object' || !('detail' in error.body)) return null
+  const detail = (error.body as { detail?: unknown }).detail
+  if (!detail || typeof detail !== 'object' || !('current_version' in detail)) return null
+  const version = (detail as { current_version?: unknown }).current_version
+  return typeof version === 'number' && Number.isInteger(version) ? version : null
+}
+
 const FIELD_LABELS: Record<CsvImportCanonicalField, string> = {
   date: 'Date',
   description: 'Description',
@@ -166,34 +192,205 @@ function entityName(entity: CsvImportRow['account'] | CsvImportRow['category']):
   return entity.path?.length ? entity.path.join(' / ') : entity.name
 }
 
-function DetailAccountPill({ entity }: { entity: NonNullable<CsvImportRow['account']> }) {
-  const accountName = entity.name.trim()
-  if (!accountName) return null
-
-  return (
-    <AccountCardPill
-      value={accountName}
-      accountName={accountName}
-      variant="account"
-      size="sm"
-      className="max-w-full bg-transparent"
-      textClassName="max-w-[16rem] text-zinc-900"
-    />
+/** Ledger accounts (card meta + balances) shared by row pills and pickers. */
+function useLedgerAccounts(): {
+  accounts: CsvImportLedgerAccount[] | null
+  metaFor: (
+    entity: CsvImportRow['account'] | CsvImportRow['counter_account']
+  ) => CsvImportLedgerAccount | null
+} {
+  const [accounts, setAccounts] = useState<CsvImportLedgerAccount[] | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    void listCsvImportLedgerAccounts()
+      .then((items) => {
+        if (!cancelled) setAccounts(items)
+      })
+      .catch(() => {
+        // Metadata is progressive enhancement; pills still render the name.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  const byKey = useMemo(() => {
+    if (!accounts) return null
+    const next = new Map<string, CsvImportLedgerAccount>()
+    for (const item of accounts) next.set(`name:${item.name}`, item)
+    for (const item of accounts) next.set(`id:${item.id}`, item)
+    return next
+  }, [accounts])
+  const metaFor = useCallback(
+    (entity: CsvImportRow['account'] | CsvImportRow['counter_account']) => {
+      if (!entity || !byKey) return null
+      return (
+        (entity.id ? byKey.get(`id:${entity.id}`) : undefined) ??
+        byKey.get(`name:${entity.name}`) ??
+        null
+      )
+    },
+    [byKey]
   )
+  const metaForName = useCallback(
+    (name: string | null | undefined) => {
+      const trimmed = name?.trim()
+      if (!trimmed || !byKey) return null
+      return byKey.get(`name:${trimmed}`) ?? null
+    },
+    [byKey]
+  )
+  return { accounts, metaFor, metaForName }
 }
 
 function rowTitle(row: CsvImportRow): string {
   return row.description?.trim() || `Row ${row.row_number}`
 }
 
-function rowReasons(row: CsvImportRow): string[] {
-  const reasons = [...row.issues]
+interface RowReason {
+  key: string
+  code: string
+  field: string | null
+  message: string
+}
+
+/** Alert badge anchored to a property control when that field has a review issue. */
+function FieldIssueIcon({ message }: { message: string; blocker?: boolean }) {
+  const reduceMotion = Boolean(useReducedMotion())
+  return (
+    <motion.span
+      initial={reduceMotion ? false : { opacity: 0, scale: 0.85 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+      className="ml-auto shrink-0"
+      role="img"
+      aria-label={message}
+    >
+      <HugeiconsIcon
+        icon={AlertCircleIcon}
+        size={14}
+        strokeWidth={1.7}
+        className="text-amber-500"
+        aria-hidden
+      />
+    </motion.span>
+  )
+}
+
+interface FieldFlag {
+  message: string
+  blocker: boolean
+}
+
+/** Which property control each server readiness-blocker code anchors to. */
+const BLOCKER_FIELDS: Record<string, string> = {
+  missing_date: 'date',
+  missing_amount: 'amount',
+  missing_currency: 'currency',
+  unresolved_account: 'account',
+  invalid_transaction_type: 'direction',
+  unresolved_destination_account: 'counter_account',
+  same_transfer_account: 'counter_account',
+  missing_category: 'category',
+  fx_settlement: 'settlement',
+}
+
+/** Backend issue fields that anchor to a differently-named property control. */
+const ISSUE_FIELD_ALIASES: Record<string, string> = {
+  settled_amount: 'settlement',
+  settled_currency: 'settlement',
+}
+
+/** One flag per field: severity from readiness blockers, wording from the issue when present. */
+function fieldFlag(
+  reasons: RowReason[],
+  blockers: CsvImportRowReadinessBlocker[],
+  field: string,
+  fallback?: { message: string } | null
+): FieldFlag | undefined {
+  const blocker = blockers.find((item) => BLOCKER_FIELDS[item.code] === field)
+  const reason = reasons.find(
+    (item) => item.field !== null && (ISSUE_FIELD_ALIASES[item.field] ?? item.field) === field
+  )
+  if (blocker || reason) {
+    return {
+      message: reason?.message ?? `Include needs ${blocker?.label}.`,
+      blocker: Boolean(blocker),
+    }
+  }
+  return fallback ? { message: fallback.message, blocker: false } : undefined
+}
+
+/** Optimistic local patch: drop field-anchored issues until silent refetch lands. */
+function withoutFieldIssues(row: CsvImportRow, field: string): CsvImportRow {
+  const details = row.issue_details ?? []
+  const fieldMatches = (issueField: string | null | undefined) =>
+    (ISSUE_FIELD_ALIASES[issueField ?? ''] ?? issueField) === field
+  const removedMessages = new Set(
+    details.filter((issue) => fieldMatches(issue.field)).map((issue) => issue.message)
+  )
+  const blockerCodes = new Set(
+    Object.entries(BLOCKER_FIELDS)
+      .filter(([, blockerField]) => blockerField === field)
+      .map(([code]) => code)
+  )
+  const nextDetails =
+    removedMessages.size === 0
+      ? details
+      : details.filter((issue) => !fieldMatches(issue.field))
+  const nextIssues =
+    removedMessages.size === 0
+      ? row.issues
+      : row.issues.filter((message) => !removedMessages.has(message))
+  const readiness = row.readiness
+    ? {
+        ...row.readiness,
+        blockers: row.readiness.blockers.filter((blocker) => !blockerCodes.has(blocker.code)),
+        checklist: row.readiness.checklist.map((item) => {
+          if (item.id === field) return { ...item, done: true }
+          // Settlement issues gate the FX checklist item, not a "settlement" id.
+          if (field === 'settlement' && item.id === 'fx') return { ...item, done: true }
+          return item
+        }),
+      }
+    : row.readiness
+  if (
+    nextDetails === details &&
+    nextIssues === row.issues &&
+    readiness === row.readiness
+  ) {
+    return row
+  }
+  return {
+    ...row,
+    issue_details: nextDetails,
+    issues: nextIssues,
+    readiness,
+  }
+}
+
+/** Structured review reasons: code drives behaviour, field anchors controls.
+ *  Review renders only backend ``issue_details`` — never checklist fallbacks.
+ */
+function rowReasons(row: CsvImportRow): RowReason[] {
+  const details =
+    row.issue_details ??
+    row.issues.map((issue) => ({ code: 'unknown', message: issue, field: null }))
+  const reasons: RowReason[] = details.map((issue, index) => ({
+    key: `${issue.code}:${issue.field ?? ''}:${index}`,
+    code: issue.code,
+    field: issue.field ?? null,
+    message: issue.message,
+  }))
   if (reasons.length === 0 && row.duplicate_status !== 'none') {
-    reasons.push(
-      row.duplicate_status === 'exact'
-        ? 'This row matches an existing transaction.'
-        : 'This row may match an existing transaction.'
-    )
+    reasons.push({
+      key: 'duplicate',
+      code: 'possible_duplicate',
+      field: 'duplicate',
+      message:
+        row.duplicate_status === 'exact'
+          ? 'This row matches an existing transaction.'
+          : 'This row may match an existing transaction.',
+    })
   }
   return reasons
 }
@@ -326,6 +523,19 @@ function DetailPropertyRow({
   )
 }
 
+/** Empty meta control: dashed “add” affordance. */
+const META_PILL_EMPTY =
+  'border border-dashed border-zinc-300 text-zinc-500 hover:border-zinc-400 hover:text-zinc-800'
+/** Filled meta control: solid outline + still editable (matches CurrencyPicker pill). */
+const META_PILL_FILLED =
+  'border-[0.5px] border-black/[0.08] text-zinc-700 hover:bg-zinc-50'
+const META_PILL_BASE =
+  'inline-flex h-6 items-center gap-1.5 rounded-full bg-white px-2.5 text-[12px] font-medium transition-[background-color,border-color,color,transform] active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40'
+
+function metaPillClassName(filled: boolean, className?: string) {
+  return cn(META_PILL_BASE, filled ? META_PILL_FILLED : META_PILL_EMPTY, className)
+}
+
 function AddValuePill({
   label,
   disabled,
@@ -343,7 +553,7 @@ function AddValuePill({
       disabled={disabled}
       onClick={onClick}
       aria-label={ariaLabel ?? label}
-      className="inline-flex h-6 items-center gap-1.5 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-500 transition-[background-color,border-color,color,transform] hover:border-zinc-400 hover:text-zinc-800 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+      className={metaPillClassName(false)}
     >
       <HugeiconsIcon icon={PlusSignIcon} size={11} strokeWidth={1.9} aria-hidden />
       <span className="truncate">{label}</span>
@@ -351,7 +561,7 @@ function AddValuePill({
   )
 }
 
-/** Dashed + pill used as CategoryPicker / account-picker trigger (needs ref for PopoverTrigger). */
+/** Empty dashed “+ Add …” trigger for CategoryPicker / account pickers. */
 const DashedAddPill = forwardRef<
   HTMLButtonElement,
   ButtonHTMLAttributes<HTMLButtonElement> & { label: string }
@@ -360,10 +570,7 @@ const DashedAddPill = forwardRef<
     ref={ref}
     type="button"
     {...props}
-    className={cn(
-      'inline-flex h-6 items-center gap-1.5 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-500 transition-[background-color,border-color,color,transform] hover:border-zinc-400 hover:text-zinc-800 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40',
-      className
-    )}
+    className={metaPillClassName(false, className)}
   >
     <HugeiconsIcon icon={PlusSignIcon} size={11} strokeWidth={1.9} aria-hidden />
     <span className="truncate">{label}</span>
@@ -371,129 +578,196 @@ const DashedAddPill = forwardRef<
 ))
 DashedAddPill.displayName = 'DashedAddPill'
 
-/** Account picker for a single row — category uses the shared CategoryPicker instead. */
+/** Filled solid pill with chevron — value is set but still editable. */
+const MetaFilledPill = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & {
+    label: string
+    leading?: ReactNode
+    /** Secondary identity (e.g. masked card last4). */
+    meta?: string | null
+  }
+>(({ label, leading, meta, className, ...props }, ref) => (
+  <button
+    ref={ref}
+    type="button"
+    {...props}
+    className={metaPillClassName(true, cn('max-w-full pr-2', className))}
+  >
+    {leading}
+    <span className="min-w-0 truncate">{label}</span>
+    {meta ? (
+      <span className="shrink-0 tabular-nums text-[11px] text-zinc-400">{meta}</span>
+    ) : null}
+    <HugeiconsIcon
+      icon={ArrowDown01Icon}
+      size={11}
+      strokeWidth={1.7}
+      className="shrink-0 text-zinc-400"
+      aria-hidden
+    />
+  </button>
+))
+MetaFilledPill.displayName = 'MetaFilledPill'
+
+/** Card-network mark for account picker rows — same visual as the
+ * transaction-add form's AccountPicker. */
+function InlineAccountPickerNetworkMark({
+  account,
+}: {
+  account: CsvImportLedgerAccount | null
+}) {
+  const network = resolveCardNetwork(account?.card_network, account?.name ?? '')
+  if (!account || network === 'generic') {
+    return (
+      <HugeiconsIcon
+        icon={WalletCardsIcon}
+        size={15}
+        strokeWidth={1.7}
+        className="shrink-0 text-zinc-400"
+        aria-hidden
+      />
+    )
+  }
+  return <CardNetworkLogo network={network} tone="brand" className="size-4 shrink-0 object-contain" />
+}
+
+/** Inline account dropdown for row assignments — replaces the bulk-panel
+ * flow with the transaction-add picker styling (network mark, masked last4,
+ * balance). Ledger accounts come pre-loaded from useLedgerAccounts; CSV
+ * proposals ("New") append after them. */
 function InlineAccountPickerPill({
   label,
   ariaLabel,
   disabled,
+  filled = false,
+  leading,
+  meta,
+  accounts,
   proposedOptions = [],
+  disabledAccountId,
   onSelect,
 }: {
   label: string
   ariaLabel?: string
   disabled?: boolean
+  /** When true, render the solid editable pill (value set) instead of dashed add. */
+  filled?: boolean
+  leading?: ReactNode
+  /** Masked card last4 (•••• 1234) when ledger meta is available. */
+  meta?: string | null
+  accounts: CsvImportLedgerAccount[] | null
   proposedOptions?: CsvImportAssignmentOption[]
+  /** Ledger id that cannot be picked (e.g. already the other transfer leg). */
+  disabledAccountId?: string | null
   onSelect: (option: CsvImportAssignmentOption) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const [options, setOptions] = useState<CsvImportAssignmentOption[] | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const load = useCallback(() => {
-    setOptions((current) => {
-      if (current !== null) return current
-      setLoading(true)
-      setError(null)
-      void listCsvImportAccountOptions()
-        .then((next) => setOptions(next))
-        .catch((err: unknown) =>
-          setError(err instanceof Error ? err.message : 'Could not load options')
-        )
-        .finally(() => setLoading(false))
-      return current
-    })
-  }, [])
-
-  const merged = useMemo(() => {
-    const existing = options ?? []
-    const existingKeys = new Set(
-      existing.map((option) => `${option.path ?? option.name}`.toLocaleLowerCase())
-    )
-    return [
-      ...existing,
-      ...proposedOptions.filter(
-        (option) => !existingKeys.has(`${option.path ?? option.name}`.toLocaleLowerCase())
+  const loading = accounts === null
+  const ledger = accounts ?? []
+  const ledgerNames = useMemo(
+    () => new Set(ledger.map((account) => account.name.toLocaleLowerCase())),
+    [ledger]
+  )
+  const proposals = useMemo(
+    () =>
+      proposedOptions.filter(
+        (option) => !ledgerNames.has(`${option.path ?? option.name}`.toLocaleLowerCase())
       ),
-    ]
-  }, [options, proposedOptions])
+    [ledgerNames, proposedOptions]
+  )
 
-  const filtered = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase()
-    if (!normalized) return merged
-    return merged.filter((option) =>
-      `${option.name} ${option.path ?? ''}`.toLocaleLowerCase().includes(normalized)
-    )
-  }, [merged, query])
-
-  const handleOpenChange = (next: boolean) => {
-    setOpen(next)
-    if (next) load()
-    else setQuery('')
+  const pick = (option: CsvImportAssignmentOption) => {
+    setOpen(false)
+    onSelect(option)
   }
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <DashedAddPill label={label} aria-label={ariaLabel ?? label} disabled={disabled} />
+        {filled ? (
+          <MetaFilledPill
+            label={label}
+            leading={leading}
+            meta={meta}
+            aria-label={ariaLabel ?? label}
+            disabled={disabled}
+          />
+        ) : (
+          <DashedAddPill label={label} aria-label={ariaLabel ?? label} disabled={disabled} />
+        )}
       </PopoverTrigger>
       <PopoverContent
         side="bottom"
         align="start"
-        sideOffset={6}
-        className="w-[300px] rounded-2xl border-black/[0.08] bg-white p-2 shadow-[0_18px_54px_-18px_rgba(0,0,0,0.35)]"
+        sideOffset={8}
+        className="w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-[16px] border border-zinc-100 bg-white p-0 shadow-[0_24px_65px_-34px_rgba(24,24,27,0.48)]"
       >
-        <label className="flex h-10 items-center gap-2 border-b border-zinc-100 px-2 text-zinc-400">
-          <HugeiconsIcon icon={Search01Icon} size={14} strokeWidth={1.6} aria-hidden />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search accounts…"
-            className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-zinc-800 outline-none placeholder:text-zinc-400 focus:ring-0"
-          />
-        </label>
-        <div className="max-h-72 overflow-y-auto pt-1">
-          {loading ? (
-            <p className="px-2 py-8 text-center text-[12px] text-zinc-400">Loading…</p>
-          ) : error ? (
-            <p className="px-2 py-8 text-center text-[12px] text-zinc-500">{error}</p>
-          ) : filtered.length === 0 ? (
-            <p className="px-4 py-8 text-center text-[12px] text-zinc-500">No accounts found</p>
-          ) : (
-            filtered.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => {
-                  setOpen(false)
-                  setQuery('')
-                  onSelect(option)
-                }}
-                className="flex min-h-10 w-full items-center gap-2 rounded-[10px] px-2 py-2 text-left transition-colors hover:bg-zinc-50"
-              >
-                <HugeiconsIcon
-                  icon={WalletCardsIcon}
-                  size={14}
-                  strokeWidth={1.7}
-                  className="shrink-0 text-zinc-400"
-                  aria-hidden
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] text-zinc-700">{option.name}</span>
-                  {option.path && option.path !== option.name ? (
-                    <span className="block truncate text-[10px] text-zinc-400">{option.path}</span>
-                  ) : null}
-                </span>
-                {option.proposal_key ? (
-                  <span className="shrink-0 rounded-full border border-dashed border-zinc-300 px-1.5 py-px text-[10px] text-zinc-500">
+        <Command>
+          <CommandInput placeholder="Search accounts…" className="h-11 text-[13px]" />
+          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1.5">
+            <CommandEmpty className="py-8 text-center text-[12px] text-zinc-400">
+              {loading ? 'Loading accounts…' : 'No accounts found.'}
+            </CommandEmpty>
+            <CommandGroup className="p-0">
+              {ledger.map((account) => {
+                const accountDisabled = account.id === disabledAccountId
+                const maskedLast4 = formatMaskedCardLast4(account.card_last4)
+                return (
+                  <CommandItem
+                    key={account.id}
+                    value={`${account.name} ${account.currency_code ?? ''} ${account.card_last4 ?? ''}`}
+                    disabled={accountDisabled}
+                    onSelect={() => pick({ id: account.id, name: account.name })}
+                    title={accountDisabled ? 'Already used by the other side' : undefined}
+                    className="min-h-11 rounded-xl px-3 py-2 text-left data-[selected='true']:bg-zinc-50"
+                  >
+                    <InlineAccountPickerNetworkMark account={account} />
+                    <span className="flex min-w-0 flex-1 items-baseline justify-start gap-1.5 text-left">
+                      <span className="truncate text-left text-[13px] font-medium text-zinc-900">
+                        {account.name}
+                      </span>
+                      {maskedLast4 ? (
+                        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">
+                          {maskedLast4}
+                        </span>
+                      ) : null}
+                    </span>
+                    {account.current_balance !== null &&
+                    account.current_balance !== undefined &&
+                    account.currency_code ? (
+                      <MoneyParts
+                        amount={account.current_balance}
+                        currency={account.currency_code}
+                        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                        className="ml-auto shrink-0 text-[12px] text-zinc-500"
+                        integerClassName="font-medium text-zinc-700"
+                        minorClassName="text-zinc-400"
+                        currencyClassName="text-zinc-400"
+                      />
+                    ) : null}
+                  </CommandItem>
+                )
+              })}
+              {proposals.map((option) => (
+                <CommandItem
+                  key={option.id}
+                  value={`${option.name} ${option.path ?? ''}`}
+                  onSelect={() => pick(option)}
+                  className="min-h-11 rounded-xl px-3 py-2 text-left data-[selected='true']:bg-zinc-50"
+                >
+                  <InlineAccountPickerNetworkMark account={null} />
+                  <span className="min-w-0 flex-1 truncate text-left text-[13px] font-medium text-zinc-900">
+                    {option.name}
+                  </span>
+                  <span className="ml-auto shrink-0 rounded-full border border-dashed border-zinc-300 px-1.5 py-px text-[10px] text-zinc-500">
                     New
                   </span>
-                ) : null}
-              </button>
-            ))
-          )}
-        </div>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
       </PopoverContent>
     </Popover>
   )
@@ -525,12 +799,12 @@ function CategoryTreePreview({
   leafSlot,
 }: {
   category: NonNullable<CsvImportRow['category']>
-  /** Replaces the leaf node (e.g. a picker pill) and treats the whole path as the parent chain. */
+  /** Replaces the leaf node (e.g. a solid editable category pill). */
   leafSlot?: ReactNode
 }) {
   const path = category.path?.length ? category.path : [category.name]
   const leaf = path.at(-1) || category.name
-  const parents = leafSlot ? path : path.slice(0, -1)
+  const parents = path.slice(0, -1)
   const parent = parents.length ? parents.join(' / ') : null
 
   const leafRow = leafSlot ?? (
@@ -614,43 +888,126 @@ function PrefillPill({
   )
 }
 
-function RowDetail({
+const TRANSACTION_TYPE_OPTIONS: Array<{ value: CsvImportRowTransactionType; label: string }> = [
+  { value: 'expense', label: 'Expense' },
+  { value: 'income', label: 'Income' },
+  { value: 'transfer', label: 'Transfer' },
+]
+
+/** Transaction type control: dashed until chosen, then solid editable pill. */
+function TransactionTypeSelect({
   row,
   pending,
+  onUpdateTransactionType,
+}: {
+  row: CsvImportRow
+  pending: boolean
+  onUpdateTransactionType: (transactionType: CsvImportRowTransactionType) => void
+}) {
+  const value =
+    row.transaction_type === 'expense' ||
+    row.transaction_type === 'income' ||
+    row.transaction_type === 'transfer'
+      ? row.transaction_type
+      : ''
+  const filled = Boolean(value)
+  const displayLabel =
+    TRANSACTION_TYPE_OPTIONS.find((option) => option.value === value)?.label ?? 'Choose type'
+  return (
+    <span
+      className={cn(
+        'relative inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-white py-0 pl-2.5 pr-2 text-[12px] font-medium transition-[border-color,background-color,color] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-zinc-200',
+        filled
+          ? 'border-[0.5px] border-black/[0.08] text-zinc-700 hover:bg-zinc-50'
+          : 'border border-dashed border-zinc-300 text-zinc-500 hover:border-zinc-400',
+        pending && 'pointer-events-none opacity-40'
+      )}
+    >
+      {/* Visible label + chevron size the pill; native select stays a transparent hit target. */}
+      <span className="pointer-events-none whitespace-nowrap">{displayLabel}</span>
+      <HugeiconsIcon
+        icon={ArrowDown01Icon}
+        size={11}
+        strokeWidth={1.7}
+        className="pointer-events-none shrink-0 text-zinc-400"
+        aria-hidden
+      />
+      <select
+        value={value}
+        disabled={pending}
+        aria-label={`Transaction type for row ${row.row_number}`}
+        data-testid={`csv-row-${row.id}-transaction-type`}
+        onChange={(event) => {
+          const next = event.target.value
+          if (next === 'expense' || next === 'income' || next === 'transfer') {
+            onUpdateTransactionType(next)
+          }
+        }}
+        className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+      >
+        <option value="" disabled>
+          Choose type
+        </option>
+        {TRANSACTION_TYPE_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </span>
+  )
+}
+
+function RowDetail({
+  row,
+  pageRows = [],
+  pending,
   reduceMotion,
-  accountMatches,
   categoryOptions,
   onDecision,
-  onEditEntity,
   onAssignEntity,
   proposedAccountOptions = [],
   onUpdateCurrency,
   onUpdateSettlement,
+  onUpdateTransactionType,
+  onDuplicateDecision,
 }: {
   row: CsvImportRow
+  /** Current page rows — used to hydrate Related transfer-pair details. */
+  pageRows?: CsvImportRow[]
   pending: boolean
   reduceMotion: boolean
-  accountMatches: CsvImportEntityMatch[]
   categoryOptions: CategoryRecord[]
   onDecision: (decision: 'include' | 'exclude') => void
-  onEditEntity: (field: 'account' | 'category') => void
-  onAssignEntity: (field: 'account' | 'category', option: CsvImportAssignmentOption) => void
+  onAssignEntity: (field: CsvImportAssignmentField, option: CsvImportAssignmentOption) => void
   proposedAccountOptions?: CsvImportAssignmentOption[]
   onUpdateCurrency: (currency: string) => void
   onUpdateSettlement: (amount: number, currency: string) => void
+  onUpdateTransactionType: (transactionType: CsvImportRowTransactionType) => void
+  onDuplicateDecision: (
+    decision: 'not_duplicate' | 'confirmed_duplicate',
+    matchTransactionId?: string | null
+  ) => void
 }) {
   const [settlementEditing, setSettlementEditing] = useState(false)
   const [settlementAmount, setSettlementAmount] = useState('')
   const [settlementCurrency, setSettlementCurrency] = useState('')
   const [currencyPrefillDismissed, setCurrencyPrefillDismissed] = useState(false)
+  const [settlementPrefillDismissed, setSettlementPrefillDismissed] = useState(false)
+  const {
+    accounts: ledgerAccounts,
+    metaFor: accountMetaFor,
+    metaForName: accountMetaForName,
+  } = useLedgerAccounts()
   useEffect(() => {
     setSettlementEditing(false)
     setSettlementAmount('')
     setSettlementCurrency('')
     setCurrencyPrefillDismissed(false)
+    setSettlementPrefillDismissed(false)
   }, [row.id])
   const percent = confidencePercent(row.confidence)
-  const blockers = includeBlockers(row, accountMatches)
+  const readinessBlockers = rowReadiness(row).blockers
   const reasons = rowReasons(row)
   const transfer = row.transaction_type === 'transfer'
   const duplicateLabel =
@@ -661,15 +1018,44 @@ function RowDetail({
         : 'Possible match'
   const classification =
     row.semantic?.classification?.replaceAll('_', ' ') || row.transaction_type || 'Not detected'
-  const reviewText = [...reasons, ...blockers].join(' ').toLocaleLowerCase()
+  // A precision / unsupported-currency issue means the detected currency is
+  // wrong ("adjust the amount or currency") — skip the confirm pill and open
+  // the picker directly; the currency is the user's lever since row amounts
+  // come from the file. Plain currency confirmations keep the prefill flow.
+  const currencyNeedsChange = reasons.some(
+    (reason) =>
+      (reason.code === 'amount_precision' && reason.field === 'amount') ||
+      (reason.code === 'unsupported_currency' && reason.field === 'currency')
+  )
   const needsRowCurrency =
     !row.currency ||
-    (reviewText.includes('currency') &&
-      !reviewText.includes('settled') &&
-      !reviewText.includes('received'))
-  const accountResolved = entityCanCommit(row.account, accountMatches)
-  const counterAccountResolved = entityCanCommit(row.counter_account, accountMatches)
+    currencyNeedsChange ||
+    reasons.some((reason) => reason.field === 'currency')
   const categoryResolved = Boolean(row.category)
+  const currencyIssue = fieldFlag(reasons, readinessBlockers, 'currency')
+  const settlementIssue = fieldFlag(reasons, readinessBlockers, 'settlement')
+  const amountIssue = fieldFlag(reasons, readinessBlockers, 'amount')
+  const amountRowIssue = settlementIssue ?? amountIssue ?? currencyIssue
+  const accountIssue = fieldFlag(reasons, readinessBlockers, 'account')
+  const destinationIssue = transfer
+    ? fieldFlag(reasons, readinessBlockers, 'counter_account')
+    : undefined
+  const directionIssue = fieldFlag(reasons, readinessBlockers, 'direction')
+  // Category presence satisfies missing_category; ignore stale readiness blockers
+  // that can linger between optimistic assign and the silent rows refetch.
+  const categoryIssue = !transfer
+    ? fieldFlag(
+        reasons,
+        row.category?.name ? [] : readinessBlockers,
+        'category'
+      )
+    : undefined
+  // Ledger is_leaf decides whether refine is offered — not path length.
+  // See subcategoryRefineOptions.
+  const subcategoryOptions = useMemo(
+    () => subcategoryRefineOptions(row.category, categoryOptions),
+    [categoryOptions, row.category]
+  )
   const openSettlementEditor = () => {
     setSettlementCurrency(row.settled_currency ?? row.currency ?? '')
     setSettlementAmount(
@@ -679,14 +1065,35 @@ function RowDetail({
     )
     setSettlementEditing(true)
   }
+  const settlementSaveReady =
+    !pending &&
+    Boolean(settlementCurrency) &&
+    Number.isFinite(Number(settlementAmount)) &&
+    Number(settlementAmount) > 0
+  const saveSettlement = () => {
+    if (!settlementSaveReady) return
+    onUpdateSettlement(Number(settlementAmount), settlementCurrency)
+    setSettlementEditing(false)
+  }
+  const needsSettlementConfirm = reasons.some(
+    (reason) => reason.code === 'settlement_confirmation_required'
+  )
+  const suggestedSettledAmount =
+    row.settled_amount !== null && row.settled_amount !== undefined
+      ? Math.abs(row.settled_amount)
+      : null
+  const suggestedSettledCurrency = row.settled_currency ?? null
   const currencyControl =
-    row.currency && !currencyPrefillDismissed ? (
+    row.currency && !currencyPrefillDismissed && !currencyNeedsChange ? (
       <PrefillPill
         confirmLabel={`Confirm currency ${row.currency} for row ${row.row_number}`}
         dismissLabel={`Clear suggested currency for row ${row.row_number}`}
         disabled={pending}
         onConfirm={() => {
-          if (row.currency) onUpdateCurrency(row.currency)
+          if (!row.currency) return
+          // Leave the pill immediately so confirm doesn't flash Prefill→refetch→MoneyParts.
+          setCurrencyPrefillDismissed(true)
+          onUpdateCurrency(row.currency)
         }}
         onDismiss={() => setCurrencyPrefillDismissed(true)}
       >
@@ -701,7 +1108,7 @@ function RowDetail({
         userCurrencyCodes={[row.currency ?? ''].filter(Boolean)}
         disabled={pending}
         variant="pill"
-        dashed
+        dashed={currencyPrefillDismissed || !row.currency}
         ariaLabel={`Currency for row ${row.row_number}`}
         onValueChange={onUpdateCurrency}
       />
@@ -709,7 +1116,7 @@ function RowDetail({
   return (
     <motion.div
       key={row.id}
-      initial={{ opacity: 0 }}
+      initial={false}
       animate={{ opacity: 1 }}
       transition={{ duration: reduceMotion ? 0 : 0.16, ease: [0.2, 0, 0, 1] }}
       className="flex min-h-0 flex-1 flex-col"
@@ -733,7 +1140,7 @@ function RowDetail({
               {rowTitle(row)}
             </h2>
           </div>
-          <RowStatusRing row={row} accountMatches={accountMatches} className="mt-0.5 shrink-0" />
+          <RowStatusRing row={row} className="mt-0.5 shrink-0" />
         </div>
 
         <section aria-labelledby="csv-row-properties-title">
@@ -746,7 +1153,7 @@ function RowDetail({
               icon={<HugeiconsIcon icon={ChartHistogramIcon} size={14} strokeWidth={1.7} />}
             >
               {transfer ? (
-                <span className="flex min-w-0 items-center gap-2 tabular-nums">
+                <span className="flex w-full min-w-0 items-center gap-2 tabular-nums">
                   <span className="flex min-w-0 items-center gap-2">
                     {row.amount !== null && row.amount !== undefined ? (
                       needsRowCurrency ? (
@@ -775,21 +1182,62 @@ function RowDetail({
                     )}
                   </span>
                   <HugeiconsIcon
-                    icon={ArrowRight01Icon}
+                    icon={ArrowLeftRightIcon}
                     size={12}
                     strokeWidth={1.7}
                     className="shrink-0 text-zinc-400"
                     aria-hidden
                   />
                   <span className="min-w-0">
-                    {row.settled_amount !== null &&
-                    row.settled_amount !== undefined &&
-                    row.settled_currency ? (
-                      <MoneyParts
-                        amount={Math.abs(row.settled_amount)}
-                        currency={row.settled_currency}
-                        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                      />
+                    {!settlementEditing &&
+                    needsSettlementConfirm &&
+                    !settlementPrefillDismissed &&
+                    suggestedSettledAmount !== null &&
+                    suggestedSettledCurrency ? (
+                      <PrefillPill
+                        confirmLabel={`Confirm received amount ${suggestedSettledAmount} ${suggestedSettledCurrency} for row ${row.row_number}`}
+                        dismissLabel={`Clear suggested received amount for row ${row.row_number}`}
+                        disabled={pending}
+                        onConfirm={() => {
+                          // Do NOT dismiss here — that hid the filled amount and
+                          // fell through to "+ Received amount". Confirm keeps the
+                          // values and clears the soft issue via onUpdateSettlement.
+                          onUpdateSettlement(
+                            suggestedSettledAmount,
+                            suggestedSettledCurrency
+                          )
+                        }}
+                        onDismiss={() => {
+                          setSettlementPrefillDismissed(true)
+                        }}
+                      >
+                        <MoneyParts
+                          amount={suggestedSettledAmount}
+                          currency={suggestedSettledCurrency}
+                          options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                        />
+                      </PrefillPill>
+                    ) : !settlementEditing &&
+                      row.settled_amount !== null &&
+                      row.settled_amount !== undefined &&
+                      row.settled_currency &&
+                      !settlementPrefillDismissed ? (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={openSettlementEditor}
+                        aria-label={`Edit received amount for row ${row.row_number}`}
+                        className={metaPillClassName(
+                          true,
+                          'tabular-nums text-zinc-700 hover:text-zinc-900'
+                        )}
+                      >
+                        <MoneyParts
+                          amount={Math.abs(row.settled_amount)}
+                          currency={row.settled_currency}
+                          options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                        />
+                      </button>
                     ) : settlementEditing ? (
                       <span className="flex items-center gap-1.5">
                         <input
@@ -799,9 +1247,25 @@ function RowDetail({
                           value={settlementAmount}
                           disabled={pending}
                           onChange={(event) => setSettlementAmount(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              saveSettlement()
+                              return
+                            }
+                            if (event.key === 'Escape') {
+                              event.preventDefault()
+                              setSettlementEditing(false)
+                            }
+                          }}
                           aria-label={`Received amount for row ${row.row_number}`}
                           placeholder="Amount"
-                          className="h-6 w-24 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] text-zinc-700 outline-none focus-visible:border-solid focus-visible:ring-2 focus-visible:ring-zinc-200"
+                          className={cn(
+                            'h-6 w-24 rounded-full bg-white px-2.5 text-[12px] text-zinc-700 outline-none focus-visible:ring-2 focus-visible:ring-zinc-200',
+                            settlementAmount
+                              ? 'border-[0.5px] border-black/[0.08]'
+                              : 'border border-dashed border-zinc-300'
+                          )}
                         />
                         <CurrencyPicker
                           id={`csv-row-${row.id}-settled-currency`}
@@ -813,7 +1277,7 @@ function RowDetail({
                           ].filter(Boolean)}
                           disabled={pending}
                           variant="pill"
-                          dashed
+                          dashed={!settlementCurrency}
                           ariaLabel={`Received currency for row ${row.row_number}`}
                           onValueChange={(currency) => {
                             setSettlementCurrency(currency)
@@ -830,20 +1294,22 @@ function RowDetail({
                         />
                         <button
                           type="button"
-                          disabled={
-                            pending ||
-                            !settlementCurrency ||
-                            !Number.isFinite(Number(settlementAmount)) ||
-                            Number(settlementAmount) <= 0
-                          }
-                          onClick={() => {
-                            onUpdateSettlement(Number(settlementAmount), settlementCurrency)
-                            setSettlementEditing(false)
-                          }}
+                          disabled={!settlementSaveReady}
+                          onClick={saveSettlement}
                           className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
                         >
                           Save
                         </button>
+                        {row.settled_amount !== null && row.settled_amount !== undefined ? (
+                          <button
+                            type="button"
+                            disabled={pending}
+                            onClick={() => setSettlementEditing(false)}
+                            className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-zinc-500 transition-colors hover:text-zinc-700 disabled:pointer-events-none"
+                          >
+                            Cancel
+                          </button>
+                        ) : null}
                       </span>
                     ) : (
                       <AddValuePill
@@ -854,10 +1320,11 @@ function RowDetail({
                       />
                     )}
                   </span>
+                  {amountRowIssue ? <FieldIssueIcon message={amountRowIssue.message} blocker={amountRowIssue.blocker} /> : null}
                 </span>
               ) : row.amount !== null && row.amount !== undefined ? (
                 needsRowCurrency ? (
-                  <span className="flex min-w-0 items-center gap-2 tabular-nums">
+                  <span className="flex w-full min-w-0 items-center gap-2 tabular-nums">
                     <span className="truncate">
                       {row.amount.toLocaleString('en-US', {
                         minimumFractionDigits: 2,
@@ -865,13 +1332,17 @@ function RowDetail({
                       })}
                     </span>
                     {currencyControl}
+                    {amountRowIssue ? <FieldIssueIcon message={amountRowIssue.message} blocker={amountRowIssue.blocker} /> : null}
                   </span>
                 ) : row.currency ? (
-                  <MoneyParts
-                    amount={row.amount}
-                    currency={row.currency}
-                    options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                  />
+                  <span className="flex w-full min-w-0 items-center gap-2 tabular-nums">
+                    <MoneyParts
+                      amount={row.amount}
+                      currency={row.currency}
+                      options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                    />
+                    {amountRowIssue ? <FieldIssueIcon message={amountRowIssue.message} blocker={amountRowIssue.blocker} /> : null}
+                  </span>
                 ) : (
                   'Amount not detected'
                 )
@@ -890,54 +1361,115 @@ function RowDetail({
               icon={<HugeiconsIcon icon={WalletCardsIcon} size={14} strokeWidth={1.7} />}
             >
               {transfer ? (
-                <span className="flex min-w-0 items-center gap-2">
-                  {accountResolved && row.account ? (
-                    <DetailAccountPill entity={row.account} />
-                  ) : (
-                    <AddValuePill
-                      label={row.account ? entityName(row.account) : 'Add account'}
-                      ariaLabel={`Set source account for row ${row.row_number}`}
-                      disabled={pending}
-                      onClick={() => onEditEntity('account')}
-                    />
-                  )}
+                <span className="flex w-full min-w-0 items-center gap-2">
+                  <InlineAccountPickerPill
+                    label={row.account ? entityName(row.account) : 'Add account'}
+                    filled={Boolean(row.account)}
+                    leading={
+                      row.account ? (
+                        <InlineAccountPickerNetworkMark
+                          account={accountMetaFor(row.account)}
+                        />
+                      ) : undefined
+                    }
+                    meta={
+                      row.account
+                        ? formatMaskedCardLast4(accountMetaFor(row.account)?.card_last4)
+                        : null
+                    }
+                    ariaLabel={`Set source account for row ${row.row_number}`}
+                    disabled={pending}
+                    accounts={ledgerAccounts}
+                    proposedOptions={proposedAccountOptions}
+                    disabledAccountId={accountMetaFor(row.counter_account)?.id ?? null}
+                    onSelect={(option) => onAssignEntity('account', option)}
+                  />
                   <HugeiconsIcon
-                    icon={ArrowRight01Icon}
+                    icon={ArrowLeftRightIcon}
                     size={12}
                     strokeWidth={1.7}
                     className="shrink-0 text-zinc-400"
                     aria-hidden
                   />
-                  {counterAccountResolved && row.counter_account ? (
-                    <DetailAccountPill entity={row.counter_account} />
-                  ) : (
-                    <AddValuePill
-                      label={
-                        row.counter_account ? entityName(row.counter_account) : 'Add account'
+                  <InlineAccountPickerPill
+                    label={
+                      row.counter_account ? entityName(row.counter_account) : 'Add account'
+                    }
+                    filled={Boolean(row.counter_account)}
+                    leading={
+                      row.counter_account ? (
+                        <InlineAccountPickerNetworkMark
+                          account={accountMetaFor(row.counter_account)}
+                        />
+                      ) : undefined
+                    }
+                    meta={
+                      row.counter_account
+                        ? formatMaskedCardLast4(
+                            accountMetaFor(row.counter_account)?.card_last4
+                          )
+                        : null
+                    }
+                    ariaLabel={`Set destination account for row ${row.row_number}`}
+                    disabled={pending}
+                    accounts={ledgerAccounts}
+                    proposedOptions={proposedAccountOptions}
+                    disabledAccountId={accountMetaFor(row.account)?.id ?? null}
+                    onSelect={(option) => onAssignEntity('counter_account', option)}
+                  />
+                  {accountIssue || destinationIssue ? (
+                    <FieldIssueIcon
+                      message={
+                        (accountIssue ?? destinationIssue)?.message ??
+                        'Choose accounts for this transfer.'
                       }
-                      ariaLabel={`Set destination account for row ${row.row_number}`}
-                      disabled={pending}
-                      onClick={() => onEditEntity('account')}
+                      blocker={Boolean(accountIssue?.blocker || destinationIssue?.blocker)}
                     />
-                  )}
+                  ) : null}
                 </span>
-              ) : accountResolved && row.account ? (
-                <DetailAccountPill entity={row.account} />
               ) : (
-                <InlineAccountPickerPill
-                  label={row.account ? entityName(row.account) : 'Add account'}
-                  ariaLabel={`Set account for row ${row.row_number}`}
-                  disabled={pending}
-                  proposedOptions={proposedAccountOptions}
-                  onSelect={(option) => onAssignEntity('account', option)}
-                />
+                <span className="flex w-full min-w-0 items-center gap-2">
+                  <InlineAccountPickerPill
+                    label={row.account ? entityName(row.account) : 'Add account'}
+                    filled={Boolean(row.account)}
+                    leading={
+                      row.account ? (
+                        <InlineAccountPickerNetworkMark
+                          account={accountMetaFor(row.account)}
+                        />
+                      ) : undefined
+                    }
+                    meta={
+                      row.account
+                        ? formatMaskedCardLast4(accountMetaFor(row.account)?.card_last4)
+                        : null
+                    }
+                    ariaLabel={`Set account for row ${row.row_number}`}
+                    disabled={pending}
+                    accounts={ledgerAccounts}
+                    proposedOptions={proposedAccountOptions}
+                    onSelect={(option) => onAssignEntity('account', option)}
+                  />
+                  {accountIssue ? <FieldIssueIcon message={accountIssue.message} blocker={accountIssue.blocker} /> : null}
+                </span>
               )}
             </DetailPropertyRow>
             <DetailPropertyRow
               label="Classification"
               icon={<HugeiconsIcon icon={Tag01Icon} size={14} strokeWidth={1.7} />}
             >
-              {classification}
+              <span className="flex w-full min-w-0 items-center gap-2">
+                <TransactionTypeSelect
+                  row={row}
+                  pending={pending}
+                  onUpdateTransactionType={onUpdateTransactionType}
+                />
+                {row.semantic?.classification &&
+                row.semantic.classification.replaceAll('_', ' ') !== row.transaction_type ? (
+                  <span className="truncate text-[12px] text-zinc-400">{classification}</span>
+                ) : null}
+                {directionIssue ? <FieldIssueIcon message={directionIssue.message} blocker={directionIssue.blocker} /> : null}
+              </span>
             </DetailPropertyRow>
           </dl>
         </section>
@@ -948,38 +1480,131 @@ function RowDetail({
               Category
             </h3>
             {categoryResolved && row.category ? (
-              <CategoryTreePreview
-                category={row.category}
-                leafSlot={
-                  (row.category.path?.length ?? 1) <= 1 ? (
-                    <CategoryPicker
-                      value=""
-                      categories={categoryOptions}
-                      allowClear={false}
-                      disabled={pending}
-                      onValueChange={(categoryId) => {
-                        const category = categoryOptions.find((item) => item.id === categoryId)
-                        if (!category) return
-                        onAssignEntity('category', {
-                          id: category.id,
-                          name: category.name,
-                          path: category.full_path || category.name,
-                          type: String(category.type),
-                        })
-                      }}
-                      trigger={
-                        <DashedAddPill
-                          label="Add subcategory"
-                          aria-label={`Choose a subcategory for row ${row.row_number}`}
+              <div className="flex w-full min-w-0 items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  {subcategoryOptions.length > 0 ? (
+                    // Non-leaf parent: force tree layout so "+ Add subcategory"
+                    // sits on the child branch (path is often a single segment).
+                    <div className="px-1">
+                      <div className="flex min-h-7 items-center gap-2 text-[13px] text-zinc-700">
+                        <CategoryPicker
+                          value={row.category.id ?? ''}
+                          categories={categoryOptions}
+                          allowClear={false}
                           disabled={pending}
+                          onValueChange={(categoryId) => {
+                            const category = categoryOptions.find(
+                              (item) => item.id === categoryId
+                            )
+                            if (!category) return
+                            onAssignEntity('category', {
+                              id: category.id,
+                              name: category.name,
+                              path: category.full_path || category.name,
+                              type: String(category.type),
+                            })
+                          }}
+                          trigger={
+                            <MetaFilledPill
+                              label={row.category.name}
+                              leading={
+                                <span className="flex size-4 shrink-0 items-center justify-center">
+                                  <CategoryTreeMarker
+                                    color={defaultColorForName(row.category.name)}
+                                    group
+                                  />
+                                </span>
+                              }
+                              aria-label={`Change category for row ${row.row_number}`}
+                              disabled={pending}
+                            />
+                          }
+                        />
+                      </div>
+                      <div className="relative mt-1.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-zinc-700">
+                        <CategoryTreeChildConnector
+                          isLast
+                          showEndMask={false}
+                          connectorClassName="left-[7.5px] top-1/2 h-3.5 w-2 -translate-y-full rounded-bl-[8px]"
+                        />
+                        <CategoryPicker
+                          value=""
+                          categories={subcategoryOptions}
+                          allowClear={false}
+                          disabled={pending}
+                          onValueChange={(categoryId) => {
+                            const category = subcategoryOptions.find(
+                              (item) => item.id === categoryId
+                            )
+                            if (!category) return
+                            onAssignEntity('category', {
+                              id: category.id,
+                              name: category.name,
+                              path: category.full_path || category.name,
+                              type: String(category.type),
+                            })
+                          }}
+                          trigger={
+                            <DashedAddPill
+                              label="Add subcategory"
+                              aria-label={`Choose a subcategory for row ${row.row_number}`}
+                              disabled={pending}
+                            />
+                          }
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <CategoryTreePreview
+                      category={row.category}
+                      leafSlot={
+                        <CategoryPicker
+                          value={row.category.id ?? ''}
+                          categories={categoryOptions}
+                          allowClear={false}
+                          disabled={pending}
+                          onValueChange={(categoryId) => {
+                            const category = categoryOptions.find(
+                              (item) => item.id === categoryId
+                            )
+                            if (!category) return
+                            onAssignEntity('category', {
+                              id: category.id,
+                              name: category.name,
+                              path: category.full_path || category.name,
+                              type: String(category.type),
+                            })
+                          }}
+                          trigger={
+                            <MetaFilledPill
+                              label={
+                                row.category.path?.length
+                                  ? row.category.path[row.category.path.length - 1] ||
+                                    row.category.name
+                                  : row.category.name
+                              }
+                              leading={
+                                <span className="flex size-4 shrink-0 items-center justify-center">
+                                  <CategoryTreeMarker
+                                    color={defaultColorForName(
+                                      row.category.path?.at(-1) || row.category.name
+                                    )}
+                                  />
+                                </span>
+                              }
+                              aria-label={`Change category for row ${row.row_number}`}
+                              disabled={pending}
+                            />
+                          }
                         />
                       }
                     />
-                  ) : undefined
-                }
-              />
+                  )}
+                </div>
+                {categoryIssue ? <FieldIssueIcon message={categoryIssue.message} blocker={categoryIssue.blocker} /> : null}
+              </div>
             ) : (
-              <div className="px-1">
+              <div className="flex w-full min-h-7 items-center gap-2 px-1">
                 <CategoryPicker
                   value=""
                   categories={categoryOptions}
@@ -1003,12 +1628,13 @@ function RowDetail({
                     />
                   }
                 />
+                {categoryIssue ? <FieldIssueIcon message={categoryIssue.message} blocker={categoryIssue.blocker} /> : null}
               </div>
             )}
           </section>
         ) : null}
 
-        {reasons.length > 0 || blockers.length > 0 ? (
+        {reasons.length > 0 ? (
           <section className="mt-8" aria-labelledby="csv-row-review-title">
             <h3 id="csv-row-review-title" className="mb-2 text-[12px] font-medium text-zinc-500">
               Review
@@ -1016,33 +1642,21 @@ function RowDetail({
             <ul className="space-y-1">
               {reasons.map((reason) => (
                 <li
-                  key={reason}
-                  className="flex min-h-10 items-start gap-2.5 rounded-md px-1 text-[13px] leading-5 text-zinc-600"
+                  key={reason.key}
+                  data-issue-code={reason.code}
+                  data-issue-field={reason.field ?? undefined}
+                  className="flex min-h-10 items-center gap-2.5 rounded-md px-1 text-[13px] leading-5 text-zinc-600"
                 >
                   <HugeiconsIcon
                     icon={AlertCircleIcon}
                     size={14}
                     strokeWidth={1.7}
-                    className="mt-3 shrink-0 text-zinc-400"
+                    className="shrink-0 text-amber-500"
                     aria-hidden
                   />
-                  <span className="min-w-0 flex-1 py-2.5 text-pretty">{reason}</span>
+                  <span className="min-w-0 flex-1 text-pretty">{reason.message}</span>
                 </li>
               ))}
-              {blockers.length > 0 ? (
-                <li className="flex min-h-10 items-start gap-2.5 rounded-md px-1 text-[13px] leading-5 text-zinc-600">
-                  <HugeiconsIcon
-                    icon={Alert02Icon}
-                    size={14}
-                    strokeWidth={1.7}
-                    className="mt-3 shrink-0 text-amber-600"
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1 py-2.5 text-pretty">
-                    Include needs {blockers.join(', ')}.
-                  </span>
-                </li>
-              ) : null}
             </ul>
           </section>
         ) : null}
@@ -1051,32 +1665,28 @@ function RowDetail({
           <h3 id="csv-row-actions-title" className="mb-2 text-[12px] font-medium text-zinc-500">
             Actions
           </h3>
-          <fieldset aria-label="Row decision" className="space-y-0.5">
-            <button
-              type="button"
-              aria-pressed={row.decision === 'exclude'}
-              disabled={pending || row.decision === 'exclude'}
-              onClick={() => onDecision('exclude')}
-              className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-1 text-left text-[13px] text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:opacity-40"
+          <div className="flex min-h-9 items-center justify-between gap-3">
+            <label
+              htmlFor={`csv-row-${row.id}-include`}
+              className="min-w-0 text-[13px] leading-5 text-zinc-700"
             >
-              <span className="grid size-4 place-items-center text-zinc-400">
-                <HugeiconsIcon icon={MinusSignIcon} size={14} strokeWidth={1.7} aria-hidden />
-              </span>
-              Exclude row
-            </button>
-            <button
-              type="button"
-              aria-pressed={row.decision === 'include'}
-              disabled={pending || row.decision === 'include' || blockers.length > 0}
-              onClick={() => onDecision('include')}
-              className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-1 text-left text-[13px] text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:opacity-40"
-            >
-              <span className="grid size-4 place-items-center text-zinc-400">
-                <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={1.7} aria-hidden />
-              </span>
-              Include row
-            </button>
-          </fieldset>
+              {row.decision === 'include' ? 'Include row' : 'Exclude row'}
+            </label>
+            <Switch
+              id={`csv-row-${row.id}-include`}
+              checked={row.decision === 'include'}
+              disabled={pending}
+              onCheckedChange={(checked) => onDecision(checked ? 'include' : 'exclude')}
+              aria-label="Include row"
+              className={cn(
+                'h-4 w-7 focus-visible:ring-0 focus-visible:ring-offset-0',
+                'data-[state=checked]:bg-zinc-900 data-[state=unchecked]:bg-zinc-200',
+                '[&>span]:h-3 [&>span]:w-3 [&>span]:shadow-sm',
+                '[&>span[data-state=checked]]:translate-x-3',
+                '[&>span[data-state=unchecked]]:translate-x-0'
+              )}
+            />
+          </div>
         </section>
 
         {(row.semantic?.related_row_numbers.length ?? 0) > 0 || row.duplicate_status !== 'none' ? (
@@ -1085,22 +1695,116 @@ function RowDetail({
               Related
             </h3>
             <div className="space-y-0.5">
-              {row.semantic?.related_row_numbers.map((rowNumber) => (
-                <div
-                  key={rowNumber}
-                  className="flex min-h-10 items-center gap-2.5 rounded-md px-1 text-[13px] text-zinc-700"
-                >
-                  <span className="grid size-4 shrink-0 place-items-center text-zinc-400">
-                    <HugeiconsIcon
-                      icon={ArrowRight01Icon}
-                      size={14}
-                      strokeWidth={1.7}
-                      aria-hidden
-                    />
-                  </span>
-                  <span className="tabular-nums">CSV row {rowNumber}</span>
-                </div>
-              ))}
+              {row.semantic?.related_row_numbers.map((rowNumber) => {
+                const related = pageRows.find((item) => item.row_number === rowNumber) ?? null
+                const sourceLabel =
+                  row.semantic?.source_account?.trim() ||
+                  (transfer && row.account ? entityName(row.account) : null)
+                const destinationLabel =
+                  row.semantic?.destination_account?.trim() ||
+                  (transfer && row.counter_account ? entityName(row.counter_account) : null)
+                const sourceMeta =
+                  (transfer ? accountMetaFor(row.account) : null) ??
+                  accountMetaForName(sourceLabel)
+                const destinationMeta =
+                  (transfer ? accountMetaFor(row.counter_account) : null) ??
+                  accountMetaForName(destinationLabel)
+                const relatedAmount =
+                  related?.amount !== null &&
+                  related?.amount !== undefined &&
+                  related.currency
+                    ? related
+                    : null
+                const factParts = [
+                  related?.description?.trim() || null,
+                  related?.date ? formatDate(related.date) : null,
+                ].filter((part): part is string => Boolean(part))
+                const reason = row.semantic?.reason?.trim() || null
+                const pairLabel = transfer ? 'Transfer pair' : 'Related row'
+                const showAccountFlow = Boolean(sourceLabel || destinationLabel)
+                return (
+                  <div
+                    key={rowNumber}
+                    className="flex min-h-10 items-start gap-2.5 rounded-md text-[13px] text-zinc-700"
+                  >
+                    <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-zinc-400">
+                      <HugeiconsIcon
+                        icon={transfer ? ArrowLeftRightIcon : ArrowRight01Icon}
+                        size={14}
+                        strokeWidth={1.7}
+                        aria-hidden
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1 space-y-1 py-0.5">
+                      <span className="block truncate">
+                        {pairLabel}
+                        {' · '}
+                        <span className="tabular-nums">CSV row {rowNumber}</span>
+                      </span>
+                      {showAccountFlow ? (
+                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          {sourceLabel ? (
+                            <AccountCardPill
+                              value={sourceMeta?.name ?? sourceLabel}
+                              accountName={sourceMeta?.name ?? sourceLabel}
+                              cardLast4={sourceMeta?.card_last4}
+                              network={sourceMeta?.card_network}
+                              variant="account"
+                              size="xs"
+                              className="max-w-full"
+                              textClassName="max-w-[10rem] text-zinc-700"
+                            />
+                          ) : null}
+                          {sourceLabel && destinationLabel ? (
+                            <HugeiconsIcon
+                              icon={transfer ? ArrowLeftRightIcon : ArrowRight01Icon}
+                              size={11}
+                              strokeWidth={1.7}
+                              className="shrink-0 text-zinc-400"
+                              aria-hidden
+                            />
+                          ) : null}
+                          {destinationLabel ? (
+                            <AccountCardPill
+                              value={destinationMeta?.name ?? destinationLabel}
+                              accountName={destinationMeta?.name ?? destinationLabel}
+                              cardLast4={destinationMeta?.card_last4}
+                              network={destinationMeta?.card_network}
+                              variant="account"
+                              size="xs"
+                              className="max-w-full"
+                              textClassName="max-w-[10rem] text-zinc-700"
+                            />
+                          ) : null}
+                        </span>
+                      ) : null}
+                      {factParts.length > 0 || relatedAmount ? (
+                        <span className="block truncate text-[12px] tabular-nums text-zinc-500">
+                          {factParts.join(' · ')}
+                          {relatedAmount ? (
+                            <>
+                              {factParts.length > 0 ? ' · ' : ''}
+                              <MoneyParts
+                                amount={Math.abs(relatedAmount.amount as number)}
+                                currency={relatedAmount.currency as string}
+                                options={{
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                }}
+                              />
+                            </>
+                          ) : null}
+                        </span>
+                      ) : null}
+                      {reason ? (
+                        <span className="block text-pretty text-[12px] leading-5 text-zinc-500">
+                          {reason}
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                )
+              })}
               {row.duplicate_status !== 'none'
                 ? (row.duplicate_matches?.length ? row.duplicate_matches : [null]).map(
                     (match, index) => {
@@ -1117,53 +1821,102 @@ function RowDetail({
                         match?.amount !== null &&
                         match?.amount !== undefined &&
                         Boolean(match?.currency)
+                      const matchKey = match?.transaction_id ?? `duplicate-${index}`
+                      const matchDecision = match?.decision ?? 'none'
                       return (
                         <div
-                          key={match?.transaction_id ?? `duplicate-${index}`}
-                          className="flex min-h-10 items-start gap-2.5 rounded-md px-1 py-2 text-[13px] text-zinc-700"
+                          key={matchKey}
+                          className="rounded-md px-1 py-2 text-[13px] text-zinc-700"
+                          data-testid={`csv-row-${row.id}-duplicate-match-${matchKey}`}
                         >
-                          <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-zinc-400">
-                            <HugeiconsIcon
-                              icon={
-                                row.duplicate_status === 'exact'
-                                  ? CheckmarkCircle02Icon
-                                  : AlertCircleIcon
-                              }
-                              size={14}
-                              strokeWidth={1.7}
-                              aria-hidden
-                            />
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block truncate">
-                              {duplicateLabel}
-                              {' · '}
-                              {csvRowNumber
-                                ? `CSV row ${csvRowNumber} in this file`
-                                : 'Existing transaction'}
+                          <div className="flex min-h-10 items-start gap-2.5">
+                            <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-zinc-400">
+                              <HugeiconsIcon
+                                icon={
+                                  row.duplicate_status === 'exact'
+                                    ? CheckmarkCircle02Icon
+                                    : AlertCircleIcon
+                                }
+                                size={14}
+                                strokeWidth={1.7}
+                                aria-hidden
+                              />
                             </span>
-                            {match && (detailParts.length > 0 || hasAmount) ? (
-                              <span className="mt-0.5 block truncate text-[12px] tabular-nums text-zinc-500">
-                                {detailParts.join(' · ')}
-                                {hasAmount ? (
-                                  <>
-                                    {detailParts.length > 0 ? ' · ' : ''}
-                                    <MoneyParts
-                                      amount={Math.abs(match.amount as number)}
-                                      currency={match.currency as string}
-                                      options={{
-                                        minimumFractionDigits: 2,
-                                        maximumFractionDigits: 2,
-                                      }}
-                                    />
-                                  </>
-                                ) : null}
-                                {row.duplicate_status === 'possible'
-                                  ? ` · ${confidencePercent(match.confidence)}% similar`
-                                  : ''}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate">
+                                {duplicateLabel}
+                                {' · '}
+                                {csvRowNumber
+                                  ? `CSV row ${csvRowNumber} in this file`
+                                  : 'Existing transaction'}
                               </span>
-                            ) : null}
-                          </span>
+                              {match && (detailParts.length > 0 || hasAmount) ? (
+                                <span className="mt-0.5 block truncate text-[12px] tabular-nums text-zinc-500">
+                                  {detailParts.join(' · ')}
+                                  {hasAmount ? (
+                                    <>
+                                      {detailParts.length > 0 ? ' · ' : ''}
+                                      <MoneyParts
+                                        amount={Math.abs(match.amount as number)}
+                                        currency={match.currency as string}
+                                        options={{
+                                          minimumFractionDigits: 2,
+                                          maximumFractionDigits: 2,
+                                        }}
+                                      />
+                                    </>
+                                  ) : null}
+                                  {row.duplicate_status === 'possible'
+                                    ? ` · ${confidencePercent(match.confidence)}% similar`
+                                    : ''}
+                                </span>
+                              ) : null}
+                              <div
+                                className="mt-1.5 flex flex-wrap items-center gap-1.5"
+                                data-testid={`csv-row-${row.id}-duplicate-actions-${matchKey}`}
+                              >
+                                <button
+                                  type="button"
+                                  aria-pressed={matchDecision === 'not_duplicate'}
+                                  disabled={pending || matchDecision === 'not_duplicate'}
+                                  onClick={() =>
+                                    onDuplicateDecision(
+                                      'not_duplicate',
+                                      match?.transaction_id ?? null
+                                    )
+                                  }
+                                  className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
+                                >
+                                  Not a duplicate
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-pressed={matchDecision === 'confirmed_duplicate'}
+                                  disabled={
+                                    pending || matchDecision === 'confirmed_duplicate'
+                                  }
+                                  onClick={() =>
+                                    onDuplicateDecision(
+                                      'confirmed_duplicate',
+                                      match?.transaction_id ?? null
+                                    )
+                                  }
+                                  className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
+                                >
+                                  Skip as duplicate
+                                </button>
+                                {matchDecision === 'not_duplicate' ? (
+                                  <span className="text-[12px] text-zinc-400">
+                                    Kept — marked not a duplicate
+                                  </span>
+                                ) : matchDecision === 'confirmed_duplicate' ? (
+                                  <span className="text-[12px] text-zinc-400">
+                                    Excluded as a duplicate
+                                  </span>
+                                ) : null}
+                              </div>
+                            </span>
+                          </div>
                         </div>
                       )
                     }
@@ -1682,7 +2435,7 @@ function ConfirmSurface({
                           </td>
                           <td className="max-w-48 truncate px-2 py-2 text-zinc-600">
                             {row.transaction_type === 'transfer'
-                              ? `${entityName(row.account)} → ${entityName(row.counter_account)}`
+                              ? `${entityName(row.account)} ↔ ${entityName(row.counter_account)}`
                               : entityName(row.account)}
                           </td>
                           <td className="max-w-48 truncate px-2 py-2 text-zinc-600">
@@ -1803,12 +2556,17 @@ function ReviewApprovePill({
             </span>
             {session.counts.included.toLocaleString()} ready to import
           </>
-        ) : session.counts.included <= 0 && session.status === 'ready' ? (
+        ) : pendingCount > 0 ? (
+          <>
+            <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
+            {pendingCount.toLocaleString()} to review
+          </>
+        ) : session.counts.included <= 0 ? (
           'No rows included yet'
         ) : (
           <>
             <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
-            {pendingCount.toLocaleString()} to review
+            Finish setup to import
           </>
         )}
       </p>
@@ -2040,6 +2798,7 @@ export function CsvImportReviewWorkspace({
 }: CsvImportReviewWorkspaceProps) {
   const reduceMotion = Boolean(useReducedMotion())
   type RowFilter = 'to_review' | 'all' | 'include' | 'exclude'
+  type TransactionTypeFilter = Extract<CsvImportRowTransactionType, 'expense' | 'income'>
   const initialRowFilter: RowFilter =
     session.status === 'needs_input' || (session.counts.to_review ?? 0) > 0
       ? 'to_review'
@@ -2049,11 +2808,22 @@ export function CsvImportReviewWorkspace({
   const [refreshing, setRefreshing] = useState(false)
   const [page, setPage] = useState(1)
   const [rowFilter, setRowFilter] = useState<RowFilter>(initialRowFilter)
-  const [selectedRowId, setSelectedRowId] = useState<string | null>(null)
+  const [transactionTypeFilter, setTransactionTypeFilter] =
+    useState<TransactionTypeFilter | null>(null)
+  /**
+   * Sidebar selection is first-class state, not derived from the filtered queue.
+   * Queue membership can change after include/exclude *or* issue resolution
+   * (category/currency/settlement/duplicate, …) — and session.status may flip
+   * needs_input ↔ ready. The open transaction stays until the user activates
+   * another row or a new import session id mounts.
+   */
+  const [activeRow, setActiveRow] = useState<CsvImportRow | null>(null)
   const [detailSidebarOpen, setDetailSidebarOpen] = useState(true)
   const [checkedRowIds, setCheckedRowIds] = useState<Set<string>>(() => new Set())
+  const dataRef = useRef<CsvImportRowsResponse | null>(null)
   const activateRow = useCallback((rowId: string) => {
-    setSelectedRowId(rowId)
+    const fromQueue = dataRef.current?.items.find((row) => row.id === rowId)
+    if (fromQueue) setActiveRow(fromQueue)
     setDetailSidebarOpen(true)
   }, [])
   const [requestedBulkView, setRequestedBulkView] = useState<'account' | 'category' | null>(null)
@@ -2086,6 +2856,36 @@ export function CsvImportReviewWorkspace({
     Partial<Record<CsvImportCanonicalField, string>>
   >({})
   const hasLoadedRowsRef = useRef(false)
+  /** Post-mutation reconcile refetch: keep current UI painted (no dim / "Updating…"). */
+  const silentRowsRefreshRef = useRef(false)
+  /** Include/exclude is optimistic — avoid pendingRowId so the sidebar does not opacity-flash. */
+  const decisionInFlightRef = useRef(false)
+
+  const requestRowsRefresh = useCallback((options?: { silent?: boolean }) => {
+    silentRowsRefreshRef.current = Boolean(options?.silent)
+    setRowsRefreshNonce((current) => current + 1)
+  }, [])
+
+  useEffect(() => {
+    dataRef.current = data
+  }, [data])
+
+  useEffect(() => {
+    if (requestError) toast.error(requestError)
+  }, [requestError])
+
+  /** Patch the filtered queue and the open sidebar row (when it is the target). */
+  const patchLoadedRow = useCallback((rowId: string, patch: (row: CsvImportRow) => CsvImportRow) => {
+    setData((current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((row) => (row.id === rowId ? patch(row) : row)),
+          }
+        : current
+    )
+    setActiveRow((current) => (current?.id === rowId ? patch(current) : current))
+  }, [])
   const approvalKeysRef = useRef(new Map<string, string>())
   const committedProposalRefreshesRef = useRef(new Set<string>())
   const onSessionChangeRef = useRef(onSessionChange)
@@ -2120,7 +2920,8 @@ export function CsvImportReviewWorkspace({
   const setupRequired = session.status === 'needs_input' && actionableQuestions.length > 0
   const accountsConfirmed = Boolean(session.entity_setup?.accounts_confirmed_at)
   const categoriesConfirmed = Boolean(session.entity_setup?.categories_confirmed_at)
-  const selectedRow = data?.items.find((row) => row.id === selectedRowId) ?? null
+  const selectedRow = activeRow
+  const selectedRowId = activeRow?.id ?? null
   const detailCategoryOptions = useMemo(() => {
     const items = categoriesQuery.data?.items ?? []
     const type = selectedRow?.transaction_type
@@ -2178,6 +2979,9 @@ export function CsvImportReviewWorkspace({
     onSetupOpenChangeRef.current = onSetupOpenChange
   }, [onSetupOpenChange])
 
+  // Hard reset only when the import session identity changes. Resolving the
+  // last to-review issue flips needs_input → ready via onSessionChange; that
+  // must NOT clear activeRow or the sticky sidebar unmounts mid-edit.
   useEffect(() => {
     setData(null)
     hasLoadedRowsRef.current = false
@@ -2187,7 +2991,8 @@ export function CsvImportReviewWorkspace({
         ? 'to_review'
         : 'all'
     )
-    setSelectedRowId(null)
+    setTransactionTypeFilter(null)
+    setActiveRow(null)
     setCheckedRowIds(new Set())
     setSurface('review')
     setConfirmPreview(null)
@@ -2200,7 +3005,21 @@ export function CsvImportReviewWorkspace({
     setProposalPendingGroupId(null)
     setProposalLoading(false)
     setProposalError(null)
-  }, [actionableQuestions.length, session.id, session.status, setShowSetup])
+    // session.status / questions are read for the *initial* filter only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- session.id is the reset key
+  }, [session.id, setShowSetup])
+
+  // Soft status transitions inside the review surface (needs_input ↔ ready).
+  useEffect(() => {
+    if (!REVIEW_STATUSES.has(session.status)) {
+      setActiveRow(null)
+      setData(null)
+      hasLoadedRowsRef.current = false
+      setDetailSidebarOpen(true)
+      return
+    }
+    setShowSetup(session.status === 'needs_input' && actionableQuestions.length > 0)
+  }, [actionableQuestions.length, session.status, setShowSetup])
 
   useEffect(() => {
     setCurrentVersion(session.version)
@@ -2321,8 +3140,10 @@ export function CsvImportReviewWorkspace({
     if (!REVIEW_STATUSES.has(session.status)) return
     const controller = new AbortController()
     const firstLoad = !hasLoadedRowsRef.current
+    const silentRefresh = silentRowsRefreshRef.current
+    silentRowsRefreshRef.current = false
     if (firstLoad) setInitialLoading(true)
-    else setRefreshing(true)
+    else if (!silentRefresh) setRefreshing(true)
     setRequestError(null)
 
     getCsvImportRows(
@@ -2335,17 +3156,26 @@ export function CsvImportReviewWorkspace({
           : rowFilter === 'all'
             ? {}
             : { decision: rowFilter }),
+        ...(transactionTypeFilter ? { transaction_type: transactionTypeFilter } : {}),
       },
       controller.signal
     )
       .then((response) => {
         hasLoadedRowsRef.current = true
         setData(response)
-        setSelectedRowId((current) =>
-          response.items.some((row) => row.id === current)
-            ? current
-            : (response.items[0]?.id ?? null)
-        )
+        // Refresh may drop the open row from the filtered queue — keep it
+        // pinned so the sidebar stays mounted across include/exclude *and*
+        // issue-resolution (category/currency/settlement/duplicate, …).
+        setActiveRow((current) => {
+          if (!current) return response.items[0] ?? null
+          return response.items.find((row) => row.id === current.id) ?? current
+        })
+        setDetailSidebarOpen(true)
+        // Issue fixes can shrink the filtered total; clamp without dimming.
+        if (response.pages >= 1 && page > response.pages) {
+          silentRowsRefreshRef.current = true
+          setPage(response.pages)
+        }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
@@ -2358,7 +3188,15 @@ export function CsvImportReviewWorkspace({
         }
       })
     return () => controller.abort()
-  }, [rowFilter, page, pageSize, rowsRefreshNonce, session.id, session.status])
+  }, [
+    rowFilter,
+    transactionTypeFilter,
+    page,
+    pageSize,
+    rowsRefreshNonce,
+    session.id,
+    session.status,
+  ])
 
   useEffect(() => {
     if (surface !== 'confirm' || session.status !== 'ready') return
@@ -2381,7 +3219,7 @@ export function CsvImportReviewWorkspace({
   }, [confirmPreviewNonce, session.id, session.status, surface])
 
   const synchronizeAfterConflict = async (error: unknown): Promise<boolean> => {
-    if (!(error instanceof ApiError) || error.status !== 409) return false
+    if (csvImportConflictVersion(error) === null) return false
     try {
       const latest = await getCsvImport(session.id)
       setCurrentVersion(latest.version)
@@ -2389,7 +3227,7 @@ export function CsvImportReviewWorkspace({
       setConfirmPreview(null)
       setConfirmPreviewError(null)
       setApprovalSubmitted(latest.status !== 'ready')
-      setRowsRefreshNonce((current) => current + 1)
+      requestRowsRefresh()
       setRequestError(null)
       setRequestNotice('This import changed elsewhere. The latest version is now loaded.')
       setActionAnnouncement('Latest CSV import version loaded.')
@@ -2400,64 +3238,89 @@ export function CsvImportReviewWorkspace({
     return true
   }
 
+  const runBulkMutation = async (
+    mutation: (version: number) => Promise<CsvImportSession>
+  ): Promise<CsvImportSession> => {
+    try {
+      return await mutation(currentVersion)
+    } catch (error: unknown) {
+      const authoritativeVersion = csvImportConflictVersion(error)
+      if (authoritativeVersion === null) throw error
+      return mutation(authoritativeVersion)
+    }
+  }
+
   const handleDecision = async (nextDecision: 'include' | 'exclude') => {
-    if (!selectedRow || pendingRowId || refreshing) return
-    const row = selectedRow
+    if (!activeRow || decisionInFlightRef.current || pendingRowId || refreshing) return
+    if (activeRow.decision === nextDecision) return
+    const row = activeRow
+    const previousDecision = row.decision
     const currentData = data
-    setPendingRowId(row.id)
+    const updatedRow = { ...row, decision: nextDecision }
+    const versionAtSubmit = currentVersion
+
+    // Optimistic UI first: never set pendingRowId here — that disables every
+    // sidebar control with opacity-40 and reads as a full-panel flash.
+    decisionInFlightRef.current = true
+    setActiveRow(updatedRow)
+    setDetailSidebarOpen(true)
     setRequestError(null)
     setRequestNotice(null)
+
+    if (currentData) {
+      const inQueue = currentData.items.some((item) => item.id === row.id)
+      const staysInFilter =
+        rowFilter === 'all' ||
+        rowFilter === nextDecision ||
+        (rowFilter === 'to_review' && nextDecision !== 'exclude')
+      const items = staysInFilter
+        ? inQueue
+          ? currentData.items.map((item) => (item.id === row.id ? updatedRow : item))
+          : currentData.items
+        : currentData.items.filter((item) => item.id !== row.id)
+      const removed = !staysInFilter && inQueue ? 1 : 0
+      const nextTotal = Math.max(0, currentData.total - removed)
+      const nextPages = Math.max(1, Math.ceil(nextTotal / pageSize))
+      setData({
+        ...currentData,
+        page: Math.min(currentData.page, nextPages),
+        items,
+        total: nextTotal,
+        pages: nextPages,
+      })
+      if (page > nextPages) {
+        // Page clamp must not flash "Updating rows…" over the open sidebar.
+        silentRowsRefreshRef.current = true
+        setPage(nextPages)
+      }
+    }
+
     try {
       const updatedSession = await updateCsvImportRowDecisions(session.id, {
-        version: currentVersion,
+        version: versionAtSubmit,
         decisions: [{ row_id: row.id, decision: nextDecision }],
       })
       setCurrentVersion(updatedSession.version)
       onSessionChange(updatedSession)
-
-      if (currentData) {
-        const index = currentData.items.findIndex((item) => item.id === row.id)
-        const staysInFilter =
-          rowFilter === 'all' ||
-          rowFilter === nextDecision ||
-          (rowFilter === 'to_review' && nextDecision !== 'exclude')
-        const items = staysInFilter
-          ? currentData.items.map((item) =>
-              item.id === row.id ? { ...item, decision: nextDecision } : item
-            )
-          : currentData.items.filter((item) => item.id !== row.id)
-        const nextIndex = staysInFilter
-          ? Math.min(index + 1, items.length - 1)
-          : Math.min(index, items.length - 1)
-        const nextId = nextIndex >= 0 ? (items[nextIndex]?.id ?? null) : null
-        const nextTotal = staysInFilter ? currentData.total : Math.max(0, currentData.total - 1)
-        const nextPages = Math.max(1, Math.ceil(nextTotal / pageSize))
-        setData({
-          ...currentData,
-          page: Math.min(currentData.page, nextPages),
-          items,
-          total: nextTotal,
-          pages: nextPages,
-        })
-        if (page > nextPages) setPage(nextPages)
-        setSelectedRowId(nextId)
-        setActionAnnouncement(
-          `Row ${row.row_number} ${nextDecision === 'include' ? 'included' : 'excluded'}. ${nextTotal.toLocaleString()} remaining.`
-        )
-        if (nextId) window.requestAnimationFrame(() => queueButtonRefs.current.get(nextId)?.focus())
-      }
+      setActionAnnouncement(
+        `Row ${row.row_number} ${nextDecision === 'include' ? 'included' : 'excluded'}.`
+      )
     } catch (error: unknown) {
+      setActiveRow({ ...row, decision: previousDecision })
+      requestRowsRefresh({ silent: true })
       if (!(await synchronizeAfterConflict(error))) {
         setRequestError(error instanceof Error ? error.message : 'Unable to update this row')
       }
     } finally {
-      setPendingRowId(null)
+      decisionInFlightRef.current = false
     }
   }
 
   const handleDescriptionUpdate = async (rowId: string, description: string): Promise<boolean> => {
     if (pendingRowId || refreshing || !data) return false
-    const row = data.items.find((item) => item.id === rowId)
+    const row =
+      data.items.find((item) => item.id === rowId) ??
+      (activeRow?.id === rowId ? activeRow : null)
     if (!row) return false
     setPendingRowId(rowId)
     setRequestError(null)
@@ -2468,16 +3331,7 @@ export function CsvImportReviewWorkspace({
         description,
       })
       setCurrentVersion(updatedSession.version)
-      setData((current) =>
-        current
-          ? {
-              ...current,
-              items: current.items.map((item) =>
-                item.id === rowId ? { ...item, description } : item
-              ),
-            }
-          : current
-      )
+      patchLoadedRow(rowId, (item) => ({ ...item, description }))
       onSessionChange(updatedSession)
       setActionAnnouncement(`Row ${row.row_number} description updated.`)
       return true
@@ -2504,26 +3358,15 @@ export function CsvImportReviewWorkspace({
         currency,
       })
       setCurrentVersion(updatedSession.version)
-      setData((current) =>
-        current
-          ? {
-              ...current,
-              items: current.items.map((row) =>
-                row.id === rowId
-                  ? {
-                      ...row,
-                      currency,
-                      issues: row.issues.filter(
-                        (issue) =>
-                          !issue.toLocaleLowerCase().includes('confirm the currency') &&
-                          !issue.toLocaleLowerCase().includes('three-letter currency')
-                      ),
-                    }
-                  : row
-              ),
-            }
-          : current
+      // Patch the edited value for immediate feedback; issues and readiness
+      // are server-derived, so silently refetch the reconciled row state.
+      // Currency edits can also clear amount-precision issues ("adjust the
+      // amount or currency"); reconcile re-adds any that still apply.
+      patchLoadedRow(rowId, (row) =>
+        withoutFieldIssues(withoutFieldIssues({ ...row, currency }, 'currency'), 'amount')
       )
+      setDetailSidebarOpen(true)
+      requestRowsRefresh({ silent: true })
       onSessionChange(updatedSession)
       setActionAnnouncement(`Row currency set to ${currency}.`)
     } catch (error: unknown) {
@@ -2541,9 +3384,23 @@ export function CsvImportReviewWorkspace({
     settledCurrency: string
   ) => {
     if (pendingRowId || refreshing || !data) return
-    setPendingRowId(rowId)
     setRequestError(null)
     setRequestNotice(null)
+    // Optimistic first — Prefill ✓ must instantly become a solid filled pill
+    // and drop settlement_confirmation_required from Review (field alias is
+    // "settlement", not "settled_amount").
+    patchLoadedRow(rowId, (row) =>
+      withoutFieldIssues(
+        {
+          ...row,
+          settled_amount: settledAmount,
+          settled_currency: settledCurrency,
+        },
+        'settlement'
+      )
+    )
+    setDetailSidebarOpen(true)
+    setPendingRowId(rowId)
     try {
       const updatedSession = await updateCsvImportRowSettlement(session.id, rowId, {
         version: currentVersion,
@@ -2551,40 +3408,135 @@ export function CsvImportReviewWorkspace({
         settled_currency: settledCurrency,
       })
       setCurrentVersion(updatedSession.version)
-      setData((current) =>
-        current
-          ? {
-              ...current,
-              items: current.items.map((row) =>
-                row.id === rowId
-                  ? {
-                      ...row,
-                      settled_amount: settledAmount,
-                      settled_currency: settledCurrency,
-                      issues: row.issues.filter((issue) => {
-                        const normalized = issue.toLocaleLowerCase()
-                        return (
-                          !normalized.includes('received amount') &&
-                          !normalized.includes('historical fx') &&
-                          !normalized.includes('settled currency') &&
-                          !normalized.includes('settled amount')
-                        )
-                      }),
-                    }
-                  : row
-              ),
-            }
-          : current
-      )
+      requestRowsRefresh({ silent: true })
       onSessionChange(updatedSession)
       setActionAnnouncement(`Row received amount updated in ${settledCurrency}.`)
     } catch (error: unknown) {
+      requestRowsRefresh({ silent: true })
       if (!(await synchronizeAfterConflict(error))) {
         setRequestError(error instanceof Error ? error.message : 'Unable to update received amount')
       }
     } finally {
       setPendingRowId(null)
     }
+  }
+
+  const handleTransactionTypeUpdate = async (
+    rowId: string,
+    transactionType: CsvImportRowTransactionType
+  ) => {
+    if (pendingRowId || refreshing || !data) return
+    setPendingRowId(rowId)
+    setRequestError(null)
+    setRequestNotice(null)
+    try {
+      const updatedSession = await updateCsvImportRow(session.id, rowId, {
+        version: currentVersion,
+        transaction_type: transactionType,
+      })
+      setCurrentVersion(updatedSession.version)
+      // Patch the edited value for immediate feedback; issues and readiness
+      // are server-derived, so silently refetch the reconciled row state.
+      patchLoadedRow(rowId, (row) =>
+        withoutFieldIssues({ ...row, transaction_type: transactionType }, 'direction')
+      )
+      setDetailSidebarOpen(true)
+      requestRowsRefresh({ silent: true })
+      onSessionChange(updatedSession)
+      setActionAnnouncement(`Row transaction type set to ${transactionType}.`)
+    } catch (error: unknown) {
+      if (!(await synchronizeAfterConflict(error))) {
+        setRequestError(
+          error instanceof Error ? error.message : 'Unable to update transaction type'
+        )
+      }
+    } finally {
+      setPendingRowId(null)
+    }
+  }
+
+  const applyDuplicateDecisionToRows = async (
+    rowIds: string[],
+    decision: Exclude<CsvImportDuplicateDecision, 'none'>,
+    matchTransactionId?: string | null
+  ): Promise<boolean> => {
+    if (rowIds.length === 0 || bulkPending || pendingRowId || refreshing || !data) return false
+    setBulkPending(true)
+    setRequestError(null)
+    setRequestNotice(null)
+    try {
+      const updatedSession = await runBulkMutation((version) =>
+        updateCsvImportDuplicateDecisions(session.id, {
+          version,
+          row_ids: rowIds,
+          decision,
+          ...(matchTransactionId ? { match_transaction_id: matchTransactionId } : {}),
+        })
+      )
+      const targetIds = new Set(rowIds)
+      // Patch match + rollup decision for immediate feedback; readiness/counts
+      // and the confirmed-duplicate exclude transition are server-derived.
+      const patchDuplicate = (row: CsvImportRow): CsvImportRow => {
+        if (!targetIds.has(row.id) || row.duplicate_status === 'none') return row
+        const matches = (row.duplicate_matches ?? []).map((match) =>
+          !matchTransactionId || match.transaction_id === matchTransactionId
+            ? { ...match, decision }
+            : match
+        )
+        const decisions = matches.map((match) => match.decision ?? 'none')
+        const rollup: CsvImportDuplicateDecision = decisions.some(
+          (item) => item === 'confirmed_duplicate'
+        )
+          ? 'confirmed_duplicate'
+          : decisions.length > 0 && decisions.every((item) => item === 'not_duplicate')
+            ? 'not_duplicate'
+            : matchTransactionId
+              ? 'none'
+              : decision
+        return {
+          ...row,
+          duplicate_matches: matches,
+          duplicate_decision: rollup,
+          decision: rollup === 'confirmed_duplicate' ? 'exclude' : row.decision,
+        }
+      }
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              items: current.items.map(patchDuplicate),
+            }
+          : current
+      )
+      setActiveRow((current) => (current ? patchDuplicate(current) : current))
+      setDetailSidebarOpen(true)
+      requestRowsRefresh({ silent: true })
+      setCurrentVersion(updatedSession.version)
+      onSessionChange(updatedSession)
+      setActionAnnouncement(
+        decision === 'not_duplicate'
+          ? `${rowIds.length.toLocaleString()} ${rowIds.length === 1 ? 'row' : 'rows'} kept as not duplicates.`
+          : `${rowIds.length.toLocaleString()} ${rowIds.length === 1 ? 'row' : 'rows'} excluded as duplicates.`
+      )
+      return true
+    } catch (error: unknown) {
+      if (!(await synchronizeAfterConflict(error))) {
+        setRequestError(
+          error instanceof Error ? error.message : 'Unable to update duplicate decision'
+        )
+      }
+      return false
+    } finally {
+      setBulkPending(false)
+    }
+  }
+
+  const handleBulkDuplicateDecision = async (
+    decision: Exclude<CsvImportDuplicateDecision, 'none'>
+  ) => {
+    if (checkedRowIds.size === 0) return
+    const updated = await applyDuplicateDecisionToRows([...checkedRowIds], decision)
+    if (updated) setCheckedRowIds(new Set())
   }
 
   const toggleCheckedRow = useCallback((rowId: string) => {
@@ -2612,13 +3564,15 @@ export function CsvImportReviewWorkspace({
     setRequestError(null)
     setRequestNotice(null)
     try {
-      const updatedSession = await updateCsvImportRowDecisions(session.id, {
-        version: currentVersion,
-        decisions: selectedIds.map((rowId) => ({
-          row_id: rowId,
-          decision: nextDecision,
-        })),
-      })
+      const updatedSession = await runBulkMutation((version) =>
+        updateCsvImportRowDecisions(session.id, {
+          version,
+          decisions: selectedIds.map((rowId) => ({
+            row_id: rowId,
+            decision: nextDecision,
+          })),
+        })
+      )
       setCurrentVersion(updatedSession.version)
       onSessionChange(updatedSession)
       setCheckedRowIds(new Set())
@@ -2638,10 +3592,6 @@ export function CsvImportReviewWorkspace({
       const removedCount = staysInFilter ? 0 : visibleSelectedCount
       const nextTotal = Math.max(0, currentData.total - removedCount)
       const nextPages = Math.max(1, Math.ceil(nextTotal / pageSize))
-      const activeStillVisible = selectedRowId
-        ? items.some((item) => item.id === selectedRowId)
-        : false
-      const nextActiveId = activeStillVisible ? selectedRowId : (items[0]?.id ?? null)
       setData({
         ...currentData,
         page: Math.min(currentData.page, nextPages),
@@ -2650,7 +3600,12 @@ export function CsvImportReviewWorkspace({
         pages: nextPages,
       })
       if (page > nextPages) setPage(nextPages)
-      setSelectedRowId(nextActiveId)
+      setActiveRow((current) => {
+        if (!current) return current
+        if (!checkedRowIds.has(current.id)) return current
+        return { ...current, decision: nextDecision }
+      })
+      setDetailSidebarOpen(true)
       setActionAnnouncement(
         `${selectedIds.length.toLocaleString()} ${
           selectedIds.length === 1 ? 'row' : 'rows'
@@ -2667,22 +3622,24 @@ export function CsvImportReviewWorkspace({
 
   const assignEntityToRows = async (
     rowIds: string[],
-    field: 'account' | 'category',
+    field: CsvImportAssignmentField,
     option: CsvImportAssignmentOption
-  ) => {
-    if (rowIds.length === 0 || bulkPending || pendingRowId || refreshing || !data) return
+  ): Promise<boolean> => {
+    if (rowIds.length === 0 || bulkPending || pendingRowId || refreshing || !data) return false
     setBulkPending(true)
     setRequestError(null)
     setRequestNotice(null)
     try {
-      const updatedSession = await assignCsvImportRows(session.id, {
-        version: currentVersion,
-        row_ids: rowIds,
-        field,
-        ...(option.proposal_key
-          ? { proposal_key: option.proposal_key }
-          : { entity_id: option.id }),
-      })
+      const updatedSession = await runBulkMutation((version) =>
+        assignCsvImportRows(session.id, {
+          version,
+          row_ids: rowIds,
+          field,
+          ...(option.proposal_key
+            ? { proposal_key: option.proposal_key }
+            : { entity_id: option.id }),
+        })
+      )
       const entity = {
         id: option.proposal_key ? null : option.id,
         name: option.name,
@@ -2692,16 +3649,23 @@ export function CsvImportReviewWorkspace({
             : undefined,
       }
       const targetIds = new Set(rowIds)
+      // Patch the assigned entity for immediate feedback; issues and readiness
+      // are server-derived, so refetch rows for the reconciled state.
+      const patchAssigned = (row: CsvImportRow): CsvImportRow =>
+        targetIds.has(row.id)
+          ? withoutFieldIssues({ ...row, [field]: entity }, field)
+          : row
       setData((current) =>
         current
           ? {
               ...current,
-              items: current.items.map((row) =>
-                targetIds.has(row.id) ? { ...row, [field]: entity } : row
-              ),
+              items: current.items.map(patchAssigned),
             }
           : current
       )
+      setActiveRow((current) => (current ? patchAssigned(current) : current))
+      setDetailSidebarOpen(true)
+      requestRowsRefresh({ silent: true })
       setCurrentVersion(updatedSession.version)
       onSessionChange(updatedSession)
       setActionAnnouncement(
@@ -2709,10 +3673,12 @@ export function CsvImportReviewWorkspace({
           rowIds.length === 1 ? 'row' : 'rows'
         } assigned to ${option.name}.`
       )
+      return true
     } catch (error: unknown) {
       if (!(await synchronizeAfterConflict(error))) {
         setRequestError(error instanceof Error ? error.message : `Unable to update ${field}`)
       }
+      return false
     } finally {
       setBulkPending(false)
     }
@@ -2723,13 +3689,13 @@ export function CsvImportReviewWorkspace({
     option: CsvImportAssignmentOption
   ) => {
     if (checkedRowIds.size === 0) return
-    await assignEntityToRows([...checkedRowIds], field, option)
-    setCheckedRowIds(new Set())
+    const updated = await assignEntityToRows([...checkedRowIds], field, option)
+    if (updated) setCheckedRowIds(new Set())
   }
 
   const handleRowAssignment = (
     rowId: string,
-    field: 'account' | 'category',
+    field: CsvImportAssignmentField,
     option: CsvImportAssignmentOption
   ) => {
     void assignEntityToRows([rowId], field, option)
@@ -2793,7 +3759,7 @@ export function CsvImportReviewWorkspace({
         accounts,
       })
       setCurrentVersion(updatedSession.version)
-      setRowsRefreshNonce((current) => current + 1)
+      requestRowsRefresh({ silent: true })
       onSessionChange(updatedSession)
       setActionAnnouncement('Accounts confirmed.')
     } catch (error: unknown) {
@@ -2822,7 +3788,7 @@ export function CsvImportReviewWorkspace({
         tree: payload.tree,
       })
       setCurrentVersion(updatedSession.version)
-      setRowsRefreshNonce((current) => current + 1)
+      requestRowsRefresh({ silent: true })
       onSessionChange(updatedSession)
       setActionAnnouncement('Categories confirmed.')
     } catch (error: unknown) {
@@ -3025,57 +3991,102 @@ export function CsvImportReviewWorkspace({
       ) : REVIEW_STATUSES.has(session.status) ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-6 pb-2.5 pt-5 lg:px-8">
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Row filter">
-              {(
-                [
-                  {
-                    value: 'to_review' as const,
-                    label: 'To review',
-                    count: session.counts.to_review ?? session.counts.exceptions,
-                  },
-                  {
-                    value: 'all' as const,
-                    label: 'All rows',
-                    count: session.counts.total,
-                  },
-                  {
-                    value: 'include' as const,
-                    label: 'Included',
-                    count: session.counts.included,
-                  },
-                  {
-                    value: 'exclude' as const,
-                    label: 'Excluded',
-                    count: session.counts.excluded,
-                  },
-                ] as const
-              ).map((option) => {
-                const selected = rowFilter === option.value
-                return (
-                  <Button
-                    key={option.value}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-pressed={selected}
-                    onClick={() => {
-                      setRowFilter(option.value)
-                      setPage(1)
-                    }}
-                    className={cn(
-                      'h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
-                      selected
-                        ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
-                        : 'bg-white text-zinc-700 hover:bg-zinc-50'
-                    )}
-                  >
-                    <span>{option.label}</span>
-                    <span className="text-[11px] text-zinc-500">
-                      {option.count.toLocaleString()}
-                    </span>
-                  </Button>
-                )
-              })}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Row filter">
+                {(
+                  [
+                    {
+                      value: 'to_review' as const,
+                      label: 'To review',
+                      count: session.counts.to_review ?? session.counts.exceptions,
+                    },
+                    {
+                      value: 'all' as const,
+                      label: 'All rows',
+                      count: session.counts.total,
+                    },
+                    {
+                      value: 'include' as const,
+                      label: 'Included',
+                      count: session.counts.included,
+                    },
+                    {
+                      value: 'exclude' as const,
+                      label: 'Excluded',
+                      count: session.counts.excluded,
+                    },
+                  ] as const
+                ).map((option) => {
+                  const selected = rowFilter === option.value
+                  return (
+                    <Button
+                      key={option.value}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setRowFilter(option.value)
+                        setPage(1)
+                      }}
+                      className={cn(
+                        'h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
+                        selected
+                          ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
+                          : 'bg-white text-zinc-700 hover:bg-zinc-50'
+                      )}
+                    >
+                      <span>{option.label}</span>
+                      <span className="text-[11px] text-zinc-500">
+                        {option.count.toLocaleString()}
+                      </span>
+                    </Button>
+                  )
+                })}
+              </div>
+              <span aria-hidden className="mx-1 h-4 w-px bg-zinc-200" />
+              <div
+                className="flex flex-wrap gap-2"
+                role="group"
+                aria-label="Transaction type filter"
+              >
+                {(
+                  [
+                    { value: 'expense' as const, label: 'Expense' },
+                    { value: 'income' as const, label: 'Income' },
+                  ] as const
+                ).map((option) => {
+                  const selected = transactionTypeFilter === option.value
+                  const count = data?.transaction_type_counts?.[option.value] ?? 0
+                  return (
+                    <Button
+                      key={option.value}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-pressed={selected}
+                      aria-label={`${option.label} ${count.toLocaleString()}`}
+                      onClick={() => {
+                        setTransactionTypeFilter((current) =>
+                          current === option.value ? null : option.value
+                        )
+                        setPage(1)
+                      }}
+                      className={cn(
+                        'h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
+                        selected
+                          ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
+                          : 'bg-white text-zinc-700 hover:bg-zinc-50'
+                      )}
+                    >
+                      <span>{option.label}</span>
+                      <span className="text-[11px] text-zinc-500">
+                        {count.toLocaleString()}
+                      </span>
+                    </Button>
+                  )
+                })}
+              </div>
             </div>
             <div className="flex items-center gap-2">
               {refreshing ? (
@@ -3112,14 +4123,6 @@ export function CsvImportReviewWorkspace({
             </div>
           </div>
 
-          {requestError ? (
-            <p
-              role="alert"
-              className="shrink-0 border-b border-zinc-100 px-6 py-2 text-xs text-red-600 lg:px-8"
-            >
-              {requestError}
-            </p>
-          ) : null}
           {requestNotice ? (
             <output className="block shrink-0 border-b border-zinc-100 px-6 py-2 text-xs text-zinc-600 lg:px-8">
               {requestNotice}
@@ -3130,7 +4133,7 @@ export function CsvImportReviewWorkspace({
               {`${(session.counts.committed ?? 0).toLocaleString()} transactions are already imported. Fix the flagged rows below, then approve again to import the rest.`}
             </output>
           ) : null}
-          {data && data.items.length === 0 ? (
+          {data && data.items.length === 0 && !selectedRow ? (
             <div className="relative flex min-h-0 flex-1 flex-col">
               <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
                 <div>
@@ -3161,7 +4164,6 @@ export function CsvImportReviewWorkspace({
                   ) : data ? (
                     <CsvImportReviewQueue
                       data={data}
-                      accountMatches={session.account_matches ?? []}
                       activeRowId={selectedRowId}
                       selectedIds={checkedRowIds}
                       refreshing={refreshing}
@@ -3188,6 +4190,8 @@ export function CsvImportReviewWorkspace({
                   }
                   onInclude={() => void handleBulkDecision('include')}
                   onExclude={() => void handleBulkDecision('exclude')}
+                  onNotDuplicate={() => void handleBulkDuplicateDecision('not_duplicate')}
+                  onSkipDuplicates={() => void handleBulkDuplicateDecision('confirmed_duplicate')}
                   requestedView={requestedBulkView}
                   onRequestedViewHandled={() => setRequestedBulkView(null)}
                   proposedAccountOptions={proposedAccountOptions}
@@ -3247,15 +4251,16 @@ export function CsvImportReviewWorkspace({
                   {selectedRow ? (
                     <RowDetail
                       row={selectedRow}
-                      pending={refreshing || pendingRowId === selectedRow.id}
+                      pageRows={
+                        selectedRow &&
+                        !(data?.items.some((item) => item.id === selectedRow.id) ?? false)
+                          ? [...(data?.items ?? []), selectedRow]
+                          : (data?.items ?? [])
+                      }
+                      pending={pendingRowId === selectedRow.id}
                       reduceMotion={reduceMotion}
-                      accountMatches={session.account_matches ?? []}
                       categoryOptions={detailCategoryOptions}
                       onDecision={handleDecision}
-                      onEditEntity={(field) => {
-                        setCheckedRowIds(new Set([selectedRow.id]))
-                        setRequestedBulkView(field)
-                      }}
                       onAssignEntity={(field, option) =>
                         handleRowAssignment(selectedRow.id, field, option)
                       }
@@ -3265,6 +4270,16 @@ export function CsvImportReviewWorkspace({
                       }
                       onUpdateSettlement={(amount, currency) =>
                         void handleSettlementUpdate(selectedRow.id, amount, currency)
+                      }
+                      onUpdateTransactionType={(transactionType) =>
+                        void handleTransactionTypeUpdate(selectedRow.id, transactionType)
+                      }
+                      onDuplicateDecision={(decision, matchTransactionId) =>
+                        void applyDuplicateDecisionToRows(
+                          [selectedRow.id],
+                          decision,
+                          matchTransactionId
+                        )
                       }
                     />
                   ) : (

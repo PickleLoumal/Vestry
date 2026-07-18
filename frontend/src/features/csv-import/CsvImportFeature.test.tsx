@@ -89,13 +89,13 @@ describe('CSV import API', () => {
     await getCsvImportRows('import/1', {
       page: 2,
       page_size: 50,
-      decision: 'pending',
+      decision: 'include',
       confidence: 'low',
       account_id: 'account 1',
     })
 
     expect(customFetch).toHaveBeenCalledWith(
-      '/imports/import%2F1/rows?page=2&page_size=50&decision=pending&confidence=low&account_id=account+1',
+      '/imports/import%2F1/rows?page=2&page_size=50&decision=include&confidence=low&account_id=account+1',
       { method: 'GET' },
       undefined
     )
@@ -374,7 +374,7 @@ describe('CsvImportWorkspace', () => {
             {
               id: 'row-1',
               row_number: 1,
-              decision: 'pending',
+              decision: 'include',
               duplicate_status: 'none',
               confidence: 0.5,
               issues: ['Date is unresolved'],

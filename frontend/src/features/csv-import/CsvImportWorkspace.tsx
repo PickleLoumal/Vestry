@@ -1008,7 +1008,6 @@ export function CsvImportWorkspace({
                         <option value="all">All decisions</option>
                         <option value="include">Included</option>
                         <option value="exclude">Excluded</option>
-                        <option value="pending">Pending</option>
                       </FilterSelect>
                       <FilterSelect
                         label="Confidence filter"

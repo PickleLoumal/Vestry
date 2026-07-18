@@ -9,7 +9,9 @@ import type {
   CsvImportMappingUpdate,
   CsvImportRowCurrencyUpdate,
   CsvImportRowDecisionsUpdate,
+  CsvImportRowDuplicateDecisionUpdate,
   CsvImportRowFilters,
+  CsvImportLedgerAccount,
   CsvImportRowSettlementUpdate,
   CsvImportRowUpdate,
   CsvImportRowsAssignmentUpdate,
@@ -54,6 +56,7 @@ export function getCsvImportRows(
   } else if (filters.decision && filters.decision !== 'all') {
     query.set('decision', filters.decision)
   }
+  if (filters.transaction_type) query.set('transaction_type', filters.transaction_type)
   if (filters.confidence && filters.confidence !== 'all') {
     query.set('confidence', filters.confidence)
   }
@@ -83,6 +86,16 @@ export function updateCsvImportRowDecisions(
   body: CsvImportRowDecisionsUpdate
 ): Promise<CsvImportSession> {
   return customFetch<CsvImportSession>(`/imports/${encodeURIComponent(id)}/rows/decisions`, {
+    method: 'PATCH',
+    body,
+  })
+}
+
+export function updateCsvImportDuplicateDecisions(
+  id: string,
+  body: CsvImportRowDuplicateDecisionUpdate
+): Promise<CsvImportSession> {
+  return customFetch<CsvImportSession>(`/imports/${encodeURIComponent(id)}/rows/duplicates`, {
     method: 'PATCH',
     body,
   })
@@ -161,6 +174,31 @@ export async function listCsvImportAccountOptions(): Promise<CsvImportAssignment
   return rows
     .map(assignmentOption)
     .filter((item): item is CsvImportAssignmentOption => item !== null)
+}
+
+/** Ledger account identities (card meta + balance) so row pills and pickers
+ * render exactly like the system account pill / transaction-add picker. */
+export async function listCsvImportLedgerAccounts(): Promise<CsvImportLedgerAccount[]> {
+  const payload = await customFetch<unknown>('/accounts/', { method: 'GET' })
+  const rows =
+    payload && typeof payload === 'object' && Array.isArray((payload as { data?: unknown }).data)
+      ? ((payload as { data: unknown[] }).data ?? [])
+      : []
+  return rows.flatMap((raw) => {
+    if (!raw || typeof raw !== 'object') return []
+    const item = raw as Record<string, unknown>
+    if (typeof item.id !== 'string' || typeof item.name !== 'string') return []
+    return [
+      {
+        id: item.id,
+        name: item.name,
+        card_last4: typeof item.card_last4 === 'string' ? item.card_last4 : null,
+        card_network: typeof item.card_network === 'string' ? item.card_network : null,
+        currency_code: typeof item.currency_code === 'string' ? item.currency_code : null,
+        current_balance: typeof item.current_balance === 'number' ? item.current_balance : null,
+      },
+    ]
+  })
 }
 
 export async function listCsvImportCategoryOptions(): Promise<CsvImportAssignmentOption[]> {
