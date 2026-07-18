@@ -119,6 +119,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ai Usage */
+        get: operations["get_ai_usage_ai_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/memory/curated": {
         parameters: {
             query?: never;
@@ -555,7 +572,7 @@ export interface paths {
         put?: never;
         /**
          * Suggest Transaction Defaults
-         * @description Suggest validated defaults with GLM 5.2 and thinking disabled.
+         * @description Suggest validated defaults through the transaction_defaults model slot.
          */
         post: operations["suggest_transaction_defaults_transactions_suggest_defaults_post"];
         delete?: never;
@@ -1990,6 +2007,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/model-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Model Preferences */
+        get: operations["get_model_preferences_agents_model_preferences_get"];
+        /** Put Model Preferences */
+        put: operations["put_model_preferences_agents_model_preferences_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/automations/triggers/compile": {
         parameters: {
             query?: never;
@@ -2499,7 +2534,8 @@ export interface paths {
         get: operations["get_csv_import_imports__session_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Csv Import */
+        delete: operations["delete_csv_import_imports__session_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2537,6 +2573,142 @@ export interface paths {
         head?: never;
         /** Update Csv Import Row Decisions */
         patch: operations["update_csv_import_row_decisions_imports__session_id__rows_decisions_patch"];
+        trace?: never;
+    };
+    "/imports/{session_id}/rows/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Csv Import Duplicate Decisions */
+        patch: operations["update_csv_import_duplicate_decisions_imports__session_id__rows_duplicates_patch"];
+        trace?: never;
+    };
+    "/imports/{session_id}/rows/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Assign Csv Import Rows */
+        patch: operations["assign_csv_import_rows_imports__session_id__rows_assignments_patch"];
+        trace?: never;
+    };
+    "/imports/{session_id}/rows/{row_id}/settlement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Csv Import Row Settlement */
+        patch: operations["update_csv_import_row_settlement_imports__session_id__rows__row_id__settlement_patch"];
+        trace?: never;
+    };
+    "/imports/{session_id}/rows/{row_id}/currency": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Csv Import Row Currency */
+        patch: operations["update_csv_import_row_currency_imports__session_id__rows__row_id__currency_patch"];
+        trace?: never;
+    };
+    "/imports/{session_id}/rows/{row_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Csv Import Row */
+        patch: operations["update_csv_import_row_imports__session_id__rows__row_id__patch"];
+        trace?: never;
+    };
+    "/imports/{session_id}/category-strategies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Csv Import Category Strategies */
+        get: operations["list_csv_import_category_strategies_imports__session_id__category_strategies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/{session_id}/accounts/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Csv Import Accounts */
+        post: operations["confirm_csv_import_accounts_imports__session_id__accounts_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/{session_id}/categories/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Csv Import Categories */
+        post: operations["confirm_csv_import_categories_imports__session_id__categories_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/imports/{session_id}/mapping": {
@@ -2809,11 +2981,11 @@ export interface components {
             display_order: number;
             /**
              * Card Network
-             * @description Payment card brand for UI (visa, mastercard, unionpay, generic)
+             * @description Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)
              * @default generic
              * @enum {string}
              */
-            card_network: "generic" | "visa" | "mastercard" | "unionpay";
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
             /**
              * Card Last4
              * @description Safe display-only last four digits of the payment card
@@ -2997,10 +3169,10 @@ export interface components {
             notes?: string | null;
             /**
              * Card Network
-             * @description Payment card brand for UI (visa, mastercard, unionpay, generic)
+             * @description Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)
              * @enum {string}
              */
-            card_network: "generic" | "visa" | "mastercard" | "unionpay";
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
             /**
              * Card Last4
              * @description Safe display-only last four digits of the payment card
@@ -3046,9 +3218,9 @@ export interface components {
             notes?: string | null;
             /**
              * Card Network
-             * @description Payment card brand for UI (visa, mastercard, unionpay, generic)
+             * @description Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)
              */
-            card_network?: ("generic" | "visa" | "mastercard" | "unionpay") | null;
+            card_network?: ("generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb") | null;
             /**
              * Card Last4
              * @description Safe display-only last four digits of the payment card
@@ -3089,6 +3261,136 @@ export interface components {
             source_accounts: components["schemas"]["AccountOption"][];
             /** Destination Accounts */
             destination_accounts: components["schemas"]["AccountOption"][];
+        };
+        /** AiUsageDailyPoint */
+        AiUsageDailyPoint: {
+            /**
+             * Requests
+             * @default 0
+             */
+            requests: number;
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Cached Input Tokens
+             * @default 0
+             */
+            cached_input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+            /**
+             * Total Tokens
+             * @default 0
+             */
+            total_tokens: number;
+            /** Date */
+            date: string;
+        };
+        /** AiUsageRecentRow */
+        AiUsageRecentRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Created At */
+            created_at: string;
+            /** Scenario */
+            scenario: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Cached Input Tokens
+             * @default 0
+             */
+            cached_input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+            /**
+             * Total Tokens
+             * @default 0
+             */
+            total_tokens: number;
+            /** Cost Usd Ticks */
+            cost_usd_ticks?: number | null;
+            /** Cost Source */
+            cost_source?: ("actual" | "estimated") | null;
+            /** Duration Ms */
+            duration_ms?: number | null;
+        };
+        /** AiUsageResponse */
+        AiUsageResponse: {
+            /**
+             * Range
+             * @enum {string}
+             */
+            range: "7d" | "30d" | "90d" | "all";
+            /** Start Date */
+            start_date?: string | null;
+            totals: components["schemas"]["AiUsageTotals"];
+            /** Daily */
+            daily: components["schemas"]["AiUsageDailyPoint"][];
+            /** Recent */
+            recent: components["schemas"]["AiUsageRecentRow"][];
+        };
+        /** AiUsageTotals */
+        AiUsageTotals: {
+            /**
+             * Requests
+             * @default 0
+             */
+            requests: number;
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Cached Input Tokens
+             * @default 0
+             */
+            cached_input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+            /**
+             * Total Tokens
+             * @default 0
+             */
+            total_tokens: number;
         };
         /**
          * AllAccountsResponse
@@ -4529,12 +4831,97 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** CsvImportAccountConfirmation */
+        CsvImportAccountConfirmation: {
+            /** Source Value */
+            source_value: string;
+            /** Proposal Key */
+            proposal_key?: string | null;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Account Type */
+            account_type?: ("asset" | "liability") | null;
+            /** Subtype */
+            subtype?: ("checking" | "savings" | "cash" | "e_wallet" | "credit_card" | "loan" | "line_of_credit") | null;
+            /** Currency */
+            currency?: string | null;
+            /** Card Network */
+            card_network?: ("generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb") | null;
+            /** Card Last4 */
+            card_last4?: string | null;
+            /** Statement Day */
+            statement_day?: number | null;
+            /** Payment Due Day */
+            payment_due_day?: number | null;
+        };
+        /** CsvImportAccountsConfirmRequest */
+        CsvImportAccountsConfirmRequest: {
+            /** Version */
+            version: number;
+            /** Accounts */
+            accounts: components["schemas"]["CsvImportAccountConfirmation"][];
+        };
         /** CsvImportApproveRequest */
         CsvImportApproveRequest: {
             /** Version */
             version: number;
             /** Idempotency Key */
             idempotency_key: string;
+        };
+        /** CsvImportCategoriesConfirmRequest */
+        CsvImportCategoriesConfirmRequest: {
+            /** Version */
+            version: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "csv" | "strategy";
+            /** Strategy Id */
+            strategy_id?: string | null;
+            /** Tree */
+            tree: components["schemas"]["CsvImportCategoryTreeNodeRequest"][];
+        };
+        /** CsvImportCategoryStrategyNodeResponse */
+        CsvImportCategoryStrategyNodeResponse: {
+            /** Name */
+            name: string;
+            /**
+             * Category Type
+             * @enum {string}
+             */
+            category_type: "expense" | "income";
+            /** Children */
+            children?: components["schemas"]["CsvImportCategoryStrategyNodeResponse"][];
+        };
+        /** CsvImportCategoryStrategyResponse */
+        CsvImportCategoryStrategyResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Tree */
+            tree: components["schemas"]["CsvImportCategoryStrategyNodeResponse"][];
+        };
+        /** CsvImportCategoryTreeNodeRequest */
+        CsvImportCategoryTreeNodeRequest: {
+            /** Name */
+            name: string;
+            /**
+             * Category Type
+             * @enum {string}
+             */
+            category_type: "expense" | "income";
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Source Values */
+            source_values?: string[];
+            /** Children */
+            children?: components["schemas"]["CsvImportCategoryTreeNodeRequest"][];
         };
         /** CsvImportCountsResponse */
         CsvImportCountsResponse: {
@@ -4550,6 +4937,11 @@ export interface components {
             duplicates: number;
             /** Exceptions */
             exceptions: number;
+            /**
+             * To Review
+             * @default 0
+             */
+            to_review: number;
             /** Committed */
             committed?: number | null;
         };
@@ -4570,6 +4962,25 @@ export interface components {
             resolution: "reuse" | "create" | "unresolved";
             /** Confidence */
             confidence?: number | null;
+            /** Proposal Key */
+            proposal_key?: string | null;
+            /** Entity Type */
+            entity_type?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Transaction Count */
+            transaction_count?: number | null;
+        };
+        /** CsvImportEntitySetupResponse */
+        CsvImportEntitySetupResponse: {
+            /** Accounts Confirmed At */
+            accounts_confirmed_at?: string | null;
+            /** Categories Confirmed At */
+            categories_confirmed_at?: string | null;
+            /** Category Source */
+            category_source?: ("csv" | "strategy") | null;
+            /** Strategy Id */
+            strategy_id?: string | null;
         };
         /** CsvImportFieldMappingResponse */
         CsvImportFieldMappingResponse: {
@@ -4600,6 +5011,11 @@ export interface components {
             answers?: {
                 [key: string]: string;
             };
+            /**
+             * Requires Historical Fx Input
+             * @default false
+             */
+            requires_historical_fx_input: boolean;
         };
         /** CsvImportMappingUpdateRequest */
         CsvImportMappingUpdateRequest: {
@@ -4657,6 +5073,13 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** CsvImportRowCurrencyUpdateRequest */
+        CsvImportRowCurrencyUpdateRequest: {
+            /** Version */
+            version: number;
+            /** Currency */
+            currency: string;
+        };
         /** CsvImportRowDecision */
         CsvImportRowDecision: {
             /**
@@ -4677,6 +5100,38 @@ export interface components {
             /** Decisions */
             decisions: components["schemas"]["CsvImportRowDecision"][];
         };
+        /**
+         * CsvImportRowDuplicateDecisionRequest
+         * @description Bulk duplicate decision: one decision applied to many rows at once.
+         */
+        CsvImportRowDuplicateDecisionRequest: {
+            /** Version */
+            version: number;
+            /** Row Ids */
+            row_ids: string[];
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "not_duplicate" | "confirmed_duplicate";
+        };
+        /** CsvImportRowDuplicateMatchResponse */
+        CsvImportRowDuplicateMatchResponse: {
+            /** Transaction Id */
+            transaction_id: string;
+            /** Kind */
+            kind: string;
+            /** Confidence */
+            confidence: number;
+            /** Description */
+            description?: string | null;
+            /** Date */
+            date?: string | null;
+            /** Amount */
+            amount?: number | null;
+            /** Currency */
+            currency?: string | null;
+        };
         /** CsvImportRowEntityResponse */
         CsvImportRowEntityResponse: {
             /** Id */
@@ -4685,6 +5140,18 @@ export interface components {
             name: string;
             /** Path */
             path?: string[] | null;
+        };
+        /**
+         * CsvImportRowIssueResponse
+         * @description Structured row issue: ``code`` drives behaviour, ``field`` anchors UI.
+         */
+        CsvImportRowIssueResponse: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Field */
+            field?: string | null;
         };
         /** CsvImportRowPageResponse */
         CsvImportRowPageResponse: {
@@ -4698,6 +5165,34 @@ export interface components {
             total: number;
             /** Pages */
             pages: number;
+        };
+        /** CsvImportRowReadinessBlockerResponse */
+        CsvImportRowReadinessBlockerResponse: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+        };
+        /** CsvImportRowReadinessItemResponse */
+        CsvImportRowReadinessItemResponse: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Done */
+            done: boolean;
+        };
+        /**
+         * CsvImportRowReadinessResponse
+         * @description Server-computed Status checklist and Include gate for one row.
+         */
+        CsvImportRowReadinessResponse: {
+            /** Complete */
+            complete: boolean;
+            /** Blockers */
+            blockers?: components["schemas"]["CsvImportRowReadinessBlockerResponse"][];
+            /** Checklist */
+            checklist?: components["schemas"]["CsvImportRowReadinessItemResponse"][];
         };
         /** CsvImportRowResponse */
         CsvImportRowResponse: {
@@ -4730,16 +5225,27 @@ export interface components {
              * Decision
              * @enum {string}
              */
-            decision: "pending" | "include" | "exclude";
+            decision: "include" | "exclude";
             /**
              * Duplicate Status
              * @enum {string}
              */
             duplicate_status: "none" | "exact" | "possible";
+            /**
+             * Duplicate Decision
+             * @default none
+             * @enum {string}
+             */
+            duplicate_decision: "none" | "not_duplicate" | "confirmed_duplicate";
+            /** Duplicate Matches */
+            duplicate_matches?: components["schemas"]["CsvImportRowDuplicateMatchResponse"][];
             /** Confidence */
             confidence: number;
             /** Issues */
             issues: string[];
+            /** Issue Details */
+            issue_details?: components["schemas"]["CsvImportRowIssueResponse"][];
+            readiness: components["schemas"]["CsvImportRowReadinessResponse"];
             /** Raw */
             raw: {
                 [key: string]: string | null;
@@ -4763,6 +5269,49 @@ export interface components {
             source_account?: string | null;
             /** Destination Account */
             destination_account?: string | null;
+        };
+        /** CsvImportRowSettlementUpdateRequest */
+        CsvImportRowSettlementUpdateRequest: {
+            /** Version */
+            version: number;
+            /** Settled Amount */
+            settled_amount: number | string;
+            /** Settled Currency */
+            settled_currency: string;
+        };
+        /**
+         * CsvImportRowUpdateRequest
+         * @description Row PATCH: edit the description and/or decide the transaction type.
+         *
+         *     ``transaction_type`` covers all three direction issues
+         *     (``neutral_transaction`` / ``unknown_transaction_direction`` /
+         *     ``excluded_source_direction``) — including ``transfer``, which Chinese
+         *     payment exports (WeChat/Alipay) need for credit-card repayments and
+         *     wallet withdrawals.
+         */
+        CsvImportRowUpdateRequest: {
+            /** Version */
+            version: number;
+            /** Description */
+            description?: string | null;
+            /** Transaction Type */
+            transaction_type?: ("expense" | "income" | "transfer") | null;
+        };
+        /** CsvImportRowsAssignmentRequest */
+        CsvImportRowsAssignmentRequest: {
+            /** Version */
+            version: number;
+            /** Row Ids */
+            row_ids: string[];
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "account" | "counter_account" | "category";
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Proposal Key */
+            proposal_key?: string | null;
         };
         /** CsvImportSessionResponse */
         CsvImportSessionResponse: {
@@ -4801,6 +5350,7 @@ export interface components {
             account_matches: components["schemas"]["CsvImportEntityMatchResponse"][];
             /** Category Matches */
             category_matches: components["schemas"]["CsvImportEntityMatchResponse"][];
+            entity_setup: components["schemas"]["CsvImportEntitySetupResponse"];
             /** Questions */
             questions: components["schemas"]["CsvImportQuestionResponse"][];
             /** Proposal Groups */
@@ -6901,6 +7451,79 @@ export interface components {
             trend: string;
             /** Error */
             error?: string | null;
+        };
+        /** ModelOptionSchema */
+        ModelOptionSchema: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "xai" | "gemini" | "glm";
+            /** Model */
+            model: string;
+            /** Label */
+            label: string;
+            /** Key */
+            key: string;
+        };
+        /** ModelPreferencesResponse */
+        ModelPreferencesResponse: {
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+            /** Options */
+            options?: components["schemas"]["ModelOptionSchema"][];
+            /** Slots */
+            slots?: components["schemas"]["ModelSlotStateSchema"][];
+        };
+        /** ModelPreferencesUpdate */
+        ModelPreferencesUpdate: {
+            /** Slots */
+            slots?: components["schemas"]["ModelSlotUpdateSchema"][];
+        };
+        /** ModelSlotStateSchema */
+        ModelSlotStateSchema: {
+            /** Slot */
+            slot: string;
+            /** Group */
+            group: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "xai" | "gemini" | "glm";
+            /** Model */
+            model: string;
+            /** Label */
+            label: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Has Enable Flag */
+            has_enable_flag: boolean;
+            /** Allowed Keys */
+            allowed_keys?: string[];
+            /** Source */
+            source: string;
+        };
+        /** ModelSlotUpdateSchema */
+        ModelSlotUpdateSchema: {
+            /** Slot */
+            slot: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "xai" | "gemini" | "glm";
+            /** Model */
+            model: string;
+            /** Enabled */
+            enabled?: boolean | null;
         };
         /**
          * MonteCarloResult
@@ -9058,6 +9681,11 @@ export interface components {
              */
             input_tokens: number;
             /**
+             * Cached Input Tokens
+             * @default 0
+             */
+            cached_input_tokens: number;
+            /**
              * Output Tokens
              * @default 0
              */
@@ -9680,6 +10308,11 @@ export interface components {
              * @default 0
              */
             input_tokens: number;
+            /**
+             * Cached Input Tokens
+             * @default 0
+             */
+            cached_input_tokens: number;
             /**
              * Output Tokens
              * @default 0
@@ -10393,6 +11026,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserMeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_usage_ai_usage_get: {
+        parameters: {
+            query?: {
+                range?: "7d" | "30d" | "90d" | "all";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiUsageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -14810,6 +15478,76 @@ export interface operations {
             };
         };
     };
+    get_model_preferences_agents_model_preferences_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelPreferencesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_model_preferences_agents_model_preferences_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelPreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelPreferencesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     compile_automation_trigger_automations_triggers_compile_post: {
         parameters: {
             query?: never;
@@ -15913,12 +16651,46 @@ export interface operations {
             };
         };
     };
+    delete_csv_import_imports__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_csv_import_rows_imports__session_id__rows_get: {
         parameters: {
             query?: {
                 page?: number;
                 page_size?: number;
-                decision?: ("pending" | "include" | "exclude") | null;
+                decision?: ("include" | "exclude") | null;
+                attention?: "incomplete" | null;
                 confidence?: ("high" | "medium" | "low") | null;
                 account_id?: string | null;
                 category_id?: string | null;
@@ -15971,6 +16743,317 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CsvImportRowDecisionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_csv_import_duplicate_decisions_imports__session_id__rows_duplicates_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportRowDuplicateDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_csv_import_rows_imports__session_id__rows_assignments_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportRowsAssignmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_csv_import_row_settlement_imports__session_id__rows__row_id__settlement_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                row_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportRowSettlementUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_csv_import_row_currency_imports__session_id__rows__row_id__currency_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                row_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportRowCurrencyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_csv_import_row_imports__session_id__rows__row_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                row_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportRowUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_csv_import_category_strategies_imports__session_id__category_strategies_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportCategoryStrategyResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_csv_import_accounts_imports__session_id__accounts_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportAccountsConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_csv_import_categories_imports__session_id__categories_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportCategoriesConfirmRequest"];
             };
         };
         responses: {
