@@ -75,7 +75,7 @@ const inlineArtifactTableBaseClassName = 'w-full table-auto border-collapse text
 const unorderedListClassName = 'my-4 list-outside list-disc space-y-2.5 pl-5'
 const orderedListClassName = 'my-4 list-outside list-decimal space-y-2.5 pl-5'
 const listItemClassName =
-  'pl-1 text-[15px] font-normal text-zinc-900 leading-7 marker:font-normal marker:text-zinc-400 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
+  'pl-1 text-[14px] font-normal text-zinc-900 leading-7 marker:font-normal marker:text-zinc-400 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
 
 /**
  * Resolved FACT cites often leak legacy `[`/`［`; models may omit closing `]` when punctuation follows (`[-9.3% ,`).
@@ -438,7 +438,7 @@ export const StructuredDocumentRenderer = ({
       rehypePlugins={[rehypeKatex]}
       components={{
         p: ({ children }) => (
-          <p className="mb-4 last:mb-0 text-[15px] font-normal text-zinc-900 leading-7">
+          <p className="mb-4 last:mb-0 text-[14px] font-normal text-zinc-900 leading-7">
             {withFactTokens(children, `${key}-p`)}
           </p>
         ),
@@ -535,7 +535,7 @@ export const StructuredDocumentRenderer = ({
 
   return (
     <div className="w-full">
-      <div className="max-w-none text-[15px] font-normal text-zinc-900 leading-7">
+      <div className="max-w-none text-[14px] font-normal text-zinc-900 leading-7">
         {contentBlocks.map((block) => {
           if (block.type === 'markdown') {
             return renderMarkdown(block.document, block.key)

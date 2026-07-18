@@ -41,7 +41,7 @@ const responsiveTableCellClassName =
 const unorderedListClassName = 'my-4 list-outside list-disc space-y-2.5 pl-5'
 const orderedListClassName = 'my-4 list-outside list-decimal space-y-2.5 pl-5'
 const listItemClassName =
-  'pl-1 text-[15px] font-normal text-brown-900 leading-7 marker:font-normal marker:text-brown-500/70 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
+  'pl-1 text-[14px] font-normal text-brown-900 leading-7 marker:font-normal marker:text-brown-500/70 [&>ol]:mt-2 [&>p]:mb-2 [&>p:last-child]:mb-0 [&>ul]:mt-2'
 
 /** Humanize formula names: opportunity_cost_10yr → Opportunity Cost (10yr) */
 const humanizeFormulaName = (name: string): string => {
@@ -100,7 +100,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
           rehypePlugins={[rehypeKatex]}
           components={{
             p: ({ children }) => (
-              <p className="mb-4 last:mb-0 text-[15px] font-normal text-brown-900 leading-7">
+              <p className="mb-4 last:mb-0 text-[14px] font-normal text-brown-900 leading-7">
                 <CitationText references={references} onCitationClick={scrollToRef}>
                   {children}
                 </CitationText>

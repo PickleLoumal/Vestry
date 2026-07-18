@@ -92,7 +92,7 @@ export const ChatInput = ({
               : 'flex-col rounded-[20px] border-zinc-200/85 shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)] focus-within:border-zinc-200/85 focus-within:shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]'
           )}
         >
-          <div className={focusMode ? 'min-w-0 flex-1' : 'px-4 pb-1 pt-3'}>
+          <div className={focusMode ? 'min-w-0 flex-1' : 'px-2.5 pb-1 pt-3'}>
             {isEditingMessage ? (
               <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[12px] leading-normal text-zinc-500">
                 <span>Editing previous message</span>
@@ -128,7 +128,7 @@ export const ChatInput = ({
           <div
             className={cn(
               'flex items-center',
-              focusMode ? 'shrink-0' : 'justify-between px-4 pb-3 pt-0'
+              focusMode ? 'shrink-0' : 'justify-between px-1.5 pb-1.5 pt-0'
             )}
           >
             {/* Left: Plus */}
@@ -141,7 +141,7 @@ export const ChatInput = ({
               >
                 <HugeiconsIcon
                   icon={PlusSignIcon}
-                  size={20}
+                  size={16}
                   strokeWidth={1.5}
                   className="transition-opacity"
                   aria-hidden

@@ -195,7 +195,7 @@ export const TranscriptRow = ({ msg, onEditMessage }: TranscriptRowProps) => {
     return (
       <div className="flex justify-end py-1">
         <div className="group flex min-w-0 max-w-4xl flex-col items-end gap-1">
-          <div className="w-fit max-w-full rounded-2xl bg-zinc-50 px-4 py-3">
+          <div className="w-fit max-w-full rounded-2xl bg-zinc-50 px-3.5 py-2.5">
             <CollapsibleMessageBody key={msg.content}>
               <div className="text-left text-[15px] font-normal leading-relaxed whitespace-pre-wrap text-zinc-900">
                 <UserMessageContent msg={msg} />
