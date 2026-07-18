@@ -32,6 +32,7 @@ from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     build_langgraph_tool_pool_request,
 )
+from vestry.runtime.model_routing import set_model_preferences_memory_provider
 
 if TYPE_CHECKING:
     from vestry.infrastructure.rag import MemoryService, RagStore
@@ -167,6 +168,12 @@ def get_memory_service() -> MemoryService | None:
     except Exception as e:
         logger.warning("memory_service_init_failed", error=str(e))
         return None
+
+
+# Model routing (settings-page AI model preferences) reads per-actor prefs
+# from the RAG store. Register the app singleton so background workflows in
+# this process (e.g. in-process CSV import analysis) reuse the same pool.
+set_model_preferences_memory_provider(get_memory_service)
 
 
 def _build_curated_for(memory: MemoryService) -> CuratedMemoryService | None:
@@ -492,15 +499,14 @@ def get_graph_runtime_service() -> GraphRuntimeService:
     guardian_agent = get_guardian_agent()
     from vestry.config import settings
 
-    ai_critic_service: AiCriticNodeService | None = None
-    if settings.ai_critic_enabled:
-        ai_critic_service = AiCriticNodeService(
-            provider_registry=get_langgraph_provider_registry(),
-            critic_model=settings.ai_critic_model,
-            max_revisions=settings.ai_critic_max_revisions,
-            temperature=settings.ai_critic_temperature,
-            max_output_tokens=settings.ai_critic_max_output_tokens,
-        )
+    # Always wire the critic node; enablement + model come from model_routing
+    # at invoke time so actor settings can turn it on without restart.
+    ai_critic_service = AiCriticNodeService(
+        provider_registry=get_langgraph_provider_registry(),
+        max_revisions=settings.ai_critic_max_revisions,
+        temperature=settings.ai_critic_temperature,
+        max_output_tokens=settings.ai_critic_max_output_tokens,
+    )
 
     return GraphRuntimeService(
         node_services=build_production_node_services(
@@ -529,13 +535,10 @@ def get_langgraph_chat_service() -> LangGraphChatService:
         ProviderSessionTitleGenerator,
         SessionTitleService,
     )
-    from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
     from vestry.orchestrator.onboarding_runtime import (
         build_onboarding_runtime_facade,
     )
     from vestry.runtime.chat_service import LangGraphChatService
-
-    title_mode = resolve_chat_model_mode("fast")
 
     def provider_resolver(*, provider, provider_model):
         return get_langgraph_provider_registry().resolve(
@@ -554,11 +557,11 @@ def get_langgraph_chat_service() -> LangGraphChatService:
         provider_resolver=provider_resolver,
         memory_extractor=get_memory_extractor(),
         onboarding_facade_factory=build_onboarding_runtime_facade,
+        # No provider/provider_model here: the session_title model slot
+        # (settings page) owns the binding per actor.
         session_title_service=SessionTitleService(
             generator=ProviderSessionTitleGenerator(
                 provider_resolver=provider_resolver,
-                provider=title_mode.provider.value,
-                provider_model=title_mode.provider_model,
             )
         ),
     )

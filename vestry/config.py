@@ -354,12 +354,12 @@ class Settings(BaseSettings):
             "1 + 2) only."
         ),
     )
-    skill_discovery_model: str | None = Field(
-        default=None,
+    skill_discovery_model: str = Field(
+        default="glm-4.7-flash",
         validation_alias=AliasChoices("skill_discovery_model", "SKILL_DISCOVERY_MODEL"),
         description=(
-            "Model id for the skill discovery classifier. When None, falls back "
-            "to the AI critic model (cheap, fast, JSON-friendly)."
+            "Model id for the skill discovery classifier. Runs on the GLM/Zhipu "
+            "provider (cheap, fast, JSON-friendly)."
         ),
     )
 

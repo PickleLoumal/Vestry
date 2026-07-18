@@ -511,6 +511,14 @@ class MemoryService:
             )
         """)
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_user_model_preferences (
+                actor TEXT PRIMARY KEY,
+                payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
         await conn.execute(_PGCRYPTO_IF_AVAILABLE_SQL)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_dream_profile_blocks (
@@ -3362,6 +3370,47 @@ class MemoryService:
             await conn.execute(
                 """
                 INSERT INTO rag_user_skill_preferences (actor, payload, updated_at)
+                VALUES ($1, $2::jsonb, NOW())
+                ON CONFLICT (actor) DO UPDATE SET
+                    payload = EXCLUDED.payload,
+                    updated_at = NOW()
+                """,
+                actor_key,
+                json.dumps(payload),
+            )
+
+    async def get_user_model_preferences(self, actor: str) -> dict[str, Any] | None:
+        """Return stored model-preference payload for actor, or None if unset."""
+        actor_key = actor.strip()
+        if not actor_key:
+            return None
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT payload
+                FROM rag_user_model_preferences
+                WHERE actor = $1
+                """,
+                actor_key,
+            )
+        if row is None:
+            return None
+        raw = self._parse_jsonb(row["payload"])
+        return raw if isinstance(raw, dict) else None
+
+    async def upsert_user_model_preferences(
+        self,
+        actor: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """Persist model preferences JSON for actor."""
+        actor_key = actor.strip()
+        if not actor_key:
+            raise ValueError("actor is required for model preferences")
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_user_model_preferences (actor, payload, updated_at)
                 VALUES ($1, $2::jsonb, NOW())
                 ON CONFLICT (actor) DO UPDATE SET
                     payload = EXCLUDED.payload,
