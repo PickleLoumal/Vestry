@@ -1,7 +1,9 @@
+import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
+  AiBrowserIcon,
   AiSettingIcon,
   Archive03Icon,
   Bookmark02Icon,
@@ -13,9 +15,6 @@ import {
   SecurityCheckIcon,
   UserCircleIcon,
 } from '@hugeicons/core-free-icons'
-import {
-  ArrowLeft01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -40,6 +39,7 @@ const SETTINGS_SIDEBAR_WIDTH = 248
 
 function buildSettingsSections(showTools: boolean, showAiProviders: boolean): SettingsNavSection[] {
   const intelligenceItems: SettingsNavItem[] = [
+    { text: 'AI usage', href: '/settings/ai-usage', icon: ChartHistogramIcon },
     { text: 'Skills', href: '/settings/skills', icon: File02Icon },
     {
       text: 'Memory',
@@ -62,6 +62,7 @@ function buildSettingsSections(showTools: boolean, showAiProviders: boolean): Se
       items: [
         { text: 'Profile', href: '/settings/profile', icon: UserCircleIcon },
         { text: 'Privacy and diagnostics', href: '/settings/privacy', icon: SecurityCheckIcon },
+        { text: 'AI models', href: '/settings/ai-models', icon: AiBrowserIcon },
         ...(showAiProviders
           ? [
               {
