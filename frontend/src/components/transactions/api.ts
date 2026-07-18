@@ -90,6 +90,7 @@ export const quantKeys = {
     accountActivityDays?: number
     tag?: string | null
     overviewAnchorDate?: string | null
+    overviewRangeStart?: string | null
   }) =>
     [
       'quant',
@@ -99,6 +100,7 @@ export const quantKeys = {
       params.accountActivityDays ?? null,
       params.tag ?? null,
       params.overviewAnchorDate ?? null,
+      params.overviewRangeStart ?? null,
     ] as const,
   categoryMatrix: (params: { months: number; tag?: string | null }) =>
     ['quant', 'category-matrix', params.months, params.tag ?? null] as const,
@@ -251,15 +253,20 @@ export type UseQuantDeepscanOptions = {
   accountActivityDays?: number
   /** Business tag filter forwarded to `/quant/deepscan` (ledger SQL). */
   tag?: string | null
-  /** YYYY-MM-DD anchor for backend 1M overview current/prior windows. */
+  /** YYYY-MM-DD end date for overview daily windows. */
   overviewAnchorDate?: string | null
+  /** YYYY-MM-DD start date; with overviewAnchorDate requests an inclusive daily span. */
+  overviewRangeStart?: string | null
   enabled?: boolean
 }
 
 function normalizeQuantDeepscanArgs(
   cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions | undefined
 ): Required<Pick<UseQuantDeepscanOptions, 'cashFlowMonths' | 'accountActivityDays' | 'enabled'>> &
-  Pick<UseQuantDeepscanOptions, 'accountId' | 'tag' | 'overviewAnchorDate'> {
+  Pick<
+    UseQuantDeepscanOptions,
+    'accountId' | 'tag' | 'overviewAnchorDate' | 'overviewRangeStart'
+  > {
   if (typeof cashFlowMonthsOrOptions === 'number') {
     return {
       cashFlowMonths: cashFlowMonthsOrOptions,
@@ -268,6 +275,7 @@ function normalizeQuantDeepscanArgs(
       enabled: true,
       tag: undefined,
       overviewAnchorDate: undefined,
+      overviewRangeStart: undefined,
     }
   }
   const o = cashFlowMonthsOrOptions ?? {}
@@ -278,6 +286,7 @@ function normalizeQuantDeepscanArgs(
     enabled: o.enabled ?? true,
     tag: o.tag,
     overviewAnchorDate: o.overviewAnchorDate,
+    overviewRangeStart: o.overviewRangeStart,
   }
 }
 
@@ -286,12 +295,23 @@ function normalizeQuantDeepscanArgs(
  * Pass `accountId` (+ optional `accountActivityDays`) to include `metrics.account_activity`.
  */
 export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions = 3) {
-  const { cashFlowMonths, accountId, accountActivityDays, enabled, tag, overviewAnchorDate } =
-    normalizeQuantDeepscanArgs(cashFlowMonthsOrOptions)
+  const {
+    cashFlowMonths,
+    accountId,
+    accountActivityDays,
+    enabled,
+    tag,
+    overviewAnchorDate,
+    overviewRangeStart,
+  } = normalizeQuantDeepscanArgs(cashFlowMonthsOrOptions)
   const tagNorm = tag != null && String(tag).trim() !== '' ? String(tag).trim() : undefined
   const overviewAnchorDateNorm =
     overviewAnchorDate != null && String(overviewAnchorDate).trim() !== ''
       ? String(overviewAnchorDate).trim()
+      : undefined
+  const overviewRangeStartNorm =
+    overviewRangeStart != null && String(overviewRangeStart).trim() !== ''
+      ? String(overviewRangeStart).trim()
       : undefined
 
   return useQuery({
@@ -301,6 +321,7 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
       accountActivityDays,
       tag: tagNorm ?? null,
       overviewAnchorDate: overviewAnchorDateNorm ?? null,
+      overviewRangeStart: overviewRangeStartNorm ?? null,
     }),
     queryFn: async () => {
       const body: QuantDeepScanRequest = {
@@ -319,8 +340,10 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
         body.tag = tagNorm
       }
       if (overviewAnchorDateNorm) {
-        ;(body as QuantDeepScanRequest & { overview_anchor_date?: string }).overview_anchor_date =
-          overviewAnchorDateNorm
+        body.overview_anchor_date = overviewAnchorDateNorm
+      }
+      if (overviewRangeStartNorm) {
+        body.overview_range_start = overviewRangeStartNorm
       }
       return customFetch<QuantReport>('/quant/deepscan', {
         method: 'POST',

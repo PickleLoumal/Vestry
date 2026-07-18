@@ -84,7 +84,7 @@ describe('TransactionList — date range and business tag filters', () => {
     })
   })
 
-  it('renders Vestry date tabs and API-driven business tags in a dropdown', async () => {
+  it('renders simplified date presets and API-driven business tags in a dropdown', async () => {
     businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
       data: BUSINESS_TAGS_PAYLOAD,
       isLoading: false,
@@ -94,12 +94,21 @@ describe('TransactionList — date range and business tag filters', () => {
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
 
-    expect(screen.getByRole('tab', { name: '1D' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '1M' })).toHaveAttribute('data-state', 'active')
-    expect(screen.getByRole('tab', { name: 'MAX' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Custom date range' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '3M' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '6M' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '30d' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'MTD' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'YTD' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Last month' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(
+      screen.getByRole('button', { name: /Custom date range:/ })
+    ).toBeInTheDocument()
 
     const tagFilter = screen.getByRole('button', { name: 'Filter by business tag: All' })
+    expect(tagFilter).toHaveTextContent('Filter By:')
     expect(tagFilter).toHaveTextContent('All')
     await user.click(tagFilter)
 
@@ -177,8 +186,8 @@ describe('TransactionList — date range and business tag filters', () => {
     const rangeStart = calendar.querySelector('button[data-range-start="true"]')
     const rangeMiddle = calendar.querySelector('button[data-range-middle="true"]')
     expect(rangeStart).not.toHaveClass('bg-primary')
-    expect(rangeStart?.querySelector('[data-day-highlight]')).toHaveClass('bg-[#504B04]')
-    expect(rangeMiddle?.querySelector('[data-day-highlight]')).not.toHaveClass('bg-[#504B04]')
+    expect(rangeStart?.querySelector('[data-day-highlight]')).toHaveClass('bg-zinc-900')
+    expect(rangeMiddle?.querySelector('[data-day-highlight]')).not.toHaveClass('bg-zinc-900')
     expect(rangeStart?.querySelector('[data-day-range-highlight]')).toHaveClass(
       'h-[1.875rem]',
       'left-[calc(50%-0.875rem)]',

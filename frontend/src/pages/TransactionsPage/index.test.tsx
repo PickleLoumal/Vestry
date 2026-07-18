@@ -73,18 +73,25 @@ vi.mock('../../components/transactions', async () => {
     ),
     TransactionList: ({
       onEdit,
+      onAddTransaction,
       categoryId,
     }: {
       onEdit: (transaction: { id: string }) => void
+      onAddTransaction?: () => void
       categoryId?: string | null
     }) => (
-      <button
-        type="button"
-        data-category-id={categoryId ?? ''}
-        onClick={() => onEdit({ id: 'tx-1' })}
-      >
-        Open editor
-      </button>
+      <div>
+        <button type="button" onClick={onAddTransaction}>
+          Add transaction
+        </button>
+        <button
+          type="button"
+          data-category-id={categoryId ?? ''}
+          onClick={() => onEdit({ id: 'tx-1' })}
+        >
+          Open editor
+        </button>
+      </div>
     ),
     isBalanceReconciliationTransaction: () => false,
   }
@@ -133,7 +140,7 @@ describe('TransactionsPage', () => {
     expect(screen.queryByTestId('transaction-editor')).not.toBeInTheDocument()
   })
 
-  it('opens manual entry from the workspace header without changing the journal layout', () => {
+  it('opens manual entry from the journal toolbar without changing the journal layout', () => {
     render(
       <MemoryRouter initialEntries={['/transactions?category=cat-ai']}>
         <TransactionsPage />
