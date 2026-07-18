@@ -12,22 +12,24 @@ The user's latest explicit instruction always wins. When a rule below conflicts 
 4. [Typography and copy](#typography-and-copy)
 5. [Interaction and editable affordances](#interaction-and-editable-affordances)
 6. [Selection language](#selection-language)
-7. [Category table geometry](#category-table-geometry)
-8. [Toolbars, filters, and compact controls](#toolbars-filters-and-compact-controls)
-9. [Focused transaction composer](#focused-transaction-composer)
-10. [Transaction picker system](#transaction-picker-system)
-11. [Transaction date selection](#transaction-date-selection)
-12. [Transaction journal rows and filtering](#transaction-journal-rows-and-filtering)
-13. [Compact pills and suggestion candidates](#compact-pills-and-suggestion-candidates)
-14. [Prefill and add-value pills](#prefill-and-add-value-pills)
-15. [CSV import review workspace](#csv-import-review-workspace)
-16. [Account detail and financial tables](#account-detail-and-financial-tables)
-17. [Beta feedback and diagnostics settings](#beta-feedback-and-diagnostics-settings)
-18. [Vestry intelligence motion](#vestry-intelligence-motion)
-19. [Settings and profile decisions](#settings-and-profile-decisions)
-20. [Shared-component rules](#shared-component-rules)
-21. [Implementation workflow](#implementation-workflow)
-22. [Validation checklist](#validation-checklist)
+7. [Connected model · effort selection](#connected-model--effort-selection)
+8. [Category table geometry](#category-table-geometry)
+9. [Toolbars, filters, and compact controls](#toolbars-filters-and-compact-controls)
+10. [Focused transaction composer](#focused-transaction-composer)
+11. [Transaction picker system](#transaction-picker-system)
+12. [Transaction date selection](#transaction-date-selection)
+13. [Transaction journal rows and filtering](#transaction-journal-rows-and-filtering)
+14. [Compact pills and suggestion candidates](#compact-pills-and-suggestion-candidates)
+15. [Prefill and add-value pills](#prefill-and-add-value-pills)
+16. [CSV import review workspace](#csv-import-review-workspace)
+17. [Account detail and financial tables](#account-detail-and-financial-tables)
+18. [Beta feedback and diagnostics settings](#beta-feedback-and-diagnostics-settings)
+19. [Vestry intelligence motion](#vestry-intelligence-motion)
+20. [Settings and profile decisions](#settings-and-profile-decisions)
+21. [AI usage activity page](#ai-usage-activity-page)
+22. [Shared-component rules](#shared-component-rules)
+23. [Implementation workflow](#implementation-workflow)
+24. [Validation checklist](#validation-checklist)
 
 ## Design Posture
 
@@ -50,6 +52,8 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Use `#FFF` for the settings page and content background.
 - Reuse the same shell, header position, content inset, and width language as Archived chats.
 - Give each page a visible title and one short user-facing description. Keep implementation detail out of the description.
+- Settings page **header subtitles are full width** within the content column. Do not clamp them with `max-w-xl` / `max-w-2xl` / similar — a short subtitle that wraps early looks unfinished next to wide setting groups.
+- Prefer one sentence of product-facing copy. Drop second sentences that restate privacy architecture, storage policy, or “what is never stored here” unless the user asks for that reassurance on that page.
 - Remove breadcrumb-like labels such as `Account ->` when the navigation shell already supplies context.
 - Remove redundant outer cards. A page shell is not another card around the page's actual content.
 - Keep settings content focused rather than full-bleed unless the content is inherently tabular.
@@ -64,6 +68,34 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Align the page title, description, filter controls, table header, and first meaningful data column to a shared horizontal grid.
 - Keep selection controls and row actions in dedicated outer gutters when they are not data columns.
 - Let the hover surface include those gutters so the row remains one continuous target.
+
+### Overview page
+
+- One page-level `PeriodSelector` (same presets as Transactions) owns Income /
+  Expenses KPIs, the spending panel, and the net-worth trend chart. Do not add a
+  second 1M/3M/6M/1Y chart-range control on Overview.
+- The trend card offers a Net worth / Expenses / Income metric toggle in the card
+  header (`headerEnd`). Metric switching changes the plotted series only — the
+  date range still comes from the page `PeriodSelector`. Expense view inverts the
+  above/below-baseline colors (above-baseline spend is rose) and drops the
+  safety-floor baseline; flow series come from deepscan `cash_flow` (monthly) or
+  the 1M overview days (daily).
+- For short page ranges (≤45 days: 30d, MTD, Last month, short custom), pass
+  `overview_range_start` + `overview_anchor_date` into `/quant/deepscan` so the
+  overview daily series matches the PeriodSelector span (including cross-month
+  30d). Only plot daily points when that series covers the full range; otherwise
+  fall back to monthly. The trend card subtitle must use
+  `formatPeriodRangeLabel(startDate, endDate)` — never the first/last data point.
+- Daily net-worth walks that end today must use live `metrics.net_worth`, not a
+  month-end snapshot. Income/Expenses heroes are period sums (no start→end delta).
+- Overview daily window params must not move resilience-floor / baseline `as_of`
+  off today — those stay current even when the chart looks at Last month.
+- Place that period chrome full-width above the main + aside columns so KPI cards
+  and Monthly pace share one top edge. Budget pace stays anchored to today.
+- When no budget is set (`pace.status === 'no_budget'` or missing plan), keep the
+  Monthly pace card geometry as a muted placeholder and offer **Set budget in chat**
+  → `/chat?new=1&prefill=` with `SET_MONTHLY_BUDGET_CHAT_PREFILL`. Do not collapse
+  to a one-line empty message.
 
 ## Surfaces and Visual Hierarchy
 
@@ -86,6 +118,9 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Use tabular numerals for changing financial values and table counts.
 - Keep currency controls to `flag + ISO code` when the surrounding context already establishes currency. Do not repeat symbols such as `HK$` beside `HKD`.
 - Show full category paths where ambiguity matters, for example `App 订阅 / AI`.
+- Chat reading surface body copy is `15px` (`ChatPage` root, transcript,
+  `StructuredDocumentRenderer` / `Markdown` paragraphs, composer `14px`). Do not
+  reintroduce `16px` body text on the chat transcript without an explicit ask.
 
 ## Interaction and Editable Affordances
 
@@ -167,6 +202,97 @@ selected or semantically classified.” Do not merge those meanings.
   hovered.
 - Keyboard focus may use a restrained ring, but focus alone must not look like
   a committed selection.
+
+### VestrySelectionMenu shell padding
+
+`VestrySelectionMenuContent` sits on Radix `PopoverContent`, which defaults to
+`p-4` (16px). Writing only `pt-2` / `pb-2` on the menu **does not clear** that
+base padding — the paddings stack, and menus without a section label (especially
+the Model · Effort cascade) look vertically empty.
+
+Accepted shell rules:
+
+| Layer | Padding |
+| --- | --- |
+| `VestrySelectionMenuContent` | Explicit `p-0`, then own `px-3 pt-2 pb-2` |
+| Menus with a muted section label (`Group`, …) | Keep the shell `pt-2 pb-2`; the label sits near the top so the gap is less noticeable |
+| Connected Model · Effort root (`ChatModelEffortPicker`) | Override to `pt-1 pb-1` — no section label, so the shell must be tighter than Group menus |
+| Cascade flyout (`VestrySelectionMenuCascade`) | Own `px-3 py-2.5`; do not inherit the root’s tight override blindly |
+
+- Always reset with `p-0` before applying menu-owned padding. Never rely on
+  `pt-*` alone to “win” over Popover defaults.
+- When tightening the top, mirror the bottom (`pt-1` ⇒ `pb-1`). Asymmetric
+  reserved space after a single NavRow (e.g. GLM 4.7 with no Effort row) is a
+  regression of the same bug.
+- NavRow hover/active radius stays `rounded-[10px]` (not `rounded-[8px]`). Match
+  ChatInput’s menu geometry; do not invent a second radius for settings reuse.
+- Cascade panels prefer the **right** of the root, with a clear horizontal gap
+  (`ml-4` / `mr-4` class of distance). Keep viewport collision clamping on both
+  open and after option re-selection (reposition must not depend on a React
+  state change that bails out).
+
+## Connected Model · Effort Selection
+
+Chat, Automations, and AI Models settings share one connected cascade — not
+separate Model and Effort dropdowns, and not a shadcn `Select`.
+
+### Ownership of the interaction
+
+- Canonical UI: `ChatModelEffortPicker` built on `VestrySelectionMenu`
+  (`NavRow` → right-hand `Cascade` for Model / Effort).
+- ChatInput is the visual source of truth for the **trigger pill** (height,
+  hover wash, `rounded-full`, label + optional effort badge + sharp chevron).
+  Settings / Automations may restyle the trigger for density, but must not
+  fork a second cascade or a second model catalog by accident.
+- Open the cascade only when the user expands a NavRow. Do **not** auto-open
+  Model or Effort on first popover open.
+- After the user picks a model or an effort level, **keep the popover open**.
+  Close only on outside click / Escape. Selecting an option is not dismiss.
+- While the menu is open, preserve the ChatInput trigger’s open/hover wash
+  (`data-[state=open]:bg-zinc-100`). Do not let the pill snap back to rest
+  mid-selection.
+- Automations must reuse this connected picker end-to-end (detail + create
+  form). Do not leave a legacy pair of independent Model / Effort selects.
+
+### Model catalogs (product surfaces)
+
+Two catalogs, one picker component:
+
+| Catalog | Models | Surfaces |
+| --- | --- | --- |
+| `CHAT_MODEL_PROVIDERS` | GLM 5.2, GLM 5.1 only | ChatInput, Automations |
+| `SETTINGS_MODEL_PROVIDERS` | GLM 5.2, GLM 5.1, **GLM 4.7 Flash**, **GLM 4.7 FlashX** | AI Models settings slots |
+
+- Chat turn model is owned by **ChatInput only**. AI Models settings must **not**
+  expose a `Default chat model` / `chat_default` slot. Remove it from the
+  settings catalog and ignore legacy prefs for that slot when loading.
+- Do **not** delete GLM 4.7 (Flash / FlashX) or their backend routing, pricing,
+  or defaults when narrowing Chat/Automations to 5.1 / 5.2. Settings and
+  side-tasks (skill matching, session titles, …) keep 4.7 as first-class
+  options; several slots still default to `glm-4.7-flash`.
+- Pass `providers={SETTINGS_MODEL_PROVIDERS}` on AI Models; leave the default
+  (`CHAT_MODEL_PROVIDERS`) on Chat and Automations.
+
+### Effort ladder by model
+
+| Model | Effort UI |
+| --- | --- |
+| GLM 5.2 | Full ladder: None, Minimal, Low, Medium, High, XHigh, Max (wire ids like `glm-5.2-none`, `glm-5.2-max`) |
+| GLM 5.1 | Off / High only (thinking on/off; no `reasoning_effort` on the wire) |
+| GLM 4.7 Flash / FlashX | **No Effort NavRow**. Mode id is the provider model string |
+
+- Switching Model clamps Effort to what the target supports (`coerceEffortForProvider`).
+- When Effort options are empty, hide the Effort row and the trigger’s effort
+  badge entirely — do not show a fake “Off” / “High” for 4.7.
+- Persist and display explicit effort-bearing mode ids for 5.2 (not a bare
+  `glm-5.2` without a suffix) so usage tables and automations stay auditable.
+
+### Settings row trigger
+
+On AI Models, the right-side control is still `ChatModelEffortPicker` with a
+compact settings trigger (label + optional effort + sharp chevron). Hover wash
+uses the same quiet zinc pill language as ChatInput; do not reintroduce a
+second bordered capsule or an 8px hover radius that diverges from Chat.
 
 ## Category Table Geometry
 
@@ -383,8 +509,9 @@ cards.
 
 ### Footer and submission behavior
 
-- Keep one primary action in the footer: `Add transaction` for create and
-  `Save changes` for edit.
+- Keep one primary action on the transaction-details pill row (`ml-auto`):
+  `Add transaction` for create and `Save changes` for edit. Do not use a
+  separate submit footer.
 - Do not add a footer `Cancel` button; the top-right close control is enough.
 - Do not add a footer separator when spacing already separates content from the
   action.
@@ -543,7 +670,7 @@ Keep visual highlight size separate from the calendar cell's click target.
 | Number highlight | `28px` circle (`size-7`) centered inside the cell |
 | Unselected hover | neutral `zinc-100` on the 28px circle |
 | Today, unselected | neutral zinc fill plus subtle `zinc-300` inset ring |
-| Selected date | solid `#504B04` circle with white text |
+| Selected date | solid `zinc-900` circle with white text |
 
 - Never paint the selected background across the full `44px` button; the
   resulting circle visually overwhelms the date number.
@@ -557,26 +684,34 @@ Keep visual highlight size separate from the calendar cell's click target.
 
 ### Journal date-range controls
 
-The transaction journal uses fast preset ranges plus a focused custom-range
-dialog. It does not reuse the single-date shortcut menu as toolbar chrome.
+The transaction journal uses a light toolbar: resolved date-range trigger,
+flat presets, business-tag filter, and CSV export. It does not reuse the
+stock-style segmented Tabs (`1D`…`MAX`) or the single-date shortcut menu as
+toolbar chrome.
 
-- Use Vestry's compact segmented Tabs for `1D`, `5D`, `1M`, `6M`, `YTD`, `1Y`,
-  `5Y`, and `MAX` in that order.
-- Put the custom calendar glyph in the final tab position. The glyph is a real
-  range action with the accessible name `Custom date range`, not decoration
-  beside another control.
-- Keep the preset group visually continuous and horizontally scrollable as a
-  small-screen fallback. Do not wrap half of the presets onto another line.
-- Interpret the presets as trailing calendar ranges ending today; `YTD` starts
-  on January 1 and `MAX` removes date bounds.
+- Lead with a date-range button that shows the active bounds as
+  `Mon DD - Mon DD` (e.g. `Jun 01 - Jun 30`) plus a chevron. Clicking it opens
+  the custom-range dialog; accessible name includes `Custom date range`.
+- Beside a quiet clock glyph, offer flat text presets in this order: `3M`,
+  `6M`, `30d`, `MTD`, `Last month`, `YTD`. The active preset is a light gray pill
+  (`rounded-full`, `bg-zinc-100`); inactive presets are plain text with no
+  segmented track or elevated white chip.
+- Interpret presets as calendar windows: trailing `3M` / `6M` / `30d` ending
+  today, `MTD` from the 1st of the current month through today,
+  `Last month` as the previous calendar month, and `YTD` from Jan 1 through
+  today. Default the journal to `Last month`.
 - A custom range opens the same focused, two-month Calendar language used by
   the transaction editor. Reuse the shared Calendar primitive and dialog
   typography rather than introducing a native date input or a second calendar
   theme.
 - The custom-range dialog owns two explicit `From` and `To` values. Save only a
   valid ordered pair; reject impossible dates and an end date before the start.
-- Applying a range commits both values atomically and then activates the custom
-  tab. Dismissing the dialog must not leave a half-selected range active.
+- Applying a range commits both values atomically and marks the range button
+  active (presets clear). Dismissing the dialog must not leave a half-selected
+  range active.
+- Keep the right cluster as `Filter By: {tag}` plus an `Export CSV` control.
+  Do not reintroduce a second free-text “narrow filter” field unless the list
+  API gains a real search param.
 
 ### Range selection geometry
 
@@ -586,8 +721,8 @@ target, the endpoint circles, and one continuous connecting band.
 | Layer | Geometry / state |
 | --- | --- |
 | Cell / button | approximately `44px`; owns pointer and keyboard interaction |
-| Start/end highlight | `28px` solid `#504B04` circle with white text |
-| Connecting band | approximately `30px` high, low-alpha `#504B04`, vertically centered |
+| Start/end highlight | `28px` solid `zinc-900` circle with white text |
+| Connecting band | approximately `30px` high, `zinc-900` at 10% opacity, vertically centered |
 | Unselected date text | plain text; no full-cell selected fill |
 
 - The band begins at the start circle's left edge and ends at the end circle's
@@ -828,6 +963,11 @@ table.
   filtering is server-side so totals and pagination remain truthful. Each type
   pill shows its count within the active status filter; facet counts ignore the
   active type selection so neither pill collapses itself to zero.
+- AI resolution pills are a third combinable dimension:
+  `Unprocessed` / `Resolved` / `Needs you` / `Failed`.
+  `failed` must not bucket into `Needs you` — that filter is only
+  `needs_user` + `stale`. Failed tab and queue row AI status both use red
+  `Alert02Icon`; unprocessed keeps the hollow circle.
 - Transient review request failures use the global Sonner toast. Do not insert
   error rows above the queue or shift the table when an action fails.
 - Hide the queue/detail scrollbars visually (`scrollbar-hide`); keep scroll.
@@ -865,6 +1005,9 @@ table.
   path with `CategoryTreeMarker` / `CategoryTreeChildConnector` so parent and
   leaf are visually separated. When a leaf is still required, place the shared
   dashed `Choose leaf category` pill as the leaf slot beside the subtree.
+- Keep the assigned parent category in the same filled pill shell after a leaf
+  is selected. The parent becomes a static identity pill without a dropdown
+  arrow; the child pill owns further category edits.
 - Related / duplicate matches get their own bottom `Related` section, only when
   relevant. Each item must name the concrete match (CSV row number and/or
   ledger transaction summary). Do not stop at “Possible match”.
@@ -892,6 +1035,14 @@ Pagination, bulk actions, and approve/continue are floating pills:
   option lists should guide the user to add accounts/categories, and CSV create
   proposals appear as selectable options (with a quiet `New` badge) when the
   ledger is empty.
+
+### Committed receipt
+
+- After commit, center the receipt block in the scrollport (`min-h-full` flex
+  column + `justify-center`), same centering posture as Mapping.
+- Render Excluded / Duplicates as two compact `MetricCard` tiles (default
+  layout, tight padding — not `layout="kpi"`’s fixed 82px height), not a
+  hairline `dl` strip.
 
 ### Mapping canvas
 
@@ -924,6 +1075,13 @@ Pagination, bulk actions, and approve/continue are floating pills:
 Account pages should share one financial table language across asset types.
 Credit-card polish is not a card-only theme.
 
+- Recent Transactions on Account detail reuses the CSV import review **queue +
+  persistent right sidebar** interaction 1:1. Shared chrome lives in
+  `components/transactions/review-detail/` (`TransactionReviewDetailShell`,
+  `DetailPropertyRow`, meta pills, `CategoryPathPreview`). CSV `RowDetail` and
+  `AccountTransactionDetailSidebar` both compose that shell — do not fork a
+  second property panel. Row click opens the sidebar; do not use a modal Dialog
+  for review. Collapse via the toolbar sidebar control only.
 - Use the polished credit-card activity table as the baseline for ordinary
   asset-account tables: the same header density, row height, divider weight,
   hover tone, numeric alignment, empty state, and action placement.
@@ -963,6 +1121,9 @@ configuration screen.
   as generic cross-border beta-service processing copy, when the user has
   explicitly chosen not to show it on this surface. Required policy detail
   belongs in the linked privacy notice, not as ambient settings prose.
+- Privacy / diagnostics page subtitle must **not** name hosting regions
+  (EU, Germany, etc.) or vendor geography. Keep the choice local and
+  product-facing: what may leave the device, what stays local.
 - Keep each option description to one or two plain-language sentences. Do not
   make users decode telemetry architecture before enabling a toggle.
 
@@ -1031,13 +1192,73 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Remove the black focus frame from Profile name fields; retain a restrained accessible focus state.
 - Move AI provider keys to their own settings page.
 - Keep AI model selection on a separate `/settings/ai-models` page — never mix model pickers into the API-key page.
-- AI models page is catalog-driven: group by product surface, one row per ModelSlot, model picker on the right via `VestrySelectionMenu` (same menu language as session-history Group / transaction tag filter — not shadcn `Select`), optional enable switch when the slot supports it, single footer Save.
+- AI models page is catalog-driven: group by product surface, one row per
+  **settings** ModelSlot, right-side control is `ChatModelEffortPicker` with
+  `SETTINGS_MODEL_PROVIDERS` (GLM 5.2 / 5.1 / 4.7 Flash / 4.7 FlashX — same
+  cascade as ChatInput, not shadcn `Select`), optional enable switch when the
+  slot supports it, single footer Save.
+- Do **not** show Default chat model / `chat_default` on AI Models. Chat turn
+  model lives only in ChatInput. Backend may keep the enum as a legacy id that
+  load/save ignore.
+- Keep GLM 4.7 Flash / FlashX in settings + routing defaults for side tasks;
+  narrowing Chat to 5.1/5.2 must not delete those options or their config.
+- Settings header subtitles are full-width (no `max-w-xl` / `max-w-2xl`).
 - Remove per-key helper descriptions, `Configured`, and `Remove` copy from the default key list.
 - Represent a persisted key with a check icon rather than `(saved)` text.
 - Consolidate provider-key saving into the page footer, matching Profile.
 - Use the same title, short description, and shell for Skills and Memory.
 - Keep internal Dream-profile consolidation skills out of the user-facing Skills list.
 - Keep settings backgrounds white and avoid unnecessary colored shells.
+
+### Automations model + memory chrome
+
+- Automations create/detail reuse `ChatModelEffortPicker` with the **chat**
+  catalog (GLM 5.1 / 5.2 only). Effort options cascade from the selected model;
+  do not offer xAI / Gemini / 4.7 on this surface unless product expands Chat.
+- Do not split Model and Effort into two independent menus after the connected
+  cascade exists.
+- Optional Memory section on automation forms is **collapsible**: chevron right
+  when collapsed, chevron down when expanded. Default collapsed is acceptable
+  when memory is secondary to schedule / model.
+
+## AI Usage Activity Page
+
+AI usage is a settings-adjacent activity surface: period filter, chart, and a
+paginated request table. Treat filters as one query contract for every widget
+on the page.
+
+### Copy and chrome
+
+- Page subtitle: one product sentence about token activity across surfaces.
+  Do **not** add a second sentence about prompts/responses never being stored
+  unless the user restores that reassurance.
+- Drop marketing blurbs above the request table (e.g. “Recent requests”
+  helper paragraphs). The table heading and filters are enough.
+- Header subtitle uses the shared full-width settings subtitle rule.
+
+### Period filter ownership
+
+- One `PeriodSelector` (same language as Transactions / Overview) owns the
+  date window for **totals, daily chart, and the requests table**.
+- Changing the period must refetch / filter the request list with the same
+  `start_date` / `end_date` as the summary — never leave the table on an
+  unfiltered “latest N” while the chart respects the period.
+- Prefer stale-while-revalidate on period change so the chart/table do not
+  flash empty. Chart domain bounds come from the loaded response, not from a
+  cleared local placeholder.
+
+### Pagination and rows-per-page
+
+- Do not default the table to a large dump (e.g. 50 rows) without a pager.
+  Page size is an explicit control (Vestry selection menu — same language as
+  session Group / tag filter, not a one-off Select).
+- Table footer outside the bottom-right of the grid: **Previous · Page X of Y ·
+  Next**. Disable Previous on page 1 and Next on the last page.
+- Row count on the current page follows the selected page size; further rows
+  require paging, not infinite scroll on this surface.
+- Model column should surface effort-bearing labels where relevant
+  (`glm-5.2-max`, `glm-5.2-none`, …) so the table matches the composer’s
+  explicit mode ids.
 
 ## Shared-Component Rules
 
@@ -1050,6 +1271,12 @@ Treat these as the accepted baseline from the July 2026 settings pass:
   separator, option-row geometry, selected check column, hover, focus, and
   elevation. Consumers own only trigger context, option data, and selection
   callbacks.
+- `VestrySelectionMenuContent` must set `p-0` then its own `px` / `pt` / `pb`.
+  Consumers that omit a section label (Model · Effort) tighten with matching
+  `pt-1 pb-1`. Do not paper over Popover `p-4` with a lone `pt-*`.
+- Connected Model · Effort belongs in `ChatModelEffortPicker`. ChatInput,
+  Automations, and AI Models are consumers with different `providers` catalogs
+  and optional trigger slots — not forked menus.
 - Preserve the original source surface while extracting. The first consumer and
   the new consumer must render through the same shared component after the
   change; leaving the original on copied local markup defeats the extraction.
@@ -1180,13 +1407,19 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Calendar cells preserve an approximately `44px` hit target while hover/today/selected highlights remain `28px` circles.
 - [ ] Date ranges use endpoint-only solid circles plus one approximately `30px` light connector; native full-cell range backgrounds are disabled.
 - [ ] The range connector begins/ends at endpoint-circle edges, overlaps internal cell seams, and caps cleanly at week-row boundaries.
-- [ ] Journal date presets use the Vestry Tabs sequence `1D`, `5D`, `1M`, `6M`, `YTD`, `1Y`, `5Y`, `MAX`, then custom Calendar.
+- [ ] Journal date chrome is a range button (`Mon DD - Mon DD`) plus flat presets `3M`, `6M`, `30d`, `MTD`, `Last month`, `YTD` (pill active); custom opens the shared two-month Calendar.
 - [ ] Business-tag filtering uses the shared Chat selection-menu primitives rather than copied Select styling.
+- [ ] `VestrySelectionMenuContent` resets Popover padding with `p-0` before its own `px/pt/pb`; Model · Effort uses symmetric `pt-1 pb-1`.
+- [ ] Model · Effort is one connected `ChatModelEffortPicker` cascade; it does not auto-open a submenu or dismiss on option select.
+- [ ] Chat/Automations catalogs are GLM 5.1/5.2 only; AI Models settings also offer GLM 4.7 Flash/FlashX and never show Default chat model.
+- [ ] GLM 4.7 hides the Effort row; GLM 5.2 uses explicit mode ids (`glm-5.2-none` … `glm-5.2-max`).
+- [ ] Settings header subtitles are full-width; Privacy copy does not name EU/Germany hosting.
+- [ ] AI usage PeriodSelector filters chart **and** request table; pager is Previous / Page X of Y / Next with Vestry selection for page size.
 - [ ] Installment rows display `[progress ring] 5/6` outside the title parentheses and preserve malformed legacy descriptions safely.
 - [ ] Formal transaction pills reflect only committed draft state; unaccepted suggestions appear as separate dashed candidates beside `Quick suggestions`.
 - [ ] Clicking a suggestion accepts only the intended field, while touched fields are never overwritten by later matching results.
 - [ ] Matching uses the Vestry fragment animation and text shimmer only during the real request; no generic rotating logo was introduced.
-- [ ] The transaction footer has no redundant Cancel action, separator, or persistent required-fields helper copy.
+- [ ] Submit lives on the transaction-details pill row (`ml-auto` pill); no separate footer, Cancel, separator, or persistent required-fields helper copy.
 - [ ] Prefill values use dashed white pills with confirm/dismiss; dismissed or missing values use the shared add-value dashed pill (`h-6`, no solid grey fill).
 - [ ] Currency pill empty state shows `CurrencyFlag` placeholder + `Add currency`.
 - [ ] CSV review reuses Categories selection/gutter language 1:1; queue columns stay Row → Confidence (bars) → Transaction → Account (`AccountCardPill`) → Amount → Status → Include.
@@ -1198,6 +1431,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Ordinary asset tables follow the polished credit-card table language and render financial values through `MoneyParts`.
 - [ ] Beta feedback/diagnostics copy is user-facing, vendor-free, concise, and explicit about excluded private content.
 - [ ] Beta setting switches have no heavy black outer frame and are not separated by redundant top/bottom rules.
+- [ ] AI Models right control reuses `ChatModelEffortPicker` + settings catalog; Automations memory block is collapsible when present.
 - [ ] Copy is short, sentence-cased, and user-facing.
 - [ ] New or touched icons use Hugeicons (arrows via `sharpArrowIcons`).
 - [ ] Targeted tests cover state and behavior; presentational-only changes receive proportionate validation.

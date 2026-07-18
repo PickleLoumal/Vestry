@@ -10,10 +10,12 @@ Use this skill to keep Vestry work reviewable and recoverable. It complements im
 ## Companion Modules
 
 - **Frontend design**: For any Vestry frontend layout, settings, form, table,
-  filter, hover/focus, selection, or visual-polish task, read
-  [frontend-design.md](frontend-design.md) completely before editing UI. Treat
-  it as the current Vestry design baseline; the user's latest explicit
-  instruction always overrides an older recorded decision.
+  filter, hover/focus, selection, model/effort picker, AI usage, Automations
+  chrome, or visual-polish task, read [frontend-design.md](frontend-design.md)
+  completely before editing UI. Treat it as the current Vestry design baseline;
+  the user's latest explicit instruction always overrides an older recorded
+  decision. When making persistent design decisions mid-session (padding
+  ownership, catalog splits, cascade UX), update that module before closeout.
 
 ## Start Of Work
 
