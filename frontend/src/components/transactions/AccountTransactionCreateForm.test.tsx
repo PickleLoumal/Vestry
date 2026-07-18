@@ -318,19 +318,40 @@ describe('AccountTransactionCreateForm', () => {
     ).not.toBeInTheDocument()
     expect(
       document.querySelector('[data-testid="transaction-create-form"] footer')
-    ).not.toHaveClass('border-t')
+    ).not.toBeInTheDocument()
     const transactionForm = screen.getByTestId('transaction-create-form')
     expect(transactionForm.querySelector('header')).toHaveClass('px-5')
     expect(transactionForm.querySelector('header + div')).toHaveClass('px-5')
-    expect(transactionForm.querySelector('footer')).toHaveClass('px-5')
     const typePill = screen.getByRole('button', { name: 'Type: Expense' })
     expect(typePill).toHaveClass('h-[26px]', 'border-0')
     expect(typePill.querySelectorAll('svg')).toHaveLength(1)
     expect(screen.getByText('Transactions').closest('span')).toHaveClass('h-[26px]', 'border-0')
-    expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveClass('h-12')
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveClass('h-10')
+    const detailsRow = screen.getByLabelText('Transaction details')
+    expect(detailsRow).toContainElement(screen.getByRole('button', { name: 'Add transaction' }))
+    expect(screen.getByRole('button', { name: 'Add transaction' })).toHaveClass(
+      'ml-auto',
+      'h-7',
+      'rounded-full'
+    )
     const descriptionEditor = screen.getByRole('textbox', { name: 'Description' })
     expect(descriptionEditor.tagName).toBe('TEXTAREA')
-    expect(descriptionEditor).toHaveClass('min-h-24', 'flex-1', 'resize-none')
+    expect(descriptionEditor).toHaveClass(
+      'min-h-16',
+      'flex-1',
+      'resize-none',
+      'rounded-[16px]',
+      'border-0',
+      'bg-gradient-to-b',
+      'from-zinc-50/80',
+      'to-white'
+    )
+    expect(descriptionEditor).not.toHaveClass(
+      'h-16',
+      'shrink-0',
+      'min-h-24',
+      'border-zinc-200'
+    )
     expect(descriptionEditor.parentElement).toHaveClass('flex-1', 'flex-col')
     expect(screen.getByText('Quick suggestions')).toHaveClass('text-[13px]')
     expect(screen.getByTestId('vestry-intelligence-logo')).toHaveAttribute('data-matching', 'false')
@@ -543,8 +564,8 @@ describe('AccountTransactionCreateForm', () => {
     )
     const selectedDayHighlight = selectedDayButton?.querySelector('[data-day-highlight]')
     const todayHighlight = todayButton?.querySelector('[data-day-highlight]')
-    expect(selectedDayButton).not.toHaveClass('bg-[#504B04]')
-    expect(selectedDayHighlight).toHaveClass('size-7', 'bg-[#504B04]', 'text-white')
+    expect(selectedDayButton).not.toHaveClass('bg-zinc-900')
+    expect(selectedDayHighlight).toHaveClass('size-7', 'bg-zinc-900', 'text-white')
     expect(todayButton).toHaveAttribute('data-today', 'true')
     expect(todayHighlight).toHaveClass('size-7', 'bg-zinc-100', 'ring-zinc-300')
     await user.click(screen.getByRole('button', { name: 'Save date' }))
@@ -858,8 +879,12 @@ describe('AccountTransactionCreateForm', () => {
       'data-transaction-type',
       'transfer'
     )
-    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveClass('min-h-24', 'flex-1')
-    expect(screen.getByRole('textbox', { name: 'Description' })).not.toHaveClass('h-24', 'shrink-0')
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveClass('min-h-16', 'flex-1')
+    expect(screen.getByRole('textbox', { name: 'Description' })).not.toHaveClass(
+      'h-16',
+      'shrink-0',
+      'min-h-24'
+    )
     expect(
       screen.getByRole('button', { name: 'From account: Choose from account' })
     ).toHaveTextContent('Account')

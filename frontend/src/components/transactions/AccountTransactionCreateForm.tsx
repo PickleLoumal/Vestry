@@ -1001,7 +1001,7 @@ function DatePickerChip({
                 type="button"
                 onClick={saveCustomDate}
                 disabled={!parsedDraftDate}
-                className="rounded-full bg-[#504B04] px-4 text-white hover:bg-[#504B04]/90"
+                className="rounded-full bg-zinc-900 px-4 text-white hover:bg-zinc-800"
               >
                 Save date
               </Button>
@@ -1023,6 +1023,11 @@ export interface AccountTransactionCreateFormProps {
   onCancel: () => void
   onCreated: () => void
   onSubmittingChange?: (isSubmitting: boolean) => void
+  /**
+   * `dialog` — modal chrome with close control (Transactions page).
+   * `panel` — persistent sidebar (Account detail / CSV-style split); no in-panel close.
+   */
+  presentation?: 'dialog' | 'panel'
 }
 
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the form owns the conditional expense, income, transfer, and FX draft states.
@@ -1036,7 +1041,9 @@ export function AccountTransactionCreateForm({
   onCancel,
   onCreated,
   onSubmittingChange,
+  presentation = 'dialog',
 }: AccountTransactionCreateFormProps) {
+  const isPanel = presentation === 'panel'
   const isEdit = transaction != null
   const transactionType =
     transaction?.type === 'expense' ||
@@ -1475,6 +1482,24 @@ export function AccountTransactionCreateForm({
           disabled={transactionPending}
         />
       ) : null}
+      <Button
+        type="submit"
+        size="sm"
+        className="ml-auto h-7 shrink-0 rounded-full px-3 text-[12px]"
+        disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
+        aria-busy={transactionPending}
+      >
+        {transactionPending ? (
+          <>
+            <Spinner data-icon="inline-start" />
+            {isEdit ? 'Saving…' : 'Adding…'}
+          </>
+        ) : isEdit ? (
+          'Save changes'
+        ) : (
+          'Add transaction'
+        )}
+      </Button>
     </div>
   )
 
@@ -1487,37 +1512,59 @@ export function AccountTransactionCreateForm({
       data-mode={isEdit ? 'edit' : 'create'}
       data-transaction-type={type}
     >
-      <header className="flex h-14 shrink-0 items-center justify-between px-5">
+      <header
+        className={cn(
+          'flex h-14 shrink-0 items-center px-5',
+          isPanel ? 'justify-start border-b border-zinc-100' : 'justify-between'
+        )}
+      >
         <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
-          <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]">
-            <HugeiconsIcon icon={InvoiceIcon} size={14} strokeWidth={1.7} aria-hidden />
-            Transactions
-          </span>
-          <HugeiconsIcon
-            icon={ArrowRight01Icon}
-            size={12}
-            strokeWidth={1.8}
-            className="shrink-0 text-zinc-300"
-            aria-hidden
-          />
-          <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
-            {isEdit ? 'Edit transaction' : 'New transaction'}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            {isEdit
-              ? 'Update this expense, income entry, or transfer.'
-              : 'Add an expense, income entry, or transfer to the ledger.'}
-          </DialogDescription>
+          {isPanel ? (
+            <>
+              <h2 className="truncate text-[15px] font-medium leading-none tracking-[-0.015em] text-zinc-900">
+                {isEdit ? transaction?.description?.trim() || 'Edit transaction' : 'New transaction'}
+              </h2>
+              <p className="sr-only">
+                {isEdit
+                  ? 'Update this expense, income entry, or transfer.'
+                  : 'Add an expense, income entry, or transfer to the ledger.'}
+              </p>
+            </>
+          ) : (
+            <>
+              <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]">
+                <HugeiconsIcon icon={InvoiceIcon} size={14} strokeWidth={1.7} aria-hidden />
+                Transactions
+              </span>
+              <HugeiconsIcon
+                icon={ArrowRight01Icon}
+                size={12}
+                strokeWidth={1.8}
+                className="shrink-0 text-zinc-300"
+                aria-hidden
+              />
+              <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
+                {isEdit ? 'Edit transaction' : 'New transaction'}
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                {isEdit
+                  ? 'Update this expense, income entry, or transfer.'
+                  : 'Add an expense, income entry, or transfer to the ledger.'}
+              </DialogDescription>
+            </>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onCancel}
-          aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
-          disabled={transactionPending}
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
-        </button>
+        {isPanel ? null : (
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
+            disabled={transactionPending}
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
+          </button>
+        )}
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-3 sm:pb-4">
@@ -1564,8 +1611,8 @@ export function AccountTransactionCreateForm({
               amount={amount}
               amountInputRef={amountRef}
               amountAriaInvalid={submitAttempted && amountInvalid}
-              amountInputClassName="font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
-              currencyLabelClassName="font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
+              amountInputClassName="text-[22px] font-light tracking-[-0.02em] [font-family:var(--font-family-sans)] sm:text-[24px]"
+              currencyLabelClassName="text-[15px] font-light tracking-[-0.01em] [font-family:var(--font-family-sans)] sm:text-[16px]"
               onCurrencyChange={(value) => {
                 setCurrency(value)
                 setCurrencyTouched(true)
@@ -1578,7 +1625,7 @@ export function AccountTransactionCreateForm({
               disabled={transactionPending}
               required
               className={cn(
-                'h-[4.5rem] rounded-[20px] border-zinc-100 shadow-[0_20px_55px_-38px_rgba(24,24,27,0.5)]',
+                'h-14 shrink-0 rounded-full border-zinc-100 py-0 pl-2 pr-4 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]',
                 submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
               )}
             />
@@ -1595,7 +1642,12 @@ export function AccountTransactionCreateForm({
             maxLength={500}
             disabled={transactionPending}
             className={cn(
-              'min-h-24 w-full flex-1 resize-none border-0 bg-transparent p-0 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-300 disabled:opacity-50',
+              'w-full min-h-16 flex-1 resize-none rounded-[16px] border-0 bg-gradient-to-b from-zinc-50/80 to-white px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-400',
+              'transition-[opacity] disabled:opacity-50',
+              'focus:from-zinc-50/90 focus:to-white',
+              submitAttempted &&
+                descriptionInvalid &&
+                'from-red-50/60 to-white focus:from-red-50/70 focus:to-white',
               type === 'transfer' ? 'mt-4' : 'mt-6'
             )}
           />
@@ -1682,6 +1734,11 @@ export function AccountTransactionCreateForm({
               </SuggestionCandidate>
             ) : null}
           </div>
+          {submitError ? (
+            <p role="alert" className="mb-2 min-w-0 truncate text-[12px] text-red-600">
+              {submitError}
+            </p>
+          ) : null}
           {chipRow}
           {accountsError ? (
             <div className="mt-3 flex items-center gap-2 text-[12px] text-red-600" role="alert">
@@ -1701,32 +1758,6 @@ export function AccountTransactionCreateForm({
           ) : null}
         </div>
       </div>
-
-      <footer className="flex min-h-16 shrink-0 flex-wrap items-center justify-end gap-3 bg-white px-5 py-3">
-        {submitError ? (
-          <p role="alert" className="mr-auto min-w-0 truncate text-[12px] text-red-600">
-            {submitError}
-          </p>
-        ) : null}
-        <Button
-          type="submit"
-          size="sm"
-          className="h-8 shrink-0 px-3.5"
-          disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
-          aria-busy={transactionPending}
-        >
-          {transactionPending ? (
-            <>
-              <Spinner data-icon="inline-start" />
-              {isEdit ? 'Saving…' : 'Adding…'}
-            </>
-          ) : isEdit ? (
-            'Save changes'
-          ) : (
-            'Add transaction'
-          )}
-        </Button>
-      </footer>
     </form>
   )
 }
