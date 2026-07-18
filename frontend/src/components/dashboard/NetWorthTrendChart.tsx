@@ -30,6 +30,12 @@ export interface NetWorthTrendChartProps {
    * series is used as-is and axis labels switch to day formatting.
    */
   granularity?: TrendGranularity
+  /** Tooltip label for the plotted value (defaults to "Net worth"). */
+  tooltipValueLabel?: string
+  /** Fill color when the point sits above the baseline. */
+  upColor?: string
+  /** Fill color when the point sits below the baseline. */
+  downColor?: string
 }
 
 const PERIOD_LABELS: Record<TrendPeriod, string> = {
@@ -219,6 +225,9 @@ export function NetWorthTrendChart({
   baselineLabel: externalBaselineLabel,
   baselineTooltipLabel = 'Vs P75',
   granularity = 'month',
+  tooltipValueLabel = 'Net worth',
+  upColor = NET_WORTH_UP_COLOR,
+  downColor = NET_WORTH_DOWN_COLOR,
 }: NetWorthTrendChartProps) {
   const [internalPeriod, setInternalPeriod] = useState<TrendPeriod>('6m')
 
@@ -263,12 +272,12 @@ export function NetWorthTrendChart({
     () => (point: Record<string, unknown>) => {
       const netWorth = typeof point.netWorth === 'number' ? point.netWorth : null
       const delta = typeof point.delta === 'number' ? point.delta : 0
-      const trendColor = delta >= 0 ? NET_WORTH_UP_COLOR : NET_WORTH_DOWN_COLOR
+      const trendColor = delta >= 0 ? upColor : downColor
       const moneyOptions = { minimumFractionDigits: 0, maximumFractionDigits: 0 } as const
       return [
         {
           color: trendColor,
-          label: 'Net worth',
+          label: tooltipValueLabel,
           value: netWorth != null ? moneyDisplayString(netWorth, baseCurrency, moneyOptions) : '—',
         },
         {
@@ -278,14 +287,12 @@ export function NetWorthTrendChart({
         },
       ]
     },
-    [baseCurrency, baselineTooltipLabel]
+    [baseCurrency, baselineTooltipLabel, tooltipValueLabel, upColor, downColor]
   )
   const tooltipDotColor = useMemo(
     () => (point: Record<string, unknown>) =>
-      typeof point.delta === 'number' && point.delta < 0
-        ? NET_WORTH_DOWN_COLOR
-        : NET_WORTH_UP_COLOR,
-    []
+      typeof point.delta === 'number' && point.delta < 0 ? downColor : upColor,
+    [upColor, downColor]
   )
   if (!data || data.length === 0) {
     return (
@@ -320,11 +327,7 @@ export function NetWorthTrendChart({
               baselineLabel={baselineLabel}
               showVerticalGrid
             />
-            <BaselineDeltaSeries
-              dataKey="delta"
-              upColor={NET_WORTH_UP_COLOR}
-              downColor={NET_WORTH_DOWN_COLOR}
-            />
+            <BaselineDeltaSeries dataKey="delta" upColor={upColor} downColor={downColor} />
             <XAxis tickMode="nice" />
             <ChartTooltip rows={chartRows} dotColor={tooltipDotColor} />
           </AreaChart>

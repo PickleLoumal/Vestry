@@ -1,4 +1,7 @@
-import { MonthlyPaceCompactCard } from '@/components/budgeting/MonthlyPaceCard'
+import {
+  MonthlyPaceCompactCard,
+  MonthlyPaceCompactEmptyCard,
+} from '@/components/budgeting/MonthlyPaceCard'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
@@ -13,7 +16,7 @@ export function OverviewBudgetPaceCard({
   className?: string
 }) {
   const month = getCurrentBudgetMonthValue(date)
-  const { data: plan, isLoading, isError } = useBudgetPlan(month)
+  const { data: plan, isLoading } = useBudgetPlan(month)
 
   if (isLoading && !plan) {
     return (
@@ -35,19 +38,7 @@ export function OverviewBudgetPaceCard({
   }
 
   if (!plan) {
-    return (
-      <MetricCard
-        as="section"
-        label="Monthly pace"
-        className={cn('w-full', className)}
-        headerClassName="px-4"
-        contentClassName="px-4 pb-4 pt-2"
-      >
-        <p className="text-[12px] text-muted-foreground">
-          {isError ? 'Budget pace unavailable.' : 'No budget plan for this month.'}
-        </p>
-      </MetricCard>
-    )
+    return <MonthlyPaceCompactEmptyCard className={className} />
   }
 
   return <MonthlyPaceCompactCard plan={plan} className={className} />

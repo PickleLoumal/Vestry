@@ -4,24 +4,48 @@ import {
 } from '@/components/budgeting/BudgetCompositionStrip'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import {
+  NET_WORTH_DOWN_COLOR,
+  NET_WORTH_UP_COLOR,
   NetWorthTrendChart,
-  type TrendPeriod,
   compareMonthlySnapshots,
-  filterSnapshotsByPeriod,
+  parseSnapshotMonth,
   percentile,
 } from '@/components/dashboard/NetWorthTrendChart'
+import { formatPeriodRangeLabel } from '@/components/transactions/PeriodSelector'
+import {
+  useTransactionCategoryBreakdown,
+  useTransactionSummary,
+} from '@/components/transactions/api'
 import { splitCategoryPath } from '@/components/transactions/categoryUi'
+import {
+  DAILY_TREND_MAX_DAYS,
+  addCalendarDays,
+  daySpanInclusive,
+  formatLocalDate,
+  getComparisonSummaryParams,
+  parseLocalYmd,
+} from '@/components/transactions/periodRange'
+import type { TransactionCategoryBreakdownItem } from '@/components/transactions/types'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import type { IncomeKpiWindow } from '@/pages/quant/OverviewKpiRow'
-import type { ExpenseOverviewDayCategory } from '@/shared/api/generated/model/expenseOverviewDayCategory'
+import type { CashFlowItem } from '@/shared/api/generated/model/cashFlowItem'
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
 import type { IncomeOverviewOneMonth } from '@/shared/api/generated/model/incomeOverviewOneMonth'
 import type { MonthlySnapshot } from '@/shared/api/generated/model/monthlySnapshot'
 import type { ResilienceFloor } from '@/shared/api/generated/model/resilienceFloor'
-import type { CashFlowItem } from '@/shared/api/types'
+import NumberFlow, { type Format } from '@number-flow/react'
 import { type ReactNode, useMemo, useState } from 'react'
+
+const TOP_CATEGORY_COUNT = 5
+
+const SPEND_DELTA_LOCALES = 'en-HK'
+const SPEND_DELTA_PERCENT_FORMAT: Format = {
+  style: 'percent',
+  maximumFractionDigits: 1,
+  minimumFractionDigits: 0,
+  signDisplay: 'never',
+}
 
 type SpendOverviewCategory = {
   key: string
@@ -31,13 +55,17 @@ type SpendOverviewCategory = {
 }
 
 export interface OverviewWealthSpendPanelProps {
-  cashFlow: CashFlowItem[] | null | undefined
   monthlySnapshots: MonthlySnapshot[] | null | undefined
   resilienceFloor?: ResilienceFloor | null
   expenseOverview1m?: ExpenseOverviewOneMonth | null
   incomeOverview1m?: IncomeOverviewOneMonth | null
-  kpiWindow: IncomeKpiWindow
-  periodAnchorDate: Date
+  /** Monthly income/expense rollups — powers the Expenses / Income chart views. */
+  cashFlow?: CashFlowItem[] | null
+  /** Live ledger net worth — endpoint for daily NW walks ending today. */
+  liveNetWorth?: number | null
+  /** Resolved YYYY-MM-DD bounds from the Overview PeriodSelector. */
+  startDate?: string
+  endDate?: string
   isLoading: boolean
   baseCurrency?: string
   className?: string
@@ -46,22 +74,38 @@ export interface OverviewWealthSpendPanelProps {
 export interface OverviewWealthTrendPanelProps {
   monthlySnapshots: MonthlySnapshot[] | null | undefined
   resilienceFloor?: ResilienceFloor | null
-  /** Daily expense series — enables the day-granularity 1M trend view. */
+  /** Daily expense series — enables day-granularity when the page range is short. */
   expenseOverview1m?: ExpenseOverviewOneMonth | null
-  /** Daily income series — enables the day-granularity 1M trend view. */
+  /** Daily income series — enables day-granularity when the page range is short. */
   incomeOverview1m?: IncomeOverviewOneMonth | null
-  /** Anchor for the 1M window; daily points after this date are dropped. */
-  periodAnchorDate?: Date
+  /** Monthly income/expense rollups — powers the Expenses / Income chart views. */
+  cashFlow?: CashFlowItem[] | null
+  /** Live ledger net worth — endpoint for daily NW walks ending today. */
+  liveNetWorth?: number | null
+  /** Resolved YYYY-MM-DD bounds from the page PeriodSelector (drives the chart). */
+  startDate?: string
+  endDate?: string
   isLoading: boolean
   baseCurrency?: string
   className?: string
 }
 
+/** Which series the wealth trend chart plots. */
+export type WealthTrendMetric = 'net_worth' | 'expense' | 'income'
+
+const TREND_METRIC_LABELS: Record<WealthTrendMetric, string> = {
+  // biome-ignore lint/style/useNamingConvention: keyed by WealthTrendMetric values.
+  net_worth: 'Net worth',
+  expense: 'Expenses',
+  income: 'Income',
+}
+
+const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
 export interface OverviewSpendingPanelProps {
-  cashFlow: CashFlowItem[] | null | undefined
-  expenseOverview1m?: ExpenseOverviewOneMonth | null
-  kpiWindow: IncomeKpiWindow
-  periodAnchorDate: Date
+  /** Resolved YYYY-MM-DD bounds from the Overview PeriodSelector. */
+  startDate?: string
+  endDate?: string
   isLoading: boolean
   baseCurrency?: string
   className?: string
@@ -72,15 +116,28 @@ const MONEY_OPTIONS = {
   maximumFractionDigits: 2,
 }
 
-const PERIOD_TABS: Array<{ value: TrendPeriod; label: string }> = [
-  { value: '1m', label: '1M' },
-  { value: '3m', label: '3M' },
-  { value: '6m', label: '6M' },
-  { value: '1y', label: '1Y' },
-  { value: 'all', label: 'All' },
-]
-
 const LEDGER_CATEGORY_PATH_SEP = ' / '
+
+/** Filter monthly/daily snapshots to the page PeriodSelector range. */
+function filterSnapshotsByDateRange(
+  data: MonthlySnapshot[] | null | undefined,
+  startDate?: string,
+  endDate?: string
+): MonthlySnapshot[] {
+  const sorted = [...(data ?? [])].sort(compareMonthlySnapshots)
+  if (!startDate || !endDate) return sorted
+  const startYm = startDate.slice(0, 7)
+  const endYm = endDate.slice(0, 7)
+  return sorted.filter((row) => {
+    if (ISO_DAY_PATTERN.test(row.month)) {
+      return row.month >= startDate && row.month <= endDate
+    }
+    const parsed = parseSnapshotMonth(row.month)
+    if (!parsed) return false
+    const ym = `${parsed.getUTCFullYear()}-${String(parsed.getUTCMonth() + 1).padStart(2, '0')}`
+    return ym >= startYm && ym <= endYm
+  })
+}
 
 function expenseTopLevelPathFromLedger(fullPath: string): string {
   const raw = fullPath.trim() || 'Uncategorized'
@@ -95,88 +152,80 @@ function iconLabelFromCategoryPath(path: string): string {
   return sp.child ?? sp.parent
 }
 
-function addCategory(
-  map: Map<string, SpendOverviewCategory>,
-  category: ExpenseOverviewDayCategory
-) {
-  const fullPath = category.category_path?.trim() || 'Uncategorized'
-  const parent = expenseTopLevelPathFromLedger(fullPath)
-  const key = `rollup:${parent}`
-  const prev = map.get(key)
-  if (prev) {
-    prev.amount += category.amount ?? 0
-    if (!prev.iconKey && fullPath === parent) prev.iconKey = category.icon_key ?? null
-    return
+function categoriesFromBreakdownItems(
+  items: TransactionCategoryBreakdownItem[] | null | undefined
+): SpendOverviewCategory[] {
+  if (!items?.length) return []
+  const map = new Map<string, SpendOverviewCategory>()
+  for (const item of items) {
+    const fullPath =
+      item.category_path?.trim() ||
+      item.category_name?.trim() ||
+      item.category?.trim() ||
+      'Uncategorized'
+    const parent = expenseTopLevelPathFromLedger(fullPath)
+    const key = `rollup:${parent}`
+    const add = item.amount ?? 0
+    const iconKeyForRow = item.category_icon_key ?? null
+    const prev = map.get(key)
+    if (prev) {
+      prev.amount += add
+      if (!prev.iconKey && iconKeyForRow) prev.iconKey = iconKeyForRow
+      continue
+    }
+    map.set(key, {
+      key,
+      categoryPath: parent,
+      amount: add,
+      iconKey: iconKeyForRow,
+    })
   }
-  map.set(key, {
-    key,
-    categoryPath: parent,
-    amount: category.amount ?? 0,
-    iconKey: fullPath === parent ? (category.icon_key ?? null) : null,
-  })
+  return [...map.values()]
+    .filter((row) => row.amount > 1e-9)
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, TOP_CATEGORY_COUNT)
 }
 
-function periodLabel(window: IncomeKpiWindow): string {
-  if (window === 'quarter') return 'This quarter'
-  if (window === 'year') return 'This year'
-  return 'This month'
-}
-
-function periodRange(anchor: Date, window: IncomeKpiWindow): Set<string> {
-  const year = anchor.getFullYear()
-  if (window === 'year') {
-    return new Set(
-      Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`)
-    )
-  }
-  const month = anchor.getMonth() + 1
-  if (window === 'quarter') {
-    const start = Math.floor((month - 1) / 3) * 3 + 1
-    return new Set(
-      Array.from({ length: 3 }, (_, index) => `${year}-${String(start + index).padStart(2, '0')}`)
-    )
-  }
-  return new Set([`${year}-${String(month).padStart(2, '0')}`])
-}
-
+/**
+ * Period-scoped spend model driven by the shared PeriodSelector range:
+ * total + prior via `/transactions/summary`, top categories via
+ * `/transactions/category-breakdown` (journal SSOT, same as the KPI row).
+ */
 function useSpendOverview({
-  cashFlow,
-  expenseOverview1m,
-  kpiWindow,
-  periodAnchorDate,
+  startDate,
+  endDate,
 }: {
-  cashFlow: CashFlowItem[] | null | undefined
-  expenseOverview1m?: ExpenseOverviewOneMonth | null
-  kpiWindow: IncomeKpiWindow
-  periodAnchorDate: Date
+  startDate?: string
+  endDate?: string
 }) {
-  return useMemo(() => {
-    if (kpiWindow === 'month') {
-      const days = expenseOverview1m?.days ?? []
-      const categoryMap = new Map<string, SpendOverviewCategory>()
-      for (const day of days) {
-        for (const category of day.by_category ?? []) addCategory(categoryMap, category)
-      }
-      const current = expenseOverview1m?.current_window_total_expense ?? 0
-      const prior = expenseOverview1m?.prior_window_total_expense ?? 0
-      return {
-        total: current,
-        prior,
-        categories: [...categoryMap.values()]
-          .filter((row) => row.amount > 1e-9)
-          .sort((a, b) => b.amount - a.amount)
-          .slice(0, 5),
-      }
-    }
+  const hasRange = Boolean(startDate && endDate)
+  const { data: summaryData } = useTransactionSummary({
+    startDate,
+    endDate,
+    enabled: hasRange,
+  })
+  const comparisonParams = useMemo(
+    () => getComparisonSummaryParams(startDate, endDate),
+    [startDate, endDate]
+  )
+  const { data: priorSummaryData } = useTransactionSummary({
+    ...(comparisonParams ?? {}),
+    enabled: comparisonParams !== null,
+  })
+  const { data: categoryBreakdown } = useTransactionCategoryBreakdown({
+    startDate,
+    endDate,
+    enabled: hasRange,
+  })
 
-    const wanted = periodRange(periodAnchorDate, kpiWindow)
-    const rows = (cashFlow ?? []).filter((row) => wanted.has(row.period))
-    return {
-      total: rows.reduce((sum, row) => sum + (row.expense ?? 0), 0),
-      prior: null,
-      categories: [] as SpendOverviewCategory[],
-    }
-  }, [cashFlow, expenseOverview1m, kpiWindow, periodAnchorDate])
+  return useMemo(
+    () => ({
+      total: summaryData?.expense ?? 0,
+      prior: priorSummaryData?.expense ?? null,
+      categories: categoriesFromBreakdownItems(categoryBreakdown?.items),
+    }),
+    [summaryData?.expense, priorSummaryData?.expense, categoryBreakdown?.items]
+  )
 }
 
 function pctDelta(current: number, prior: number | null): number | null {
@@ -233,22 +282,77 @@ function computeNetWorthPeriodStats(
 }
 
 /**
- * Reconstructs a daily net worth series for the current 1M window by walking
- * backwards from the latest net worth using daily income − expense — the same
- * technique the backend uses for `monthly_snapshots`, at day granularity.
- * Snapshot `month` fields carry ISO dates (`YYYY-MM-DD`).
+ * Flow (income/expense) header stats: hero is the period sum, not the last
+ * bucket. Endpoint-to-endpoint change is omitted (misleading for flows).
+ */
+function computeFlowPeriodStats(
+  visible: MonthlySnapshot[],
+  allSnapshots: MonthlySnapshot[] | null | undefined
+): NetWorthPeriodStats | null {
+  if (visible.length === 0) return null
+
+  const all = [...(allSnapshots ?? [])].sort(compareMonthlySnapshots)
+  const first = visible[0]
+  const last = visible[visible.length - 1]
+  const visibleValues = visible.map((row) => row.net_worth)
+  const allValues = [...all.map((row) => row.net_worth), ...visibleValues]
+  const total = visibleValues.reduce((sum, value) => sum + value, 0)
+
+  return {
+    current: total,
+    currentMonth: last.month,
+    start: first.net_worth,
+    startMonth: first.month,
+    change: 0,
+    changePct: null,
+    high: Math.max(...visibleValues),
+    low: Math.min(...visibleValues),
+    p70: percentile(visibleValues, 0.7),
+    p75: percentile(visibleValues, 0.75),
+    p90: percentile(visibleValues, 0.9),
+    allTimeHigh: Math.max(...allValues),
+    allTimeLow: Math.min(...allValues),
+  }
+}
+
+/** Inclusive ISO day list for a page PeriodSelector range (local calendar). */
+export function eachIsoDayInclusive(startDate: string, endDate: string): string[] {
+  const start = parseLocalYmd(startDate)
+  const end = parseLocalYmd(endDate)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+    return []
+  }
+  const days: string[] = []
+  let cursor = start
+  while (cursor <= end) {
+    days.push(formatLocalDate(cursor))
+    cursor = addCalendarDays(cursor, 1)
+  }
+  return days
+}
+
+/**
+ * Reconstructs a daily net worth series by walking backwards from the endpoint
+ * using daily income − expense. When `startDate`/`endDate` are set, the series
+ * is forced onto that full day axis (30d / MTD / Last month) so the chart stays
+ * on a day line instead of falling back to monthly buckets.
  */
 export function deriveDailyNetWorthSnapshots({
   currentNetWorth,
   expenseOverview1m,
   incomeOverview1m,
   anchorIsoDate,
+  startDate,
+  endDate,
 }: {
   currentNetWorth: number | null | undefined
   expenseOverview1m?: ExpenseOverviewOneMonth | null
   incomeOverview1m?: IncomeOverviewOneMonth | null
-  /** Days after this ISO date (exclusive) are dropped — no future flatline. */
+  /** Days after this ISO date are dropped — no future flatline. */
   anchorIsoDate?: string
+  /** Page range — when set, emit one point per day in the range. */
+  startDate?: string
+  endDate?: string
 }): MonthlySnapshot[] {
   if (currentNetWorth == null) return []
 
@@ -261,9 +365,13 @@ export function deriveDailyNetWorthSnapshots({
     incomeByDay.set(day.date, day.income ?? 0)
   }
 
-  const dates = [...new Set([...expenseByDay.keys(), ...incomeByDay.keys()])]
-    .filter((date) => (anchorIsoDate ? date <= anchorIsoDate : true))
-    .sort()
+  const rangedEnd = endDate ?? anchorIsoDate
+  const dates =
+    startDate && rangedEnd
+      ? eachIsoDayInclusive(startDate, rangedEnd)
+      : [...new Set([...expenseByDay.keys(), ...incomeByDay.keys()])]
+          .filter((date) => (anchorIsoDate ? date <= anchorIsoDate : true))
+          .sort()
   if (dates.length === 0) return []
 
   // Newest day equals the current net worth; each prior day removes that
@@ -279,14 +387,120 @@ export function deriveDailyNetWorthSnapshots({
   return snapshots
 }
 
-function getLocalIsoDate(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+/**
+ * Month-end (or day) net worth at/before `asOfIsoDate`. Used so Last-month
+ * daily walks start from that month's close, not today's net worth.
+ */
+export function netWorthAsOfDate(
+  snapshots: MonthlySnapshot[] | null | undefined,
+  asOfIsoDate: string | undefined
+): number | null {
+  const sorted = [...(snapshots ?? [])].sort(compareMonthlySnapshots)
+  if (sorted.length === 0) return null
+  if (!asOfIsoDate) return sorted[sorted.length - 1]?.net_worth ?? null
+
+  const asOfYm = asOfIsoDate.slice(0, 7)
+  let best: number | null = null
+  for (const row of sorted) {
+    if (ISO_DAY_PATTERN.test(row.month)) {
+      if (row.month <= asOfIsoDate) best = row.net_worth
+      continue
+    }
+    const parsed = parseSnapshotMonth(row.month)
+    if (!parsed) continue
+    const ym = `${parsed.getUTCFullYear()}-${String(parsed.getUTCMonth() + 1).padStart(2, '0')}`
+    if (ym <= asOfYm) best = row.net_worth
+  }
+  return best
 }
 
-const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+/**
+ * Endpoint for the backward daily NW walk. Ranges ending today must use the
+ * live ledger net worth — monthly snapshots are month-end (or missing for MTD).
+ */
+export function resolveDailyNetWorthEndpoint({
+  monthlySnapshots,
+  endDate,
+  liveNetWorth,
+  today = formatLocalDate(new Date()),
+}: {
+  monthlySnapshots: MonthlySnapshot[] | null | undefined
+  endDate?: string
+  liveNetWorth?: number | null
+  today?: string
+}): number | null {
+  if (endDate && endDate === today && liveNetWorth != null && Number.isFinite(liveNetWorth)) {
+    return liveNetWorth
+  }
+  return netWorthAsOfDate(monthlySnapshots, endDate)
+}
+
+/** True when filtered daily points span the full page range. */
+export function dailySeriesCoversRange(
+  daily: MonthlySnapshot[],
+  startDate?: string,
+  endDate?: string
+): boolean {
+  if (!daily.length || !startDate || !endDate) return false
+  const first = daily[0]?.month
+  const last = daily[daily.length - 1]?.month
+  if (!first || !last || !ISO_DAY_PATTERN.test(first) || !ISO_DAY_PATTERN.test(last)) {
+    return false
+  }
+  return first <= startDate && last >= endDate
+}
+
+/** Monthly expense or income series in snapshot shape (`net_worth` carries the amount). */
+function deriveMonthlyFlowSnapshots(
+  cashFlow: CashFlowItem[] | null | undefined,
+  metric: Exclude<WealthTrendMetric, 'net_worth'>
+): MonthlySnapshot[] {
+  return (cashFlow ?? []).map((item) => ({
+    month: item.period,
+    // biome-ignore lint/style/useNamingConvention: reuses the generated MonthlySnapshot shape.
+    net_worth: metric === 'expense' ? item.expense : item.income,
+  }))
+}
+
+/**
+ * Daily expense/income series. When `startDate`/`endDate` are set, emit one
+ * point per day in the page range (missing overview days → 0) so 30d stays on
+ * a day line instead of collapsing to monthly cash_flow buckets.
+ */
+function deriveDailyFlowSnapshots(
+  metric: Exclude<WealthTrendMetric, 'net_worth'>,
+  expenseOverview1m?: ExpenseOverviewOneMonth | null,
+  incomeOverview1m?: IncomeOverviewOneMonth | null,
+  startDate?: string,
+  endDate?: string
+): MonthlySnapshot[] {
+  const amountByDay = new Map<string, number>()
+  if (metric === 'expense') {
+    for (const day of expenseOverview1m?.days ?? []) {
+      amountByDay.set(day.date, day.expense ?? 0)
+    }
+  } else {
+    for (const day of incomeOverview1m?.days ?? []) {
+      amountByDay.set(day.date, day.income ?? 0)
+    }
+  }
+
+  if (startDate && endDate) {
+    return eachIsoDayInclusive(startDate, endDate).map((date) => ({
+      month: date,
+      // biome-ignore lint/style/useNamingConvention: reuses the generated MonthlySnapshot shape.
+      net_worth: amountByDay.get(date) ?? 0,
+    }))
+  }
+
+  return [...amountByDay.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, amount]) => ({
+      month: date,
+      // biome-ignore lint/style/useNamingConvention: reuses the generated MonthlySnapshot shape.
+      net_worth: amount,
+    }))
+}
 
 /** Human label for a snapshot key: ISO days become "Jul 3 '26"; month labels pass through. */
 function snapshotDisplayLabel(month: string): string {
@@ -300,43 +514,6 @@ function snapshotDisplayLabel(month: string): string {
 
 function snapshotRangeLabel(stats: NetWorthPeriodStats): string {
   return `${snapshotDisplayLabel(stats.startMonth)} - ${snapshotDisplayLabel(stats.currentMonth)}`
-}
-
-function TrendRangeTabs({
-  value,
-  onChange,
-}: {
-  value: TrendPeriod
-  onChange: (value: TrendPeriod) => void
-}) {
-  return (
-    <div
-      role="tablist"
-      aria-label="Net worth trend range"
-      className="inline-flex w-fit shrink-0 items-center gap-0.5 rounded-[10px] bg-[#F7F7F7] p-0.5 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]"
-    >
-      {PERIOD_TABS.map((option) => {
-        const active = value === option.value
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              'relative min-h-7 min-w-11 rounded-[8px] px-2 text-[11px] font-normal transition-[background-color,color,box-shadow,transform] duration-200 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
-              active
-                ? 'bg-white text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)]'
-                : 'text-zinc-500 hover:text-zinc-900'
-            )}
-          >
-            {option.label}
-          </button>
-        )
-      })}
-    </div>
-  )
 }
 
 function CategoryBreakdown({
@@ -403,6 +580,7 @@ function CategoryBreakdown({
                         amount={row.amount}
                         currency={baseCurrency}
                         options={MONEY_OPTIONS}
+                        animated
                       />
                     </p>
                   </div>
@@ -412,9 +590,7 @@ function CategoryBreakdown({
           </ul>
         </>
       ) : (
-        <p className="mt-3 text-xs text-muted-foreground">
-          Category breakdown is available for the monthly cycle.
-        </p>
+        <p className="mt-3 text-xs text-muted-foreground">No category breakdown for this period.</p>
       )}
     </div>
   )
@@ -558,50 +734,111 @@ function NetWorthStatsTable({
   )
 }
 
-/** Header meta above the trend chart: current value, period change, timestamp. */
+/** Header meta above the trend chart: current value, period change, page range. */
 function WealthTrendHeader({
   stats,
   baseCurrency,
+  metric = 'net_worth',
+  startDate,
+  endDate,
+  showPeriodChange = true,
 }: {
   stats: NetWorthPeriodStats | null
   baseCurrency: string
+  metric?: WealthTrendMetric
+  /** Page PeriodSelector bounds — label must match the chrome, not data extent. */
+  startDate?: string
+  endDate?: string
+  /** Stock metrics show start→end delta; flow metrics hide it (hero is a sum). */
+  showPeriodChange?: boolean
 }) {
   const changeIsUp = (stats?.change ?? 0) >= 0
-  const hasChange = stats != null && Math.abs(stats.change) > 1e-9
+  // Rising expenses read as negative; rising net worth / income as positive.
+  const changeIsGood = metric === 'expense' ? !changeIsUp : changeIsUp
+  const hasChange = showPeriodChange && stats != null && Math.abs(stats.change) > 1e-9
+  const rangeLabel =
+    startDate && endDate
+      ? formatPeriodRangeLabel(startDate, endDate)
+      : stats
+        ? snapshotRangeLabel(stats)
+        : null
 
   return (
     <div>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
         <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
           {stats ? (
-            <MoneyParts amount={stats.current} currency={baseCurrency} options={MONEY_OPTIONS} />
+            <MoneyParts
+              amount={stats.current}
+              currency={baseCurrency}
+              options={MONEY_OPTIONS}
+              animated
+            />
           ) : (
             '—'
           )}
         </p>
-        {stats && hasChange ? (
-          <span
-            className={cn(
-              'text-sm tabular-nums',
-              changeIsUp ? 'text-emerald-600' : 'text-rose-600'
-            )}
-          >
-            <MoneyParts
-              amount={stats.change}
-              currency={baseCurrency}
-              options={MONEY_OPTIONS}
-              sign={changeIsUp ? '+' : '-'}
-            />{' '}
-            {changeIsUp ? '↗' : '↘'}
-            {stats.changePct != null ? ` ${Math.abs(stats.changePct).toFixed(1)}%` : ''}
-          </span>
-        ) : (
-          <span className="text-sm text-muted-foreground">No change in this range</span>
-        )}
+        {showPeriodChange ? (
+          hasChange ? (
+            <span
+              className={cn(
+                'inline-flex items-baseline gap-x-1 text-sm tabular-nums',
+                changeIsGood ? 'text-emerald-600' : 'text-rose-600'
+              )}
+            >
+              <MoneyParts
+                amount={stats!.change}
+                currency={baseCurrency}
+                options={MONEY_OPTIONS}
+                sign={changeIsUp ? '+' : '-'}
+                animated
+              />
+              <span aria-hidden>{changeIsUp ? '↗' : '↘'}</span>
+              {stats?.changePct != null ? (
+                <NumberFlow
+                  value={Math.abs(stats.changePct) / 100}
+                  locales={SPEND_DELTA_LOCALES}
+                  format={SPEND_DELTA_PERCENT_FORMAT}
+                  className="tabular-nums"
+                />
+              ) : null}
+            </span>
+          ) : (
+            <span className="text-sm text-muted-foreground">No change in this range</span>
+          )
+        ) : null}
       </div>
-      {stats ? (
-        <p className="mt-2 text-[12px] text-muted-foreground">{snapshotRangeLabel(stats)}</p>
-      ) : null}
+      {rangeLabel ? <p className="mt-2 text-[12px] text-muted-foreground">{rangeLabel}</p> : null}
+    </div>
+  )
+}
+
+function WealthTrendMetricToggle({
+  metric,
+  onChange,
+}: {
+  metric: WealthTrendMetric
+  onChange: (metric: WealthTrendMetric) => void
+}) {
+  return (
+    <div className="flex items-center gap-1" role="tablist" aria-label="Trend metric">
+      {(Object.keys(TREND_METRIC_LABELS) as WealthTrendMetric[]).map((key) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={metric === key}
+          onClick={() => onChange(key)}
+          className={cn(
+            'h-6 rounded-md px-2 text-[11px] font-medium transition-colors',
+            metric === key
+              ? 'bg-zinc-100 text-zinc-950'
+              : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-800'
+          )}
+        >
+          {TREND_METRIC_LABELS[key]}
+        </button>
+      ))}
     </div>
   )
 }
@@ -610,43 +847,90 @@ function WealthTrendCard({
   monthlySnapshots,
   resilienceFloor,
   baseCurrency,
-  trendPeriod,
-  onTrendPeriodChange,
   expenseOverview1m,
   incomeOverview1m,
-  periodAnchorDate,
+  cashFlow,
+  liveNetWorth,
+  startDate,
+  endDate,
   isLoading,
 }: {
   monthlySnapshots: MonthlySnapshot[] | null | undefined
   resilienceFloor?: ResilienceFloor | null
   baseCurrency: string
-  trendPeriod: TrendPeriod
-  onTrendPeriodChange: (value: TrendPeriod) => void
   expenseOverview1m?: ExpenseOverviewOneMonth | null
   incomeOverview1m?: IncomeOverviewOneMonth | null
-  periodAnchorDate?: Date
+  cashFlow?: CashFlowItem[] | null
+  liveNetWorth?: number | null
+  startDate?: string
+  endDate?: string
   isLoading: boolean
 }) {
-  const isDaily = trendPeriod === '1m'
+  const [metric, setMetric] = useState<WealthTrendMetric>('net_worth')
+  const hasRange = Boolean(startDate && endDate)
+  const daySpan = hasRange ? daySpanInclusive(startDate!, endDate!) : null
+  const useDaily = daySpan != null && daySpan <= DAILY_TREND_MAX_DAYS
+  const isNetWorth = metric === 'net_worth'
+
+  // Full-history series for the active metric — feeds all-time extremes too.
+  const fullSeries = useMemo(() => {
+    if (metric === 'net_worth') {
+      return [...(monthlySnapshots ?? [])].sort(compareMonthlySnapshots)
+    }
+    return deriveMonthlyFlowSnapshots(cashFlow, metric).sort(compareMonthlySnapshots)
+  }, [metric, monthlySnapshots, cashFlow])
 
   const dailySnapshots = useMemo(() => {
-    if (!isDaily) return []
-    const sortedMonthly = [...(monthlySnapshots ?? [])].sort(compareMonthlySnapshots)
-    return deriveDailyNetWorthSnapshots({
-      currentNetWorth: sortedMonthly[sortedMonthly.length - 1]?.net_worth,
+    if (!useDaily || !startDate || !endDate) return []
+    if (metric === 'net_worth') {
+      return deriveDailyNetWorthSnapshots({
+        currentNetWorth: resolveDailyNetWorthEndpoint({
+          monthlySnapshots,
+          endDate,
+          liveNetWorth,
+        }),
+        expenseOverview1m,
+        incomeOverview1m,
+        anchorIsoDate: endDate,
+        startDate,
+        endDate,
+      })
+    }
+    return deriveDailyFlowSnapshots(
+      metric,
       expenseOverview1m,
       incomeOverview1m,
-      anchorIsoDate: periodAnchorDate ? getLocalIsoDate(periodAnchorDate) : undefined,
-    })
-  }, [isDaily, monthlySnapshots, expenseOverview1m, incomeOverview1m, periodAnchorDate])
+      startDate,
+      endDate
+    )
+  }, [
+    useDaily,
+    metric,
+    monthlySnapshots,
+    expenseOverview1m,
+    incomeOverview1m,
+    startDate,
+    endDate,
+    liveNetWorth,
+  ])
 
-  const chartSnapshots = isDaily ? dailySnapshots : monthlySnapshots
-  const visibleSnapshots = isDaily
-    ? dailySnapshots
-    : filterSnapshotsByPeriod(monthlySnapshots, trendPeriod)
-  const stats = computeNetWorthPeriodStats(visibleSnapshots, monthlySnapshots)
+  const visibleSnapshots = useMemo(() => {
+    // Short page ranges (30d / MTD / Last month) always prefer the day axis when
+    // we could build it — never collapse to monthly cash_flow / month-end snaps.
+    if (useDaily && dailySnapshots.length > 0) return dailySnapshots
+    return filterSnapshotsByDateRange(fullSeries, startDate, endDate)
+  }, [useDaily, dailySnapshots, fullSeries, startDate, endDate])
+
+  const chartIsDaily =
+    visibleSnapshots.length > 0 && ISO_DAY_PATTERN.test(visibleSnapshots[0]?.month ?? '')
+
+  const stats = isNetWorth
+    ? computeNetWorthPeriodStats(visibleSnapshots, fullSeries)
+    : computeFlowPeriodStats(visibleSnapshots, fullSeries)
   const safetyFloorValue =
-    typeof resilienceFloor?.value === 'number' && Number.isFinite(resilienceFloor.value)
+    isNetWorth &&
+    typeof resilienceFloor?.value === 'number' &&
+    Number.isFinite(resilienceFloor.value)
       ? resilienceFloor.value
       : null
   const safetyFloorLabel =
@@ -662,30 +946,40 @@ function WealthTrendCard({
       : undefined
 
   return (
-    <MetricCard label="Net worth trend" headerClassName="px-5 pr-[30px]" contentClassName="p-0">
+    <MetricCard
+      label={`${TREND_METRIC_LABELS[metric]} trend`}
+      headerEnd={<WealthTrendMetricToggle metric={metric} onChange={setMetric} />}
+      headerClassName="px-5 pr-[30px]"
+      contentClassName="p-0"
+    >
       <section className="min-w-0 px-5 pb-5 pt-2 pr-[30px]">
-        <WealthTrendHeader stats={stats} baseCurrency={baseCurrency} />
+        <WealthTrendHeader
+          stats={stats}
+          baseCurrency={baseCurrency}
+          metric={metric}
+          startDate={startDate}
+          endDate={endDate}
+          showPeriodChange={isNetWorth}
+        />
 
-        {/* Toolbar: range tabs sit directly above the chart. */}
-        <div className="mt-4 flex items-center justify-between gap-3">
-          <TrendRangeTabs value={trendPeriod} onChange={onTrendPeriodChange} />
-        </div>
-
-        <div className="mt-3 h-[320px] min-w-0">
-          {isLoading && !monthlySnapshots?.length ? (
+        <div className="mt-4 h-[320px] min-w-0">
+          {isLoading && !fullSeries.length ? (
             <Skeleton className="h-full w-full rounded-lg bg-zinc-100" />
           ) : (
             <NetWorthTrendChart
-              data={chartSnapshots}
-              period={trendPeriod}
-              onPeriodChange={onTrendPeriodChange}
+              data={visibleSnapshots}
+              period="all"
               showPeriodSelector={false}
               baseCurrency={baseCurrency}
               variant="overview"
               baselineValue={safetyFloorValue}
               baselineLabel={safetyFloorLabel}
               baselineTooltipLabel={safetyFloorValue != null ? 'Vs Safety Floor' : undefined}
-              granularity={isDaily ? 'day' : 'month'}
+              granularity={chartIsDaily ? 'day' : 'month'}
+              tooltipValueLabel={TREND_METRIC_LABELS[metric]}
+              // Above-baseline spending reads as risk; income keeps the default polarity.
+              upColor={metric === 'expense' ? NET_WORTH_DOWN_COLOR : NET_WORTH_UP_COLOR}
+              downColor={metric === 'expense' ? NET_WORTH_UP_COLOR : NET_WORTH_DOWN_COLOR}
             />
           )}
         </div>
@@ -694,7 +988,7 @@ function WealthTrendCard({
           <NetWorthStatsTable
             stats={stats}
             baseCurrency={baseCurrency}
-            resilienceFloor={resilienceFloor}
+            resilienceFloor={isNetWorth ? resilienceFloor : null}
           />
         ) : null}
       </section>
@@ -720,7 +1014,6 @@ function SpendingOverviewCard({
   return (
     <MetricCard
       label="Current cycle spending"
-      meta={currentPeriod}
       className="flex h-full flex-col"
       headerClassName="px-5 pr-[30px]"
       contentClassName="flex min-h-0 flex-1 flex-col px-5 pb-5 pt-2"
@@ -730,17 +1023,32 @@ function SpendingOverviewCard({
           {isLoading ? (
             '—'
           ) : (
-            <MoneyParts amount={spend.total} currency={baseCurrency} options={MONEY_OPTIONS} />
+            <MoneyParts
+              amount={spend.total}
+              currency={baseCurrency}
+              options={MONEY_OPTIONS}
+              animated
+            />
           )}
         </p>
-        <p className="mt-2 text-sm tabular-nums">
+        <p className="mt-2 flex items-center gap-x-1 text-sm tabular-nums">
           {delta != null ? (
             <>
-              <span className={deltaIsUp ? 'text-rose-600' : 'text-emerald-600'}>
-                {deltaIsUp ? '↑ +' : '↓ '}
-                {Math.abs(delta).toFixed(1)}%
+              <span
+                className={cn(
+                  'inline-flex items-center gap-x-0.5',
+                  deltaIsUp ? 'text-rose-600' : 'text-emerald-600'
+                )}
+              >
+                <span aria-hidden>{deltaIsUp ? '↑ +' : '↓ '}</span>
+                <NumberFlow
+                  value={Math.abs(delta) / 100}
+                  locales={SPEND_DELTA_LOCALES}
+                  format={SPEND_DELTA_PERCENT_FORMAT}
+                  className="tabular-nums"
+                />
               </span>
-              <span className="ml-2 text-muted-foreground">vs prior month</span>
+              <span className="text-muted-foreground">vs prior period</span>
             </>
           ) : (
             <span className="text-muted-foreground">{currentPeriod}</span>
@@ -762,13 +1070,14 @@ export function OverviewWealthTrendPanel({
   resilienceFloor,
   expenseOverview1m,
   incomeOverview1m,
-  periodAnchorDate,
+  cashFlow,
+  liveNetWorth,
+  startDate,
+  endDate,
   isLoading,
   baseCurrency = 'HKD',
   className,
 }: OverviewWealthTrendPanelProps) {
-  const [trendPeriod, setTrendPeriod] = useState<TrendPeriod>('6m')
-
   return (
     <div className={cn('min-w-0', className)}>
       <WealthTrendCard
@@ -776,10 +1085,11 @@ export function OverviewWealthTrendPanel({
         resilienceFloor={resilienceFloor}
         expenseOverview1m={expenseOverview1m}
         incomeOverview1m={incomeOverview1m}
-        periodAnchorDate={periodAnchorDate}
+        cashFlow={cashFlow}
+        liveNetWorth={liveNetWorth}
+        startDate={startDate}
+        endDate={endDate}
         baseCurrency={baseCurrency}
-        trendPeriod={trendPeriod}
-        onTrendPeriodChange={setTrendPeriod}
         isLoading={isLoading}
       />
     </div>
@@ -787,18 +1097,16 @@ export function OverviewWealthTrendPanel({
 }
 
 export function OverviewSpendingPanel({
-  cashFlow,
-  expenseOverview1m,
-  kpiWindow,
-  periodAnchorDate,
+  startDate,
+  endDate,
   isLoading,
   baseCurrency = 'HKD',
   className,
 }: OverviewSpendingPanelProps) {
-  const spend = useSpendOverview({ cashFlow, expenseOverview1m, kpiWindow, periodAnchorDate })
+  const spend = useSpendOverview({ startDate, endDate })
   const delta = pctDelta(spend.total, spend.prior)
   const deltaIsUp = (delta ?? 0) > 0
-  const currentPeriod = periodLabel(kpiWindow)
+  const currentPeriod = formatPeriodRangeLabel(startDate, endDate)
 
   return (
     <div className={cn('min-w-0', className)}>
@@ -815,13 +1123,14 @@ export function OverviewSpendingPanel({
 }
 
 export function OverviewWealthSpendPanel({
-  cashFlow,
   monthlySnapshots,
   resilienceFloor,
   expenseOverview1m,
   incomeOverview1m,
-  kpiWindow,
-  periodAnchorDate,
+  cashFlow,
+  liveNetWorth,
+  startDate,
+  endDate,
   isLoading,
   baseCurrency = 'HKD',
   className,
@@ -838,15 +1147,16 @@ export function OverviewWealthSpendPanel({
         resilienceFloor={resilienceFloor}
         expenseOverview1m={expenseOverview1m}
         incomeOverview1m={incomeOverview1m}
-        periodAnchorDate={periodAnchorDate}
+        cashFlow={cashFlow}
+        liveNetWorth={liveNetWorth}
+        startDate={startDate}
+        endDate={endDate}
         isLoading={isLoading}
         baseCurrency={baseCurrency}
       />
       <OverviewSpendingPanel
-        cashFlow={cashFlow}
-        expenseOverview1m={expenseOverview1m}
-        kpiWindow={kpiWindow}
-        periodAnchorDate={periodAnchorDate}
+        startDate={startDate}
+        endDate={endDate}
         isLoading={isLoading}
         baseCurrency={baseCurrency}
       />

@@ -2,8 +2,15 @@ import type { Goal } from '@/components/goals/api'
 import { aggregateSavingsGoalKpi } from '@/components/goals/savingsTotals'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ExpenseKpiToolbarPanel, OverviewKpiRow, buildExpenseKpiBlock } from './OverviewKpiRow'
+
+vi.mock('@/components/transactions/api', () => ({
+  useTransactionSummary: () => ({
+    data: { income: 0, expense: 0, balance: 0, entries: 0 },
+    isPending: false,
+  }),
+}))
 
 const BUDGET_PLAN: BudgetPlanResponse = {
   month: '2026-01',
@@ -264,10 +271,8 @@ describe('aggregateSavingsGoalKpi', () => {
         }
         isLoading={false}
         savingsGoals={[hkdGoal, usdGoal]}
-        kpiWindow="month"
-        onKpiWindowChange={() => {}}
-        periodAnchorDate={new Date('2026-07-16T00:00:00Z')}
-        onPeriodAnchorDateChange={() => {}}
+        startDate="2026-07-01"
+        endDate="2026-07-16"
       />
     )
 

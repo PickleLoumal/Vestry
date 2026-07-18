@@ -1,33 +1,56 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { useGoals } from '@/components/goals/api'
+import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
+import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
 import { useQuantDeepscan } from '@/components/transactions/api'
+import {
+  DAILY_TREND_MAX_DAYS,
+  daySpanInclusive,
+  getPeriodDates,
+} from '@/components/transactions/periodRange'
 import { useMemo, useState } from 'react'
 import { OverviewBudgetPaceCard } from './OverviewBudgetPaceCard'
-import { type IncomeKpiWindow, OverviewKpiRow } from './OverviewKpiRow'
+import { OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewSidebar } from './OverviewSidebar'
 import { OverviewSpendingPanel, OverviewWealthTrendPanel } from './OverviewWealthSpendPanel'
 import { OVERVIEW_CASHFLOW_MONTHS } from './SpendingSummaryCard'
 
-function getLocalIsoDate(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+/**
+ * Pin deepscan overview daily series to the page PeriodSelector range when the
+ * span is short enough for day granularity (30d, MTD, Last month, short custom).
+ */
+function overviewDailyWindow(
+  startDate: string | undefined,
+  endDate: string | undefined
+): { rangeStart?: string; anchorDate?: string } {
+  if (!startDate || !endDate) return {}
+  if (daySpanInclusive(startDate, endDate) > DAILY_TREND_MAX_DAYS) return {}
+  return { rangeStart: startDate, anchorDate: endDate }
 }
 
 export function QuantPage() {
-  const [kpiWindow, setKpiWindow] = useState<IncomeKpiWindow>('month')
-  const [periodAnchorDate, setPeriodAnchorDate] = useState(() => new Date())
-  const overviewAnchorDate = useMemo(() => getLocalIsoDate(periodAnchorDate), [periodAnchorDate])
+  const [period, setPeriod] = useState<Period>('last_month')
+  const [customStartDate, setCustomStartDate] = useState('')
+  const [customEndDate, setCustomEndDate] = useState('')
+  const [customPickerOpen, setCustomPickerOpen] = useState(false)
+  const today = useMemo(() => new Date(), [])
+
+  const periodDates = useMemo(() => getPeriodDates(period), [period])
+  const startDate = period === 'custom' ? customStartDate : periodDates?.start
+  const endDate = period === 'custom' ? customEndDate : periodDates?.end
+  const { rangeStart: overviewRangeStart, anchorDate: overviewAnchorDate } = useMemo(
+    () => overviewDailyWindow(startDate, endDate),
+    [startDate, endDate]
+  )
 
   const { data: quantReport, isLoading: quantLoading } = useQuantDeepscan({
     cashFlowMonths: OVERVIEW_CASHFLOW_MONTHS,
     overviewAnchorDate,
+    overviewRangeStart,
   })
 
   const { data: goalsData, isLoading: goalsLoading } = useGoals(false)
 
-  const cashFlow = quantReport?.metrics?.cash_flow
   const expenseOverview1m = quantReport?.metrics?.expense_overview_1m
   const incomeOverview1m = quantReport?.metrics?.income_overview_1m
   const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
@@ -40,21 +63,29 @@ export function QuantPage() {
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto xl:overflow-hidden">
         <main
-          className="grid min-h-full w-full grid-cols-1 gap-4 p-3 select-none xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] [&_input]:select-text [&_textarea]:select-text"
+          className="grid min-h-full w-full grid-cols-1 gap-4 p-3 select-none xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] xl:grid-rows-[auto_minmax(0,1fr)] [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"
         >
-          <section className="relative flex min-h-[calc(100vh-7rem)] w-full flex-col overflow-visible xl:min-h-0">
+          {/* Full-width period chrome so KPI cards and the aside share one top edge. */}
+          <div className="col-span-full -mt-2 pt-2">
+            <PeriodSelector
+              value={period}
+              onChange={setPeriod}
+              onCustomRequest={() => setCustomPickerOpen(true)}
+              startDate={startDate}
+              endDate={endDate}
+            />
+          </div>
+
+          <section className="relative flex min-h-0 w-full flex-col overflow-visible xl:min-h-0">
             <div className="scrollbar-hide -mx-2 min-h-0 flex-1 overflow-visible px-2 xl:overflow-y-auto xl:pr-3">
-              <div className="-mt-2 flex flex-col gap-4 pb-4 pt-2">
+              <div className="flex flex-col gap-4 pb-4">
                 <OverviewKpiRow
                   report={quantReport}
                   isLoading={quantLoading || goalsLoading}
                   savingsGoals={goalsData?.goals}
-                  kpiWindow={kpiWindow}
-                  onKpiWindowChange={setKpiWindow}
-                  periodAnchorDate={periodAnchorDate}
-                  onPeriodAnchorDateChange={setPeriodAnchorDate}
-                  cardGridClassName="xl:grid-cols-2"
+                  startDate={startDate}
+                  endDate={endDate}
                 />
 
                 <OverviewWealthTrendPanel
@@ -62,7 +93,10 @@ export function QuantPage() {
                   resilienceFloor={resilienceFloor}
                   expenseOverview1m={expenseOverview1m}
                   incomeOverview1m={incomeOverview1m}
-                  periodAnchorDate={periodAnchorDate}
+                  cashFlow={quantReport?.metrics?.cash_flow}
+                  liveNetWorth={quantReport?.metrics?.net_worth?.net_worth}
+                  startDate={startDate}
+                  endDate={endDate}
                   isLoading={quantLoading}
                   baseCurrency={reportingCurrency}
                 />
@@ -70,14 +104,12 @@ export function QuantPage() {
             </div>
           </section>
 
-          <aside className="scrollbar-hide -mx-2 -mt-3 min-w-0 px-2 pt-3 xl:min-h-0 xl:overflow-y-auto">
+          <aside className="scrollbar-hide -mx-2 min-w-0 px-2 xl:min-h-0 xl:overflow-y-auto">
             <div className="flex min-w-0 flex-col gap-4 pb-4">
-              <OverviewBudgetPaceCard date={periodAnchorDate} />
+              <OverviewBudgetPaceCard date={today} />
               <OverviewSpendingPanel
-                cashFlow={cashFlow}
-                expenseOverview1m={expenseOverview1m}
-                kpiWindow={kpiWindow}
-                periodAnchorDate={periodAnchorDate}
+                startDate={startDate}
+                endDate={endDate}
                 isLoading={quantLoading}
                 baseCurrency={reportingCurrency}
               />
@@ -86,6 +118,19 @@ export function QuantPage() {
           </aside>
         </main>
       </div>
+
+      <TransactionDateRangeDialog
+        open={customPickerOpen}
+        onOpenChange={setCustomPickerOpen}
+        startDate={customStartDate || startDate || ''}
+        endDate={customEndDate || endDate || ''}
+        onApply={(nextStart, nextEnd) => {
+          setCustomStartDate(nextStart)
+          setCustomEndDate(nextEnd)
+          setPeriod('custom')
+          setCustomPickerOpen(false)
+        }}
+      />
     </div>
   )
 }

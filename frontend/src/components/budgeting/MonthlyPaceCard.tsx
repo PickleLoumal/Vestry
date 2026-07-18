@@ -2,7 +2,18 @@ import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanPace, BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+
+/** Prefill for `/chat?new=1&prefill=` when the user starts budget setup from Overview. */
+export const SET_MONTHLY_BUDGET_CHAT_PREFILL =
+  'Help me set a monthly budget for this month. Review my recent spending and propose a realistic total budget with category allocations I can approve.'
+
+export function setMonthlyBudgetChatHref(): string {
+  return `/chat?new=1&prefill=${encodeURIComponent(SET_MONTHLY_BUDGET_CHAT_PREFILL)}`
+}
 
 const PACE_TICK_FALLBACK_COUNT = 240
 const PACE_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
@@ -403,6 +414,53 @@ function MonthlyPaceCompactBottomMeta({
   )
 }
 
+/** Empty / no-budget pace card: full geometry, muted body, chat CTA to set a budget. */
+export function MonthlyPaceCompactEmptyCard({
+  spent = 0,
+  currency = 'HKD',
+  className,
+}: {
+  spent?: number
+  currency?: string
+  className?: string
+}) {
+  return (
+    <MetricCard
+      as="section"
+      label="Monthly pace"
+      className={cn('relative w-full', className)}
+      headerClassName="px-4"
+      contentClassName="px-4 pb-4 pt-2"
+    >
+      <div className="flex min-w-0 flex-col">
+        <div className="pointer-events-none select-none opacity-[0.38]" aria-hidden>
+          <p className="text-[30px] font-light leading-none text-zinc-950">0.0%</p>
+          <BudgetPaceTickStrip ratio={0} className="mt-3 w-full" />
+          <p className="mt-3 flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-[11px] leading-tight text-zinc-900">
+            <span className="tabular-nums">
+              <MoneyParts amount={spent} currency={currency} />
+            </span>
+            <span className="text-zinc-400">/</span>
+            <span className="tabular-nums text-zinc-400">—</span>
+            <span className="text-zinc-400">budget</span>
+          </p>
+        </div>
+
+        <div className="mt-3 flex min-w-0 items-center justify-between gap-3">
+          <p className="sr-only">No budget set</p>
+          <Link
+            to={setMonthlyBudgetChatHref()}
+            className="inline-flex min-h-7 items-center gap-1 rounded-md text-[12px] font-medium text-zinc-900 transition-colors hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+          >
+            Set budget in chat
+            <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
+          </Link>
+        </div>
+      </div>
+    </MetricCard>
+  )
+}
+
 export function MonthlyPaceCompactCard({
   plan,
   className,
@@ -411,6 +469,18 @@ export function MonthlyPaceCompactCard({
   className?: string
 }) {
   const pace = plan.pace
+  const isNoBudget = pace.status === 'no_budget' || !(plan.total_amount > 0)
+
+  if (isNoBudget) {
+    return (
+      <MonthlyPaceCompactEmptyCard
+        spent={plan.spent}
+        currency={plan.currency}
+        className={className}
+      />
+    )
+  }
+
   const actualPct = clampPercent(pace.actual_pct)
   const expectedPct = clampPercent(pace.expected_pct)
   const deltaLabel = getPaceDeltaLabel(pace)
