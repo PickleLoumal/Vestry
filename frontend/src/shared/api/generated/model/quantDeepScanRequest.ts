@@ -56,6 +56,12 @@ export interface QuantDeepScanRequest {
   account_activity_days?: number
   /** Optional business tag filter (matches stored transaction tags / aliases); omit for all activity. */
   tag?: QuantDeepScanRequestTag
-  /** ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. Defaults to today when omitted. */
+  /** ISO YYYY-MM-DD end date for 1M overview daily windows. Defaults to today when omitted. */
   overview_anchor_date?: QuantDeepScanRequestOverviewAnchorDate
+  /**
+   * ISO YYYY-MM-DD start date for overview daily windows. When set with
+   * overview_anchor_date, days span that inclusive range instead of the
+   * anchor's full calendar month.
+   */
+  overview_range_start?: string | null
 }

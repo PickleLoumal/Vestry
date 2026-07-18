@@ -394,15 +394,76 @@
             "in": "query",
             "required": false,
             "schema": {
-              "enum": [
-                "7d",
-                "30d",
-                "90d",
-                "all"
+              "anyOf": [
+                {
+                  "enum": [
+                    "7d",
+                    "30d",
+                    "90d",
+                    "all"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "type": "string",
-              "default": "30d",
               "title": "Range"
+            }
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            }
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "title": "Page Size"
             }
           },
           {
@@ -2560,7 +2621,7 @@
           "Transactions"
         ],
         "summary": "Transaction Summary",
-        "description": "Get tag/date-filtered transaction summary for the journal header.",
+        "description": "Get tag/date/category-filtered transaction summary for the journal header.",
         "operationId": "transaction_summary_transactions_summary_get",
         "parameters": [
           {
@@ -2618,6 +2679,36 @@
               "title": "Tag"
             },
             "description": "Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses."
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter summary by category id (includes descendants by default)",
+              "title": "Category Id"
+            },
+            "description": "Filter summary by category id (includes descendants by default)"
+          },
+          {
+            "name": "include_descendants",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "When category_id is set, include all descendant categories.",
+              "default": true,
+              "title": "Include Descendants"
+            },
+            "description": "When category_id is set, include all descendant categories."
           },
           {
             "name": "authorization",
@@ -12950,7 +13041,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 250,
+              "maximum": 500,
               "minimum": 1,
               "default": 50,
               "title": "Page Size"
@@ -12991,6 +13082,68 @@
                 }
               ],
               "title": "Attention"
+            }
+          },
+          {
+            "name": "resolution_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unprocessed",
+                    "resolved",
+                    "needs_user"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resolution Status"
+            }
+          },
+          {
+            "name": "pending_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Pending Only"
+            }
+          },
+          {
+            "name": "recurring_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Recurring Only"
+            }
+          },
+          {
+            "name": "transaction_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "expense",
+                    "income",
+                    "transfer"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Transaction Type"
             }
           },
           {
@@ -13088,6 +13241,619 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CsvImportRowPageResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/{session_id}/rows/{row_id}": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Get Csv Import Row",
+        "operationId": "get_csv_import_row_imports__session_id__rows__row_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "row_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Row Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvImportRowResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Update Csv Import Row",
+        "operationId": "update_csv_import_row_imports__session_id__rows__row_id__patch",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "row_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Row Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CsvImportRowUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvImportSessionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/{session_id}/review-resolution-runs": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Start Csv Review Resolution",
+        "operationId": "start_csv_review_resolution_imports__session_id__review_resolution_runs_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CsvReviewResolutionStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvReviewResolutionRunResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/{session_id}/review-resolution-runs/{run_id}": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Get Csv Review Resolution",
+        "operationId": "get_csv_review_resolution_imports__session_id__review_resolution_runs__run_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvReviewResolutionRunResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/{session_id}/review-resolution-runs/{run_id}/accept": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Accept Csv Review Resolution",
+        "operationId": "accept_csv_review_resolution_imports__session_id__review_resolution_runs__run_id__accept_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CsvImportVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvReviewResolutionAcceptResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/{session_id}/review-resolution-rows/accept": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Accept Csv Review Resolution Rows",
+        "operationId": "accept_csv_review_resolution_rows_imports__session_id__review_resolution_rows_accept_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CsvReviewResolutionRowsAcceptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvReviewResolutionRowsAcceptResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/{session_id}/review-resolution-items/{item_id}/reject": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Reject Csv Review Resolution Item",
+        "operationId": "reject_csv_review_resolution_item_imports__session_id__review_resolution_items__item_id__reject_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvReviewResolutionItemResponse"
                 }
               }
             }
@@ -13522,101 +14288,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CsvImportRowCurrencyUpdateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CsvImportSessionResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/imports/{session_id}/rows/{row_id}": {
-      "patch": {
-        "tags": [
-          "Imports"
-        ],
-        "summary": "Update Csv Import Row",
-        "operationId": "update_csv_import_row_imports__session_id__rows__row_id__patch",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Session Id"
-            }
-          },
-          {
-            "name": "row_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Row Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CsvImportRowUpdateRequest"
               }
             }
           }
@@ -15409,6 +16080,21 @@
             "type": "string",
             "title": "Model"
           },
+          "model_label": {
+            "type": "string",
+            "title": "Model Label"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
           "input_tokens": {
             "type": "integer",
             "minimum": 0.0,
@@ -15486,19 +16172,27 @@
           "created_at",
           "scenario",
           "provider",
-          "model"
+          "model",
+          "model_label"
         ],
         "title": "AiUsageRecentRow"
       },
       "AiUsageResponse": {
         "properties": {
           "range": {
-            "type": "string",
-            "enum": [
-              "7d",
-              "30d",
-              "90d",
-              "all"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "7d",
+                  "30d",
+                  "90d",
+                  "all"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Range"
           },
@@ -15512,6 +16206,17 @@
               }
             ],
             "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
           },
           "totals": {
             "$ref": "#/components/schemas/AiUsageTotals"
@@ -15529,12 +16234,34 @@
             },
             "type": "array",
             "title": "Recent"
+          },
+          "recent_total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Recent Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Page",
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "enum": [
+              25,
+              50,
+              100,
+              200
+            ],
+            "title": "Page Size",
+            "default": 100
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "range",
           "totals",
           "daily",
           "recent"
@@ -19662,6 +20389,11 @@
             "title": "To Review",
             "default": 0
           },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "default": 0
+          },
           "committed": {
             "anyOf": [
               {
@@ -20131,6 +20863,64 @@
         ],
         "title": "CsvImportReconciliationAccountResponse"
       },
+      "CsvImportRecurringCandidateResponse": {
+        "properties": {
+          "merchant": {
+            "type": "string",
+            "title": "Merchant"
+          },
+          "cadence": {
+            "type": "string",
+            "title": "Cadence"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "occurrences": {
+            "type": "integer",
+            "title": "Occurrences"
+          },
+          "row_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Row Numbers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "merchant",
+          "cadence",
+          "confidence",
+          "occurrences",
+          "row_numbers"
+        ],
+        "title": "CsvImportRecurringCandidateResponse"
+      },
       "CsvImportRowCurrencyUpdateRequest": {
         "properties": {
           "version": {
@@ -20224,6 +21014,17 @@
               "confirmed_duplicate"
             ],
             "title": "Decision"
+          },
+          "match_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Transaction Id"
           }
         },
         "type": "object",
@@ -20233,7 +21034,7 @@
           "decision"
         ],
         "title": "CsvImportRowDuplicateDecisionRequest",
-        "description": "Bulk duplicate decision: one decision applied to many rows at once."
+        "description": "Duplicate decision for one or many rows.\n\nWhen ``match_transaction_id`` is set, only that Related match is decided;\notherwise the decision applies to every match on each selected row (bulk)."
       },
       "CsvImportRowDuplicateMatchResponse": {
         "properties": {
@@ -20292,6 +21093,16 @@
               }
             ],
             "title": "Currency"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "none",
+              "not_duplicate",
+              "confirmed_duplicate"
+            ],
+            "title": "Decision",
+            "default": "none"
           }
         },
         "type": "object",
@@ -20394,6 +21205,24 @@
           "pages": {
             "type": "integer",
             "title": "Pages"
+          },
+          "transaction_type_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Transaction Type Counts"
+          },
+          "recurring_count": {
+            "type": "integer",
+            "title": "Recurring Count"
+          },
+          "resolution_status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Resolution Status Counts"
           }
         },
         "type": "object",
@@ -20402,7 +21231,10 @@
           "page",
           "page_size",
           "total",
-          "pages"
+          "pages",
+          "transaction_type_counts",
+          "recurring_count",
+          "resolution_status_counts"
         ],
         "title": "CsvImportRowPageResponse"
       },
@@ -20603,6 +21435,16 @@
               }
             ]
           },
+          "recurring": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CsvImportRecurringCandidateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "decision": {
             "type": "string",
             "enum": [
@@ -20657,6 +21499,33 @@
           },
           "readiness": {
             "$ref": "#/components/schemas/CsvImportRowReadinessResponse"
+          },
+          "ai_resolution_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "working",
+                  "ready",
+                  "needs_user",
+                  "accepted",
+                  "stale",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Resolution Status"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/CsvReviewResolutionItemResponse"
+            },
+            "type": "array",
+            "title": "Suggestions"
           },
           "raw": {
             "additionalProperties": {
@@ -21014,6 +21883,13 @@
             "type": "array",
             "title": "Questions"
           },
+          "recurring_candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CsvImportRecurringCandidateResponse"
+            },
+            "type": "array",
+            "title": "Recurring Candidates"
+          },
           "proposal_groups": {
             "items": {
               "$ref": "#/components/schemas/CsvImportProposalGroupReferenceResponse"
@@ -21052,6 +21928,21 @@
               }
             ],
             "title": "Error"
+          },
+          "failed_operation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "analysis",
+                  "commit"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Operation"
           },
           "created_at": {
             "type": "string",
@@ -21157,6 +22048,7 @@
           "category_matches",
           "entity_setup",
           "questions",
+          "recurring_candidates",
           "proposal_groups",
           "proposal_warnings",
           "reconciliation_accounts",
@@ -21188,6 +22080,322 @@
           "version"
         ],
         "title": "CsvImportVersionRequest"
+      },
+      "CsvReviewResolutionAcceptResponse": {
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/CsvImportSessionResponse"
+          },
+          "run": {
+            "$ref": "#/components/schemas/CsvReviewResolutionRunResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session",
+          "run"
+        ],
+        "title": "CsvReviewResolutionAcceptResponse"
+      },
+      "CsvReviewResolutionItemResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Id"
+          },
+          "row_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Row Id"
+          },
+          "checklist_id": {
+            "type": "string",
+            "title": "Checklist Id"
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "currency",
+              "transaction_type",
+              "category",
+              "counter_account",
+              "settlement_confirmation"
+            ],
+            "title": "Field"
+          },
+          "proposed_value": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Proposed Value"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "deterministic",
+              "ai"
+            ],
+            "title": "Source"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "resolved",
+              "needs_user",
+              "accepted",
+              "rejected",
+              "stale"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "row_id",
+          "checklist_id",
+          "field",
+          "proposed_value",
+          "source",
+          "confidence",
+          "evidence",
+          "status"
+        ],
+        "title": "CsvReviewResolutionItemResponse"
+      },
+      "CsvReviewResolutionRowsAcceptRequest": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "row_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Row Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "row_ids"
+        ],
+        "title": "CsvReviewResolutionRowsAcceptRequest"
+      },
+      "CsvReviewResolutionRowsAcceptResponse": {
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/CsvImportSessionResponse"
+          },
+          "accepted_item_count": {
+            "type": "integer",
+            "title": "Accepted Item Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session",
+          "accepted_item_count"
+        ],
+        "title": "CsvReviewResolutionRowsAcceptResponse"
+      },
+      "CsvReviewResolutionRunResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "base_session_version": {
+            "type": "integer",
+            "title": "Base Session Version"
+          },
+          "selected_row_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Selected Row Ids"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "working",
+              "ready",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "row_statuses": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Row Statuses"
+          },
+          "token_usage": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Token Usage"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CsvReviewResolutionItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "session_id",
+          "base_session_version",
+          "selected_row_ids",
+          "status",
+          "provider",
+          "model",
+          "row_statuses",
+          "token_usage",
+          "error",
+          "items",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CsvReviewResolutionRunResponse"
+      },
+      "CsvReviewResolutionStartRequest": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "row_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Row Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "row_ids"
+        ],
+        "title": "CsvReviewResolutionStartRequest"
       },
       "CuratedMemoryItem": {
         "properties": {
@@ -26429,6 +27637,17 @@
           "source": {
             "type": "string",
             "title": "Source"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
           }
         },
         "type": "object",
@@ -26475,6 +27694,17 @@
               }
             ],
             "title": "Enabled"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
           }
         },
         "type": "object",
@@ -27349,7 +28579,19 @@
               }
             ],
             "title": "Overview Anchor Date",
-            "description": "ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. Defaults to today when omitted."
+            "description": "ISO YYYY-MM-DD end date for 1M overview daily windows. Defaults to today when omitted."
+          },
+          "overview_range_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview Range Start",
+            "description": "ISO YYYY-MM-DD start date for overview daily windows. When set with overview_anchor_date, days span [overview_range_start, overview_anchor_date] instead of the anchor's full calendar month (powers Overview 30d / custom ranges)."
           }
         },
         "type": "object",
@@ -31030,7 +32272,7 @@
           "entries"
         ],
         "title": "TransactionSummaryResponse",
-        "description": "Tag/date-filtered transaction summary for the journal header."
+        "description": "Tag/date/category-filtered transaction summary for the journal header."
       },
       "TransactionUpdateRequest": {
         "properties": {
