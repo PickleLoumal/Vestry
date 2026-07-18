@@ -1,9 +1,12 @@
+import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { cn } from '@/lib/utils'
 import {
   Cancel01Icon,
   CommandIcon,
   Copy01Icon,
+  KeyframesMultipleAddIcon,
   Layers02Icon,
   MinusSignIcon,
   Search01Icon,
@@ -11,10 +14,8 @@ import {
   TickDouble02Icon,
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
-import {
-  ArrowLeft01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
+import { LoaderCircle } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { listCsvImportAccountOptions, listCsvImportCategoryOptions } from './api'
 import type { CsvImportAssignmentOption } from './types'
@@ -33,6 +34,10 @@ export function CsvImportReviewBulkBar({
   onRequestedViewHandled,
   proposedAccountOptions,
   proposedCategoryOptions,
+  resolverStatus,
+  resolvedCount = 0,
+  onResolveWithAi,
+  onAcceptAiFixes,
 }: {
   selectedCount: number
   busy?: boolean
@@ -49,6 +54,10 @@ export function CsvImportReviewBulkBar({
   /** CSV-proposed entities (not yet in the ledger) offered alongside existing ones. */
   proposedAccountOptions?: CsvImportAssignmentOption[]
   proposedCategoryOptions?: CsvImportAssignmentOption[]
+  resolverStatus?: 'queued' | 'working' | 'ready' | 'failed' | null
+  resolvedCount?: number
+  onResolveWithAi: () => void
+  onAcceptAiFixes: () => void
 }) {
   const [actionsOpen, setActionsOpen] = useState(false)
   const [view, setView] = useState<'actions' | 'account' | 'category'>('actions')
@@ -90,8 +99,7 @@ export function CsvImportReviewBulkBar({
 
   const currentOptions = useMemo(() => {
     const existing = (view === 'account' ? accountOptions : categoryOptions) ?? []
-    const proposed =
-      (view === 'account' ? proposedAccountOptions : proposedCategoryOptions) ?? []
+    const proposed = (view === 'account' ? proposedAccountOptions : proposedCategoryOptions) ?? []
     const existingNames = new Set(
       existing.map((option) => `${option.path ?? option.name}`.toLocaleLowerCase())
     )
@@ -140,6 +148,45 @@ export function CsvImportReviewBulkBar({
         {selectedCount} selected
       </span>
 
+      <Button
+        type="button"
+        variant={resolverStatus === 'ready' && resolvedCount > 0 ? 'default' : 'outline'}
+        size="sm"
+        disabled={
+          busy ||
+          resolverStatus === 'queued' ||
+          resolverStatus === 'working' ||
+          (resolverStatus === 'ready' && resolvedCount === 0)
+        }
+        onClick={
+          resolverStatus === 'ready' && resolvedCount > 0 ? onAcceptAiFixes : onResolveWithAi
+        }
+        className={cn(
+          'h-7 rounded-full border-transparent px-2.5 text-[12px] shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_2px_-1px_rgba(0,0,0,0.06),0px_2px_4px_0px_rgba(0,0,0,0.04)] hover:shadow-[0px_0px_0px_1px_rgba(0,0,0,0.08),0px_1px_2px_-1px_rgba(0,0,0,0.08),0px_2px_4px_0px_rgba(0,0,0,0.06)]',
+          resolverStatus === 'ready' && resolvedCount > 0
+            ? 'bg-zinc-900 text-white hover:bg-zinc-800'
+            : 'bg-white text-zinc-700'
+        )}
+      >
+        {resolverStatus === 'queued' || resolverStatus === 'working' ? (
+          <LoaderCircle className="size-3 animate-spin" aria-hidden />
+        ) : (
+          <HugeiconsIcon
+            icon={KeyframesMultipleAddIcon}
+            size={12}
+            strokeWidth={1.6}
+            aria-hidden
+          />
+        )}
+        {resolverStatus === 'queued' || resolverStatus === 'working'
+          ? 'Resolving…'
+          : resolverStatus === 'ready' && resolvedCount > 0
+            ? `Accept ${resolvedCount} fixes`
+            : resolverStatus === 'ready'
+              ? 'No safe fixes'
+              : 'Intelligence Resolve'}
+      </Button>
+
       <Popover open={actionsOpen} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           <Button
@@ -147,10 +194,10 @@ export function CsvImportReviewBulkBar({
             variant="outline"
             size="sm"
             disabled={busy}
-            className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+            aria-label={busy ? 'Working…' : 'Actions'}
+            className="size-7 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-700 shadow-none"
           >
-            <HugeiconsIcon icon={CommandIcon} size={10} strokeWidth={1.6} aria-hidden />
-            {busy ? 'Working…' : 'Actions'}
+            <HugeiconsIcon icon={CommandIcon} size={12} strokeWidth={1.6} aria-hidden />
           </Button>
         </PopoverTrigger>
         <PopoverContent

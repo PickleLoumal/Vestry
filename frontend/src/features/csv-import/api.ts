@@ -6,17 +6,22 @@ import type {
   CsvImportAssignmentOption,
   CsvImportCategoriesConfirmRequest,
   CsvImportCategoryStrategy,
+  CsvImportLedgerAccount,
   CsvImportMappingUpdate,
+  CsvImportRow,
   CsvImportRowCurrencyUpdate,
   CsvImportRowDecisionsUpdate,
   CsvImportRowDuplicateDecisionUpdate,
   CsvImportRowFilters,
-  CsvImportLedgerAccount,
   CsvImportRowSettlementUpdate,
   CsvImportRowUpdate,
   CsvImportRowsAssignmentUpdate,
   CsvImportRowsResponse,
   CsvImportSession,
+  CsvReviewResolutionAcceptResponse,
+  CsvReviewResolutionItem,
+  CsvReviewResolutionRowsAcceptResponse,
+  CsvReviewResolutionRun,
 } from './types'
 
 export function uploadCsvImport(
@@ -57,6 +62,9 @@ export function getCsvImportRows(
     query.set('decision', filters.decision)
   }
   if (filters.transaction_type) query.set('transaction_type', filters.transaction_type)
+  if (filters.resolution_status) query.set('resolution_status', filters.resolution_status)
+  if (filters.pending_only) query.set('pending_only', 'true')
+  if (filters.recurring_only) query.set('recurring_only', 'true')
   if (filters.confidence && filters.confidence !== 'all') {
     query.set('confidence', filters.confidence)
   }
@@ -68,6 +76,72 @@ export function getCsvImportRows(
     `/imports/${encodeURIComponent(id)}/rows${suffix}`,
     { method: 'GET' },
     signal
+  )
+}
+
+export function getCsvImportRow(
+  id: string,
+  rowId: string,
+  signal?: AbortSignal
+): Promise<CsvImportRow> {
+  return customFetch<CsvImportRow>(
+    `/imports/${encodeURIComponent(id)}/rows/${encodeURIComponent(rowId)}`,
+    { method: 'GET' },
+    signal
+  )
+}
+
+export function startCsvReviewResolution(
+  id: string,
+  body: { version: number; row_ids: string[] }
+): Promise<CsvReviewResolutionRun> {
+  return customFetch<CsvReviewResolutionRun>(
+    `/imports/${encodeURIComponent(id)}/review-resolution-runs`,
+    { method: 'POST', body }
+  )
+}
+
+export function getCsvReviewResolution(
+  id: string,
+  runId: string,
+  signal?: AbortSignal
+): Promise<CsvReviewResolutionRun> {
+  return customFetch<CsvReviewResolutionRun>(
+    `/imports/${encodeURIComponent(id)}/review-resolution-runs/${encodeURIComponent(runId)}`,
+    { method: 'GET' },
+    signal
+  )
+}
+
+export function acceptCsvReviewResolution(
+  id: string,
+  runId: string,
+  version: number
+): Promise<CsvReviewResolutionAcceptResponse> {
+  return customFetch<CsvReviewResolutionAcceptResponse>(
+    `/imports/${encodeURIComponent(id)}/review-resolution-runs/${encodeURIComponent(runId)}/accept`,
+    { method: 'POST', body: { version } }
+  )
+}
+
+export function acceptCsvReviewResolutionRows(
+  id: string,
+  version: number,
+  rowIds: string[]
+): Promise<CsvReviewResolutionRowsAcceptResponse> {
+  return customFetch<CsvReviewResolutionRowsAcceptResponse>(
+    `/imports/${encodeURIComponent(id)}/review-resolution-rows/accept`,
+    { method: 'POST', body: { version, row_ids: rowIds } }
+  )
+}
+
+export function rejectCsvReviewResolutionItem(
+  id: string,
+  itemId: string
+): Promise<CsvReviewResolutionItem> {
+  return customFetch<CsvReviewResolutionItem>(
+    `/imports/${encodeURIComponent(id)}/review-resolution-items/${encodeURIComponent(itemId)}/reject`,
+    { method: 'POST' }
   )
 }
 
@@ -178,8 +252,9 @@ export async function listCsvImportAccountOptions(): Promise<CsvImportAssignment
 
 /** Ledger account identities (card meta + balance) so row pills and pickers
  * render exactly like the system account pill / transaction-add picker. */
-export async function listCsvImportLedgerAccounts(): Promise<CsvImportLedgerAccount[]> {
-  const payload = await customFetch<unknown>('/accounts/', { method: 'GET' })
+export function csvImportLedgerAccountsFromResponse(
+  payload: unknown
+): CsvImportLedgerAccount[] {
   const rows =
     payload && typeof payload === 'object' && Array.isArray((payload as { data?: unknown }).data)
       ? ((payload as { data: unknown[] }).data ?? [])
@@ -199,6 +274,11 @@ export async function listCsvImportLedgerAccounts(): Promise<CsvImportLedgerAcco
       },
     ]
   })
+}
+
+export async function listCsvImportLedgerAccounts(): Promise<CsvImportLedgerAccount[]> {
+  const payload = await customFetch<unknown>('/accounts/', { method: 'GET' })
+  return csvImportLedgerAccountsFromResponse(payload)
 }
 
 export async function listCsvImportCategoryOptions(): Promise<CsvImportAssignmentOption[]> {

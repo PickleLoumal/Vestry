@@ -1,10 +1,20 @@
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { ApiError } from '@/shared/api'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  act,
+  fireEvent,
+  render as testingRender,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { type ReactElement, useState } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CsvImportReviewWorkspace } from './CsvImportReviewWorkspace'
 import {
+  acceptCsvReviewResolutionRows,
   approveCsvImport,
   approveCsvImportProposalGroup,
   assignCsvImportRows,
@@ -12,13 +22,14 @@ import {
   confirmCsvImportCategories,
   getCsvImport,
   getCsvImportProposalGroup,
+  getCsvImportRow,
   getCsvImportRows,
   listCsvImportAccountOptions,
   listCsvImportCategoryOptions,
-  listCsvImportCategoryStrategies,
-  listCsvImportLedgerAccounts,
   reanalyzeCsvImport,
   rejectCsvImportProposalGroup,
+  retryCsvImport,
+  startCsvReviewResolution,
   updateCsvImportDuplicateDecisions,
   updateCsvImportMapping,
   updateCsvImportRow,
@@ -29,25 +40,39 @@ import {
 import type { CsvImportRow, CsvImportRowsResponse, CsvImportSession } from './types'
 
 const toast = vi.hoisted(() => ({ error: vi.fn() }))
+const accountsQueryMocks = vi.hoisted(() => ({
+  useListAccountsAccountsGet: vi.fn(),
+}))
 
 vi.mock('sonner', () => ({ toast }))
 
+vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
+  getListAccountsAccountsGetQueryKey: () => ['/accounts'],
+  useListAccountsAccountsGet: accountsQueryMocks.useListAccountsAccountsGet,
+}))
+
 vi.mock('./api', () => ({
+  acceptCsvReviewResolution: vi.fn(),
+  acceptCsvReviewResolutionRows: vi.fn(),
   approveCsvImport: vi.fn(),
   approveCsvImportProposalGroup: vi.fn(),
   assignCsvImportRows: vi.fn(),
   confirmCsvImportAccounts: vi.fn(),
   confirmCsvImportCategories: vi.fn(),
+  csvImportLedgerAccountsFromResponse: vi.fn(() => []),
   getCsvImport: vi.fn(),
   getCsvImportProposalGroup: vi.fn(),
+  getCsvImportRow: vi.fn(),
   getCsvImportRows: vi.fn(),
+  getCsvReviewResolution: vi.fn(),
   listCsvImportAccountOptions: vi.fn(),
   listCsvImportCategoryOptions: vi.fn(),
   listCsvImportCategoryStrategies: vi.fn(),
-  listCsvImportLedgerAccounts: vi.fn(),
   reanalyzeCsvImport: vi.fn(),
+  rejectCsvReviewResolutionItem: vi.fn(),
   rejectCsvImportProposalGroup: vi.fn(),
   retryCsvImport: vi.fn(),
+  startCsvReviewResolution: vi.fn(),
   updateCsvImportDuplicateDecisions: vi.fn(),
   updateCsvImportMapping: vi.fn(),
   updateCsvImportRow: vi.fn(),
@@ -132,6 +157,20 @@ vi.mock('@/components/tool-permission/ToolPermissionCard', () => ({
     </article>
   ),
 }))
+
+function render(ui: ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
+  return testingRender(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  })
+}
 
 function makeSession(overrides: Partial<CsvImportSession> = {}): CsvImportSession {
   return {
@@ -257,7 +296,7 @@ function page(
   return {
     items,
     page: 1,
-    page_size: 50,
+    page_size: 500,
     total: items.length,
     pages: 1,
     transaction_type_counts: transactionTypeCounts,
@@ -308,11 +347,12 @@ describe('CsvImportReviewWorkspace', () => {
     toast.error.mockReset()
     vi.mocked(getCsvImport).mockReset()
     vi.mocked(getCsvImportProposalGroup).mockReset()
+    vi.mocked(getCsvImportRow).mockRejectedValue(new Error('row not configured'))
     vi.mocked(approveCsvImportProposalGroup).mockReset()
     vi.mocked(rejectCsvImportProposalGroup).mockReset()
     vi.mocked(listCsvImportAccountOptions).mockResolvedValue([])
     vi.mocked(listCsvImportCategoryOptions).mockResolvedValue([])
-    vi.mocked(listCsvImportLedgerAccounts).mockResolvedValue([])
+    accountsQueryMocks.useListAccountsAccountsGet.mockReturnValue({ data: [] })
   })
 
   it('defaults needs-input imports to the to-review queue and keeps the sidebar on the edited row', async () => {
@@ -366,7 +406,9 @@ describe('CsvImportReviewWorkspace', () => {
     const hideDetails = screen.getByRole('button', { name: 'Hide row details' })
     expect(hideDetails).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(hideDetails)
-    expect(screen.queryByRole('complementary', { name: 'Selected CSV row' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('complementary', { name: 'Selected CSV row' })
+    ).not.toBeInTheDocument()
     expect(selectedRowDetail).toHaveClass('xl:w-0')
     expect(screen.getByRole('button', { name: 'Show row details' })).toHaveAttribute(
       'aria-pressed',
@@ -416,6 +458,353 @@ describe('CsvImportReviewWorkspace', () => {
     expect(onSessionChange).toHaveBeenCalledWith(updatedSession)
   })
 
+  it('resolves only selected rows and exposes one bulk accept action', async () => {
+    const row = makeRow({
+      category: null,
+      issues: ['Choose a category.'],
+      issue_details: [{ code: 'missing_category', message: 'Choose a category.', field: 'category' }],
+      readiness: {
+        complete: false,
+        blockers: [{ code: 'missing_category', label: 'Category' }],
+        checklist: [
+          { id: 'date', label: 'Date', done: true },
+          { id: 'amount', label: 'Amount', done: true },
+          { id: 'currency', label: 'Currency', done: true },
+          { id: 'account', label: 'Account', done: true },
+          { id: 'type', label: 'Type', done: true },
+          { id: 'category', label: 'Category', done: false },
+        ],
+      },
+    })
+    const suggestion = {
+      id: 'suggestion-1',
+      run_id: 'run-1',
+      row_id: row.id,
+      checklist_id: 'category',
+      field: 'category' as const,
+      proposed_value: { id: 'category-1', name: 'Dining', type: 'expense' },
+      source: 'ai' as const,
+      provider: 'glm',
+      model: 'glm-4.7-flash',
+      confidence: 0.94,
+      evidence: 'Allowed leaf',
+      status: 'resolved' as const,
+    }
+    const run = {
+      id: 'run-1',
+      session_id: 'import-1',
+      base_session_version: 4,
+      selected_row_ids: [row.id],
+      status: 'ready' as const,
+      provider: 'glm',
+      model: 'glm-4.7-flash',
+      row_statuses: { [row.id]: 'ready' },
+      token_usage: {},
+      error: null,
+      items: [suggestion],
+      created_at: '2026-07-18T10:00:00Z',
+      updated_at: '2026-07-18T10:00:01Z',
+    }
+    vi.mocked(getCsvImportRows)
+      .mockResolvedValueOnce(page([row]))
+      .mockResolvedValue(
+        page([
+          {
+            ...row,
+            ai_resolution_status: 'ready',
+            suggestions: [suggestion],
+          },
+        ])
+      )
+    vi.mocked(startCsvReviewResolution).mockResolvedValue(run)
+    vi.mocked(acceptCsvReviewResolutionRows).mockResolvedValue({
+      session: makeSession({ version: 5 }),
+      accepted_item_count: 1,
+    })
+
+    render(
+      <CsvImportReviewWorkspace
+        session={makeSession()}
+        pageSize={2}
+        onSessionChange={vi.fn()}
+      />
+    )
+    fireEvent.click(await screen.findByLabelText('Select row 1: Coffee'))
+    fireEvent.click(screen.getByRole('button', { name: 'Intelligence Resolve' }))
+
+    await waitFor(() =>
+      expect(startCsvReviewResolution).toHaveBeenCalledWith('import-1', {
+        version: 4,
+        row_ids: [row.id],
+      })
+    )
+    expect(await screen.findByRole('button', { name: 'Accept 1 fixes' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Accept 1 fixes' }))
+    await waitFor(() =>
+      expect(acceptCsvReviewResolutionRows).toHaveBeenCalledWith('import-1', 4, [row.id])
+    )
+  })
+
+  it('accepts ready AI fixes when the selection also contains rows that need the user', async () => {
+    const readyRow = makeRow({
+      id: 'row-ready',
+      row_number: 1,
+      category: null,
+      ai_resolution_status: 'unprocessed',
+      issues: ['Choose a category.'],
+      issue_details: [
+        { code: 'missing_category', message: 'Choose a category.', field: 'category' },
+      ],
+    })
+    const needsUserRow = makeRow({
+      id: 'row-needs-user',
+      row_number: 2,
+      description: 'Needs a manual category',
+      category: null,
+      ai_resolution_status: 'unprocessed',
+      issues: ['Choose a category.'],
+      issue_details: [
+        { code: 'missing_category', message: 'Choose a category.', field: 'category' },
+      ],
+    })
+    const suggestion = {
+      id: 'suggestion-ready',
+      run_id: 'run-mixed',
+      row_id: readyRow.id,
+      checklist_id: 'category',
+      field: 'category' as const,
+      proposed_value: { id: 'category-1', name: 'Dining', type: 'expense' },
+      source: 'ai' as const,
+      provider: 'glm',
+      model: 'glm-4.7-flash',
+      confidence: 0.94,
+      evidence: 'Allowed leaf',
+      status: 'resolved' as const,
+    }
+    const run = {
+      id: 'run-mixed',
+      session_id: 'import-1',
+      base_session_version: 4,
+      selected_row_ids: [readyRow.id, needsUserRow.id],
+      status: 'ready' as const,
+      provider: 'glm',
+      model: 'glm-4.7-flash',
+      row_statuses: {
+        [readyRow.id]: 'ready',
+        [needsUserRow.id]: 'needs_user',
+      },
+      token_usage: {},
+      error: null,
+      items: [suggestion],
+      created_at: '2026-07-18T10:00:00Z',
+      updated_at: '2026-07-18T10:00:01Z',
+    }
+    const updatedSession = makeSession({ version: 5 })
+    vi.mocked(getCsvImportRows).mockResolvedValue(page([readyRow, needsUserRow]))
+    vi.mocked(startCsvReviewResolution).mockResolvedValue(run)
+    vi.mocked(acceptCsvReviewResolutionRows).mockResolvedValue({
+      session: updatedSession,
+      accepted_item_count: 1,
+    })
+
+    render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
+    fireEvent.click(await screen.findByLabelText('Select row 1: Coffee'))
+    fireEvent.click(screen.getByLabelText('Select row 2: Needs a manual category'))
+    fireEvent.click(screen.getByRole('button', { name: 'Intelligence Resolve' }))
+
+    expect(await screen.findByRole('button', { name: 'Accept 1 fixes' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Accept 1 fixes' }))
+
+    await waitFor(() =>
+      expect(acceptCsvReviewResolutionRows).toHaveBeenCalledWith('import-1', 4, [readyRow.id])
+    )
+    await waitFor(() => {
+      expect(screen.getByLabelText('Select row 1: Coffee')).not.toBeChecked()
+      expect(screen.getByLabelText('Select row 2: Needs a manual category')).toBeChecked()
+    })
+  })
+
+  it('keeps selected rows visible and dimmed after they leave the active filter', async () => {
+    const row = makeRow({
+      id: 'row-pin',
+      row_number: 11,
+      description: 'Pinned after resolve',
+      category: null,
+      ai_resolution_status: 'unprocessed',
+      issues: ['Choose a category.'],
+      issue_details: [
+        { code: 'missing_category', message: 'Choose a category.', field: 'category' },
+      ],
+      readiness: {
+        complete: false,
+        blockers: [{ code: 'missing_category', label: 'Category' }],
+        checklist: [
+          { id: 'date', label: 'Date', done: true },
+          { id: 'amount', label: 'Amount', done: true },
+          { id: 'currency', label: 'Currency', done: true },
+          { id: 'account', label: 'Account', done: true },
+          { id: 'type', label: 'Type', done: true },
+          { id: 'category', label: 'Category', done: false },
+        ],
+      },
+    })
+    const remaining = makeRow({
+      id: 'row-remaining',
+      row_number: 12,
+      description: 'Still unprocessed',
+      ai_resolution_status: 'unprocessed',
+    })
+    const suggestion = {
+      id: 'suggestion-pin',
+      run_id: 'run-pin',
+      row_id: row.id,
+      checklist_id: 'category',
+      field: 'category' as const,
+      proposed_value: { id: 'category-1', name: 'Dining', type: 'expense' },
+      source: 'ai' as const,
+      provider: 'glm',
+      model: 'glm-4.7-flash',
+      confidence: 0.94,
+      evidence: 'Allowed leaf',
+      status: 'resolved' as const,
+    }
+    const run = {
+      id: 'run-pin',
+      session_id: 'import-1',
+      base_session_version: 4,
+      selected_row_ids: [row.id],
+      status: 'ready' as const,
+      provider: 'glm',
+      model: 'glm-4.7-flash',
+      row_statuses: { [row.id]: 'ready' },
+      token_usage: {},
+      error: null,
+      items: [suggestion],
+      created_at: '2026-07-18T10:00:00Z',
+      updated_at: '2026-07-18T10:00:01Z',
+    }
+    let resolvedOnce = false
+    vi.mocked(getCsvImportRows).mockImplementation(async (_id, filters) => {
+      if (filters?.resolution_status === 'unprocessed') {
+        if (resolvedOnce) {
+          return page([remaining], {
+            total: 1,
+            resolution_status_counts: { unprocessed: 1, resolved: 1, needs_user: 0 },
+          })
+        }
+        return page([row, remaining], {
+          total: 2,
+          resolution_status_counts: { unprocessed: 2, resolved: 0, needs_user: 0 },
+        })
+      }
+      return page([row, remaining], { total: 2 })
+    })
+    vi.mocked(startCsvReviewResolution).mockImplementation(async () => {
+      resolvedOnce = true
+      return run
+    })
+
+    render(
+      <CsvImportReviewWorkspace
+        session={makeSession()}
+        pageSize={2}
+        onSessionChange={vi.fn()}
+      />
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /Unprocessed/ }))
+    fireEvent.click(await screen.findByLabelText('Select row 11: Pinned after resolve'))
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Intelligence Resolve' }))
+    await waitFor(() => expect(startCsvReviewResolution).toHaveBeenCalled())
+
+    const pinned = await screen.findByLabelText('Select row 11: Pinned after resolve')
+    expect(pinned.closest('[data-csv-review-row]')).toHaveAttribute(
+      'data-csv-review-row-dimmed',
+      'true'
+    )
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+    expect(screen.getByLabelText('Select row 12: Still unprocessed')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByLabelText('Select row 11: Pinned after resolve')
+      ).not.toBeInTheDocument()
+    )
+    expect(screen.getByLabelText('Select row 12: Still unprocessed')).toBeInTheDocument()
+    expect(screen.queryByText('1 selected')).not.toBeInTheDocument()
+  })
+
+  it('filters AI failed rows on a dedicated Failed tab, not Needs you', async () => {
+    const failed = makeRow({
+      id: 'row-failed',
+      row_number: 21,
+      description: 'Resolver crashed',
+      ai_resolution_status: 'failed',
+    })
+    const needsYou = makeRow({
+      id: 'row-needs',
+      row_number: 22,
+      description: 'Needs a human',
+      ai_resolution_status: 'needs_user',
+    })
+    vi.mocked(getCsvImportRows).mockImplementation(async (_id, filters) => {
+      if (filters?.resolution_status === 'failed') {
+        return page([failed], {
+          total: 1,
+          resolution_status_counts: {
+            unprocessed: 0,
+            resolved: 0,
+            needs_user: 1,
+            failed: 1,
+          },
+        })
+      }
+      if (filters?.resolution_status === 'needs_user') {
+        return page([needsYou], {
+          total: 1,
+          resolution_status_counts: {
+            unprocessed: 0,
+            resolved: 0,
+            needs_user: 1,
+            failed: 1,
+          },
+        })
+      }
+      return page([failed, needsYou], {
+        total: 2,
+        resolution_status_counts: {
+          unprocessed: 0,
+          resolved: 0,
+          needs_user: 1,
+          failed: 1,
+        },
+      })
+    })
+
+    render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
+
+    expect(await screen.findByRole('button', { name: /Failed 1/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Needs you 1/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Failed 1/ }))
+    await waitFor(() =>
+      expect(getCsvImportRows).toHaveBeenCalledWith(
+        'import-1',
+        expect.objectContaining({ resolution_status: 'failed' }),
+        expect.anything()
+      )
+    )
+    expect(await screen.findByLabelText('Select row 21: Resolver crashed')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Select row 22: Needs a human')).not.toBeInTheDocument()
+    const failedIcon = screen.getByLabelText('AI failed')
+    expect(failedIcon).toBeInTheDocument()
+    expect(failedIcon).toHaveClass('text-red-500')
+  })
+
   it('bulk assigns a category from the actions command menu', async () => {
     const session = makeSession()
     const updatedSession = makeSession({ version: 5 })
@@ -453,13 +842,35 @@ describe('CsvImportReviewWorkspace', () => {
 
   it('combines the transaction type filter with the current review filter', async () => {
     const session = makeSession()
-    vi.mocked(getCsvImportRows).mockResolvedValue(page([makeRow()]))
+    vi.mocked(getCsvImportRows).mockResolvedValue(
+      page(
+        [
+          makeRow({
+            recurring: {
+              merchant: 'Coffee plan',
+              cadence: 'monthly',
+              amount: 42,
+              currency: 'HKD',
+              confidence: 0.92,
+              occurrences: 3,
+              row_numbers: [1, 8, 15],
+            },
+          }),
+        ],
+        { recurring_count: 1 }
+      )
+    )
 
     render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
 
     await screen.findByRole('button', { name: 'Review row 1: Coffee' })
     expect(screen.getByRole('button', { name: 'Expense 1' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Income 0' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Recurring 1' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Properties' }).parentElement).toHaveTextContent(
+      'Monthly'
+    )
+    expect(screen.getByLabelText('3 recurring occurrences')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Expense 1' }))
 
@@ -468,7 +879,7 @@ describe('CsvImportReviewWorkspace', () => {
         session.id,
         {
           page: 1,
-          page_size: 50,
+          page_size: 500,
           attention: 'incomplete',
           transaction_type: 'expense',
         },
@@ -482,7 +893,7 @@ describe('CsvImportReviewWorkspace', () => {
         session.id,
         {
           page: 1,
-          page_size: 50,
+          page_size: 500,
           decision: 'include',
           transaction_type: 'expense',
         },
@@ -494,10 +905,25 @@ describe('CsvImportReviewWorkspace', () => {
     await waitFor(() => {
       expect(getCsvImportRows).toHaveBeenLastCalledWith(
         session.id,
-        { page: 1, page_size: 50, decision: 'include' },
+        { page: 1, page_size: 500, decision: 'include' },
         expect.any(AbortSignal)
       )
     })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recurring 1' }))
+    await waitFor(() => {
+      expect(getCsvImportRows).toHaveBeenLastCalledWith(
+        session.id,
+        { page: 1, page_size: 500, decision: 'include', recurring_only: true },
+        expect.any(AbortSignal)
+      )
+    })
+    expect(screen.getByRole('table', { name: 'Recurring series' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Runs' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '3 recurring occurrences' })).toHaveTextContent('3')
+    expect(
+      screen.getByRole('button', { name: 'Review recurring series: Coffee plan' })
+    ).toBeInTheDocument()
   })
 
   it('retries a bulk assignment against the authoritative version after a stale response', async () => {
@@ -673,10 +1099,9 @@ describe('CsvImportReviewWorkspace', () => {
 
     render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
 
-    expect(await screen.findByRole('button', { name: 'Review row 7: Keep me open' })).toHaveAttribute(
-      'aria-current',
-      'true'
-    )
+    expect(
+      await screen.findByRole('button', { name: 'Review row 7: Keep me open' })
+    ).toHaveAttribute('aria-current', 'true')
 
     fireEvent.click(screen.getByRole('button', { name: 'Set category for row 7' }))
     fireEvent.click(
@@ -692,7 +1117,9 @@ describe('CsvImportReviewWorkspace', () => {
     expect(
       screen.queryByRole('button', { name: 'Review row 7: Keep me open' })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Review row 8: Other open item' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Review row 8: Other open item' })
+    ).toBeInTheDocument()
     expect(
       within(screen.getByTestId('csv-row-detail-summary')).getByRole('heading', {
         name: 'Keep me open',
@@ -751,6 +1178,21 @@ describe('CsvImportReviewWorkspace', () => {
         },
       })
     })
+    vi.mocked(getCsvImportRow).mockResolvedValue({
+      ...incomplete,
+      category: { id: 'category-2', name: 'Travel' },
+      issues: [],
+      issue_details: [],
+      readiness: {
+        complete: true,
+        blockers: [],
+        checklist:
+          incomplete.readiness?.checklist.map((item) => ({
+            ...item,
+            done: true,
+          })) ?? [],
+      },
+    })
 
     function Harness() {
       const [session, setSession] = useState(initial)
@@ -759,9 +1201,7 @@ describe('CsvImportReviewWorkspace', () => {
 
     render(<Harness />)
 
-    expect(
-      await screen.findByRole('heading', { name: 'Last open row' })
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Last open row' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Set category for row 3' }))
     fireEvent.click(
@@ -772,7 +1212,9 @@ describe('CsvImportReviewWorkspace', () => {
 
     await waitFor(() => expect(assignCsvImportRows).toHaveBeenCalled())
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Review row 3: Last open row' })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Review row 3: Last open row' })
+      ).not.toBeInTheDocument()
     )
 
     // Queue empty (filter) + session now ready — sidebar must stay mounted.
@@ -781,8 +1223,10 @@ describe('CsvImportReviewWorkspace', () => {
         name: 'Last open row',
       })
     ).toBeInTheDocument()
-    expect(screen.queryByText('No rows match this filter')).not.toBeInTheDocument()
     expect(screen.queryByText('No row selected')).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByText('Choose a category for this row.')).not.toBeInTheDocument()
+    )
   })
 
   it('sets a missing currency directly on the reviewed row', async () => {
@@ -806,9 +1250,7 @@ describe('CsvImportReviewWorkspace', () => {
 
     render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
 
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Confirm currency CNY for row 1' })
-    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm currency CNY for row 1' }))
 
     await waitFor(() =>
       expect(updateCsvImportRowCurrency).toHaveBeenCalledWith(session.id, 'row-1', {
@@ -939,7 +1381,9 @@ describe('CsvImportReviewWorkspace', () => {
     expect(
       screen.queryByText('Confirm the received amount suggested from the source transfer.')
     ).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Add received amount for row 1' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Add received amount for row 1' })
+    ).not.toBeInTheDocument()
 
     await waitFor(() =>
       expect(updateCsvImportRowSettlement).toHaveBeenCalledWith(session.id, 'row-1', {
@@ -997,9 +1441,7 @@ describe('CsvImportReviewWorkspace', () => {
         makeRow({
           duplicate_status: 'possible',
           duplicate_decision: 'none',
-          duplicate_matches: [
-            { transaction_id: 'csv-row:2', kind: 'in_file', confidence: 0.9 },
-          ],
+          duplicate_matches: [{ transaction_id: 'csv-row:2', kind: 'in_file', confidence: 0.9 }],
           issues: ['A similar transaction already exists.'],
           issue_details: [
             {
@@ -1095,9 +1537,7 @@ describe('CsvImportReviewWorkspace', () => {
 
     render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
 
-    expect(
-      await screen.findByLabelText('Choose a category for this row.')
-    ).toBeInTheDocument()
+    expect(await screen.findByLabelText('Choose a category for this row.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Set category for row 1' }))
     fireEvent.click(
@@ -1108,9 +1548,7 @@ describe('CsvImportReviewWorkspace', () => {
 
     await waitFor(() => expect(assignCsvImportRows).toHaveBeenCalled())
     await waitFor(() => {
-      expect(
-        screen.queryByLabelText('Choose a category for this row.')
-      ).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('Choose a category for this row.')).not.toBeInTheDocument()
     })
   })
 
@@ -1129,9 +1567,7 @@ describe('CsvImportReviewWorkspace', () => {
     fireEvent.click(await screen.findByLabelText('Select row 1: Coffee'))
     fireEvent.click(screen.getByLabelText('Select row 2: Coffee again'))
     fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Skip selected as duplicates' })
-    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip selected as duplicates' }))
 
     await waitFor(() => {
       expect(updateCsvImportDuplicateDecisions).toHaveBeenCalledTimes(1)
@@ -1154,9 +1590,7 @@ describe('CsvImportReviewWorkspace', () => {
 
     render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
 
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Choose a subcategory for row 1' })
-    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a subcategory for row 1' }))
 
     expect(await screen.findByRole('option', { name: 'Dining / Dinner out' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Expenses / Travel' })).not.toBeInTheDocument()
@@ -1179,6 +1613,31 @@ describe('CsvImportReviewWorkspace', () => {
     expect(
       screen.queryByRole('button', { name: 'Choose a subcategory for row 1' })
     ).not.toBeInTheDocument()
+  })
+
+  it('keeps the parent category as a non-interactive pill when a leaf is assigned', async () => {
+    const session = makeSession()
+    vi.mocked(getCsvImportRows).mockResolvedValue(
+      page([
+        makeRow({
+          category: {
+            id: 'category-1-child',
+            name: 'Dinner out',
+            path: ['Dining', 'Dinner out'],
+          },
+        }),
+      ])
+    )
+
+    render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
+
+    const parentPill = await screen.findByTestId('csv-category-parent-pill')
+    expect(parentPill).toHaveTextContent('Dining')
+    expect(parentPill).toHaveClass('rounded-full')
+    expect(parentPill.tagName).toBe('SPAN')
+    expect(
+      screen.getByRole('button', { name: 'Change category for row 1' })
+    ).toHaveTextContent('Dinner out')
   })
 
   it('edits a row description inline and synchronizes the detail panel', async () => {
@@ -1254,10 +1713,12 @@ describe('CsvImportReviewWorkspace', () => {
         pages: 2,
       })
     )
-    expect(await screen.findByRole('button', { name: 'Review row 2: Groceries' })).toBeEnabled()
+    const rowTwoButton = await screen.findByRole('button', { name: 'Review row 2: Groceries' })
+    expect(rowTwoButton).toBeEnabled()
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument()
 
     // Exclude leaves To review; Include would stay (Status may still be incomplete).
+    fireEvent.click(rowTwoButton)
     fireEvent.click(screen.getByRole('switch', { name: 'Include row' }))
     await waitFor(() => expect(getCsvImportRows).toHaveBeenCalledTimes(3))
     expect(await screen.findByText('Page 1 of 1')).toBeInTheDocument()
@@ -1306,7 +1767,6 @@ describe('CsvImportReviewWorkspace', () => {
     ).toBeInTheDocument()
     const creditSelect = await screen.findByLabelText('Vestry field for Credit')
     expect(creditSelect).toHaveValue('credit')
-    expect(screen.getByLabelText('Vestry field for Posting Date')).toHaveValue('')
     fireEvent.click(screen.getByRole('button', { name: 'Save mapping and reanalyze' }))
 
     await waitFor(() => expect(updateCsvImportMapping).toHaveBeenCalledOnce())
@@ -1377,9 +1837,7 @@ describe('CsvImportReviewWorkspace', () => {
       },
       readiness: {
         complete: false,
-        blockers: [
-          { code: 'same_transfer_account', label: 'a different destination account' },
-        ],
+        blockers: [{ code: 'same_transfer_account', label: 'a different destination account' }],
         checklist: [
           { id: 'date', label: 'Date', done: true },
           { id: 'amount', label: 'Amount', done: true },
@@ -1400,15 +1858,11 @@ describe('CsvImportReviewWorkspace', () => {
     expect(screen.getByRole('heading', { name: 'Related' })).toBeInTheDocument()
     expect(screen.getByText(/Transfer pair/)).toBeInTheDocument()
     expect(screen.getByText(/CSV row 416/)).toBeInTheDocument()
-    expect(
-      screen.getByText(/Paired with the receiving side of the transfer/)
-    ).toBeInTheDocument()
+    expect(screen.getByText(/Paired with the receiving side of the transfer/)).toBeInTheDocument()
     expect(screen.getByText('Amounts')).toBeInTheDocument()
     expect(screen.queryByText('Sent')).not.toBeInTheDocument()
     expect(screen.queryByText('Received')).not.toBeInTheDocument()
-    expect(
-      screen.getByLabelText(/a different destination account/)
-    ).toBeInTheDocument()
+    expect(screen.getByLabelText(/a different destination account/)).toBeInTheDocument()
     // Readiness blockers keep the row in review but never gate the Include
     // action itself — the row stays included and holds approve instead.
     expect(screen.getByRole('switch', { name: 'Include row' })).toBeChecked()
@@ -1578,7 +2032,7 @@ describe('CsvImportReviewWorkspace', () => {
     expect(screen.queryByRole('button', { name: 'Mapping' })).not.toBeInTheDocument()
   })
 
-  it('keeps final import unavailable when the included preview fails', async () => {
+  it('submits directly from review without loading a second confirmation preview', async () => {
     const includedRow = makeRow({ decision: 'include' })
     const session = makeSession({
       status: 'ready',
@@ -1623,17 +2077,64 @@ describe('CsvImportReviewWorkspace', () => {
     vi.mocked(getCsvImportRows)
       .mockResolvedValueOnce(page([includedRow], { total: 1 }))
       .mockRejectedValueOnce(new Error('Preview unavailable'))
+    const committingSession = makeSession({ ...session, status: 'committing', version: 5 })
+    vi.mocked(approveCsvImport).mockResolvedValue(committingSession)
+    const onSessionChange = vi.fn()
+
+    render(<CsvImportReviewWorkspace session={session} onSessionChange={onSessionChange} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm & import' }))
+    await waitFor(() =>
+      expect(approveCsvImport).toHaveBeenCalledWith('import-1', {
+        version: 4,
+        idempotency_key: expect.any(String),
+      })
+    )
+    expect(getCsvImportRows).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByRole('table', { name: 'Included transaction preview' })
+    ).not.toBeInTheDocument()
+    expect(onSessionChange).toHaveBeenCalledWith(committingSession)
+  })
+
+  it('uses the server pending count after a partial import', async () => {
+    const rows = [
+      makeRow({ id: 'pending-1', row_number: 697, issues: [] }),
+      makeRow({ id: 'pending-2', row_number: 698, issues: [] }),
+      makeRow({ id: 'pending-3', row_number: 699, issues: [] }),
+    ]
+    const session = makeSession({
+      status: 'ready',
+      counts: {
+        total: 699,
+        importable: 699,
+        included: 699,
+        excluded: 0,
+        duplicates: 0,
+        exceptions: 0,
+        committed: 696,
+        pending: 3,
+      },
+      allowed_actions: ['view', 'approve'],
+    })
+    vi.mocked(getCsvImportRows).mockResolvedValue(page(rows, { total: 3 }))
+    vi.mocked(approveCsvImport).mockResolvedValue(
+      makeSession({ ...session, status: 'committing', version: 5 })
+    )
 
     render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Continue to confirm' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Preview unavailable')
-    expect(screen.getByRole('button', { name: 'Import 1 transaction' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Retry preview' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Back to review' })).toBeEnabled()
+    expect(await screen.findByText('3 ready to import')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm & import' }))
+    await waitFor(() =>
+      expect(approveCsvImport).toHaveBeenCalledWith('import-1', {
+        version: 4,
+        idempotency_key: expect.any(String),
+      })
+    )
   })
 
-  it('loads an included preview, requires a second confirmation, and reuses the approval key on retry', async () => {
+  it('submits directly and reuses the approval key on retry', async () => {
     const includedRow = makeRow({ decision: 'include', confidence: 0.94 })
     const includedTransfer = makeRow({
       id: 'row-2',
@@ -1716,45 +2217,17 @@ describe('CsvImportReviewWorkspace', () => {
     expect(
       within(reviewQueue).queryByText('This row is currently included in the import.')
     ).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to confirm' }))
-    expect(approveCsvImport).not.toHaveBeenCalled()
-    expect(
-      await screen.findByRole('table', { name: 'Included transaction preview' })
-    ).toBeInTheDocument()
-    const facts = screen.getByRole('region', { name: 'Import facts' })
-    const accounts = within(facts).getByText('Accounts').parentElement
-    const categories = within(facts).getByText('Categories').parentElement
-    expect(accounts).toHaveTextContent('HSBC Current; Cash')
-    expect(categories).toHaveTextContent('Expenses / Dining; Expenses / Travel')
-    expect(accounts).not.toHaveTextContent(/Reused|Will create/)
-    expect(categories).not.toHaveTextContent(/Reused|Will create/)
-    expect(screen.getByText('HSBC Current → Cash')).toBeInTheDocument()
-    expect(screen.getByText(/Related row 416/)).toBeInTheDocument()
-    expect(screen.getByText(/Sent/)).toBeInTheDocument()
-    expect(screen.getByText(/Received/)).toBeInTheDocument()
-    const confirmCard = screen.getByTestId('csv-confirm-card')
-    expect(confirmCard).toHaveClass('max-w-4xl')
-    expect(confirmCard.className).not.toContain('rounded-[16px]')
-    expect(confirmCard.className).not.toContain('border-zinc-200')
-    expect(confirmCard.parentElement).toHaveClass('px-6', 'lg:px-8')
-    expect(screen.queryByText('Final approval')).not.toBeInTheDocument()
-    expect(screen.queryByText('Check this batch before importing')).not.toBeInTheDocument()
-    expect(screen.queryByText('This is the final approval step.')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Back to review' }).closest('footer')).toHaveClass(
-      'px-6',
-      'lg:px-8'
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm & import' }))
+    await waitFor(() => expect(approveCsvImport).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Approval could not be submitted')
     )
-    expect(getCsvImportRows).toHaveBeenCalledWith(
-      'import-1',
-      { page: 1, page_size: 10, decision: 'include' },
-      expect.any(AbortSignal)
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Import 2 transactions' }))
-    expect(await screen.findByText('Approval could not be submitted')).toBeInTheDocument()
     const firstKey = vi.mocked(approveCsvImport).mock.calls[0][1].idempotency_key
+    expect(
+      screen.queryByRole('table', { name: 'Included transaction preview' })
+    ).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Import 2 transactions' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm & import' }))
     await waitFor(() => expect(approveCsvImport).toHaveBeenCalledTimes(2))
     expect(vi.mocked(approveCsvImport).mock.calls[1][1].idempotency_key).toBe(firstKey)
     expect(screen.getByRole('progressbar', { name: 'Background import progress' })).toHaveAttribute(
@@ -1767,7 +2240,7 @@ describe('CsvImportReviewWorkspace', () => {
 
     expect(
       await screen.findByRole('progressbar', { name: 'Background import progress' })
-    ).toHaveAttribute('aria-valuetext', 'Import in progress')
+    ).toHaveAttribute('aria-valuetext', '0 of 2 imported')
     expect(onSessionChange).toHaveBeenCalledWith(committingSession)
   })
 
@@ -1809,6 +2282,13 @@ describe('CsvImportReviewWorkspace', () => {
       <CsvImportReviewWorkspace
         session={makeSession({
           status: 'failed',
+          failed_operation: 'commit',
+          counts: {
+            ...makeSession().counts,
+            included: 699,
+            committed: 696,
+            pending: 3,
+          },
           error:
             "TransactionWriteService.__init__() got an unexpected keyword argument 'profile_user_id'",
         })}
@@ -1817,17 +2297,23 @@ describe('CsvImportReviewWorkspace', () => {
     )
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Vestry could not post this batch. No ledger entries were posted.'
+      '696 transactions were already imported. Your staged corrections were preserved; return to review and import the remaining 3 transactions.'
     )
     expect(screen.queryByText(/profile_user_id/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Retry analysis' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Return to review' })).toBeInTheDocument()
   })
 
-  it('explains how to resolve a legacy cross-currency commit failure', () => {
+  it('preserves staged edits after a cross-currency commit failure', () => {
     render(
       <CsvImportReviewWorkspace
         session={makeSession({
           status: 'failed',
+          failed_operation: 'commit',
+          counts: {
+            ...makeSession().counts,
+            included: 1,
+            pending: 1,
+          },
           error:
             'Cross-currency transfer requires the actual received amount in the destination account',
         })}
@@ -1836,9 +2322,62 @@ describe('CsvImportReviewWorkspace', () => {
     )
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Retry analysis to identify the affected transfers. Then map the actual received amount or executed FX rate in Mapping, or exclude those rows.'
+      'Your reviewed rows and corrections were preserved; return to review and try the import again.'
     )
-    expect(screen.getByRole('button', { name: 'Review affected transfers' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Return to review' })).toBeInTheDocument()
+  })
+
+  it('recovers a failed commit into row review without reanalyzing', async () => {
+    const failed = makeSession({
+      status: 'failed',
+      failed_operation: 'commit',
+      counts: {
+        ...makeSession().counts,
+        included: 2,
+        committed: 1,
+        pending: 1,
+      },
+      error: 'Worker interrupted during commit',
+    })
+    const recovered = makeSession({
+      status: 'needs_input',
+      version: 5,
+      failed_operation: null,
+      counts: {
+        ...failed.counts,
+        to_review: 1,
+      },
+    })
+    vi.mocked(retryCsvImport).mockResolvedValue(recovered)
+    vi.mocked(getCsvImportRows).mockResolvedValue(page([makeRow()]))
+
+    function Harness() {
+      const [session, setSession] = useState(failed)
+      return <CsvImportReviewWorkspace session={session} onSessionChange={setSession} />
+    }
+
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: 'Return to review' }))
+
+    expect(await screen.findByRole('button', { name: 'Review row 1: Coffee' })).toBeInTheDocument()
+    expect(retryCsvImport).toHaveBeenCalledWith('import-1')
+    expect(screen.queryByText('Import paused')).not.toBeInTheDocument()
+  })
+
+  it('keeps analysis failures on the analysis retry path', () => {
+    render(
+      <CsvImportReviewWorkspace
+        session={makeSession({
+          status: 'failed',
+          failed_operation: 'analysis',
+          error: 'Unable to map transaction fields',
+        })}
+        onSessionChange={vi.fn()}
+      />
+    )
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to map transaction fields')
+    expect(screen.getByRole('button', { name: 'Retry analysis' })).toBeInTheDocument()
   })
 
   it('loads recurring proposals inside the committed receipt and handles both decisions', async () => {
@@ -1940,15 +2479,17 @@ describe('CsvImportReviewWorkspace', () => {
     vi.mocked(getCsvImportRows).mockResolvedValue(page([makeRow()]))
     const onSessionChange = vi.fn()
 
-    const { rerender } = render(
-      <CsvImportReviewWorkspace
-        session={unconfirmed}
-        onSessionChange={onSessionChange}
-      />
+    const view = (session: CsvImportSession) => (
+      <MemoryRouter>
+        <CsvImportReviewWorkspace session={session} onSessionChange={onSessionChange} />
+      </MemoryRouter>
     )
+    const { rerender } = render(view(unconfirmed))
 
     expect(screen.getByTestId('csv-accounts-confirm')).toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: 'CSV rows awaiting review' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('table', { name: 'CSV rows awaiting review' })
+    ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Confirm accounts' }))
 
     await waitFor(() => {
@@ -1959,12 +2500,7 @@ describe('CsvImportReviewWorkspace', () => {
       expect(onSessionChange).toHaveBeenCalledWith(accountsDone)
     })
 
-    rerender(
-      <CsvImportReviewWorkspace
-        session={accountsDone}
-        onSessionChange={onSessionChange}
-      />
-    )
+    rerender(view(accountsDone))
     expect(await screen.findByTestId('csv-categories-confirm')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Confirm categories' }))
 
@@ -1973,12 +2509,7 @@ describe('CsvImportReviewWorkspace', () => {
       expect(onSessionChange).toHaveBeenCalledWith(categoriesDone)
     })
 
-    rerender(
-      <CsvImportReviewWorkspace
-        session={categoriesDone}
-        onSessionChange={onSessionChange}
-      />
-    )
+    rerender(view(categoriesDone))
     expect(
       await screen.findByRole('table', { name: 'CSV rows awaiting review' })
     ).toBeInTheDocument()

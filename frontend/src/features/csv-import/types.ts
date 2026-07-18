@@ -36,6 +36,8 @@ export interface CsvImportCounts {
   exceptions: number
   /** Status-incomplete rows that are not excluded. */
   to_review?: number
+  /** Included rows that have not been posted to the ledger yet. */
+  pending?: number
   committed?: number
 }
 
@@ -109,6 +111,16 @@ export interface CsvImportProposalGroupReference {
   item_count: number
 }
 
+export interface CsvImportRecurringCandidate {
+  merchant: string
+  cadence: string
+  amount?: number | null
+  currency?: string | null
+  confidence: number
+  occurrences: number
+  row_numbers: number[]
+}
+
 export interface CsvImportReconciliationAccount {
   account_id: string
   name: string
@@ -139,11 +151,13 @@ export interface CsvImportSession {
   category_matches?: CsvImportEntityMatch[]
   entity_setup?: CsvImportEntitySetup | null
   questions?: CsvImportQuestion[]
+  recurring_candidates?: CsvImportRecurringCandidate[]
   proposal_groups?: CsvImportProposalGroupReference[]
   proposal_warnings?: string[]
   reconciliation_accounts?: CsvImportReconciliationAccount[]
   allowed_actions?: string[]
   error?: string | null
+  failed_operation?: 'analysis' | 'commit' | null
   created_at: string
   updated_at: string
 }
@@ -211,6 +225,66 @@ export interface CsvImportRowReadiness {
   checklist: CsvImportRowReadinessItem[]
 }
 
+export type CsvReviewResolutionRunStatus = 'queued' | 'working' | 'ready' | 'failed'
+export type CsvReviewResolutionRowStatus =
+  | CsvReviewResolutionRunStatus
+  | 'needs_user'
+  | 'accepted'
+  | 'stale'
+export type CsvReviewResolutionItemStatus =
+  | 'resolved'
+  | 'needs_user'
+  | 'accepted'
+  | 'rejected'
+  | 'stale'
+export type CsvReviewResolutionField =
+  | 'currency'
+  | 'transaction_type'
+  | 'category'
+  | 'counter_account'
+  | 'settlement_confirmation'
+
+export interface CsvReviewResolutionItem {
+  id: string
+  run_id: string
+  row_id: string
+  checklist_id: string
+  field: CsvReviewResolutionField
+  proposed_value: Record<string, unknown>
+  source: 'deterministic' | 'ai'
+  provider?: string | null
+  model?: string | null
+  confidence?: number | null
+  evidence?: string | null
+  status: CsvReviewResolutionItemStatus
+}
+
+export interface CsvReviewResolutionRun {
+  id: string
+  session_id: string
+  base_session_version: number
+  selected_row_ids: string[]
+  status: CsvReviewResolutionRunStatus
+  provider?: string | null
+  model?: string | null
+  row_statuses: Record<string, string>
+  token_usage: Record<string, number>
+  error?: string | null
+  items: CsvReviewResolutionItem[]
+  created_at: string
+  updated_at: string
+}
+
+export interface CsvReviewResolutionAcceptResponse {
+  session: CsvImportSession
+  run: CsvReviewResolutionRun
+}
+
+export interface CsvReviewResolutionRowsAcceptResponse {
+  session: CsvImportSession
+  accepted_item_count: number
+}
+
 export interface CsvImportRow {
   id: string
   row_number: number
@@ -225,6 +299,7 @@ export interface CsvImportRow {
   category?: CsvImportRowEntity | null
   transaction_type?: string | null
   semantic?: CsvImportRowSemantic | null
+  recurring?: CsvImportRecurringCandidate | null
   decision: CsvImportRowDecision
   duplicate_status: CsvImportDuplicateStatus
   duplicate_decision?: CsvImportDuplicateDecision
@@ -233,6 +308,8 @@ export interface CsvImportRow {
   issues: string[]
   issue_details?: CsvImportRowIssue[]
   readiness?: CsvImportRowReadiness
+  ai_resolution_status?: CsvReviewResolutionRowStatus | null
+  suggestions?: CsvReviewResolutionItem[]
   raw?: Record<string, string | null>
 }
 
@@ -243,9 +320,16 @@ export interface CsvImportRowsResponse {
   total: number
   pages: number
   transaction_type_counts?: Partial<Record<CsvImportRowTransactionType, number>>
+  recurring_count?: number
+  resolution_status_counts?: Partial<Record<CsvImportResolutionFilter, number>>
 }
 
 export type CsvImportRowAttention = 'incomplete'
+export type CsvImportResolutionFilter =
+  | 'unprocessed'
+  | 'resolved'
+  | 'needs_user'
+  | 'failed'
 
 export interface CsvImportRowFilters {
   page?: number
@@ -253,6 +337,12 @@ export interface CsvImportRowFilters {
   decision?: CsvImportRowDecision | 'all'
   /** Status-incomplete and not excluded — drives the To review tab. */
   attention?: CsvImportRowAttention
+  /** Latest AI resolver outcome; used to keep attempted rows out of the next batch. */
+  resolution_status?: CsvImportResolutionFilter
+  /** Included rows whose ledger transaction has not been created yet. */
+  pending_only?: boolean
+  /** Rows participating in a detected recurring series. */
+  recurring_only?: boolean
   transaction_type?: CsvImportRowTransactionType
   confidence?: CsvImportConfidenceBand | 'all'
   account_id?: string
@@ -345,13 +435,7 @@ export type CsvImportAccountSubtype =
   | 'loan'
   | 'line_of_credit'
 
-export type CsvImportCardNetwork =
-  | 'generic'
-  | 'visa'
-  | 'mastercard'
-  | 'amex'
-  | 'unionpay'
-  | 'jcb'
+export type CsvImportCardNetwork = 'generic' | 'visa' | 'mastercard' | 'amex' | 'unionpay' | 'jcb'
 
 export interface CsvImportAccountConfirmation {
   source_value: string

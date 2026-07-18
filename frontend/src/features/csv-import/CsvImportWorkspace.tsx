@@ -1,3 +1,4 @@
+import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionCard'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { Button } from '@/components/ui/Button'
@@ -20,10 +21,6 @@ import {
   FilterIcon,
   SourceCodeIcon,
 } from '@hugeicons/core-free-icons'
-import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -127,6 +124,13 @@ function formatDateRange(dateRange: CsvImportSession['date_range']): string {
 
 function transactionLabel(count: number): string {
   return `${count.toLocaleString()} ${count === 1 ? 'transaction' : 'transactions'}`
+}
+
+function pendingTransactionCount(session: CsvImportSession): number {
+  return Math.max(
+    0,
+    session.counts.pending ?? session.counts.included - (session.counts.committed ?? 0)
+  )
 }
 
 function matchDestination(match: CsvImportEntityMatch): string {
@@ -714,7 +718,7 @@ export function CsvImportWorkspace({
   )
   const canApprove =
     session.status === 'ready' &&
-    session.counts.included > 0 &&
+    pendingTransactionCount(session) > 0 &&
     (!session.allowed_actions || session.allowed_actions.includes('approve'))
   const isCommitted = session.status === 'committed'
   const isCommitting =
@@ -1277,7 +1281,7 @@ export function CsvImportWorkspace({
                     <dl className="mt-3 grid grid-cols-2 border-y border-stone-200/80 sm:grid-cols-4">
                       {(
                         [
-                          ['Included', session.counts.included],
+                          ['Remaining', pendingTransactionCount(session)],
                           ['Excluded', session.counts.excluded],
                           ['Duplicates', session.counts.duplicates],
                           ['Exceptions', session.counts.exceptions],
@@ -1374,7 +1378,7 @@ export function CsvImportWorkspace({
                       strokeWidth={1.8}
                       aria-hidden
                     />
-                    Import {transactionLabel(session.counts.included)}
+                    Import {transactionLabel(pendingTransactionCount(session))}
                   </Button>
                 </div>
               </footer>
