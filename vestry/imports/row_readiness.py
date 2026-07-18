@@ -44,7 +44,7 @@ _TYPE_ISSUE_CODES = frozenset(
         "excluded_source_direction",
     }
 )
-_CATEGORY_ISSUE_CODES = frozenset({"missing_category"})
+_CATEGORY_ISSUE_CODES = frozenset({"missing_category", "category_type_mismatch"})
 FX_ISSUE_CODES = frozenset(
     {
         "cross_currency_transfer_missing_settlement",
@@ -164,7 +164,9 @@ def rollup_duplicate_decision(duplicate: dict[str, Any]) -> str:
         else []
     )
     if matches:
-        decisions = [_match_duplicate_decision(item.get("decision")) for item in matches]
+        decisions = [
+            _match_duplicate_decision(item.get("decision")) for item in matches
+        ]
         if any(item == "confirmed_duplicate" for item in decisions):
             return "confirmed_duplicate"
         if all(item == "not_duplicate" for item in decisions):
@@ -243,6 +245,16 @@ def compute_row_readiness(
         and not (codes & _TYPE_ISSUE_CODES)
     )
     is_transfer = transaction_type == "transfer"
+    category_type = (
+        str(category.get("type") or category.get("category_type") or "").strip()
+        if category
+        else ""
+    )
+    category_type_matches = not (
+        transaction_type in {"expense", "income"}
+        and category_type in {"expense", "income"}
+        and category_type != transaction_type
+    )
 
     checklist: list[dict[str, Any]] = [
         {"id": "date", "label": "Date", "done": date_done},
@@ -277,6 +289,7 @@ def compute_row_readiness(
                 "label": "Category",
                 "done": (
                     bool(category and category.get("name"))
+                    and category_type_matches
                     and not (codes & _CATEGORY_ISSUE_CODES)
                 ),
             }
@@ -291,19 +304,15 @@ def compute_row_readiness(
         checklist.append({"id": "ledger", "label": "Import error", "done": False})
 
     other_issue_count = sum(
-        1
-        for issue in row.issues
-        if _issue_code(issue) not in _CLAIMED_ISSUE_CODES
+        1 for issue in row.issues if _issue_code(issue) not in _CLAIMED_ISSUE_CODES
     )
     duplicate_status = _duplicate_status(row)
-    has_duplicate_signal = (
-        duplicate_status != "none" or bool(codes & _DUPLICATE_ISSUE_CODES)
+    has_duplicate_signal = duplicate_status != "none" or bool(
+        codes & _DUPLICATE_ISSUE_CODES
     )
     # A duplicate signal stays pending until the user records a decision
     # (not_duplicate / confirmed_duplicate); the detection itself is kept.
-    duplicate_pending = (
-        has_duplicate_signal and duplicate_decision(row) == "none"
-    )
+    duplicate_pending = has_duplicate_signal and duplicate_decision(row) == "none"
     if other_issue_count > 0 or has_duplicate_signal:
         checklist.append(
             {
@@ -345,14 +354,19 @@ def compute_row_readiness(
             )
     elif not (category and category.get("name")):
         blockers.append({"code": "missing_category", "label": "a category"})
+    elif not category_type_matches:
+        blockers.append(
+            {
+                "code": "category_type_mismatch",
+                "label": f"an {transaction_type} category",
+            }
+        )
     if has_fx_issue:
         blockers.append(
             {"code": "fx_settlement", "label": "valid FX settlement details"}
         )
     if has_ledger_issue:
-        blockers.append(
-            {"code": "ledger_rejected", "label": "a resolved import error"}
-        )
+        blockers.append({"code": "ledger_rejected", "label": "a resolved import error"})
 
     complete = all(item["done"] for item in checklist)
     return {"complete": complete, "blockers": blockers, "checklist": checklist}
@@ -365,9 +379,7 @@ def row_readiness_complete(
 ) -> bool:
     """Return True when the Status checklist is fully satisfied."""
 
-    return bool(
-        compute_row_readiness(row, account_matches=account_matches)["complete"]
-    )
+    return bool(compute_row_readiness(row, account_matches=account_matches)["complete"])
 
 
 def row_needs_status_review(

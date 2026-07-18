@@ -65,6 +65,7 @@ _RECOMPUTED_ISSUE_CODES = frozenset(
         "cross_currency_transfer_missing_settlement",
         "settled_currency_mismatch",
         "missing_category",
+        "category_type_mismatch",
         "unresolved_account",
         "unapproved_account",
         "unapproved_counter_account",
@@ -120,6 +121,26 @@ _MISSING_CATEGORY_ISSUE = {
     "message": "Choose a category for this row.",
     "field": "category",
 }
+
+
+def _category_type_mismatch_issue(data: dict[str, Any]) -> dict[str, Any] | None:
+    transaction_type = str(data.get("transaction_type") or "").strip()
+    category = data.get("category")
+    if transaction_type not in {"expense", "income"} or not isinstance(category, dict):
+        return None
+    category_type = str(
+        category.get("type") or category.get("category_type") or ""
+    ).strip()
+    if category_type not in {"expense", "income"} or category_type == transaction_type:
+        return None
+    return {
+        "code": "category_type_mismatch",
+        "message": (
+            f"Choose an {transaction_type} category; the selected category is "
+            f"{category_type}."
+        ),
+        "field": "category",
+    }
 
 
 def _entity_resolved(value: Any) -> bool:
@@ -372,6 +393,9 @@ def reconcile_row_issues(
             data.get("category")
         ):
             fresh.append(dict(_MISSING_CATEGORY_ISSUE))
+        category_type_mismatch = _category_type_mismatch_issue(data)
+        if category_type_mismatch is not None:
+            fresh.append(category_type_mismatch)
         if (
             data.get("transaction_type") == "transfer"
             and data.get("settled_amount") is not None

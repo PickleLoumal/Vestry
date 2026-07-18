@@ -24,7 +24,7 @@ def _row(**overrides: object) -> CsvImportRow:
             "currency": "CNY",
             "account": {"id": str(uuid4()), "name": "零钱"},
             "transaction_type": "income",
-            "description": "转账备注：微信转账",
+            "description": "转账备注: 微信转账",
         },
         "confidence": 1.0,
         "decision": "include",
@@ -57,12 +57,48 @@ def test_category_present_marks_ready() -> None:
             "amount": 50.0,
             "currency": "CNY",
             "account": {"id": str(uuid4()), "name": "零钱"},
-            "category": {"id": str(uuid4()), "name": "Refunds", "path": ["Income", "Refunds"]},
+            "category": {
+                "id": str(uuid4()),
+                "name": "Refunds",
+                "path": ["Income", "Refunds"],
+            },
             "transaction_type": "income",
         }
     )
     assert row_readiness_complete(row) is True
     assert row_needs_status_review(row) is False
+
+
+def test_category_type_mismatch_keeps_row_in_review() -> None:
+    """An income row must not reach commit with an expense category snapshot."""
+
+    row = _row(
+        normalized_data={
+            "date": "2026-03-03",
+            "amount": 60.0,
+            "currency": "CNY",
+            "account": {"id": str(uuid4()), "name": "工商银行"},
+            "category": {
+                "id": str(uuid4()),
+                "name": "转账",
+                "path": ["转账"],
+                "type": "expense",
+            },
+            "transaction_type": "income",
+        }
+    )
+
+    readiness = compute_row_readiness(row)
+
+    assert readiness["complete"] is False
+    assert {
+        "code": "category_type_mismatch",
+        "label": "an income category",
+    } in readiness["blockers"]
+    category_item = next(
+        item for item in readiness["checklist"] if item["id"] == "category"
+    )
+    assert category_item["done"] is False
 
 
 def test_decision_never_gates_review_only_readiness_does() -> None:

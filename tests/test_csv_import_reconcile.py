@@ -105,6 +105,30 @@ def test_assigning_category_clears_missing_category() -> None:
     assert reconcile_row_issues(resolved).issues == ()
 
 
+def test_income_with_expense_category_emits_type_mismatch() -> None:
+    row = _row(
+        normalized_data={
+            "date": "2026-03-03",
+            "amount": 60.0,
+            "currency": "CNY",
+            "transaction_type": "income",
+            "account": {"id": str(uuid4()), "name": "工商银行"},
+            "category": {
+                "id": str(uuid4()),
+                "name": "转账",
+                "type": "expense",
+            },
+        }
+    )
+
+    issues = reconcile_row_issues(row).issues
+
+    assert [(issue["code"], issue["field"]) for issue in issues] == [
+        ("category_type_mismatch", "category")
+    ]
+    assert "income category" in issues[0]["message"]
+
+
 def test_transfer_does_not_require_category() -> None:
     source = str(uuid4())
     dest = str(uuid4())
