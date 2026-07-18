@@ -280,12 +280,8 @@ async def test_analysis_marks_row_pending_when_account_cannot_be_materialized(
     assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert rows is not None
     # Proposal present but not approved → unapproved only (not unresolved).
-    assert {issue["code"] for issue in rows.items[0].issues} >= {
-        "unapproved_account"
-    }
-    assert "unresolved_account" not in {
-        issue["code"] for issue in rows.items[0].issues
-    }
+    assert {issue["code"] for issue in rows.items[0].issues} >= {"unapproved_account"}
+    assert "unresolved_account" not in {issue["code"] for issue in rows.items[0].issues}
 
 
 async def test_analysis_uses_persisted_historical_fx_preflight_rate() -> None:
@@ -414,8 +410,7 @@ async def test_analysis_materializes_mapped_executed_fx_rate() -> None:
     assert rows.items[0].normalized_data["settled_currency"] == "HKD"
 
 
-async def test_cross_currency_transfer_requires_actual_settlement(
-) -> None:
+async def test_cross_currency_transfer_requires_actual_settlement() -> None:
     source_id = "00000000-0000-0000-0000-000000000333"
     destination_id = "00000000-0000-0000-0000-000000000444"
     row = CsvImportRow(
@@ -457,16 +452,13 @@ async def test_cross_currency_transfer_requires_actual_settlement(
     )
 
     assert result[0].decision == "include"
-    assert result[0].issues[0]["code"] == (
-        "cross_currency_transfer_missing_settlement"
-    )
+    assert result[0].issues[0]["code"] == ("cross_currency_transfer_missing_settlement")
     # Booked row currency (USD), not the source account native (HKD).
     assert "from USD to JPY" in result[0].issues[0]["message"]
     assert mapping["requires_historical_fx_input"] is True
 
 
-async def test_transfer_to_unknown_currency_account_assumes_same_currency(
-) -> None:
+async def test_transfer_to_unknown_currency_account_assumes_same_currency() -> None:
     """A transfer into a new account inherits the row currency as settlement."""
 
     source_id = "00000000-0000-0000-0000-000000000333"
@@ -697,12 +689,11 @@ def test_detect_category_hierarchy_pair_is_source_agnostic() -> None:
     assert detect_category_hierarchy_pair(
         ["Primary Category", "Secondary Category"]
     ) == ("Primary Category", "Secondary Category")
-    assert detect_category_hierarchy_pair(
-        ["Category 1", "Category 2", "Amount"]
-    ) == ("Category 1", "Category 2")
-    assert detect_category_hierarchy_pair(
-        ["主分类", "子分类"]
-    ) == ("主分类", "子分类")
+    assert detect_category_hierarchy_pair(["Category 1", "Category 2", "Amount"]) == (
+        "Category 1",
+        "Category 2",
+    )
+    assert detect_category_hierarchy_pair(["主分类", "子分类"]) == ("主分类", "子分类")
     # Single category column or unrelated headers → no pair.
     assert detect_category_hierarchy_pair(["Date", "Category", "Amount"]) == (
         None,
@@ -740,10 +731,8 @@ async def test_analysis_preserves_primary_and_secondary_category_columns() -> No
 
 async def test_analysis_combines_english_category_subcategory_columns() -> None:
     store, session = await _seed_import(
-        (
-            "Date,Description,Amount,Category,Subcategory\n"
-            "2026-07-01,Spotify,-19.41,Subscriptions,Streaming\n"
-        ).encode()
+        b"Date,Description,Amount,Category,Subcategory\n"
+        b"2026-07-01,Spotify,-19.41,Subscriptions,Streaming\n"
     )
 
     analyzed = await CsvImportAnalysisService(store=store).analyze_import(
@@ -772,12 +761,10 @@ async def test_analysis_combines_english_category_subcategory_columns() -> None:
 
 async def test_analysis_counts_rows_per_category_match() -> None:
     store, session = await _seed_import(
-        (
-            "Date,Description,Amount,Category,Subcategory\n"
-            "2026-07-01,Spotify,-19.41,Subscriptions,Streaming\n"
-            "2026-07-02,Netflix,-15.00,Subscriptions,Streaming\n"
-            "2026-07-03,Bus,-3.00,Transport,\n"
-        ).encode()
+        b"Date,Description,Amount,Category,Subcategory\n"
+        b"2026-07-01,Spotify,-19.41,Subscriptions,Streaming\n"
+        b"2026-07-02,Netflix,-15.00,Subscriptions,Streaming\n"
+        b"2026-07-03,Bus,-3.00,Transport,\n"
     )
 
     analyzed = await CsvImportAnalysisService(store=store).analyze_import(
@@ -830,9 +817,7 @@ async def test_analysis_keeps_source_category_paths_verbatim() -> None:
         ["App 订阅"],
         ["App 订阅", "效率"],
     ]
-    assert paths_by_description["Spotify Premium"] == [
-        ["App 订阅", "影音娱乐"]
-    ]
+    assert paths_by_description["Spotify Premium"] == [["App 订阅", "影音娱乐"]]
     assert not any(
         issue.get("code") == "source_parent_category_requires_leaf"
         for row in rows.items
@@ -844,11 +829,9 @@ async def test_analysis_does_not_infer_categories_for_uncategorized_rows() -> No
     """Without a CSV category column, rows stay uncategorized for the wizard."""
 
     store, session = await _seed_import(
-        (
-            "Date,Description,Amount\n"
-            "2026-07-01,Starbucks Coffee,-42.00\n"
-            "2026-07-02,MTR fare,-11.50\n"
-        ).encode()
+        b"Date,Description,Amount\n"
+        b"2026-07-01,Starbucks Coffee,-42.00\n"
+        b"2026-07-02,MTR fare,-11.50\n"
     )
 
     analyzed = await CsvImportAnalysisService(store=store).analyze_import(
@@ -884,7 +867,8 @@ async def test_cookie_export_is_fully_mapped_without_ai() -> None:
             "汇丰One(3197),固定收入,,eDI=\n"
             "2026-01-03 10:00,支出,App 订阅,影音娱乐,CN¥19.41,CNY,Spotify,"
             "工商银行,固定支出,,eDM=\n"
-            "2026-01-04 11:00,支出,App 订阅,,CN¥68,CNY,iCloud+,工商银行,固定支出,,eDQ=\n"
+            "2026-01-04 11:00,支出,App 订阅,,CN¥68,CNY,iCloud+,工商银行,"
+            "固定支出,,eDQ=\n"
         ).encode(),
         filename="Cookie账单.csv",
     )
@@ -918,9 +902,7 @@ async def test_cookie_export_is_fully_mapped_without_ai() -> None:
     assert len(analyzed.mapping["questions"]) == 0
     assert analyzed.status is CsvImportStatus.READY
     assert len(analyzed.account_matches) == 2
-    paths = {
-        tuple(match.get("path") or []) for match in analyzed.category_matches
-    }
+    paths = {tuple(match.get("path") or []) for match in analyzed.category_matches}
     assert paths == {
         ("App 订阅",),
         ("App 订阅", "影音娱乐"),
@@ -968,15 +950,11 @@ async def test_transaction_currency_mix_uses_most_frequent_native_currency() -> 
     assert analyzed.status is CsvImportStatus.READY
     assert analyzed.mapping["questions"] == []
     assert [
-        (match["source_value"], match["currency"])
-        for match in analyzed.account_matches
+        (match["source_value"], match["currency"]) for match in analyzed.account_matches
     ] == [("Wallet", "HKD")]
-    assert len(
-        {
-            row.normalized_data["account"]["proposal_key"]
-            for row in rows.items
-        }
-    ) == 1
+    assert (
+        len({row.normalized_data["account"]["proposal_key"] for row in rows.items}) == 1
+    )
     assert analyzed.mapping["fx_preflight"] == {
         "required_rows": 1,
         "available_rows": 1,
@@ -1038,9 +1016,7 @@ async def test_multicurrency_source_alias_reuses_one_fuzzy_ledger_account() -> N
         for question in analyzed.mapping["questions"]
     )
     assert rows is not None
-    assert {
-        row.normalized_data["account"]["id"] for row in rows.items
-    } == {account_id}
+    assert {row.normalized_data["account"]["id"] for row in rows.items} == {account_id}
 
 
 async def test_ambiguous_multi_currency_account_asks_in_file_setup() -> None:
@@ -1115,8 +1091,7 @@ async def test_ambiguous_multi_currency_account_asks_in_file_setup() -> None:
     ] == [("Wallet", "HKD")]
     assert rows is not None
     assert all(
-        row.normalized_data["account"]["proposal_key"]
-        == "account-127f5fb7cb571167"
+        row.normalized_data["account"]["proposal_key"] == "account-127f5fb7cb571167"
         for row in rows.items
     )
     assert all(
@@ -1146,8 +1121,7 @@ async def test_single_currency_source_uses_that_currency_as_native() -> None:
     assert analyzed.status is CsvImportStatus.READY
     assert analyzed.mapping["questions"] == []
     assert [
-        (match["source_value"], match["currency"])
-        for match in analyzed.account_matches
+        (match["source_value"], match["currency"]) for match in analyzed.account_matches
     ] == [("Travel card", "USD")]
     assert rows is not None
     assert rows.items[0].normalized_data["account"]["proposal_key"] == (
@@ -1709,9 +1683,10 @@ async def test_cookie_cross_currency_link_collapses_to_bilateral_transfer() -> N
         (
             "Cookie账单(1月1日-12月31日)\n"
             "时间,收支,一级分类,二级分类,金额,币种,备注,卡包,账本标签,普通标签,其他\n"
-            '2026-03-09 23:03,收入,转入,,"¥10,000",JPY,从「汇丰One」转入,现金,,,'
+            '2026-03-08 21:37,收入,转入,,"¥49,999.99",JPY,从「汇丰One」转入,现金,,,'
             f"{destination_metadata}\n"
-            "2026-03-09 23:03,支出,转出,,HK$533.37,HKD,转出到「现金」,汇丰One(3197),,,"
+            '2026-03-08 21:37,支出,转出,,"HK$2,477.4",HKD,'
+            "转出到「现金」,汇丰One(3197),,,"
             f"{source_metadata}\n"
         ).encode(),
         filename="Cookie账单.csv",
@@ -1747,9 +1722,9 @@ async def test_cookie_cross_currency_link_collapses_to_bilateral_transfer() -> N
     assert source.normalized_data["transaction_type"] == "transfer"
     assert source.normalized_data["account"]["id"] == hsbc_id
     assert source.normalized_data["counter_account"]["id"] == cash_id
-    assert source.normalized_data["amount"] == 533.37
+    assert source.normalized_data["amount"] == 2477.4
     assert source.normalized_data["currency"] == "HKD"
-    assert source.normalized_data["settled_amount"] == 10000.0
+    assert source.normalized_data["settled_amount"] == 49999.99
     assert source.normalized_data["settled_currency"] == "JPY"
     assert "category" not in source.normalized_data
     assert source.relationship["source_account"] == "汇丰One(3197)"
@@ -1757,8 +1732,119 @@ async def test_cookie_cross_currency_link_collapses_to_bilateral_transfer() -> N
     assert destination.decision == "exclude"
     assert destination.relationship["status"] == "mirrored_row_excluded"
     assert source.decision == "include"
-    assert analyzed.status is CsvImportStatus.READY
+    issue_codes = {
+        issue.get("code") for issue in source.issues if isinstance(issue, dict)
+    }
+    assert "settlement_confirmation_required" in issue_codes
+    assert "amount_precision" in issue_codes
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert analyzed.category_matches == ()
+
+    corrected = await store.update_row_settlement(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=analyzed.version,
+        row_id=source.id,
+        settled_amount=50_000,
+        settled_currency="JPY",
+    )
+    corrected_rows = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+
+    assert corrected.status is CsvImportStatus.READY
+    assert corrected.counts["to_review"] == 0
+    assert corrected_rows is not None
+    corrected_source = corrected_rows.items[1]
+    assert corrected_source.normalized_data["settled_amount"] == 50_000
+    assert corrected_source.normalized_data["settlement_confirmed"] is True
+    assert corrected_source.issues == ()
+
+
+async def test_cookie_unlinked_transfer_named_rows_stay_income() -> None:
+    """Cookie's “转账” category name is not transfer-pair evidence by itself."""
+
+    metadata_451 = base64.b64encode(
+        json.dumps(
+            {
+                "id": "FCB8326D-EC84-4FC0-A809-F7522EF7F2E5",
+                "transferBillsId": [],
+                "typeIsSystem": False,
+                "onlyCard": False,
+                "firstTypeEmoji": "transfer_income",
+            }
+        ).encode()
+    ).decode()
+    metadata_560 = base64.b64encode(
+        json.dumps(
+            {
+                "id": "E152A056-41C8-445E-BCD5-3AEBE089E285",
+                "transferBillsId": [],
+                "typeIsSystem": False,
+                "onlyCard": False,
+                "firstTypeEmoji": "transfer_income",
+            }
+        ).encode()
+    ).decode()
+    store, session = await _seed_import(
+        (
+            "Cookie账单(1月1日-12月31日)\n"
+            "时间,收支,一级分类,二级分类,金额,币种,备注,卡包,账本标签,普通标签,其他\n"
+            "2026-03-03 21:46,收入,转账,,CN¥60,CNY,,工商银行,,,"
+            f"{metadata_451}\n"
+            "2026-02-09 22:19,收入,转账,,CN¥249,CNY,,工商银行,,,"
+            f"{metadata_560}\n"
+        ).encode(),
+        filename="Cookie账单.csv",
+    )
+    account_id = "00000000-0000-0000-0000-000000000555"
+    expense_category_id = "00000000-0000-0000-0000-000000000556"
+
+    async def context_provider(_owner: str, _ledger: UUID) -> CsvImportAnalysisContext:
+        return CsvImportAnalysisContext(
+            accounts=(ExistingAccount(account_id, "工商银行", "CNY"),),
+            categories=(
+                ExistingCategory(
+                    expense_category_id,
+                    "转账",
+                    "expense",
+                ),
+            ),
+        )
+
+    analyzed = await CsvImportAnalysisService(
+        store=store,
+        context_provider=context_provider,
+    ).analyze_import(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+    )
+    rows = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+
+    assert analyzed.status is CsvImportStatus.READY
+    assert rows is not None
+    assert [row.normalized_data["transaction_type"] for row in rows.items] == [
+        "income",
+        "income",
+    ]
+    assert all("counter_account" not in row.normalized_data for row in rows.items)
+    assert all(row.relationship is None for row in rows.items)
+    assert all(row.issues == () for row in rows.items)
+    assert len(analyzed.category_matches) == 1
+    category_match = analyzed.category_matches[0]
+    assert category_match["resolution"] == "create"
+    assert category_match["category_type"] == "income"
+    assert category_match["entity_id"] is None
+    assert category_match["transaction_count"] == 2
 
 
 async def test_user_selected_defaults_survive_reanalysis() -> None:

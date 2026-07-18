@@ -21,9 +21,7 @@ HistoricalFxRateProvider = Callable[
 
 SETTLEMENT_CONFIRMATION_REQUIRED = {
     "code": "settlement_confirmation_required",
-    "message": (
-        "Confirm the received amount suggested from the source transfer."
-    ),
+    "message": ("Confirm the received amount suggested from the source transfer."),
     "field": "settled_amount",
 }
 
@@ -48,11 +46,10 @@ def _suggested_settlement_patch(
     return {
         "original_amount": source_amount,
         "original_currency": source_currency,
-        "settled_amount": float(
-            quantize_currency_amount(amount, settled_currency)
-        ),
+        "settled_amount": float(quantize_currency_amount(amount, settled_currency)),
         "settled_currency": settled_currency,
         "settlement_confirmed": False,
+        "_settlement_source": "source_suggestion",
     }
 
 
@@ -175,6 +172,47 @@ def cross_currency_transfer_issue(
     }
 
 
+def settled_currency_mismatch_issue(
+    data: dict,
+    *,
+    accounts: tuple[ExistingAccount, ...] = (),
+    account_matches: tuple[dict, ...] = (),
+) -> dict | None:
+    """Validate a stored settlement against the current destination account.
+
+    Row edits can change the destination after a settlement was suggested or
+    confirmed. Recomputing this issue on every edit keeps review and commit on
+    the same currency facts instead of discovering the mismatch at posting.
+    """
+
+    if data.get("settled_amount") is None:
+        return None
+    settled_currency = str(data.get("settled_currency") or "").upper()
+    if not settled_currency:
+        return None
+    transaction_type = str(data.get("transaction_type") or "")
+    settlement_entity = (
+        data.get("counter_account")
+        if transaction_type == "transfer"
+        else data.get("account")
+    )
+    native_currency = _account_native_currency(
+        settlement_entity,
+        accounts=accounts,
+        account_matches=account_matches,
+    )
+    if not native_currency or settled_currency == native_currency:
+        return None
+    return {
+        "code": "settled_currency_mismatch",
+        "message": (
+            "The settled currency must match the destination "
+            f"account's native currency ({native_currency})."
+        ),
+        "field": "settled_currency",
+    }
+
+
 def _account_native_currency(
     entity: object,
     *,
@@ -192,6 +230,9 @@ def _account_native_currency(
         )
         if account is not None:
             return account.currency.upper()
+    snapshot_currency = str(entity.get("currency") or "").upper()
+    if snapshot_currency:
+        return snapshot_currency
     for match in account_matches:
         if entity_id and str(match.get("entity_id") or "") == entity_id:
             currency = str(match.get("currency") or "").upper()
@@ -271,18 +312,14 @@ async def apply_historical_fx_preflight(
                 prepared[row.row_number] = row
             continue
 
-        settled_currency = str(data.get("settled_currency") or "").upper()
         settled_amount = data.get("settled_amount")
         if settled_amount is not None:
-            if settled_currency and settled_currency != native_currency:
-                issue = {
-                    "code": "settled_currency_mismatch",
-                    "message": (
-                        "The settled currency must match the destination "
-                        f"account's native currency ({native_currency})."
-                    ),
-                    "field": "settled_currency",
-                }
+            issue = settled_currency_mismatch_issue(
+                data,
+                accounts=accounts,
+                account_matches=account_matches,
+            )
+            if issue is not None:
                 issues = (
                     *(
                         item
@@ -353,8 +390,7 @@ async def apply_historical_fx_preflight(
                 *(
                     item
                     for item in row.issues
-                    if not isinstance(item, dict)
-                    or item.get("code") != issue["code"]
+                    if not isinstance(item, dict) or item.get("code") != issue["code"]
                 ),
                 issue,
             )
@@ -412,8 +448,7 @@ async def apply_historical_fx_preflight(
             *(
                 item
                 for item in prepared_row.issues
-                if not isinstance(item, dict)
-                or item.get("code") != issue["code"]
+                if not isinstance(item, dict) or item.get("code") != issue["code"]
             ),
             issue,
         )
@@ -442,9 +477,9 @@ async def apply_historical_fx_preflight(
 
 
 __all__ = [
+    "SETTLEMENT_CONFIRMATION_REQUIRED",
     "HistoricalFxRateKey",
     "HistoricalFxRateProvider",
-    "SETTLEMENT_CONFIRMATION_REQUIRED",
     "apply_historical_fx_preflight",
     "cross_currency_transfer_issue",
     "empty_historical_fx_rates",

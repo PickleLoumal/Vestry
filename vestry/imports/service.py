@@ -12,12 +12,17 @@ from pathlib import PurePath
 from vestry.imports.contracts import (
     MAX_CSV_IMPORT_BYTES,
     CsvImportProgress,
+    CsvImportRow,
     CsvImportRowPage,
     CsvImportSession,
     CsvImportStatus,
     CsvImportTaskDispatcher,
+    CsvReviewResolutionItem,
+    CsvReviewResolutionRun,
+    CsvReviewResolutionRunStatus,
 )
 from vestry.imports.store import CsvImportStore
+from vestry.imports.workflow import finalize_csv_import_post_commit
 
 
 class CsvImportValidationError(ValueError):
@@ -190,6 +195,9 @@ class CsvImportService:
         page_size: int,
         decision: str | None = None,
         attention: str | None = None,
+        resolution_status: str | None = None,
+        pending_only: bool = False,
+        recurring_only: bool = False,
         transaction_type: str | None = None,
         confidence: str | None = None,
         account_id: uuid.UUID | None = None,
@@ -203,10 +211,145 @@ class CsvImportService:
             page_size=page_size,
             decision=decision,
             attention=attention,
+            resolution_status=resolution_status,
+            pending_only=pending_only,
+            recurring_only=recurring_only,
             transaction_type=transaction_type,
             confidence=confidence,
             account_id=account_id,
             category_id=category_id,
+        )
+
+    async def get_row(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        row_id: uuid.UUID,
+    ) -> CsvImportRow | None:
+        await self._ensure_dispatcher_ready()
+        return await self._store.get_row(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            row_id=row_id,
+        )
+
+    async def start_review_resolution(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        version: int,
+        row_ids: tuple[uuid.UUID, ...],
+    ) -> CsvReviewResolutionRun:
+        await self._ensure_dispatcher_ready()
+        run = await self._store.create_review_resolution_run(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            row_ids=row_ids,
+        )
+        if (
+            run.status is not CsvReviewResolutionRunStatus.QUEUED
+            or run.task_id is not None
+        ):
+            return run
+        try:
+            task_id = await self._task_dispatcher.enqueue_review_resolution(
+                str(run.id),
+                str(session_id),
+                owner_user_id,
+            )
+        except BaseException as exc:
+            failure = self._store.fail_review_resolution_run(
+                run_id=run.id,
+                owner_user_id=owner_user_id,
+                error=(
+                    "Unable to queue AI review resolution: "
+                    f"{str(exc).strip() or type(exc).__name__}"
+                ),
+            )
+            if isinstance(exc, asyncio.CancelledError):
+                await asyncio.shield(failure)
+                raise
+            await failure
+            raise
+        return await self._store.set_review_resolution_task_id(
+            run_id=run.id,
+            owner_user_id=owner_user_id,
+            task_id=task_id,
+        )
+
+    async def get_review_resolution(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        run_id: uuid.UUID,
+    ) -> CsvReviewResolutionRun | None:
+        return await self._store.get_review_resolution_run(
+            session_id=session_id,
+            run_id=run_id,
+            owner_user_id=owner_user_id,
+        )
+
+    async def get_review_resolution_overlay(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        row_ids: set[uuid.UUID],
+    ) -> tuple[
+        dict[uuid.UUID, str],
+        dict[uuid.UUID, tuple[CsvReviewResolutionItem, ...]],
+    ]:
+        return await self._store.get_review_resolution_overlay(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            row_ids=row_ids,
+        )
+
+    async def accept_review_resolution(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        run_id: uuid.UUID,
+        version: int,
+    ) -> tuple[CsvImportSession, CsvReviewResolutionRun]:
+        return await self._store.accept_review_resolution_run(
+            session_id=session_id,
+            run_id=run_id,
+            owner_user_id=owner_user_id,
+            version=version,
+        )
+
+    async def accept_review_resolution_rows(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        row_ids: tuple[uuid.UUID, ...],
+        version: int,
+    ) -> tuple[CsvImportSession, int]:
+        return await self._store.accept_review_resolution_rows(
+            session_id=session_id,
+            row_ids=row_ids,
+            owner_user_id=owner_user_id,
+            version=version,
+        )
+
+    async def reject_review_resolution_item(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        item_id: uuid.UUID,
+    ) -> CsvReviewResolutionItem:
+        return await self._store.reject_review_resolution_item(
+            session_id=session_id,
+            item_id=item_id,
+            owner_user_id=owner_user_id,
         )
 
     async def retry(
@@ -227,11 +370,33 @@ class CsvImportService:
             from vestry.imports.errors import CsvImportStateError
 
             raise CsvImportStateError("Only failed CSV imports can be retried")
-        return await self.reanalyze(
-            owner_user_id=owner_user_id,
+        failed_operation = await self._store.infer_failed_operation(
             session_id=session_id,
-            version=session.version,
+            owner_user_id=owner_user_id,
         )
+        if failed_operation == "commit":
+            recovered = await self._store.recover_failed_commit(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=session.version,
+            )
+            if recovered.status is CsvImportStatus.COMMITTED:
+                recovered, _ = await finalize_csv_import_post_commit(
+                    store=self._store,
+                    session=recovered,
+                    session_id=session_id,
+                    owner_user_id=owner_user_id,
+                )
+            return recovered
+        if failed_operation == "analysis":
+            return await self.reanalyze(
+                owner_user_id=owner_user_id,
+                session_id=session_id,
+                version=session.version,
+            )
+        from vestry.imports.errors import CsvImportStateError
+
+        raise CsvImportStateError("CSV import failure origin could not be recovered")
 
     async def delete_raw_data(
         self,
@@ -451,6 +616,16 @@ class CsvImportService:
         version: int,
     ) -> CsvImportSession:
         await self._ensure_dispatcher_ready()
+        current = await self._store.get_session(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+        )
+        if current is not None and int(current.counts.get("committed", 0)) > 0:
+            from vestry.imports.errors import CsvImportStateError
+
+            raise CsvImportStateError(
+                "Partially committed CSV imports cannot be reanalyzed"
+            )
         queued = await self._store.queue_analysis(
             session_id=session_id,
             owner_user_id=owner_user_id,

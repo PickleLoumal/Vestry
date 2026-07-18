@@ -36,6 +36,7 @@ from vestry.imports.fx_preflight import (
     SETTLEMENT_CONFIRMATION_REQUIRED,
     _account_native_currency,
     cross_currency_transfer_issue,
+    settled_currency_mismatch_issue,
     suggest_transfer_settlement_from_source,
 )
 from vestry.imports.ledger_precheck import (
@@ -62,6 +63,7 @@ _RECOMPUTED_ISSUE_CODES = frozenset(
         "unsupported_currency",
         "amount_precision",
         "cross_currency_transfer_missing_settlement",
+        "settled_currency_mismatch",
         "missing_category",
         "unresolved_account",
         "unapproved_account",
@@ -254,7 +256,9 @@ def _derivable_issue_satisfied(
         return bool(data.get("currency_confirmed"))
 
     if code == "settlement_confirmation_required":
-        return data.get("settlement_confirmed") is True
+        return (
+            transaction_type != "transfer" or data.get("settlement_confirmed") is True
+        )
 
     if code == "invalid_date":
         return bool(data.get("date"))
@@ -287,10 +291,20 @@ def _derivable_issue_satisfied(
         return native is None or settled_currency == native
 
     if code == "missing_historical_fx_rate":
-        return (
+        if (
             data.get("settled_amount") is not None
             or data.get("executed_fx_rate") is not None
+        ):
+            return True
+        native = _account_native_currency(
+            data.get("counter_account")
+            if transaction_type == "transfer"
+            else data.get("account"),
+            accounts=accounts,
+            account_matches=account_matches,
         )
+        source_currency = str(data.get("currency") or "").upper()
+        return bool(native and source_currency == native)
 
     if code == "missing_category":
         return data.get("transaction_type") == "transfer" or _category_present(
@@ -371,6 +385,13 @@ def reconcile_row_issues(
         )
         if cross_currency is not None:
             fresh.append(cross_currency)
+        settlement_mismatch = settled_currency_mismatch_issue(
+            data,
+            accounts=accounts,
+            account_matches=matches,
+        )
+        if settlement_mismatch is not None:
+            fresh.append(settlement_mismatch)
         fresh.extend(dict(issue) for issue in ledger_precheck_issues(data))
 
     seen = {

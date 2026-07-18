@@ -489,7 +489,8 @@ async def reset_csv_account(*, dry_run: bool) -> dict[str, Any]:
             text(
                 """
                 UPDATE categories
-                SET parent_id = NULL
+                SET name = '__csv_reset__' || id::text,
+                    parent_id = NULL
                 WHERE ledger_id = :ledger_id
                 """
             ),

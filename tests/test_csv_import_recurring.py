@@ -165,6 +165,44 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
     assert calls == []
     assert excluded_result.proposal_groups == ()
 
+    calls.clear()
+    fallback_session = replace(
+        session,
+        mapping={
+            "candidate_proposals": {
+                "subscriptions": [
+                    {
+                        "merchant": "Netflix",
+                        "cadence": "monthly",
+                        "amount": "88",
+                        "currency": "HKD",
+                        "row_indexes": [0, 1],
+                        "confidence": 0.91,
+                    }
+                ],
+                "installments": [],
+            }
+        },
+    )
+    fallback_row = replace(
+        row,
+        id=UUID("00000000-0000-0000-0000-000000000334"),
+        row_number=2,
+        transaction_id=UUID("00000000-0000-0000-0000-000000000667"),
+        normalized_data={**row.normalized_data, "transaction_type": "expense"},
+    )
+    fallback_result = await create_csv_recurring_proposals(
+        session=fallback_session,
+        rows_by_number={
+            1: replace(row, decision="exclude", transaction_id=None),
+            2: fallback_row,
+        },
+        handlers={"propose_subscription_change": subscription_handler},
+    )
+
+    assert [value[0] for value in calls] == ["subscription"]
+    assert fallback_result.proposal_groups[0]["group_id"] == "grp_subscription"
+
 
 def test_deterministic_subscription_detection_uses_cadence_and_stable_amounts() -> None:
     def row(row_number: int, booked_on: str, amount: float = 88) -> CsvImportRow:
@@ -284,3 +322,41 @@ def test_deterministic_subscription_detection_rejects_unstable_amounts() -> None
     )
 
     assert detect_deterministic_subscription_candidates(rows) == ()
+
+
+def test_two_occurrences_need_an_explicit_recurring_signal() -> None:
+    def row(row_number: int, booked_on: str, category: str) -> CsvImportRow:
+        return CsvImportRow(
+            id=UUID(int=row_number),
+            row_number=row_number,
+            raw_data={"Category": category},
+            normalized_data={
+                "date": booked_on,
+                "description": "Corner cafe",
+                "amount": 42,
+                "currency": "HKD",
+                "transaction_type": "expense",
+                "account": {"id": "account-1", "name": "Daily card"},
+                "category": {"id": "category-1", "name": category, "path": [category]},
+            },
+            confidence=1,
+            decision="include",
+            issues=(),
+            duplicate=None,
+            relationship=None,
+            fingerprint=None,
+            transaction_id=None,
+        )
+
+    assert detect_deterministic_subscription_candidates(
+        (row(1, "2026-01-12", "Dining"), row(2, "2026-02-12", "Dining"))
+    ) == ()
+
+    candidates = detect_deterministic_subscription_candidates(
+        (
+            row(1, "2026-01-12", "App subscription"),
+            row(2, "2026-02-12", "App subscription"),
+        )
+    )
+    assert len(candidates) == 1
+    assert candidates[0]["evidence"]["semantic_signal"] is True

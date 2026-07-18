@@ -702,6 +702,8 @@ SemanticAnalyzer = Callable[
     [tuple[CsvImportRow, ...], dict, CsvImportAnalysisContext],
     Awaitable[CsvSemanticBatchResult | None],
 ]
+
+
 async def _empty_context(
     _owner_user_id: str, _ledger_id: UUID
 ) -> CsvImportAnalysisContext:
@@ -1124,6 +1126,8 @@ def _matches_used_by_included_rows(
                     "resolution": "create" if shape.get("proposal_key") else "reuse",
                     "confidence": row.confidence,
                 }
+                if shape.get("currency"):
+                    match["currency"] = str(shape["currency"]).upper()
                 if shape.get("proposal_key"):
                     match["proposal_key"] = shape["proposal_key"]
             used[identity] = match
@@ -1178,9 +1182,7 @@ def _enforce_commit_readiness(
                 or issue.get("code") not in legacy_account_gate_codes
             ),
         )
-        reconciled = reconcile_row_issues(
-            stripped, account_matches=account_matches
-        )
+        reconciled = reconcile_row_issues(stripped, account_matches=account_matches)
         if reconciled.issues:
             blocked_rows += 1
         output.append(reconciled)
@@ -1550,7 +1552,13 @@ def _mapped_raw_value(row: CsvImportRow, mapping: dict, field: str) -> str:
             unicodedata.normalize("NFKC", str(value)).strip().casefold()
             for value in rule.get("placeholders") or ()
         }
-        if field in {"account", "category", "counterparty", "external_id", "description"}:
+        if field in {
+            "account",
+            "category",
+            "counterparty",
+            "external_id",
+            "description",
+        }:
             placeholders.update({"/", "-", "--", "n/a", "null", ""})
         parts: list[str] = []
         for column in columns:
@@ -2046,6 +2054,10 @@ def _recompute_duplicate_detection(
             match for match in matches if match.match_kind == "exact_external_id"
         )
         duplicate: dict | None = None
+        # Preserve non-duplicate review/exclusion decisions made by earlier
+        # relationship and validation stages.  Initial duplicate detection
+        # already keeps fingerprint similarity reviewable; only a stable
+        # external transaction id reaches this branch as an auto-exclusion.
         decision = row.decision
         if external_matches:
             duplicate = {
@@ -2202,6 +2214,7 @@ def _apply_deterministic_metadata_relationships(
                         "settled_amount": destination.normalized_data.get("amount"),
                         "settled_currency": destination.normalized_data.get("currency"),
                         "settlement_confirmed": False,
+                        "_settlement_source": "source_suggestion",
                     }
                 )
             source_data.pop("category", None)
@@ -2428,7 +2441,11 @@ def _resolve_semantic_account_shape(
         None,
     )
     if account is not None:
-        return {"id": account.account_id, "name": account.name}
+        return {
+            "id": account.account_id,
+            "name": account.name,
+            "currency": account.currency.upper(),
+        }
     for row in rows:
         shape = row.normalized_data.get("account")
         if not isinstance(shape, dict):
@@ -2812,11 +2829,7 @@ def _currency_question_options(
     ]
     if is_supported_currency(default_currency):
         prioritized.append(default_currency.upper())
-    ordered = list(
-        dict.fromkeys(
-            [*prioritized, *sorted(supported_currency_codes())]
-        )
-    )
+    ordered = list(dict.fromkeys([*prioritized, *sorted(supported_currency_codes())]))
     return [{"value": currency, "label": currency} for currency in ordered]
 
 
@@ -2880,6 +2893,8 @@ def _prepare_default_account_mapping(
             "entity_name": account.name,
             "resolution": "reuse",
             "confidence": resolution.confidence,
+            "currency": account.currency.upper(),
+            "account_type": account.account_type,
         }
         return
 
@@ -3298,9 +3313,7 @@ def _source_account_setup(
                 existing_question_ids.add(question_id)
             continue
 
-        question_digest = hashlib.sha256(
-            source_label.encode("utf-8")
-        ).hexdigest()[:12]
+        question_digest = hashlib.sha256(source_label.encode("utf-8")).hexdigest()[:12]
         question_id = f"account_currency:{question_digest}"
         answer = str(answers.get(question_id) or "").strip().upper()
         if is_supported_currency(answer):
@@ -3439,9 +3452,7 @@ def _analyze_rows(
             if draft.settled_currency is not None:
                 normalized_data["settled_currency"] = draft.settled_currency
             if draft.executed_fx_rate is not None:
-                normalized_data["executed_fx_rate"] = float(
-                    draft.executed_fx_rate
-                )
+                normalized_data["executed_fx_rate"] = float(draft.executed_fx_rate)
             account_id = draft.account_id
             account_scope_id = account_id
             account_shape: dict | None = None
@@ -3469,17 +3480,21 @@ def _analyze_rows(
                         "confidence": 1.0,
                         "currency": selected_account.currency.upper(),
                         "account_type": selected_account.account_type,
-                        "matched_via": "file_setup" if len(
+                        "matched_via": "file_setup"
+                        if len(
                             [
                                 item
                                 for item in context.accounts
                                 if _normalized_account_label(item.name) == source_label
                             ]
-                        ) > 1 else "ledger_name",
+                        )
+                        > 1
+                        else "ledger_name",
                     }
                     account_shape = {
                         "id": account_id,
                         "name": selected_account.name,
+                        "currency": selected_account.currency.upper(),
                     }
                 elif source_label in source_account_setup.unresolved_by_label:
                     issue_code, issue_message = (
@@ -3540,6 +3555,7 @@ def _analyze_rows(
                             account_shape = {
                                 "id": account_id,
                                 "name": reuse["entity_name"],
+                                "currency": str(reuse.get("currency") or "").upper(),
                             }
                         else:
                             match = proposal
@@ -3549,6 +3565,7 @@ def _analyze_rows(
                                 "name": match["entity_name"],
                                 "source_value": draft.account_source_value,
                                 "proposal_key": match["proposal_key"],
+                                "currency": str(match.get("currency") or "").upper(),
                             }
                 account_match_by_source[
                     (
@@ -3569,6 +3586,10 @@ def _analyze_rows(
                     account_shape = {
                         "id": default_account_match["entity_id"],
                         "name": default_account_match["entity_name"],
+                        "currency": str(
+                            default_account_match.get("currency")
+                            or context.default_currency
+                        ).upper(),
                     }
                 elif default_account_match.get("resolution") == "create":
                     account_scope_id = str(default_account_match["proposal_key"])
@@ -3577,6 +3598,10 @@ def _analyze_rows(
                         "name": default_account_match["entity_name"],
                         "source_value": default_account_match["source_value"],
                         "proposal_key": default_account_match["proposal_key"],
+                        "currency": str(
+                            default_account_match.get("currency")
+                            or context.default_currency
+                        ).upper(),
                     }
                 else:
                     issues.append(
@@ -3598,6 +3623,11 @@ def _analyze_rows(
                 account_shape = {
                     "id": account_id,
                     "name": account.name if account else str(account_id),
+                    "currency": (
+                        account.currency.upper()
+                        if account is not None
+                        else draft.currency.upper()
+                    ),
                 }
             else:
                 issues.append(
@@ -3728,19 +3758,30 @@ def _analyze_rows(
                     candidate,
                     duplicate_scope,
                 )
-                if detection.exact_matches:
+                exact_external_matches = tuple(
+                    match
+                    for match in detection.exact_matches
+                    if match.match_kind == "exact_external_id"
+                )
+                fingerprint_matches = tuple(
+                    match
+                    for match in detection.exact_matches
+                    if match.match_kind != "exact_external_id"
+                )
+                if exact_external_matches:
                     duplicate = {
                         "status": "exact",
                         "matches": _duplicate_match_payloads(
-                            detection.exact_matches,
+                            exact_external_matches,
                             duplicate_scope,
                         ),
                     }
-                elif detection.fuzzy_matches:
+                elif fingerprint_matches or detection.fuzzy_matches:
+                    review_matches = (*fingerprint_matches, *detection.fuzzy_matches)
                     duplicate = {
                         "status": "possible",
                         "matches": _duplicate_match_payloads(
-                            detection.fuzzy_matches,
+                            review_matches,
                             duplicate_scope,
                         ),
                     }

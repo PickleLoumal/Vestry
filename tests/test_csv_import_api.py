@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.imports.analysis import CsvImportAnalysisContext, CsvImportAnalysisService
-from vestry.imports.contracts import CsvImportStatus
+from vestry.imports.contracts import CsvImportRow, CsvImportStatus
 from vestry.imports.matching import ExistingAccount
 from vestry.imports.service import CsvImportService
 from vestry.imports.store import InMemoryCsvImportStore
@@ -30,6 +30,7 @@ class RecordingTaskDispatcher:
     def __init__(self) -> None:
         self.analysis_jobs: list[tuple[str, int, str]] = []
         self.commit_jobs: list[tuple[str, int, str, str]] = []
+        self.review_resolution_jobs: list[tuple[str, str, str]] = []
 
     async def enqueue_analysis(
         self,
@@ -49,6 +50,15 @@ class RecordingTaskDispatcher:
     ) -> str:
         self.commit_jobs.append((session_id, version, owner_user_id, idempotency_key))
         return "task-commit-1"
+
+    async def enqueue_review_resolution(
+        self,
+        run_id: str,
+        session_id: str,
+        owner_user_id: str,
+    ) -> str:
+        self.review_resolution_jobs.append((run_id, session_id, owner_user_id))
+        return "task-review-resolution-1"
 
 
 async def _resolve_ledger_id(_user_id: str) -> UUID:
@@ -331,12 +341,8 @@ def test_user_can_filter_staged_rows_by_transaction_type() -> None:
         )
     )
 
-    expenses = client.get(
-        f"/imports/{created['id']}/rows?transaction_type=expense"
-    )
-    incomes = client.get(
-        f"/imports/{created['id']}/rows?transaction_type=income"
-    )
+    expenses = client.get(f"/imports/{created['id']}/rows?transaction_type=expense")
+    incomes = client.get(f"/imports/{created['id']}/rows?transaction_type=income")
 
     assert expenses.status_code == 200, expenses.text
     assert expenses.json()["total"] == 1
@@ -354,6 +360,62 @@ def test_user_can_filter_staged_rows_by_transaction_type() -> None:
         "transfer": 0,
     }
     assert incomes.json()["items"][0]["description"] == "Salary"
+
+
+def test_user_can_filter_detected_recurring_rows() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                (
+                    "Date,Description,Amount,Currency,Account,Category\n"
+                    "2026-01-12,Netflix Premium,-88.00,HKD,Daily card,Subscriptions\n"
+                    "2026-02-12,Netflix Premium,-88.00,HKD,Daily card,Subscriptions\n"
+                    "2026-03-12,Netflix Premium,-88.00,HKD,Daily card,Subscriptions\n"
+                    "2026-03-13,Coffee,-42.00,HKD,Daily card,Dining\n"
+                ),
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+
+    session = client.get(f"/imports/{created['id']}").json()
+    recurring = client.get(f"/imports/{created['id']}/rows?recurring_only=true")
+
+    assert len(session["recurring_candidates"]) == 1
+    candidate = session["recurring_candidates"][0]
+    assert candidate == {
+        "merchant": "Netflix Premium",
+        "cadence": "monthly",
+        "amount": 88.0,
+        "currency": "HKD",
+        "confidence": candidate["confidence"],
+        "occurrences": 3,
+        "row_numbers": [3, 2, 1],
+    }
+    assert candidate["confidence"] >= 0.9
+    assert recurring.status_code == 200, recurring.text
+    assert recurring.json()["total"] == 1
+    assert recurring.json()["recurring_count"] == 1
+    assert len(recurring.json()["items"]) == 1
+    assert recurring.json()["items"][0]["row_number"] == 3
+    assert {item["description"] for item in recurring.json()["items"]} == {
+        "Netflix Premium"
+    }
+    assert all(
+        item["recurring"]["cadence"] == "monthly"
+        for item in recurring.json()["items"]
+    )
 
 
 def test_user_can_edit_staged_row_description_with_optimistic_versioning() -> None:
@@ -474,9 +536,7 @@ def test_user_can_decide_transaction_type_on_a_neutral_row() -> None:
     ]
     ready = client.get(f"/imports/{created['id']}").json()
     row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
-    assert "neutral_transaction" in [
-        issue["code"] for issue in row["issue_details"]
-    ]
+    assert "neutral_transaction" in [issue["code"] for issue in row["issue_details"]]
 
     response = client.patch(
         f"/imports/{created['id']}/rows/{row['id']}",
@@ -532,7 +592,11 @@ def test_transfer_type_decision_hands_over_to_destination_blockers() -> None:
             stored,
             normalized_data={
                 **dict(stored.normalized_data),
-                "category": {"id": str(UUID(int=77)), "name": "Fees", "type": "expense"},
+                "category": {
+                    "id": str(UUID(int=77)),
+                    "name": "Fees",
+                    "type": "expense",
+                },
             },
         )
     ]
@@ -548,9 +612,7 @@ def test_transfer_type_decision_hands_over_to_destination_blockers() -> None:
     refreshed = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
     assert refreshed["transaction_type"] == "transfer"
     assert refreshed["category"] is None  # transfers carry no category
-    blocker_codes = [
-        blocker["code"] for blocker in refreshed["readiness"]["blockers"]
-    ]
+    blocker_codes = [blocker["code"] for blocker in refreshed["readiness"]["blockers"]]
     assert "unresolved_destination_account" in blocker_codes
 
 
@@ -612,18 +674,14 @@ def test_user_can_decide_duplicates_in_bulk() -> None:
     ]
     store._rows[session_id] = [
         replace(stored, duplicate=duplicate, issues=(duplicate_issue,))
-        for stored, duplicate in zip(
-            store._rows[session_id], duplicates, strict=True
-        )
+        for stored, duplicate in zip(store._rows[session_id], duplicates, strict=True)
     ]
     ready = client.get(f"/imports/{created['id']}").json()
     rows = client.get(f"/imports/{created['id']}/rows").json()["items"]
     for row in rows:
         assert row["duplicate_decision"] == "none"
         issues_item = next(
-            item
-            for item in row["readiness"]["checklist"]
-            if item["id"] == "issues"
+            item for item in row["readiness"]["checklist"] if item["id"] == "issues"
         )
         assert issues_item["done"] is False
 
@@ -640,13 +698,12 @@ def test_user_can_decide_duplicates_in_bulk() -> None:
     assert kept.json()["version"] == ready["version"] + 1
     refreshed = client.get(f"/imports/{created['id']}/rows").json()["items"]
     for row in refreshed:
+        assert row["decision"] == "include"
         assert row["duplicate_decision"] == "not_duplicate"
         assert row["duplicate_status"] == "possible"  # detection is kept
         assert row["duplicate_matches"]  # matches stay traceable
         issues_item = next(
-            item
-            for item in row["readiness"]["checklist"]
-            if item["id"] == "issues"
+            item for item in row["readiness"]["checklist"] if item["id"] == "issues"
         )
         assert issues_item["done"] is True
 
@@ -959,6 +1016,45 @@ def _confirm_entity_setup(client: TestClient, session_id: str) -> dict:
     return categories_confirmed.json()
 
 
+def test_selected_review_rows_enqueue_one_ai_resolution_run() -> None:
+    app, dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount\n2026-07-01,Coffee,-42.00\n",
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    confirmed = _confirm_entity_setup(client, created["id"])
+    row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+
+    started = client.post(
+        f"/imports/{created['id']}/review-resolution-runs",
+        json={"version": confirmed["version"], "row_ids": [row["id"]]},
+    )
+
+    assert started.status_code == 202, started.text
+    run = started.json()
+    assert run["status"] == "queued"
+    assert run["selected_row_ids"] == [row["id"]]
+    assert dispatcher.review_resolution_jobs == [
+        (run["id"], created["id"], str(USER_ID))
+    ]
+    overlay = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+    assert overlay["ai_resolution_status"] == "queued"
+
+
 def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() -> None:
     app, dispatcher, _service, store = _app()
     client = TestClient(app)
@@ -1156,6 +1252,273 @@ def test_failed_import_can_retry_and_owner_can_delete_raw_data() -> None:
     )
 
 
+def test_failed_commit_retry_preserves_staged_rows_instead_of_reanalyzing() -> None:
+    """Retrying a commit must never rebuild rows from the raw CSV.
+
+    A full reanalysis loses manual settlement/type edits and committed row ids,
+    then redetects those already-posted transactions as duplicates.
+    """
+
+    app, dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={"file": ("fx.csv", "date,amount\n2026-03-08,1\n", "text/csv")},
+    ).json()
+    session_id = UUID(created["id"])
+    current = store._sessions[session_id]
+    committed_transaction_id = UUID("00000000-0000-0000-0000-000000000911")
+    pending_row = CsvImportRow(
+        id=UUID("00000000-0000-0000-0000-000000000912"),
+        row_number=424,
+        raw_data={"settled_amount": "49,999.99"},
+        normalized_data={
+            "date": "2026-03-08",
+            "description": "Transfer to cash",
+            "amount": 2477.4,
+            "currency": "HKD",
+            "transaction_type": "transfer",
+            "account": {"id": STATEMENT_ACCOUNT_ID, "name": "statement"},
+            "counter_account": {"id": OPAQUE_ACCOUNT_ID, "name": "opaque"},
+            "settled_amount": 50000.0,
+            "settled_currency": "JPY",
+            "settlement_confirmed": True,
+        },
+        confidence=1.0,
+        decision="include",
+        issues=(),
+        duplicate=None,
+        relationship=None,
+        fingerprint="a" * 64,
+        transaction_id=None,
+    )
+    posted_row = replace(
+        pending_row,
+        id=UUID("00000000-0000-0000-0000-000000000913"),
+        row_number=423,
+        transaction_id=committed_transaction_id,
+    )
+    store._rows[session_id] = [posted_row, pending_row]
+    store._sessions[session_id] = replace(
+        current,
+        status=CsvImportStatus.COMMITTING,
+        version=2,
+        counts={
+            "total": 2,
+            "included": 2,
+            "excluded": 0,
+            "duplicates": 0,
+            "issues": 0,
+            # Simulate a worker crash after the row transaction committed but
+            # before the denormalized session counter was flushed.
+            "committed": 0,
+        },
+        mapping={},
+        progress=replace(current.progress, stage="committing", completed=1, total=2),
+    )
+    failed_session = asyncio.run(
+        store.mark_failed(
+            session_id=session_id,
+            owner_user_id=str(USER_ID),
+            version=2,
+            operation="commit",
+            error="unexpected commit failure",
+        )
+    )
+    assert failed_session.counts["committed"] == 1
+    assert failed_session.counts["pending"] == 1
+
+    failed = client.get(f"/imports/{session_id}")
+    assert failed.status_code == 200, failed.text
+    assert failed.json()["failed_operation"] == "commit"
+
+    retried = client.post(f"/imports/{session_id}/retry")
+
+    assert retried.status_code == 202, retried.text
+    assert retried.json()["status"] == "ready"
+    assert retried.json()["failed_operation"] is None
+    assert retried.json()["counts"]["committed"] == 1
+    assert retried.json()["counts"]["pending"] == 1
+    assert "edit_mapping" not in retried.json()["allowed_actions"]
+    assert "reanalyze" not in retried.json()["allowed_actions"]
+    # The upload queued exactly one analysis; commit recovery queues no second one.
+    assert len(dispatcher.analysis_jobs) == 1
+    assert store._rows[session_id][0].transaction_id == committed_transaction_id
+    assert store._rows[session_id][1].normalized_data["settled_amount"] == 50000.0
+
+
+def test_failed_commit_retry_finalizes_when_every_included_row_was_posted() -> None:
+    app, dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={"file": ("done.csv", "date,amount\n2026-07-01,25\n", "text/csv")},
+    ).json()
+    session_id = UUID(created["id"])
+    current = store._sessions[session_id]
+    posted = CsvImportRow(
+        id=UUID("00000000-0000-0000-0000-000000000915"),
+        row_number=2,
+        raw_data={},
+        normalized_data={
+            "date": "2026-07-01",
+            "description": "Already posted",
+            "amount": 25.0,
+            "currency": "HKD",
+            "transaction_type": "expense",
+            "account": {"id": STATEMENT_ACCOUNT_ID, "name": "statement"},
+            "category": {"id": str(LEDGER_ID), "name": "Dining"},
+        },
+        confidence=1.0,
+        decision="include",
+        issues=(),
+        duplicate=None,
+        relationship=None,
+        fingerprint="c" * 64,
+        transaction_id=UUID("00000000-0000-0000-0000-000000000916"),
+    )
+    historical_posted = replace(
+        posted,
+        id=UUID("00000000-0000-0000-0000-000000000918"),
+        row_number=1,
+        transaction_id=UUID("00000000-0000-0000-0000-000000000919"),
+    )
+    store._rows[session_id] = [historical_posted, posted]
+    store._sessions[session_id] = replace(
+        current,
+        status=CsvImportStatus.COMMITTING,
+        version=2,
+        counts={"total": 2, "included": 2, "excluded": 0, "committed": 1},
+        # Only the second row belongs to this commit attempt.
+        progress=replace(current.progress, stage="committing", completed=1, total=1),
+    )
+    asyncio.run(
+        store.mark_failed(
+            session_id=session_id,
+            owner_user_id=str(USER_ID),
+            version=2,
+            operation="commit",
+            error="final status write failed",
+        )
+    )
+
+    retried = client.post(f"/imports/{session_id}/retry")
+
+    assert retried.status_code == 202, retried.text
+    assert retried.json()["status"] == "committed"
+    assert retried.json()["counts"]["committed"] == 2
+    assert retried.json()["counts"]["pending"] == 0
+    assert retried.json()["progress"]["completed"] == 1
+    assert retried.json()["progress"]["total"] == 1
+    assert len(dispatcher.analysis_jobs) == 1
+
+
+def test_legacy_failed_session_with_posted_rows_recovers_as_commit() -> None:
+    app, dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={"file": ("legacy.csv", "date,amount\n2026-07-01,25\n", "text/csv")},
+    ).json()
+    session_id = UUID(created["id"])
+    current = store._sessions[session_id]
+    posted = CsvImportRow(
+        id=UUID("00000000-0000-0000-0000-000000000917"),
+        row_number=1,
+        raw_data={},
+        normalized_data={},
+        confidence=1.0,
+        decision="include",
+        issues=(),
+        duplicate=None,
+        relationship=None,
+        fingerprint="d" * 64,
+        transaction_id=UUID("00000000-0000-0000-0000-000000000918"),
+    )
+    store._rows[session_id] = [posted]
+    store._sessions[session_id] = replace(
+        current,
+        status=CsvImportStatus.FAILED,
+        counts={"total": 1, "included": 1, "excluded": 0, "committed": 0},
+        mapping={},
+    )
+
+    retried = client.post(f"/imports/{session_id}/retry")
+    assert retried.status_code == 202, retried.text
+    assert retried.json()["status"] == "committed"
+    assert retried.json()["counts"]["committed"] == 1
+    assert retried.json()["counts"]["pending"] == 0
+    assert len(dispatcher.analysis_jobs) == 1
+    assert store._rows[session_id][0].transaction_id == posted.transaction_id
+
+
+def test_incomplete_rows_api_preserves_commit_rejection_for_review() -> None:
+    """Serialization is a read: it must not clear the issue selected by the query."""
+
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={"file": ("row.csv", "date,amount\n2026-07-01,25\n", "text/csv")},
+    ).json()
+    session_id = UUID(created["id"])
+    current = store._sessions[session_id]
+    row = CsvImportRow(
+        id=UUID("00000000-0000-0000-0000-000000000914"),
+        row_number=1,
+        raw_data={},
+        normalized_data={
+            "date": "2026-07-01",
+            "description": "Rejected row",
+            "amount": 25.0,
+            "currency": "HKD",
+            "transaction_type": "expense",
+            "account": {"id": STATEMENT_ACCOUNT_ID, "name": "statement"},
+            "category": {"id": str(LEDGER_ID), "name": "Dining"},
+        },
+        confidence=1.0,
+        decision="include",
+        issues=(
+            {
+                "code": "ledger_rejected",
+                "message": "Import failed for this row: account mismatch.",
+                "field": "commit",
+            },
+        ),
+        duplicate=None,
+        relationship=None,
+        fingerprint="b" * 64,
+        transaction_id=None,
+    )
+    store._rows[session_id] = [row]
+    store._sessions[session_id] = replace(
+        current,
+        status=CsvImportStatus.NEEDS_INPUT,
+        counts={
+            "total": 1,
+            "included": 1,
+            "excluded": 0,
+            "duplicates": 0,
+            "issues": 1,
+            "to_review": 1,
+        },
+    )
+
+    response = client.get(f"/imports/{session_id}/rows?attention=incomplete")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total"] == 1
+    assert [issue["code"] for issue in body["items"][0]["issue_details"]] == [
+        "ledger_rejected"
+    ]
+    assert body["items"][0]["readiness"]["complete"] is False
+    selected = client.get(f"/imports/{session_id}/rows/{row.id}")
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["id"] == str(row.id)
+    assert selected.json()["issue_details"][0]["code"] == "ledger_rejected"
+
+
 def test_owner_can_delete_import_session_from_history() -> None:
     app, _dispatcher, _service, store = _app()
     client = TestClient(app)
@@ -1206,7 +1569,9 @@ def test_category_strategies_list_named_preset_trees() -> None:
     essentials = next(item for item in strategies if item["id"] == "essentials")
     assert essentials["name"] == "Essentials"
     assert essentials["tree"]
-    assert all("name" in node and "category_type" in node for node in essentials["tree"])
+    assert all(
+        "name" in node and "category_type" in node for node in essentials["tree"]
+    )
 
 
 def test_account_matches_expose_dominant_transaction_currency() -> None:

@@ -5,6 +5,8 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
+from sqlalchemy.dialects import postgresql
+
 from vestry.imports.commit import CsvImportCommitService
 from vestry.imports.contracts import (
     CsvImportProgress,
@@ -16,9 +18,28 @@ from vestry.imports.matching import ExistingAccount
 from vestry.imports.store import (
     InMemoryCsvImportStore,
     PostgresCsvImportStore,
+    _csv_import_audit_upsert_statement,
     _guard_cross_currency_transfers,
     _rows_are_commit_ready,
 )
+
+
+def test_csv_import_audit_upsert_is_idempotent_for_repeated_commit_attempts() -> None:
+    statement = _csv_import_audit_upsert_statement(
+        session_id=UUID(int=41),
+        row_number=7,
+        fingerprint="a" * 64,
+        outcome="excluded",
+        mapping_version=3,
+        target_refs={"account_id": str(UUID(int=42))},
+        transaction_id=None,
+    )
+
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+
+    assert "ON CONFLICT (session_id, row_number) DO UPDATE" in compiled
+    assert "outcome = excluded.outcome" in compiled
+    assert "transaction_id = excluded.transaction_id" in compiled
 
 
 class RecordingTransactionWriter:
@@ -281,6 +302,7 @@ async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None
             "currency": "HKD",
             "transaction_type": "expense",
             "account": {"id": account_id},
+            "category": {"id": str(UUID(int=945)), "name": "Dining"},
         },
         confidence=1,
         decision="include",
@@ -320,6 +342,7 @@ async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None
     assert result.counts["committed"] == 1
     # Failed row stays included — the ledger_rejected issue alone holds approve.
     assert result.counts["included"] == 2
+    assert result.counts["pending"] == 1
     assert result.counts["issues"] == 1
     assert result.mapping["questions"] == [
         {
@@ -338,8 +361,56 @@ async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None
     assert "JPY supports 0 minor units" in failed_row.issues[-1]["message"]
     assert len(writer.payloads) == 2
 
+    pending = await store.list_rows(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        page=1,
+        page_size=10,
+        decision="include",
+        pending_only=True,
+    )
+    assert pending is not None
+    assert [row.row_number for row in pending.items] == [2]
 
-def test_postgres_commit_isolates_row_failures_with_savepoint_not_full_rollback() -> None:
+    corrected = await store.update_row_description(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        version=result.version,
+        row_id=failed_row.id,
+        description="Tokyo taxi corrected",
+    )
+    assert corrected.status is CsvImportStatus.READY
+    claim = await store.begin_commit(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        version=corrected.version,
+        idempotency_key="approve-remaining",
+    )
+    assert claim.session.progress.completed == 0
+    assert claim.session.progress.total == 1
+    retry_writer = RecordingTransactionWriter()
+    completed = await CsvImportCommitService(
+        store=store,
+        transaction_writer=retry_writer,
+    ).commit_import(
+        session_id=session_id,
+        owner_user_id="owner-1",
+        version=claim.session.version,
+        idempotency_key="approve-remaining",
+    )
+
+    assert completed.status is CsvImportStatus.COMMITTED
+    assert completed.counts["committed"] == 2
+    assert completed.counts["pending"] == 0
+    assert completed.counts["issues"] == 0
+    assert completed.progress.completed == 1
+    assert completed.progress.total == 1
+    assert len(retry_writer.payloads) == 1
+
+
+def test_postgres_commit_isolates_row_failures_with_savepoint_not_full_rollback() -> (
+    None
+):
     """A ledger rejection must not full-rollback the outer AsyncSession.
 
     Full ``session.rollback()`` expires every loaded ORM instance. The next
@@ -350,7 +421,7 @@ def test_postgres_commit_isolates_row_failures_with_savepoint_not_full_rollback(
     source = inspect.getsource(PostgresCsvImportStore.commit_import)
     loop_start = source.index("committed = already_committed")
     loop_end = source.index(
-        "counts = dict(session_row.counts)",
+        "counts = _with_to_review_count(",
         loop_start,
     )
     loop = source[loop_start:loop_end]

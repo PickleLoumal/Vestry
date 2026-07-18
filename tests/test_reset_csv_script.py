@@ -177,7 +177,10 @@ async def test_reset_csv_apply_deletes_only_scoped_rows_and_keeps_shell(
         for sql in statements
     )
     assert any(
-        sql.startswith("UPDATE categories SET parent_id = NULL") for sql in statements
+        sql.startswith(
+            "UPDATE categories SET name = '__csv_reset__' || id::text, parent_id = NULL"
+        )
+        for sql in statements
     )
     delete_statements = [sql for sql in statements if sql.startswith("DELETE")]
     assert delete_statements

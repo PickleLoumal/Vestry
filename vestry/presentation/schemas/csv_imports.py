@@ -11,7 +11,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from vestry.imports.contracts import CsvImportRowPage, CsvImportSession
+from vestry.imports.contracts import (
+    MAX_CSV_REVIEW_RESOLUTION_ROWS,
+    CsvImportRowPage,
+    CsvImportSession,
+    CsvReviewResolutionItem,
+    CsvReviewResolutionRun,
+)
 from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.row_readiness import compute_row_readiness, duplicate_decision
 
@@ -45,6 +51,7 @@ class CsvImportCountsResponse(BaseModel):
     duplicates: int
     exceptions: int
     to_review: int = 0
+    pending: int = 0
     committed: int | None = None
 
 
@@ -104,6 +111,18 @@ class CsvImportProposalGroupReferenceResponse(BaseModel):
     item_count: int
 
 
+class CsvImportRecurringCandidateResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    merchant: str
+    cadence: str
+    amount: float | None = None
+    currency: str | None = None
+    confidence: float
+    occurrences: int
+    row_numbers: list[int]
+
+
 class CsvImportReconciliationAccountResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -150,11 +169,13 @@ class CsvImportSessionResponse(BaseModel):
     category_matches: list[CsvImportEntityMatchResponse]
     entity_setup: CsvImportEntitySetupResponse
     questions: list[CsvImportQuestionResponse]
+    recurring_candidates: list[CsvImportRecurringCandidateResponse]
     proposal_groups: list[CsvImportProposalGroupReferenceResponse]
     proposal_warnings: list[str]
     reconciliation_accounts: list[CsvImportReconciliationAccountResponse]
     allowed_actions: list[str]
     error: str | None
+    failed_operation: Literal["analysis", "commit"] | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -193,6 +214,9 @@ class CsvImportSessionResponse(BaseModel):
                 "category_matches": _public_entity_matches(session.category_matches),
                 "entity_setup": _public_entity_setup(session.entity_setup),
                 "questions": _public_questions(session.mapping),
+                "recurring_candidates": _public_recurring_candidates(
+                    session.mapping
+                ),
                 "proposal_groups": list(session.mapping.get("proposal_groups") or []),
                 "proposal_warnings": [
                     str(value)
@@ -203,6 +227,11 @@ class CsvImportSessionResponse(BaseModel):
                 ),
                 "allowed_actions": list(session.allowed_actions),
                 "error": session.last_error,
+                "failed_operation": (
+                    session.mapping.get("failed_operation")
+                    if session.mapping.get("failed_operation") in {"analysis", "commit"}
+                    else None
+                ),
                 "created_at": session.created_at,
                 "updated_at": session.updated_at,
                 "content_type": session.content_type,
@@ -282,10 +311,103 @@ class CsvImportRowReadinessResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     complete: bool
-    blockers: list[CsvImportRowReadinessBlockerResponse] = Field(
-        default_factory=list
-    )
+    blockers: list[CsvImportRowReadinessBlockerResponse] = Field(default_factory=list)
     checklist: list[CsvImportRowReadinessItemResponse] = Field(default_factory=list)
+
+
+class CsvReviewResolutionItemResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    id: UUID
+    run_id: UUID
+    row_id: UUID
+    checklist_id: str
+    field: Literal[
+        "currency",
+        "transaction_type",
+        "category",
+        "counter_account",
+        "settlement_confirmation",
+    ]
+    proposed_value: dict[str, Any]
+    source: Literal["deterministic", "ai"]
+    provider: str | None = None
+    model: str | None = None
+    confidence: float | None
+    evidence: str | None
+    status: Literal["resolved", "needs_user", "accepted", "rejected", "stale"]
+
+    @classmethod
+    def from_domain(
+        cls,
+        item: CsvReviewResolutionItem,
+        *,
+        provider: str | None = None,
+        model: str | None = None,
+    ) -> CsvReviewResolutionItemResponse:
+        return cls.model_validate(
+            {
+                "id": item.id,
+                "run_id": item.run_id,
+                "row_id": item.row_id,
+                "checklist_id": item.checklist_id,
+                "field": item.field,
+                "proposed_value": item.proposed_value,
+                "source": item.source,
+                "provider": provider,
+                "model": model,
+                "confidence": item.confidence,
+                "evidence": item.evidence,
+                "status": item.status.value,
+            }
+        )
+
+
+class CsvReviewResolutionRunResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    id: UUID
+    session_id: UUID
+    base_session_version: int
+    selected_row_ids: list[UUID]
+    status: Literal["queued", "working", "ready", "failed"]
+    provider: str | None
+    model: str | None
+    row_statuses: dict[str, str]
+    token_usage: dict[str, int]
+    error: str | None
+    items: list[CsvReviewResolutionItemResponse]
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def from_domain(
+        cls, run: CsvReviewResolutionRun
+    ) -> CsvReviewResolutionRunResponse:
+        return cls.model_validate(
+            {
+                "id": run.id,
+                "session_id": run.session_id,
+                "base_session_version": run.base_session_version,
+                "selected_row_ids": list(run.selected_row_ids),
+                "status": run.status.value,
+                "provider": run.provider,
+                "model": run.model,
+                "row_statuses": run.row_statuses,
+                "token_usage": run.token_usage,
+                "error": run.error,
+                "items": [
+                    CsvReviewResolutionItemResponse.from_domain(
+                        item,
+                        provider=run.provider,
+                        model=run.model,
+                    )
+                    for item in run.items
+                ],
+                "created_at": run.created_at,
+                "updated_at": run.updated_at,
+            }
+        )
 
 
 class CsvImportRowResponse(BaseModel):
@@ -304,11 +426,10 @@ class CsvImportRowResponse(BaseModel):
     category: CsvImportRowEntityResponse | None
     transaction_type: str | None
     semantic: CsvImportRowSemanticResponse | None
+    recurring: CsvImportRecurringCandidateResponse | None = None
     decision: Literal["include", "exclude"]
     duplicate_status: Literal["none", "exact", "possible"]
-    duplicate_decision: Literal["none", "not_duplicate", "confirmed_duplicate"] = (
-        "none"
-    )
+    duplicate_decision: Literal["none", "not_duplicate", "confirmed_duplicate"] = "none"
     duplicate_matches: list[CsvImportRowDuplicateMatchResponse] = Field(
         default_factory=list
     )
@@ -316,6 +437,19 @@ class CsvImportRowResponse(BaseModel):
     issues: list[str]
     issue_details: list[CsvImportRowIssueResponse] = Field(default_factory=list)
     readiness: CsvImportRowReadinessResponse
+    ai_resolution_status: Literal[
+        "queued",
+        "working",
+        "ready",
+        "needs_user",
+        "accepted",
+        "stale",
+        "failed",
+    ] | None = Field(default=None, exclude_if=lambda value: value is None)
+    suggestions: list[CsvReviewResolutionItemResponse] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+    )
     raw: dict[str, str | None]
 
 
@@ -328,6 +462,8 @@ class CsvImportRowPageResponse(BaseModel):
     total: int
     pages: int
     transaction_type_counts: dict[str, int]
+    recurring_count: int
+    resolution_status_counts: dict[str, int]
 
     @classmethod
     def from_domain(
@@ -337,6 +473,8 @@ class CsvImportRowPageResponse(BaseModel):
         mapping: dict[str, Any],
         account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
         transaction_lookup: dict[str, dict[str, Any]] | None = None,
+        resolution_statuses: dict[UUID, str] | None = None,
+        resolution_items: dict[UUID, tuple[CsvReviewResolutionItem, ...]] | None = None,
     ) -> CsvImportRowPageResponse:
         confidence_values = [
             float(value.get("confidence", 0.5))
@@ -344,12 +482,21 @@ class CsvImportRowPageResponse(BaseModel):
             if isinstance(value, dict) and value.get("column")
         ]
         mapping_confidence = min(confidence_values, default=0.5)
+        recurring_by_row_number = {
+            row_number: candidate
+            for candidate in _public_recurring_candidates(mapping)
+            for row_number in candidate["row_numbers"]
+        }
         items = []
         for row in result.items:
             # Reconcile on read so derivable issues (missing_category, …) stay
             # authoritative for Review/Status even on sessions analyzed before
             # the issue was introduced — without requiring a reanalyze write.
-            row = reconcile_row_issues(row, account_matches=account_matches)
+            row = reconcile_row_issues(
+                row,
+                account_matches=account_matches,
+                edited=False,
+            )
             normalized = row.normalized_data
             raw = {
                 str(key): _string_or_none(value) for key, value in row.raw_data.items()
@@ -424,6 +571,7 @@ class CsvImportRowPageResponse(BaseModel):
                     "semantic": (
                         dict(row.relationship) if row.relationship is not None else None
                     ),
+                    "recurring": recurring_by_row_number.get(row.row_number),
                     "decision": row.decision,
                     "duplicate_status": duplicate_status,
                     "duplicate_decision": duplicate_decision(row),
@@ -436,6 +584,11 @@ class CsvImportRowPageResponse(BaseModel):
                     "readiness": compute_row_readiness(
                         row, account_matches=account_matches
                     ),
+                    "ai_resolution_status": (resolution_statuses or {}).get(row.id),
+                    "suggestions": [
+                        CsvReviewResolutionItemResponse.from_domain(item)
+                        for item in (resolution_items or {}).get(row.id, ())
+                    ],
                     "raw": raw,
                 }
             )
@@ -447,6 +600,8 @@ class CsvImportRowPageResponse(BaseModel):
                 "total": result.total,
                 "pages": result.pages,
                 "transaction_type_counts": result.transaction_type_counts,
+                "recurring_count": result.recurring_count,
+                "resolution_status_counts": result.resolution_status_counts,
             }
         )
 
@@ -484,9 +639,7 @@ class CsvImportRowUpdateRequest(BaseModel):
     @model_validator(mode="after")
     def _require_an_edit(self) -> CsvImportRowUpdateRequest:
         if self.description is None and self.transaction_type is None:
-            raise ValueError(
-                "Provide a description or a transaction_type to update"
-            )
+            raise ValueError("Provide a description or a transaction_type to update")
         return self
 
 
@@ -542,9 +695,7 @@ class CsvImportRowsAssignmentRequest(BaseModel):
     @model_validator(mode="after")
     def _require_one_target(self) -> CsvImportRowsAssignmentRequest:
         if bool(self.entity_id) == bool(self.proposal_key):
-            raise ValueError(
-                "Provide exactly one of entity_id or proposal_key"
-            )
+            raise ValueError("Provide exactly one of entity_id or proposal_key")
         return self
 
 
@@ -735,9 +886,7 @@ class CsvImportAccountConfirmation(BaseModel):
     @model_validator(mode="after")
     def _require_link_or_details(self) -> CsvImportAccountConfirmation:
         if self.entity_id is None and not (self.name or "").strip():
-            raise ValueError(
-                "Each confirmed account needs an entity_id or a name"
-            )
+            raise ValueError("Each confirmed account needs an entity_id or a name")
         return self
 
     def to_domain(self) -> dict[str, Any]:
@@ -798,9 +947,7 @@ class CsvImportCategoryStrategyNodeResponse(BaseModel):
 
     name: str
     category_type: Literal["expense", "income"]
-    children: list[CsvImportCategoryStrategyNodeResponse] = Field(
-        default_factory=list
-    )
+    children: list[CsvImportCategoryStrategyNodeResponse] = Field(default_factory=list)
 
 
 class CsvImportCategoryStrategyResponse(BaseModel):
@@ -816,6 +963,54 @@ class CsvImportVersionRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     version: int = Field(ge=1)
+
+
+class CsvReviewResolutionStartRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    version: int = Field(ge=1)
+    row_ids: list[UUID] = Field(
+        min_length=1,
+        max_length=MAX_CSV_REVIEW_RESOLUTION_ROWS,
+    )
+
+    @field_validator("row_ids")
+    @classmethod
+    def _unique_row_ids(cls, value: list[UUID]) -> list[UUID]:
+        if len(value) != len(set(value)):
+            raise ValueError("row_ids must be unique")
+        return value
+
+
+class CsvReviewResolutionRowsAcceptRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    version: int = Field(ge=1)
+    row_ids: list[UUID] = Field(
+        min_length=1,
+        max_length=MAX_CSV_REVIEW_RESOLUTION_ROWS,
+    )
+
+    @field_validator("row_ids")
+    @classmethod
+    def _unique_row_ids(cls, value: list[UUID]) -> list[UUID]:
+        if len(value) != len(set(value)):
+            raise ValueError("row_ids must be unique")
+        return value
+
+
+class CsvReviewResolutionAcceptResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    session: CsvImportSessionResponse
+    run: CsvReviewResolutionRunResponse
+
+
+class CsvReviewResolutionRowsAcceptResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    session: CsvImportSessionResponse
+    accepted_item_count: int
 
 
 class CsvImportApproveRequest(BaseModel):
@@ -846,6 +1041,12 @@ def _public_counts(counts: dict[str, int]) -> dict[str, int | None]:
         "duplicates": duplicates,
         "exceptions": exceptions,
         "to_review": to_review,
+        "pending": int(
+            counts.get(
+                "pending",
+                max(0, included - int(counts.get("committed", 0))),
+            )
+        ),
         "committed": counts.get("committed"),
     }
 
@@ -870,6 +1071,54 @@ def _public_progress(session: CsvImportSession) -> dict[str, Any]:
         "percent": min(100.0, max(0.0, session.progress.completed / total * 100)),
         "message": session.progress.stage.replace("_", " ").capitalize(),
     }
+
+
+def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]]:
+    proposals = mapping.get("candidate_proposals")
+    if not isinstance(proposals, dict):
+        return []
+    result: list[dict[str, Any]] = []
+    for value in proposals.get("subscriptions", []):
+        if not isinstance(value, dict):
+            continue
+        merchant = str(value.get("merchant") or "").strip()
+        cadence = str(value.get("cadence") or "").strip().casefold()
+        if not merchant or not cadence:
+            continue
+        row_numbers: list[int] = []
+        for raw_index in value.get("row_indexes", []):
+            try:
+                row_number = int(raw_index) + 1
+            except (TypeError, ValueError):
+                continue
+            if row_number > 0 and row_number not in row_numbers:
+                row_numbers.append(row_number)
+        if not row_numbers:
+            continue
+        raw_amount = value.get("amount")
+        try:
+            amount = float(Decimal(str(raw_amount))) if raw_amount is not None else None
+        except (InvalidOperation, ValueError):
+            amount = None
+        evidence = value.get("evidence")
+        occurrences = (
+            int(evidence.get("occurrences") or len(row_numbers))
+            if isinstance(evidence, dict)
+            else len(row_numbers)
+        )
+        result.append(
+            {
+                "merchant": merchant,
+                "cadence": cadence,
+                "amount": amount,
+                "currency": str(value.get("currency") or "").strip().upper()
+                or None,
+                "confidence": float(value.get("confidence") or 0.0),
+                "occurrences": max(occurrences, len(row_numbers)),
+                "row_numbers": row_numbers,
+            }
+        )
+    return result
 
 
 def _public_mapping(mapping: dict[str, Any]) -> dict[str, Any] | None:

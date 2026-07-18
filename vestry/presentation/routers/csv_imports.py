@@ -45,11 +45,18 @@ from vestry.presentation.schemas.csv_imports import (
     CsvImportRowDecisionsRequest,
     CsvImportRowDuplicateDecisionRequest,
     CsvImportRowPageResponse,
+    CsvImportRowResponse,
     CsvImportRowsAssignmentRequest,
     CsvImportRowSettlementUpdateRequest,
     CsvImportRowUpdateRequest,
     CsvImportSessionResponse,
     CsvImportVersionRequest,
+    CsvReviewResolutionAcceptResponse,
+    CsvReviewResolutionItemResponse,
+    CsvReviewResolutionRowsAcceptRequest,
+    CsvReviewResolutionRowsAcceptResponse,
+    CsvReviewResolutionRunResponse,
+    CsvReviewResolutionStartRequest,
 )
 
 router = APIRouter(prefix="/imports", tags=["Imports"])
@@ -175,12 +182,15 @@ async def list_csv_import_rows(
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
     transaction_repo: TransactionRepositoryDep,
     page: int = Query(1, ge=1),
-    page_size: int = Query(50, ge=1, le=250),
+    page_size: int = Query(50, ge=1, le=500),
     decision: Literal["include", "exclude"] | None = Query(None),
     attention: Literal["incomplete"] | None = Query(None),
-    transaction_type: Literal["expense", "income", "transfer"] | None = Query(
-        None
-    ),
+    resolution_status: (
+        Literal["unprocessed", "resolved", "needs_user", "failed"] | None
+    ) = Query(None),
+    pending_only: bool = Query(False),
+    recurring_only: bool = Query(False),
+    transaction_type: Literal["expense", "income", "transfer"] | None = Query(None),
     confidence: Literal["high", "medium", "low"] | None = Query(None),
     account_id: UUID | None = Query(None),
     category_id: UUID | None = Query(None),
@@ -192,6 +202,9 @@ async def list_csv_import_rows(
         page_size=page_size,
         decision=decision,
         attention=attention,
+        resolution_status=resolution_status,
+        pending_only=pending_only,
+        recurring_only=recurring_only,
         transaction_type=transaction_type,
         confidence=confidence,
         account_id=account_id,
@@ -206,12 +219,195 @@ async def list_csv_import_rows(
     if session is None:
         raise HTTPException(status_code=404, detail="CSV import not found")
     transaction_lookup = await _duplicate_transaction_lookup(result, transaction_repo)
+    resolution_statuses, resolution_items = await service.get_review_resolution_overlay(
+        owner_user_id=current_user.actor,
+        session_id=session_id,
+        row_ids={row.id for row in result.items},
+    )
     return CsvImportRowPageResponse.from_domain(
         result,
         mapping=session.mapping,
         account_matches=session.account_matches,
         transaction_lookup=transaction_lookup,
+        resolution_statuses=resolution_statuses,
+        resolution_items=resolution_items,
     )
+
+
+@router.get(
+    "/{session_id}/rows/{row_id}",
+    response_model=CsvImportRowResponse,
+)
+async def get_csv_import_row(
+    session_id: UUID,
+    row_id: UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+    transaction_repo: TransactionRepositoryDep,
+) -> CsvImportRowResponse:
+    row = await service.get_row(
+        owner_user_id=current_user.actor,
+        session_id=session_id,
+        row_id=row_id,
+    )
+    session = await service.get_import(
+        owner_user_id=current_user.actor,
+        session_id=session_id,
+    )
+    if row is None or session is None:
+        raise HTTPException(status_code=404, detail="CSV import row not found")
+    result = CsvImportRowPage(
+        items=(row,),
+        page=1,
+        page_size=1,
+        total=1,
+        pages=1,
+        transaction_type_counts={},
+    )
+    transaction_lookup = await _duplicate_transaction_lookup(result, transaction_repo)
+    resolution_statuses, resolution_items = await service.get_review_resolution_overlay(
+        owner_user_id=current_user.actor,
+        session_id=session_id,
+        row_ids={row.id},
+    )
+    return CsvImportRowPageResponse.from_domain(
+        result,
+        mapping=session.mapping,
+        account_matches=session.account_matches,
+        transaction_lookup=transaction_lookup,
+        resolution_statuses=resolution_statuses,
+        resolution_items=resolution_items,
+    ).items[0]
+
+
+@router.post(
+    "/{session_id}/review-resolution-runs",
+    response_model=CsvReviewResolutionRunResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def start_csv_review_resolution(
+    session_id: UUID,
+    request: CsvReviewResolutionStartRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvReviewResolutionRunResponse:
+    try:
+        run = await service.start_review_resolution(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            version=request.version,
+            row_ids=tuple(request.row_ids),
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvReviewResolutionRunResponse.from_domain(run)
+
+
+@router.get(
+    "/{session_id}/review-resolution-runs/{run_id}",
+    response_model=CsvReviewResolutionRunResponse,
+)
+async def get_csv_review_resolution(
+    session_id: UUID,
+    run_id: UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvReviewResolutionRunResponse:
+    run = await service.get_review_resolution(
+        owner_user_id=current_user.actor,
+        session_id=session_id,
+        run_id=run_id,
+    )
+    if run is None:
+        raise HTTPException(status_code=404, detail="AI review resolution not found")
+    return CsvReviewResolutionRunResponse.from_domain(run)
+
+
+@router.post(
+    "/{session_id}/review-resolution-runs/{run_id}/accept",
+    response_model=CsvReviewResolutionAcceptResponse,
+)
+async def accept_csv_review_resolution(
+    session_id: UUID,
+    run_id: UUID,
+    request: CsvImportVersionRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvReviewResolutionAcceptResponse:
+    try:
+        session, run = await service.accept_review_resolution(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            run_id=run_id,
+            version=request.version,
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvReviewResolutionAcceptResponse(
+        session=CsvImportSessionResponse.from_domain(session),
+        run=CsvReviewResolutionRunResponse.from_domain(run),
+    )
+
+
+@router.post(
+    "/{session_id}/review-resolution-rows/accept",
+    response_model=CsvReviewResolutionRowsAcceptResponse,
+)
+async def accept_csv_review_resolution_rows(
+    session_id: UUID,
+    request: CsvReviewResolutionRowsAcceptRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvReviewResolutionRowsAcceptResponse:
+    try:
+        session, accepted_item_count = await service.accept_review_resolution_rows(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            row_ids=tuple(request.row_ids),
+            version=request.version,
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvReviewResolutionRowsAcceptResponse(
+        session=CsvImportSessionResponse.from_domain(session),
+        accepted_item_count=accepted_item_count,
+    )
+
+
+@router.post(
+    "/{session_id}/review-resolution-items/{item_id}/reject",
+    response_model=CsvReviewResolutionItemResponse,
+)
+async def reject_csv_review_resolution_item(
+    session_id: UUID,
+    item_id: UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvReviewResolutionItemResponse:
+    try:
+        item = await service.reject_review_resolution_item(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            item_id=item_id,
+        )
+    except CsvImportNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="AI review suggestion not found",
+        ) from exc
+    return CsvReviewResolutionItemResponse.from_domain(item)
 
 
 @router.patch(
@@ -315,7 +511,9 @@ async def _proposal_assignment_entity(
         "source_value": match.get("source_value"),
         "proposal_key": proposal_key,
     }
-    if field == "category":
+    if field in {"account", "counter_account"}:
+        entity["currency"] = str(match.get("currency") or "").upper()
+    elif field == "category":
         path = [str(value) for value in match.get("path") or [] if str(value).strip()]
         entity["path"] = path or [name]
         entity["type"] = str(match.get("category_type") or "")
@@ -345,7 +543,11 @@ async def assign_csv_import_rows(
     elif request.field in {"account", "counter_account"}:
         record = await account_repo.get_account_by_id(str(request.entity_id))
         entity = (
-            {"id": str(record["id"]), "name": str(record["name"])}
+            {
+                "id": str(record["id"]),
+                "name": str(record["name"]),
+                "currency": str(record.get("currency_code") or "").upper(),
+            }
             if record is not None
             else None
         )

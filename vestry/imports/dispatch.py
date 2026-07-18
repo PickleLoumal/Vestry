@@ -14,11 +14,16 @@ from vestry.config import Settings, settings
 from vestry.imports.celery_app import celery_app
 from vestry.imports.contracts import CsvImportTaskDispatcher
 from vestry.imports.store import PostgresCsvImportStore
-from vestry.imports.workflow import run_csv_import_analysis, run_csv_import_commit
+from vestry.imports.workflow import (
+    run_csv_import_analysis,
+    run_csv_import_commit,
+    run_csv_review_resolution,
+)
 from vestry.ledger.tenancy import ledger_owner_scope
 
 ANALYZE_IMPORT_TASK = "vestry.imports.tasks.analyze_import_session"
 COMMIT_IMPORT_TASK = "vestry.imports.tasks.commit_import_session"
+REVIEW_RESOLUTION_TASK = "vestry.imports.tasks.resolve_review_selection"
 
 logger = structlog.get_logger(__name__)
 
@@ -66,6 +71,23 @@ class CeleryCsvImportTaskDispatcher:
         )
         return str(result.id)
 
+    async def enqueue_review_resolution(
+        self,
+        run_id: str,
+        session_id: str,
+        owner_user_id: str,
+    ) -> str:
+        result = self._app.send_task(
+            REVIEW_RESOLUTION_TASK,
+            kwargs={
+                "run_id": run_id,
+                "session_id": session_id,
+                "owner_user_id": owner_user_id,
+            },
+            queue="csv_import",
+        )
+        return str(result.id)
+
 
 class LocalCsvImportTaskDispatcher:
     """Schedule durable CSV workflows inside the desktop sidecar event loop."""
@@ -98,6 +120,7 @@ class LocalCsvImportTaskDispatcher:
         version: int,
         owner_user_id: str,
         operation: str,
+        review_run_id: str | None = None,
     ) -> None:
         try:
             await workflow
@@ -110,8 +133,18 @@ class LocalCsvImportTaskDispatcher:
             )
             try:
                 with ledger_owner_scope(owner_user_id):
-                    await asyncio.shield(
-                        PostgresCsvImportStore().mark_failed(
+                    store = PostgresCsvImportStore()
+                    if review_run_id is not None:
+                        failure = store.fail_review_resolution_run(
+                            run_id=uuid.UUID(review_run_id),
+                            owner_user_id=owner_user_id,
+                            error=(
+                                "AI review resolution was interrupted. "
+                                "Select the rows again."
+                            ),
+                        )
+                    else:
+                        failure = store.mark_failed(
                             session_id=uuid.UUID(session_id),
                             owner_user_id=owner_user_id,
                             version=version,
@@ -121,7 +154,7 @@ class LocalCsvImportTaskDispatcher:
                                 "Retry this import to continue."
                             ),
                         )
-                    )
+                    await asyncio.shield(failure)
             except Exception:
                 logger.exception(
                     "local_csv_import_failure_state_write_failed",
@@ -140,13 +173,21 @@ class LocalCsvImportTaskDispatcher:
             )
             try:
                 with ledger_owner_scope(owner_user_id):
-                    await PostgresCsvImportStore().mark_failed(
-                        session_id=uuid.UUID(session_id),
-                        owner_user_id=owner_user_id,
-                        version=version,
-                        operation=operation,
-                        error=str(exc),
-                    )
+                    store = PostgresCsvImportStore()
+                    if review_run_id is not None:
+                        await store.fail_review_resolution_run(
+                            run_id=uuid.UUID(review_run_id),
+                            owner_user_id=owner_user_id,
+                            error=str(exc),
+                        )
+                    else:
+                        await store.mark_failed(
+                            session_id=uuid.UUID(session_id),
+                            owner_user_id=owner_user_id,
+                            version=version,
+                            operation=operation,
+                            error=str(exc),
+                        )
             except Exception:
                 logger.exception(
                     "local_csv_import_failure_state_write_failed",
@@ -163,6 +204,7 @@ class LocalCsvImportTaskDispatcher:
         version: int,
         owner_user_id: str,
         operation: str,
+        review_run_id: str | None = None,
     ) -> str:
         task_id = str(uuid.uuid4())
         task = asyncio.create_task(
@@ -173,6 +215,7 @@ class LocalCsvImportTaskDispatcher:
                 version=version,
                 owner_user_id=owner_user_id,
                 operation=operation,
+                review_run_id=review_run_id,
             ),
             name=f"csv-import-{operation}-{session_id}",
         )
@@ -220,6 +263,26 @@ class LocalCsvImportTaskDispatcher:
             operation="commit",
         )
 
+    async def enqueue_review_resolution(
+        self,
+        run_id: str,
+        session_id: str,
+        owner_user_id: str,
+    ) -> str:
+        await self.prepare()
+        return self._schedule(
+            run_csv_review_resolution(
+                run_id=run_id,
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+            ),
+            session_id=session_id,
+            version=0,
+            owner_user_id=owner_user_id,
+            operation="review-resolution",
+            review_run_id=run_id,
+        )
+
 
 def create_csv_import_task_dispatcher(
     resolved_settings: Settings | None = None,
@@ -235,6 +298,7 @@ def create_csv_import_task_dispatcher(
 __all__ = [
     "ANALYZE_IMPORT_TASK",
     "COMMIT_IMPORT_TASK",
+    "REVIEW_RESOLUTION_TASK",
     "CeleryCsvImportTaskDispatcher",
     "LocalCsvImportTaskDispatcher",
     "create_csv_import_task_dispatcher",

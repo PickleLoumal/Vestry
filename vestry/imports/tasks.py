@@ -9,10 +9,15 @@ from datetime import datetime, timedelta, timezone
 from vestry.config import settings
 from vestry.imports.celery_app import celery_app
 from vestry.imports.store import PostgresCsvImportStore
-from vestry.imports.workflow import run_csv_import_analysis, run_csv_import_commit
+from vestry.imports.workflow import (
+    run_csv_import_analysis,
+    run_csv_import_commit,
+    run_csv_review_resolution,
+)
 
 ANALYZE_TASK_NAME = "vestry.imports.tasks.analyze_import_session"
 COMMIT_TASK_NAME = "vestry.imports.tasks.commit_import_session"
+REVIEW_RESOLUTION_TASK_NAME = "vestry.imports.tasks.resolve_review_selection"
 CLEANUP_TASK_NAME = "vestry.imports.tasks.cleanup_expired_raw_data"
 
 _worker_loop: asyncio.AbstractEventLoop | None = None
@@ -79,6 +84,30 @@ def commit_import_session(
     )
 
 
+@celery_app.task(
+    bind=True,
+    name=REVIEW_RESOLUTION_TASK_NAME,
+    autoretry_for=(RuntimeError, ConnectionError, TimeoutError),
+    retry_backoff=True,
+    retry_jitter=True,
+    retry_kwargs={"max_retries": 3},
+)
+def resolve_review_selection(
+    _task,
+    *,
+    run_id: str,
+    session_id: str,
+    owner_user_id: str,
+) -> dict:
+    return _run_async(
+        run_csv_review_resolution(
+            run_id=run_id,
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+        )
+    )
+
+
 @celery_app.task(name=CLEANUP_TASK_NAME)
 def cleanup_expired_raw_data() -> dict:
     async def cleanup() -> dict[str, int]:
@@ -98,7 +127,9 @@ __all__ = [
     "ANALYZE_TASK_NAME",
     "CLEANUP_TASK_NAME",
     "COMMIT_TASK_NAME",
+    "REVIEW_RESOLUTION_TASK_NAME",
     "analyze_import_session",
     "cleanup_expired_raw_data",
     "commit_import_session",
+    "resolve_review_selection",
 ]

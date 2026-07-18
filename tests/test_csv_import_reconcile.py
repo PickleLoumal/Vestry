@@ -6,14 +6,14 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
+import pytest
+
 from vestry.imports.contracts import (
     CsvImportProgress,
     CsvImportRow,
     CsvImportSession,
     CsvImportStatus,
 )  # CsvImportStatus used by assign → ready assertions
-import pytest
-
 from vestry.imports.matching import ExistingAccount
 from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.store import CsvImportStateError, InMemoryCsvImportStore
@@ -233,9 +233,7 @@ def test_direction_issue_clears_once_type_is_valid() -> None:
         issues=(NEUTRAL_TRANSACTION,),
     )
     still_neutral = reconcile_row_issues(row)
-    assert [issue["code"] for issue in still_neutral.issues] == [
-        "neutral_transaction"
-    ]
+    assert [issue["code"] for issue in still_neutral.issues] == ["neutral_transaction"]
     typed = replace(
         still_neutral,
         normalized_data={**row.normalized_data, "transaction_type": "transfer"},
@@ -305,9 +303,7 @@ def test_missing_account_emits_only_unresolved_not_unapproved() -> None:
             },
             {
                 "code": "unapproved_account",
-                "message": (
-                    "Choose or approve an account before importing this row."
-                ),
+                "message": ("Choose or approve an account before importing this row."),
                 "field": "account",
             },
         ),
@@ -358,9 +354,7 @@ def test_unapproved_account_not_emitted_when_account_missing() -> None:
         issues=(
             {
                 "code": "unapproved_account",
-                "message": (
-                    "Choose or approve an account before importing this row."
-                ),
+                "message": ("Choose or approve an account before importing this row."),
                 "field": "account",
             },
         ),
@@ -517,7 +511,9 @@ async def test_assign_counter_account_rejects_non_transfer_rows() -> None:
         )
 
 
-async def test_update_row_transaction_type_reconciles_and_keeps_amount_absolute() -> None:
+async def test_update_row_transaction_type_reconciles_and_keeps_amount_absolute() -> (
+    None
+):
     store = InMemoryCsvImportStore()
     session_id = UUID(int=13)
     owner = "reconcile-owner"
@@ -555,6 +551,65 @@ async def test_update_row_transaction_type_reconciles_and_keeps_amount_absolute(
     assert ("unresolved_account", "counter_account") in [
         (issue["code"], issue["field"]) for issue in stored.issues
     ]
+
+
+async def test_transaction_type_round_trip_clears_transfer_only_state() -> None:
+    """Income → transfer → income is reversible at the domain boundary."""
+
+    store = InMemoryCsvImportStore()
+    session_id = UUID(int=15)
+    owner = "reconcile-owner"
+    await store.create_session(
+        _session(session_id=session_id, owner_user_id=owner),
+        raw_bytes=b"data\n1\n",
+    )
+    category = {"id": str(uuid4()), "name": "Transfer income", "type": "income"}
+    row = _row(
+        normalized_data={
+            "date": "2026-07-01",
+            "amount": 249.0,
+            "currency": "CNY",
+            "transaction_type": "income",
+            "account": {"id": str(uuid4()), "name": "Savings"},
+            "category": category,
+        }
+    )
+    store._rows[session_id] = [row]
+
+    transfer_session = await store.update_row_transaction_type(
+        session_id=session_id,
+        owner_user_id=owner,
+        version=1,
+        row_id=row.id,
+        transaction_type="transfer",
+    )
+    transfer_row = store._rows[session_id][0]
+    assert transfer_row.normalized_data["settlement_confirmed"] is False
+    assert any(
+        issue.get("code") == "settlement_confirmation_required"
+        for issue in transfer_row.issues
+    )
+
+    restored = await store.update_row_transaction_type(
+        session_id=session_id,
+        owner_user_id=owner,
+        version=transfer_session.version,
+        row_id=row.id,
+        transaction_type="income",
+    )
+
+    restored_row = store._rows[session_id][0]
+    assert restored_row.normalized_data["category"] == category
+    assert "counter_account" not in restored_row.normalized_data
+    assert "settled_amount" not in restored_row.normalized_data
+    assert "settled_currency" not in restored_row.normalized_data
+    assert "settlement_confirmed" not in restored_row.normalized_data
+    assert not any(
+        issue.get("code") == "settlement_confirmation_required"
+        for issue in restored_row.issues
+    )
+    assert restored.counts["to_review"] == 0
+    assert restored.status is CsvImportStatus.READY
 
 
 async def test_duplicate_decision_skips_rows_without_a_duplicate_signal() -> None:
@@ -703,8 +758,89 @@ def test_cross_currency_transfer_does_not_invent_settlement_amount() -> None:
         issue.get("code") == "cross_currency_transfer_missing_settlement"
         for issue in issues
     )
+    assert any("from CNY to USD" in str(issue.get("message") or "") for issue in issues)
+
+
+def test_cross_currency_transfer_uses_persisted_account_currency_snapshot() -> None:
+    """Review-time validation must not depend on a later account DB lookup."""
+
+    source_id = str(uuid4())
+    dest_id = str(uuid4())
+    row = _row(
+        normalized_data={
+            "date": "2026-07-02",
+            "amount": 2_477.4,
+            "currency": "HKD",
+            "transaction_type": "transfer",
+            "account": {
+                "id": source_id,
+                "name": "HSBC One",
+                "currency": "HKD",
+            },
+            "counter_account": {
+                "id": dest_id,
+                "name": "Cash",
+                "currency": "JPY",
+            },
+        }
+    )
+
+    reconciled = reconcile_row_issues(row)
+
+    issues = [issue for issue in reconciled.issues if isinstance(issue, dict)]
     assert any(
-        "from CNY to USD" in str(issue.get("message") or "") for issue in issues
+        issue.get("code") == "cross_currency_transfer_missing_settlement"
+        for issue in issues
+    )
+    assert any("from HKD to JPY" in str(issue.get("message") or "") for issue in issues)
+
+
+def test_settlement_currency_mismatch_recomputes_after_destination_change() -> None:
+    source_id = str(uuid4())
+    dest_id = str(uuid4())
+    row = _row(
+        normalized_data={
+            "date": "2026-07-02",
+            "amount": 100.0,
+            "currency": "CNY",
+            "transaction_type": "transfer",
+            "account": {
+                "id": source_id,
+                "name": "CNY wallet",
+                "currency": "CNY",
+            },
+            "counter_account": {
+                "id": dest_id,
+                "name": "USD wallet",
+                "currency": "USD",
+            },
+            "settled_amount": 100.0,
+            "settled_currency": "CNY",
+            "settlement_confirmed": True,
+        }
+    )
+
+    mismatched = reconcile_row_issues(row)
+    mismatch_codes = {
+        issue.get("code") for issue in mismatched.issues if isinstance(issue, dict)
+    }
+    assert "settled_currency_mismatch" in mismatch_codes
+
+    same_currency = replace(
+        mismatched,
+        normalized_data={
+            **mismatched.normalized_data,
+            "counter_account": {
+                "id": dest_id,
+                "name": "CNY savings",
+                "currency": "CNY",
+            },
+        },
+    )
+    reconciled = reconcile_row_issues(same_currency)
+    assert not any(
+        isinstance(issue, dict) and issue.get("code") == "settled_currency_mismatch"
+        for issue in reconciled.issues
     )
 
 
@@ -824,7 +960,9 @@ async def test_confirming_settlement_clears_settlement_confirmation_required() -
         issues=(
             {
                 "code": "settlement_confirmation_required",
-                "message": "Confirm the received amount suggested from the source transfer.",
+                "message": (
+                    "Confirm the received amount suggested from the source transfer."
+                ),
                 "field": "settled_amount",
             },
         ),
@@ -843,13 +981,16 @@ async def test_confirming_settlement_clears_settlement_confirmation_required() -
     stored = store._rows[session_id][0]
     assert stored.normalized_data["settlement_confirmed"] is True
     assert not any(
-        isinstance(issue, dict) and issue.get("code") == "settlement_confirmation_required"
+        isinstance(issue, dict)
+        and issue.get("code") == "settlement_confirmation_required"
         for issue in stored.issues
     )
 
 
 @pytest.mark.asyncio
-async def test_per_match_duplicate_decision_keeps_row_pending_until_all_resolved() -> None:
+async def test_per_match_duplicate_decision_keeps_row_pending_until_all_resolved() -> (
+    None
+):
     store = InMemoryCsvImportStore()
     session_id = UUID(int=22)
     owner = "reconcile-owner"
@@ -895,5 +1036,6 @@ async def test_per_match_duplicate_decision_keeps_row_pending_until_all_resolved
     resolved = store._rows[session_id][0]
     assert resolved.duplicate["decision"] == "not_duplicate"
     assert all(
-        match.get("decision") == "not_duplicate" for match in resolved.duplicate["matches"]
+        match.get("decision") == "not_duplicate"
+        for match in resolved.duplicate["matches"]
     )

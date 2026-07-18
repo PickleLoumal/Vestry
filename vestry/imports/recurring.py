@@ -14,8 +14,10 @@ from typing import Any
 
 from vestry.imports.contracts import CsvImportRow, CsvImportSession
 from vestry.imports.matching import ExistingTransaction
+from vestry.logging import get_logger
 
 ProposalHandler = Callable[..., Awaitable[dict[str, Any]]]
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +35,7 @@ class _RecurringOccurrence:
     merchant_key: str
     account_key: str
     row_number: int | None
+    semantic_signal: bool
 
 
 _GENERIC_MERCHANT_KEYS = {
@@ -86,9 +89,35 @@ def _account_key(value: object) -> str:
     )
 
 
+def _has_subscription_semantics(*values: object) -> bool:
+    text = _merchant_key(" ".join(str(value or "") for value in values))
+    return any(token in text for token in _SUBSCRIPTION_SEMANTIC_TOKENS)
+
+
+def _row_subscription_semantic_signal(row: CsvImportRow, merchant: str) -> bool:
+    category = row.normalized_data.get("category")
+    category_values: list[object] = []
+    if isinstance(category, Mapping):
+        category_values.extend(
+            (
+                category.get("name"),
+                category.get("source_value"),
+                *(category.get("path") or []),
+            )
+        )
+    return _has_subscription_semantics(
+        merchant,
+        *category_values,
+        *row.raw_data.values(),
+    )
+
+
 def _row_occurrence(row: CsvImportRow) -> _RecurringOccurrence | None:
     data = row.normalized_data
-    if row.decision == "exclude" or data.get("transaction_type") != "expense":
+    if (
+        row.decision == "exclude"
+        or str(data.get("transaction_type") or "expense") != "expense"
+    ):
         return None
     merchant = str(data.get("description") or "").strip()
     merchant_key = _merchant_key(merchant)
@@ -115,6 +144,7 @@ def _row_occurrence(row: CsvImportRow) -> _RecurringOccurrence | None:
         merchant_key=merchant_key,
         account_key=account_key,
         row_number=row.row_number,
+        semantic_signal=_row_subscription_semantic_signal(row, merchant),
     )
 
 
@@ -145,6 +175,7 @@ def _historical_occurrence(
         merchant_key=merchant_key,
         account_key=account_key,
         row_number=None,
+        semantic_signal=_has_subscription_semantics(merchant),
     )
 
 
@@ -196,7 +227,11 @@ def detect_deterministic_subscription_candidates(
         ).append(occurrence)
 
     candidates: list[dict[str, Any]] = []
-    for (merchant_key, _account_key_value, currency), occurrences in grouped.items():
+    for (
+        _merchant_key_value,
+        _account_key_value,
+        currency,
+    ), occurrences in grouped.items():
         import_rows = [item for item in occurrences if item.row_number is not None]
         if not import_rows:
             continue
@@ -228,9 +263,13 @@ def detect_deterministic_subscription_candidates(
         if amount_variation > Decimal("0.05"):
             continue
 
-        semantic_signal = any(
-            token in merchant_key for token in _SUBSCRIPTION_SEMANTIC_TOKENS
-        )
+        semantic_signal = any(item.semantic_signal for item in ordered)
+        # Two coincidental weekly/monthly purchases are common. Accept a
+        # two-occurrence series only when the merchant/category/source carries
+        # an explicit subscription or membership signal; three or more stable
+        # cycles remain deterministic evidence on their own.
+        if len(ordered) == 2 and not semantic_signal:
+            continue
         confidence = 0.76 if len(ordered) == 2 else 0.86 if len(ordered) == 3 else 0.92
         if amount_variation <= Decimal("0.01"):
             confidence += 0.02
@@ -239,14 +278,18 @@ def detect_deterministic_subscription_candidates(
         if semantic_signal:
             confidence += 0.02
         representative = max(import_rows, key=lambda item: item.booked_on)
-        row_indexes = sorted(
-            {
-                int(item.row_number) - 1
-                for item in import_rows
-                if item.row_number is not None
-            },
-            reverse=True,
-        )
+        row_indexes = [
+            int(item.row_number) - 1
+            for item in sorted(
+                {
+                    int(item.row_number): item
+                    for item in import_rows
+                    if item.row_number is not None
+                }.values(),
+                key=lambda item: (item.booked_on, int(item.row_number or 0)),
+                reverse=True,
+            )
+        ]
         candidates.append(
             {
                 "merchant": representative.merchant,
@@ -260,6 +303,7 @@ def detect_deterministic_subscription_candidates(
                     "occurrences": len(ordered),
                     "interval_days": intervals,
                     "amount_variation": round(float(amount_variation), 4),
+                    "semantic_signal": semantic_signal,
                 },
             }
         )
@@ -272,8 +316,35 @@ def detect_deterministic_subscription_candidates(
     return tuple(candidates)
 
 
-def recurring_candidate_row_numbers(session: CsvImportSession) -> set[int]:
-    candidates = session.mapping.get("candidate_proposals")
+def recurring_candidate_row_groups_from_mapping(
+    mapping: Mapping[str, Any],
+) -> tuple[tuple[int, ...], ...]:
+    """Return subscription-series row numbers in detector ranking order."""
+
+    candidates = mapping.get("candidate_proposals")
+    if not isinstance(candidates, dict):
+        return ()
+    groups: list[tuple[int, ...]] = []
+    for candidate in candidates.get("subscriptions", []):
+        if not isinstance(candidate, dict):
+            continue
+        row_numbers: list[int] = []
+        for index in candidate.get("row_indexes", []):
+            try:
+                row_number = int(index) + 1
+            except (TypeError, ValueError):
+                continue
+            if row_number > 0 and row_number not in row_numbers:
+                row_numbers.append(row_number)
+        if row_numbers:
+            groups.append(tuple(row_numbers))
+    return tuple(groups)
+
+
+def recurring_candidate_row_numbers_from_mapping(
+    mapping: Mapping[str, Any],
+) -> set[int]:
+    candidates = mapping.get("candidate_proposals")
     if not isinstance(candidates, dict):
         return set()
     row_numbers: set[int] = set()
@@ -287,6 +358,10 @@ def recurring_candidate_row_numbers(session: CsvImportSession) -> set[int]:
                 except (TypeError, ValueError):
                     continue
     return row_numbers
+
+
+def recurring_candidate_row_numbers(session: CsvImportSession) -> set[int]:
+    return recurring_candidate_row_numbers_from_mapping(session.mapping)
 
 
 def create_default_recurring_proposal_handlers() -> dict[str, ProposalHandler]:
@@ -311,13 +386,20 @@ def _candidate_row(
     indexes = candidate.get("row_indexes")
     if not isinstance(indexes, list | tuple) or not indexes:
         return None
-    try:
-        row = rows_by_number.get(int(indexes[0]) + 1)
-    except (TypeError, ValueError):
-        return None
-    if row is None or row.decision != "include" or row.transaction_id is None:
-        return None
-    return row
+    for index in indexes:
+        try:
+            row = rows_by_number.get(int(index) + 1)
+        except (TypeError, ValueError):
+            continue
+        if (
+            row is not None
+            and row.decision == "include"
+            and row.transaction_id is not None
+            and str(row.normalized_data.get("transaction_type") or "expense")
+            == "expense"
+        ):
+            return row
+    return None
 
 
 def _entity_id(row: CsvImportRow, key: str) -> str | None:
@@ -430,8 +512,16 @@ async def create_csv_recurring_proposals(
                     session_id=runtime_session_id,
                     actor=session.owner_user_id,
                 )
-            except (KeyError, TypeError, ValueError) as exc:
-                warnings.append(f"Subscription proposal generation failed: {exc}")
+            except Exception as exc:  # Proposal persistence must not hide detection.
+                logger.warning(
+                    "csv_import_subscription_proposal_failed",
+                    session_id=str(session.id),
+                    error=str(exc),
+                )
+                warnings.append(
+                    "Recurring subscriptions were detected, but one review card "
+                    "could not be prepared."
+                )
             else:
                 reference = _group_reference(result, kind="subscription_change")
                 if reference:
@@ -480,8 +570,16 @@ async def create_csv_recurring_proposals(
                 session_id=runtime_session_id,
                 actor=session.owner_user_id,
             )
-        except (KeyError, TypeError, ValueError) as exc:
-            warnings.append(f"Installment proposal generation failed: {exc}")
+        except Exception as exc:  # Proposal persistence must not hide detection.
+            logger.warning(
+                "csv_import_installment_proposal_failed",
+                session_id=str(session.id),
+                error=str(exc),
+            )
+            warnings.append(
+                "A recurring installment was detected, but its review card could "
+                "not be prepared."
+            )
         else:
             reference = _group_reference(result, kind="create_installment")
             if reference:
@@ -495,5 +593,7 @@ __all__ = [
     "create_csv_recurring_proposals",
     "create_default_recurring_proposal_handlers",
     "detect_deterministic_subscription_candidates",
+    "recurring_candidate_row_groups_from_mapping",
     "recurring_candidate_row_numbers",
+    "recurring_candidate_row_numbers_from_mapping",
 ]
