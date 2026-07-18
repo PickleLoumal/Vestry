@@ -67,6 +67,15 @@ class TestPromptRegistry:
         assert "Never expose chain-of-thought" in prompt
         assert "unverified financial conclusion" in prompt
 
+    def test_strategist_prompt_requires_quant_eval_formula_for_derived_arithmetic(
+        self,
+    ) -> None:
+        prompt = get_prompt("strategist/unified-system-v1")
+
+        assert "quant_eval_formula" in prompt
+        assert "derived arithmetic" in prompt
+        assert "extra_context" in prompt
+
     def test_legacy_get_fallback_returns_none_for_unknown(self) -> None:
         assert get_fallback("nonexistent/prompt") is None
 

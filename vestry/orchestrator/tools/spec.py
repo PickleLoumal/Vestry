@@ -668,11 +668,14 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_eval_formula",
         description=(
-            "Safe arithmetic expressions over the live ledger snapshot: variables include "
-            "net_worth, liquid_assets, total_assets, total_liabilities, and other keys "
-            "injected from the current financial context. Use for bespoke ratios or checks "
-            "without inventing numbers. Optional per-formula expected values enable "
-            "sanity / regression comparison against a reference number—not user goals."
+            "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, "
+            "remaining÷days, percent-of-total). Evaluates expressions over the live ledger "
+            "snapshot (net_worth, liquid_assets, total_assets, total_liabilities, …) plus any "
+            "numeric inputs you pass in extra_context—e.g. total_expense and day_count from "
+            "quant_get_expenses, then formula total_expense / day_count. Use this instead of "
+            "mental math whenever the user needs a specific computed figure. Optional "
+            "per-formula expected values enable sanity / regression comparison against a "
+            "reference number—not user goals."
         ),
         parameters={
             "type": "object",
