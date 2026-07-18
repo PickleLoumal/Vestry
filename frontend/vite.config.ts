@@ -3,6 +3,8 @@ import path from 'node:path'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import openApiContract from './src/shared/api/openapi.json'
+import { collectOpenApiProxyPrefixes } from './vite.api-proxy'
 
 const apiProxyTarget = process.env.VESTRY_ADMIN_PROXY_TARGET || 'http://127.0.0.1:8000'
 const apiProxy = {
@@ -16,6 +18,13 @@ const apiProxy = {
     return undefined
   },
 }
+
+const apiProxyRules = Object.fromEntries(
+  collectOpenApiProxyPrefixes(Object.keys(openApiContract.paths)).map((prefix) => [
+    prefix,
+    apiProxy,
+  ])
+)
 
 // VES-168: the chat runtime is a WebSocket. Proxy the upgrade to FastAPI with
 // `ws: true`; no `bypass` (that index.html shortcut would break the handshake).
@@ -67,29 +76,7 @@ export default defineConfig({
     proxy: {
       // Must precede '/agents' so the WebSocket upgrade matches the ws proxy.
       '/agents/ws': wsProxy,
-      '/admin': apiProxy,
-      '/auth': apiProxy,
-      '/memory/curated': apiProxy,
-      '/memory/profile-signals': apiProxy,
-      '/memory/dream': apiProxy,
-      '/onboarding': apiProxy,
-      '/accounts/': apiProxy,
-      '/agents': apiProxy,
-      '/automations': apiProxy,
-      '/automation-runs': apiProxy,
-      '/budgets': apiProxy,
-      '/categories': apiProxy,
-      '/context': apiProxy,
-      '/goals': apiProxy,
-      '/imports': apiProxy,
-      '/installments': apiProxy,
-      '/landing': apiProxy,
-      '/ledgers': apiProxy,
-      '/market': apiProxy,
-      '/quant': apiProxy,
-      '/subscriptions': apiProxy,
-      '/transactions': apiProxy,
-      '/uploads': apiProxy,
+      ...apiProxyRules,
     },
   },
 })
