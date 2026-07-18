@@ -323,7 +323,12 @@ export function AccountsPage() {
                 momChange={momChange}
               />
 
-              <Separator className="bg-zinc-200/70" decorative />
+              <section aria-label="Accounts" className="flex min-w-0 flex-col gap-6">
+                <AccountsRoster
+                  accounts={accounts}
+                  reportingCurrency={heroModel.reportingCurrency}
+                />
+              </section>
 
               <section aria-label="Cash flow matrix" className="min-w-0">
                 <CategoryMatrixTable
@@ -343,13 +348,6 @@ export function AccountsPage() {
                 selected={selectedCell}
                 onClose={() => setSelectedCell(null)}
               />
-
-              <section aria-label="Accounts" className="flex min-w-0 flex-col gap-6">
-                <AccountsRoster
-                  accounts={accounts}
-                  reportingCurrency={heroModel.reportingCurrency}
-                />
-              </section>
             </>
           )}
         </main>

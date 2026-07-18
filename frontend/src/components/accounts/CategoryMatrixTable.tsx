@@ -1,14 +1,10 @@
+import { TableSectionHeaderRow } from '@/components/accounts/TableSectionHeaderRow'
+import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import type { CategoryMatrixResponse, CategoryMatrixRow } from '@/components/transactions/types'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import {
-  InformationCircleIcon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
+import { InformationCircleIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
@@ -379,13 +375,15 @@ export function CategoryMatrixTable({
                     <td colSpan={visibleIndices.length + 1} className="h-3" />
                   </tr>
 
-                  <SectionHeaderRow
+                  <TableSectionHeaderRow
                     label="Income"
                     expanded={incomeExpanded}
                     hasChildren={incomeTree.length > 0}
                     onToggle={() => toggle('section:income')}
-                    months={months}
-                    visibleIndices={visibleIndices}
+                    trailingCells={visibleIndices.map((monthIdx, index) => ({
+                      key: `Income-month-${monthIdx}-${index}`,
+                      content: formatMonthLabel(months[monthIdx]),
+                    }))}
                   />
                   {incomeFlat.map(({ node, level }, index) => (
                     <CategoryDataRow
@@ -412,13 +410,15 @@ export function CategoryMatrixTable({
                     <td colSpan={visibleIndices.length + 1} className="h-3" />
                   </tr>
 
-                  <SectionHeaderRow
+                  <TableSectionHeaderRow
                     label="Expenses"
                     expanded={expenseExpanded}
                     hasChildren={expenseTree.length > 0}
                     onToggle={() => toggle('section:expense')}
-                    months={months}
-                    visibleIndices={visibleIndices}
+                    trailingCells={visibleIndices.map((monthIdx, index) => ({
+                      key: `Expenses-month-${monthIdx}-${index}`,
+                      content: formatMonthLabel(months[monthIdx]),
+                    }))}
                   />
                   {expenseFlat.map(({ node, level }, index) => (
                     <CategoryDataRow
@@ -656,50 +656,6 @@ function SummaryComputedRow({
           ) : (
             c.text
           )}
-        </td>
-      ))}
-    </tr>
-  )
-}
-
-function SectionHeaderRow({
-  label,
-  expanded,
-  hasChildren,
-  onToggle,
-  months,
-  visibleIndices,
-}: {
-  label: string
-  expanded: boolean
-  hasChildren: boolean
-  onToggle: () => void
-  months: string[]
-  visibleIndices: number[]
-}) {
-  return (
-    <tr className="border-b border-white text-sm">
-      <td className="rounded-l-lg bg-zinc-100/80 p-0 text-left">
-        <button
-          type="button"
-          onClick={onToggle}
-          disabled={!hasChildren}
-          className="flex min-h-9 w-full items-center rounded-l-lg px-4 py-2 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:cursor-default disabled:hover:bg-transparent"
-          aria-expanded={expanded}
-        >
-          <span className="text-sm font-normal text-zinc-700">{label}</span>
-        </button>
-      </td>
-      {visibleIndices.map((monthIdx, i) => (
-        <td
-          // biome-ignore lint/suspicious/noArrayIndexKey: visible months are positional
-          key={`${label}-month-${monthIdx}-${i}`}
-          className={cn(
-            'bg-zinc-100/80 px-3 py-2 text-right text-sm font-normal tabular-nums text-zinc-600',
-            i === visibleIndices.length - 1 && 'rounded-r-lg'
-          )}
-        >
-          {formatMonthLabel(months[monthIdx])}
         </td>
       ))}
     </tr>

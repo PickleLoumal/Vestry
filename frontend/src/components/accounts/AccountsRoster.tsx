@@ -1,13 +1,17 @@
+import { TableSectionHeaderRow } from '@/components/accounts/TableSectionHeaderRow'
+import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { MetricCard } from '@/components/ui/MetricCard'
-import { cn } from '@/lib/utils'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import type { AccountResponse } from '@/shared/api'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import {
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 const ACCOUNT_TYPE_CONFIG = [
@@ -26,127 +30,178 @@ function accountReportingBalance(account: AccountResponse): number {
     : account.current_balance
 }
 
-function accountBadgeLabel(account: AccountResponse): string {
-  if (account.card_last4) return `•••• ${account.card_last4}`
-  if (account.subtype === 'credit_card') return 'Credit card'
-  if (account.subtype) return account.subtype.replaceAll('_', ' ')
-  return account.currency_code
+function formatLastActivity(value: AccountResponse['last_activity_date']): string {
+  if (!value) return 'No activity'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'No activity'
+  return new Intl.DateTimeFormat('en-HK', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date)
 }
 
-function AccountRosterListRow({
+function CreditLimitDisplay({ account }: { account: AccountResponse }) {
+  if (account.subtype !== 'credit_card') {
+    return <span className="text-[12px] text-zinc-300">—</span>
+  }
+
+  const creditLimit = account.credit_card?.credit_limit
+  if (typeof creditLimit !== 'number' || !Number.isFinite(creditLimit)) {
+    return <span className="text-[12px] text-zinc-400">No limit</span>
+  }
+
+  const reportedExposure = account.credit_card?.total_exposure_amount
+  const exposure =
+    typeof reportedExposure === 'number' && Number.isFinite(reportedExposure)
+      ? Math.max(reportedExposure, 0)
+      : Math.max(-account.current_balance, 0)
+
+  return (
+    <span className="inline-flex items-baseline justify-end gap-1 whitespace-nowrap text-[12px] tabular-nums text-zinc-900">
+      <MoneyParts
+        amount={exposure}
+        currency={account.currency_code}
+        options={currencyMoneyOptions(account.currency_code)}
+        currencyClassName="text-zinc-400"
+      />
+      <span className="text-zinc-300">/</span>
+      <MoneyParts
+        amount={creditLimit}
+        currency={account.currency_code}
+        options={currencyMoneyOptions(account.currency_code)}
+        currencyClassName="text-zinc-400"
+      />
+    </span>
+  )
+}
+
+function AccountRosterTableRow({
   account,
   reportingCurrency,
 }: {
   account: AccountResponse
   reportingCurrency: string
 }) {
-  const mainBalance = accountReportingBalance(account)
+  const reportingBalance = accountReportingBalance(account)
   const originalCurrency = account.currency_code
   const showOriginalBalance = originalCurrency.toUpperCase() !== reportingCurrency.toUpperCase()
 
   return (
-    <li>
-      <Link
-        to={`/accounts/${account.id}`}
-        className="group grid min-h-14 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-3.5 py-3 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-inset"
-        aria-label={`Open ${account.name}`}
-      >
-        <div className="min-w-0">
-          <div className="truncate text-[13px] font-medium tracking-tight text-zinc-900">
+    <TableRow className="relative border-zinc-100 hover:bg-zinc-50/70">
+      <TableCell className="w-[32%] min-w-0 py-3.5 pl-4 pr-3 align-middle">
+        <Link
+          to={`/accounts/${account.id}`}
+          className="block min-w-0 focus-visible:outline-none after:absolute after:inset-0 after:z-10 after:rounded-sm focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-zinc-400"
+          aria-label={`Open ${account.name}`}
+        >
+          <span className="block truncate text-[13px] font-medium tracking-tight text-zinc-900">
             {account.name}
-          </div>
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-400">
-            <span className="truncate">{accountBadgeLabel(account)}</span>
-            <span className="shrink-0 text-zinc-300">/</span>
-            <span className="shrink-0 font-mono">{account.currency_code}</span>
-          </div>
-        </div>
+          </span>
+        </Link>
+      </TableCell>
 
-        <div className="min-w-0 text-right">
-          <div className="whitespace-nowrap text-[13px] font-medium tracking-tight text-zinc-900 tabular-nums">
+      <TableCell className="w-[20%] whitespace-nowrap py-3.5 pl-3 pr-3 align-middle text-[12px] tabular-nums text-zinc-500">
+        {formatLastActivity(account.last_activity_date)}
+      </TableCell>
+
+      <TableCell className="w-[12%] py-3.5 pl-3 pr-3 align-middle">
+        <span className="inline-flex items-center gap-1.5">
+          <CurrencyFlag code={originalCurrency} variant="small" />
+          <span className="text-[11px] text-zinc-500">{originalCurrency}</span>
+        </span>
+      </TableCell>
+
+      <TableCell className="w-[18%] py-3.5 pl-3 pr-3 text-right align-middle">
+        <div className="whitespace-nowrap text-[13px] font-medium tracking-tight text-zinc-900 tabular-nums">
+          <MoneyParts
+            amount={reportingBalance}
+            currency={reportingCurrency}
+            options={currencyMoneyOptions(reportingCurrency)}
+            currencyClassName="text-zinc-400"
+          />
+        </div>
+        {showOriginalBalance ? (
+          <div className="mt-0.5 whitespace-nowrap text-[10px] text-zinc-400 tabular-nums">
             <MoneyParts
-              amount={mainBalance}
-              currency={reportingCurrency}
-              options={currencyMoneyOptions(reportingCurrency)}
-              currencyClassName="text-zinc-400"
+              amount={account.current_balance}
+              currency={originalCurrency}
+              options={currencyMoneyOptions(originalCurrency)}
             />
           </div>
-          {showOriginalBalance ? (
-            <div className="mt-0.5 whitespace-nowrap text-[10px] text-zinc-400 tabular-nums">
-              <MoneyParts
-                amount={account.current_balance}
-                currency={originalCurrency}
-                options={currencyMoneyOptions(originalCurrency)}
-              />
-            </div>
-          ) : null}
-        </div>
+        ) : null}
+      </TableCell>
 
-        <HugeiconsIcon
-          icon={ArrowRight01Icon}
-          size={14}
-          strokeWidth={1.6}
-          className="shrink-0 text-zinc-300 transition-[color,transform] group-hover:translate-x-0.5 group-hover:text-zinc-600"
-          aria-hidden
-        />
-      </Link>
-    </li>
+      <TableCell className="w-[18%] py-3.5 pl-3 pr-4 text-right align-middle">
+        <CreditLimitDisplay account={account} />
+      </TableCell>
+    </TableRow>
   )
 }
 
-function GroupPanel({
+function AccountGroupRows({
   label,
   group,
   reportingCurrency,
-  className,
+  showSpacer,
 }: {
   label: string
   group: AccountResponse[]
   reportingCurrency: string
-  className?: string
+  showSpacer: boolean
 }) {
-  const subtotal = useMemo(() => {
-    return group.reduce((sum, acc) => sum + accountReportingBalance(acc), 0)
-  }, [group])
+  const [expanded, setExpanded] = useState(true)
+  const subtotal = useMemo(
+    () => group.reduce((sum, account) => sum + accountReportingBalance(account), 0),
+    [group]
+  )
 
   return (
-    <MetricCard
-      label={
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate font-normal text-zinc-700">{label}</span>
-          <span className="shrink-0 tabular-nums text-muted-foreground/70">{group.length}</span>
-        </span>
-      }
-      headerEnd={
-        group.length > 0 ? (
-          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-            <MoneyParts
-              amount={subtotal}
-              currency={reportingCurrency}
-              options={currencyMoneyOptions(reportingCurrency)}
-            />
+    <>
+      {showSpacer ? (
+        <TableRow aria-hidden className="border-0 hover:bg-transparent">
+          <TableCell colSpan={5} className="h-3 p-0" />
+        </TableRow>
+      ) : null}
+      <TableSectionHeaderRow
+        label={
+          <span className="inline-flex items-baseline gap-1.5">
+            <span>{label}</span>
+            <span className="text-[11px] tabular-nums text-zinc-400">{group.length}</span>
           </span>
-        ) : null
-      }
-      className={cn('w-full', className)}
-      contentClassName="p-0"
-    >
-      {group.length > 0 ? (
-        <ul className="divide-y divide-zinc-100">
-          {group.map((account) => (
-            <AccountRosterListRow
+        }
+        ariaLabel={`${label} accounts`}
+        expanded={expanded}
+        hasChildren={group.length > 0}
+        onToggle={() => setExpanded((value) => !value)}
+        trailingCells={[
+          { key: 'last-activity' },
+          { key: 'currency' },
+          {
+            key: 'balance',
+            content: (
+              <MoneyParts
+                amount={subtotal}
+                currency={reportingCurrency}
+                options={currencyMoneyOptions(reportingCurrency)}
+              />
+            ),
+            className: 'text-[11px] text-zinc-500',
+          },
+          { key: 'limit', className: 'pr-4' },
+        ]}
+      />
+      {expanded
+        ? group.map((account) => (
+            <AccountRosterTableRow
               key={account.id}
               account={account}
               reportingCurrency={reportingCurrency}
             />
-          ))}
-        </ul>
-      ) : (
-        <div className="m-4 rounded-xl border border-dashed border-zinc-200 p-6 text-sm text-muted-foreground">
-          No {label.toLowerCase()} configured.
-        </div>
-      )}
-    </MetricCard>
+          ))
+        : null}
+    </>
   )
 }
 
@@ -156,8 +211,8 @@ export interface AccountsRosterProps {
 }
 
 export function AccountsRoster({ accounts, reportingCurrency }: AccountsRosterProps) {
-  const grouped = useMemo(() => {
-    const groups: Record<AccountTypeKey, AccountResponse[]> = {
+  const groups = useMemo(() => {
+    const grouped: Record<AccountTypeKey, AccountResponse[]> = {
       asset: [],
       liability: [],
       income: [],
@@ -165,50 +220,51 @@ export function AccountsRoster({ accounts, reportingCurrency }: AccountsRosterPr
     }
     for (const account of accounts) {
       const key = account.type as AccountTypeKey
-      if (groups[key]) groups[key].push(account)
+      if (grouped[key]) grouped[key].push(account)
     }
-    for (const key of Object.keys(groups) as AccountTypeKey[]) {
-      groups[key].sort((a, b) => a.name.localeCompare(b.name))
+    for (const key of Object.keys(grouped) as AccountTypeKey[]) {
+      grouped[key].sort((a, b) => a.name.localeCompare(b.name))
     }
-    return groups
+    return grouped
   }, [accounts])
 
-  const mainPanels = ACCOUNT_TYPE_CONFIG.filter(
-    ({ value }) => (value === 'asset' || value === 'liability') && grouped[value].length > 0
-  )
-  const secondaryPanels = ACCOUNT_TYPE_CONFIG.filter(
-    ({ value }) => (value === 'income' || value === 'expense') && grouped[value].length > 0
-  )
-
-  if (mainPanels.length === 0 && secondaryPanels.length === 0) return null
+  const visibleGroups = ACCOUNT_TYPE_CONFIG.filter(({ value }) => groups[value].length > 0)
+  if (visibleGroups.length === 0) return null
 
   return (
-    <section aria-label="Accounts roster" className="flex w-full min-w-0 flex-col gap-4">
-      {mainPanels.length > 0 ? (
-        <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
-          {mainPanels.map(({ value, label }) => (
-            <GroupPanel
+    <section aria-label="Accounts roster" className="w-full min-w-0">
+      <Table aria-label="Accounts table" className="min-w-[920px] table-fixed">
+        <TableHeader className="[&_tr]:border-b-0">
+          <TableRow className="border-zinc-100 hover:bg-transparent">
+            <TableHead className="h-10 w-[32%] pl-4 text-[11px] font-normal text-zinc-400">
+              Account
+            </TableHead>
+            <TableHead className="h-10 w-[20%] text-[11px] font-normal text-zinc-400">
+              Last activity
+            </TableHead>
+            <TableHead className="h-10 w-[12%] text-[11px] font-normal text-zinc-400">
+              Currency
+            </TableHead>
+            <TableHead className="h-10 w-[18%] text-right text-[11px] font-normal text-zinc-400">
+              Balance
+            </TableHead>
+            <TableHead className="h-10 w-[18%] pr-4 text-right text-[11px] font-normal text-zinc-400">
+              Limit
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {visibleGroups.map(({ value, label }, index) => (
+            <AccountGroupRows
               key={value}
               label={label}
-              group={grouped[value]}
+              group={groups[value]}
               reportingCurrency={reportingCurrency}
+              showSpacer={index > 0}
             />
           ))}
-        </div>
-      ) : null}
-
-      {secondaryPanels.length > 0 ? (
-        <div className="grid-flow-dense grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {secondaryPanels.map(({ value, label }) => (
-            <GroupPanel
-              key={value}
-              label={label}
-              group={grouped[value]}
-              reportingCurrency={reportingCurrency}
-            />
-          ))}
-        </div>
-      ) : null}
+        </TableBody>
+      </Table>
     </section>
   )
 }

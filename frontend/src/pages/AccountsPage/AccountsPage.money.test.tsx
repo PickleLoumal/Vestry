@@ -1,5 +1,5 @@
 import type { AccountResponse } from '@/shared/api'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -85,6 +85,88 @@ describe('AccountForm currency precision', () => {
 })
 
 describe('AccountsPage currency display', () => {
+  it('renders the account roster as a grouped, full-column table', async () => {
+    const account = {
+      id: 'cash-1',
+      name: 'Operating account',
+      type: 'asset',
+      subtype: 'checking',
+      currency_code: 'HKD',
+      current_balance: 12500,
+      current_balance_reporting: 12500,
+      include_net_worth: true,
+      notes: null,
+      card_network: 'generic',
+      card_last4: null,
+      credit_card: null,
+      last_activity_date: '2026-07-18',
+    } as AccountResponse
+
+    render(
+      <MemoryRouter>
+        <AccountsRoster accounts={[account]} reportingCurrency="HKD" />
+      </MemoryRouter>
+    )
+
+    const table = screen.getByRole('table', { name: 'Accounts table' })
+    expect(table.querySelector('thead')).toHaveClass('[&_tr]:border-b-0')
+    expect(within(table).getByRole('columnheader', { name: 'Account' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'Last activity' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'Currency' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'Balance' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'Limit' })).toBeInTheDocument()
+    expect(within(table).getByText('Assets')).toBeInTheDocument()
+    expect(within(table).queryByRole('columnheader', { name: 'Net worth' })).not.toBeInTheDocument()
+    expect(within(table).getByText('18 Jul 2026')).toBeInTheDocument()
+    expect(within(table).queryByText('Checking')).not.toBeInTheDocument()
+    expect(table.querySelector('[data-currency-flag]')).toHaveAttribute(
+      'data-currency-flag-variant',
+      'small'
+    )
+    const accountLink = within(table).getByRole('link', { name: 'Open Operating account' })
+    expect(accountLink).toHaveAttribute('href', '/accounts/cash-1')
+    const assetsToggle = within(table).getByRole('button', { name: 'Assets accounts' })
+    expect(assetsToggle).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(assetsToggle)
+    expect(
+      within(table).queryByRole('link', { name: 'Open Operating account' })
+    ).not.toBeInTheDocument()
+    expect(assetsToggle).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('shows credit-card exposure and limit with source-currency MoneyParts', () => {
+    const account = {
+      id: 'card-1',
+      name: 'Kuwait card',
+      type: 'liability',
+      subtype: 'credit_card',
+      currency_code: 'KWD',
+      current_balance: -250.125,
+      current_balance_reporting: -250.125,
+      include_net_worth: true,
+      notes: null,
+      card_network: 'visa',
+      card_last4: '1234',
+      credit_card: {
+        credit_limit: 1000.123,
+        total_exposure_amount: 250.125,
+      },
+      last_activity_date: null,
+    } as AccountResponse
+
+    render(
+      <MemoryRouter>
+        <AccountsRoster accounts={[account]} reportingCurrency="KWD" />
+      </MemoryRouter>
+    )
+
+    const row = screen.getByRole('link', { name: 'Open Kuwait card' }).closest('tr')
+    expect(row).not.toBeNull()
+    expect(within(row as HTMLTableRowElement).getByLabelText('250.125 KWD')).toBeInTheDocument()
+    expect(within(row as HTMLTableRowElement).getByLabelText('1,000.123 KWD')).toBeInTheDocument()
+    expect(within(row as HTMLTableRowElement).getByText('/')).toBeInTheDocument()
+  })
+
   it('shows account balances with the source and reporting currencies minor units', () => {
     const account = {
       id: 'clf-1',
