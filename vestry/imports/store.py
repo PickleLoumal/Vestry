@@ -45,7 +45,9 @@ from vestry.imports.models import (
 )
 from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.recurring import (
+    pending_recurring_review_count,
     recurring_candidate_row_groups_from_mapping,
+    with_recurring_review,
 )
 from vestry.imports.row_readiness import (
     compute_row_readiness,
@@ -1041,6 +1043,17 @@ class CsvImportStore(Protocol):
         tree: list[dict[str, Any]],
     ) -> CsvImportSession: ...
 
+    async def review_recurring_candidate(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        candidate_id: str,
+        classification: str,
+        details: dict[str, Any],
+    ) -> CsvImportSession: ...
+
     async def update_mapping(
         self,
         *,
@@ -1201,8 +1214,7 @@ class InMemoryCsvImportStore:
         if marker in {"analysis", "commit"}:
             return marker
         if self._commit_keys.get(session_id) or any(
-            row.transaction_id is not None
-            for row in self._rows.get(session_id, [])
+            row.transaction_id is not None for row in self._rows.get(session_id, [])
         ):
             return "commit"
         return "analysis"
@@ -2106,9 +2118,9 @@ class InMemoryCsvImportStore:
                 account_matches=current.account_matches,
             )
             run = latest_runs_by_row[row_id]
-            statuses_by_run.setdefault(run.id, dict(run.row_statuses))[
-                str(row_id)
-            ] = status
+            statuses_by_run.setdefault(run.id, dict(run.row_statuses))[str(row_id)] = (
+                status
+            )
         for run_id, row_statuses in statuses_by_run.items():
             run = self._review_resolution_runs[run_id]
             self._review_resolution_runs[run_id] = replace(
@@ -2284,8 +2296,7 @@ class InMemoryCsvImportStore:
             raise CsvImportVersionConflictError(current.version)
         marker = current.mapping.get("failed_operation")
         has_commit_evidence = bool(self._commit_keys.get(session_id)) or any(
-            row.transaction_id is not None
-            for row in self._rows.get(session_id, [])
+            row.transaction_id is not None for row in self._rows.get(session_id, [])
         )
         if current.status is not CsvImportStatus.FAILED or (
             marker != "commit" and not (marker is None and has_commit_evidence)
@@ -2833,6 +2844,41 @@ class InMemoryCsvImportStore:
         self._sessions[session_id] = updated
         return updated
 
+    async def review_recurring_candidate(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        candidate_id: str,
+        classification: str,
+        details: dict[str, Any],
+    ) -> CsvImportSession:
+        current = self._sessions.get(session_id)
+        if current is None or current.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        if current.version != version:
+            raise CsvImportVersionConflictError(current.version)
+        if current.status in {CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED}:
+            raise CsvImportStateError("CSV import cannot be edited after approval")
+        rows = self._rows.get(session_id, [])
+        _ensure_rows_are_unposted(rows)
+        try:
+            mapping = with_recurring_review(
+                current.mapping,
+                candidate_id=candidate_id,
+                classification=classification,
+                details=details,
+            )
+        except ValueError as exc:
+            raise CsvImportStateError(str(exc)) from exc
+        updated = _apply_review_session_state(
+            replace(current, mapping=mapping),
+            rows,
+        )
+        self._sessions[session_id] = updated
+        return updated
+
     async def update_mapping(
         self,
         *,
@@ -2985,12 +3031,10 @@ class PostgresCsvImportStore:
             provider=row.provider,
             model=row.model,
             row_statuses={
-                str(key): str(value)
-                for key, value in (row.row_statuses or {}).items()
+                str(key): str(value) for key, value in (row.row_statuses or {}).items()
             },
             token_usage={
-                str(key): int(value)
-                for key, value in (row.token_usage or {}).items()
+                str(key): int(value) for key, value in (row.token_usage or {}).items()
             },
             task_id=row.task_id,
             error=row.error,
@@ -3467,9 +3511,7 @@ class PostgresCsvImportStore:
                     matching_ids = tuple(
                         row_id
                         for row_id, latest_status in latest_statuses.items()
-                        if _resolution_status_matches(
-                            latest_status, resolution_status
-                        )
+                        if _resolution_status_matches(latest_status, resolution_status)
                     )
                     filters.append(CsvImportRowModel.id.in_(matching_ids))
 
@@ -5438,6 +5480,60 @@ class PostgresCsvImportStore:
             await db.refresh(session_row)
             return self._to_domain(session_row)
 
+    async def review_recurring_candidate(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        candidate_id: str,
+        classification: str,
+        details: dict[str, Any],
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            session_row = await self._editable_session_row(
+                db,
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=version,
+            )
+            try:
+                next_mapping = with_recurring_review(
+                    session_row.mapping or {},
+                    candidate_id=candidate_id,
+                    classification=classification,
+                    details=details,
+                )
+            except ValueError as exc:
+                raise CsvImportStateError(str(exc)) from exc
+            row_models = (
+                (
+                    await db.execute(
+                        select(CsvImportRowModel).where(
+                            CsvImportRowModel.session_id == session_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            _ensure_rows_are_unposted(_row_to_domain(row) for row in row_models)
+            next_status, next_counts, next_mapping, actions = _review_session_state(
+                mapping=next_mapping,
+                counts=session_row.counts,
+                rows=[_row_to_domain(row) for row in row_models],
+                account_matches=tuple(session_row.account_matches or []),
+            )
+            session_row.mapping = next_mapping
+            session_row.status = next_status.value
+            session_row.counts = next_counts
+            session_row.allowed_actions = list(actions)
+            session_row.progress_stage = next_status.value
+            session_row.version += 1
+            await db.flush()
+            await db.refresh(session_row)
+            return self._to_domain(session_row)
+
     async def update_mapping(
         self,
         *,
@@ -6417,7 +6513,11 @@ def _review_session_state(
             for question in next_mapping.get("questions", [])
             if not isinstance(question, dict) or question.get("field") != "rows"
         ]
-    ready = ready and not next_mapping.get("questions")
+    ready = (
+        ready
+        and not next_mapping.get("questions")
+        and pending_recurring_review_count(next_mapping) == 0
+    )
     next_status = CsvImportStatus.READY if ready else CsvImportStatus.NEEDS_INPUT
     actions = _analysis_actions(
         status=next_status,

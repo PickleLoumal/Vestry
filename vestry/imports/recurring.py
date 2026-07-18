@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import unicodedata
 from collections.abc import Awaitable, Callable, Mapping
@@ -18,6 +20,8 @@ from vestry.logging import get_logger
 
 ProposalHandler = Callable[..., Awaitable[dict[str, Any]]]
 logger = get_logger(__name__)
+
+_RECURRING_CLASSIFICATIONS = frozenset({"subscription", "installment", "not_recurring"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +40,177 @@ class _RecurringOccurrence:
     account_key: str
     row_number: int | None
     semantic_signal: bool
+
+
+def recurring_candidate_id(kind: str, candidate: Mapping[str, Any]) -> str:
+    """Return a stable id that survives response pagination and refreshes."""
+
+    identity = {
+        "kind": kind,
+        "merchant": str(candidate.get("merchant") or "").strip().casefold(),
+        "currency": str(candidate.get("currency") or "").strip().upper(),
+        "row_indexes": sorted(
+            {
+                int(value)
+                for value in candidate.get("row_indexes", [])
+                if str(value).lstrip("-").isdigit()
+            }
+        ),
+    }
+    digest = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:20]
+    return f"recurring-{digest}"
+
+
+def recurring_candidate_entries(
+    mapping: Mapping[str, Any],
+) -> tuple[tuple[str, str, Mapping[str, Any], Mapping[str, Any] | None], ...]:
+    """Enumerate detector candidates with their persisted user review."""
+
+    proposals = mapping.get("candidate_proposals")
+    if not isinstance(proposals, Mapping):
+        return ()
+    reviews = mapping.get("recurring_reviews")
+    reviews = reviews if isinstance(reviews, Mapping) else {}
+    entries: list[tuple[str, str, Mapping[str, Any], Mapping[str, Any] | None]] = []
+    for collection, kind in (
+        ("subscriptions", "subscription"),
+        ("installments", "installment"),
+    ):
+        for candidate in proposals.get(collection, []):
+            if not isinstance(candidate, Mapping):
+                continue
+            candidate_id = recurring_candidate_id(kind, candidate)
+            review = reviews.get(candidate_id)
+            entries.append(
+                (
+                    candidate_id,
+                    kind,
+                    candidate,
+                    review if isinstance(review, Mapping) else None,
+                )
+            )
+    return tuple(entries)
+
+
+def pending_recurring_review_count(mapping: Mapping[str, Any]) -> int:
+    return sum(
+        1
+        for _id, _kind, _candidate, review in recurring_candidate_entries(mapping)
+        if review is None
+    )
+
+
+def _positive_decimal(details: Mapping[str, Any], field: str) -> Decimal:
+    try:
+        value = Decimal(str(details.get(field)))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be a number") from exc
+    if value <= 0:
+        raise ValueError(f"{field} must be greater than zero")
+    return value
+
+
+def normalize_recurring_review(
+    *,
+    mapping: Mapping[str, Any],
+    candidate_id: str,
+    classification: str,
+    details: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Validate a user's subscription/installment decision before persisting."""
+
+    entry = next(
+        (
+            entry
+            for entry in recurring_candidate_entries(mapping)
+            if entry[0] == candidate_id
+        ),
+        None,
+    )
+    if entry is None:
+        raise ValueError("Recurring candidate was not found")
+    normalized_classification = str(classification).strip().casefold()
+    if normalized_classification not in _RECURRING_CLASSIFICATIONS:
+        raise ValueError("Unsupported recurring classification")
+    if normalized_classification == "not_recurring":
+        return {"classification": normalized_classification, "details": {}}
+
+    normalized = dict(details)
+    name = str(normalized.get("name") or "").strip()
+    currency = str(normalized.get("currency") or "").strip().upper()
+    frequency = _frequency(normalized.get("frequency") or normalized.get("cadence"))
+    if not name:
+        raise ValueError("name is required")
+    if len(currency) != 3:
+        raise ValueError("currency must be a three-letter code")
+    if frequency is None:
+        raise ValueError("frequency is required")
+    normalized.update({"name": name, "currency": currency, "frequency": frequency})
+
+    if normalized_classification == "subscription":
+        normalized["amount"] = str(_positive_decimal(normalized, "amount"))
+        anchor = str(normalized.get("billing_anchor_date") or "").strip()
+        try:
+            date.fromisoformat(anchor)
+        except ValueError as exc:
+            raise ValueError("billing_anchor_date must be a valid date") from exc
+        normalized["billing_anchor_date"] = anchor
+        return {"classification": normalized_classification, "details": normalized}
+
+    try:
+        total = int(normalized.get("installments_total"))
+        paid = int(normalized.get("installments_paid"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("installment progress must use whole numbers") from exc
+    if total < 2:
+        raise ValueError("installments_total must be at least 2")
+    if paid < 0 or paid >= total:
+        raise ValueError("installments_paid must be between 0 and total minus 1")
+    normalized["installments_total"] = total
+    normalized["installments_paid"] = paid
+    for field in ("installment_amount", "total_amount"):
+        normalized[field] = str(_positive_decimal(normalized, field))
+    for field in ("original_amount", "fee_total", "fee_per_period"):
+        raw = normalized.get(field)
+        if raw in {None, ""}:
+            normalized.pop(field, None)
+            continue
+        try:
+            value = Decimal(str(raw))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError(f"{field} must be a number") from exc
+        if value < 0:
+            raise ValueError(f"{field} cannot be negative")
+        normalized[field] = str(value)
+    start_date = str(normalized.get("start_date") or "").strip()
+    try:
+        date.fromisoformat(start_date)
+    except ValueError as exc:
+        raise ValueError("start_date must be a valid date") from exc
+    normalized["start_date"] = start_date
+    return {"classification": normalized_classification, "details": normalized}
+
+
+def with_recurring_review(
+    mapping: Mapping[str, Any],
+    *,
+    candidate_id: str,
+    classification: str,
+    details: Mapping[str, Any],
+) -> dict[str, Any]:
+    review = normalize_recurring_review(
+        mapping=mapping,
+        candidate_id=candidate_id,
+        classification=classification,
+        details=details,
+    )
+    updated = dict(mapping)
+    reviews = dict(mapping.get("recurring_reviews") or {})
+    reviews[candidate_id] = review
+    updated["recurring_reviews"] = reviews
+    return updated
 
 
 _GENERIC_MERCHANT_KEYS = {
@@ -301,6 +476,8 @@ def detect_deterministic_subscription_candidates(
                 "evidence": {
                     "deterministic": True,
                     "occurrences": len(ordered),
+                    "first_date": ordered[0].booked_on.isoformat(),
+                    "latest_date": ordered[-1].booked_on.isoformat(),
                     "interval_days": intervals,
                     "amount_variation": round(float(amount_variation), 4),
                     "semantic_signal": semantic_signal,
@@ -458,24 +635,38 @@ async def create_csv_recurring_proposals(
     groups: list[dict[str, Any]] = []
     warnings: list[str] = []
 
-    subscription_changes: list[dict[str, Any]] = []
-    for candidate in candidates.get("subscriptions", []):
+    entries = recurring_candidate_entries(session.mapping)
+    subscription_changes: list[tuple[str, dict[str, Any]]] = []
+    for _candidate_id, detected_kind, candidate, review in entries:
+        classification = (
+            str(review.get("classification"))
+            if isinstance(review, Mapping)
+            else detected_kind
+        )
+        if classification != "subscription":
+            continue
         if (
             not isinstance(candidate, dict)
             or float(candidate.get("confidence") or 0) < 0.7
         ):
             continue
+        details = review.get("details") if isinstance(review, Mapping) else None
+        effective = dict(candidate)
+        if isinstance(details, Mapping):
+            effective.update(details)
         row = _candidate_row(candidate, rows_by_number)
-        frequency = _frequency(candidate.get("cadence"))
+        frequency = _frequency(effective.get("frequency") or effective.get("cadence"))
         account_id = _entity_id(row, "account") if row else None
         category_id = _entity_id(row, "category") if row else None
-        amount = candidate.get("amount") or (
+        amount = effective.get("amount") or (
             row.normalized_data.get("amount") if row else None
         )
-        currency = candidate.get("currency") or (
+        currency = effective.get("currency") or (
             row.normalized_data.get("currency") if row else None
         )
-        anchor_date = row.normalized_data.get("date") if row else None
+        anchor_date = effective.get("billing_anchor_date") or (
+            row.normalized_data.get("date") if row else None
+        )
         if not all(
             (row, frequency, account_id, category_id, amount, currency, anchor_date)
         ):
@@ -484,31 +675,38 @@ async def create_csv_recurring_proposals(
                 f"{candidate.get('merchant') or 'Unknown'} needs more details."
             )
             continue
+        name = str(
+            effective.get("name")
+            or effective.get("merchant")
+            or row.normalized_data.get("description")
+        )
         subscription_changes.append(
-            {
-                "action": "create",
-                "name": str(
-                    candidate.get("merchant") or row.normalized_data.get("description")
-                ),
-                "amount": float(amount),
-                "currency": str(currency),
-                "frequency": frequency,
-                "billing_anchor_date": str(anchor_date),
-                "account_id": account_id,
-                "category_id": category_id,
-                "tags": ["Fixed Expenses"],
-                "auto_post": False,
-                "active": True,
-            }
+            (
+                name,
+                {
+                    "action": "create",
+                    "name": name,
+                    "amount": float(amount),
+                    "currency": str(currency),
+                    "frequency": frequency,
+                    "billing_anchor_date": str(anchor_date),
+                    "account_id": account_id,
+                    "category_id": category_id,
+                    "tags": ["Fixed Expenses"],
+                    "auto_post": False,
+                    "active": True,
+                },
+            )
         )
 
     subscription_handler = handlers.get("propose_subscription_change")
     if subscription_handler is not None:
-        for offset in range(0, len(subscription_changes), 10):
-            batch = subscription_changes[offset : offset + 10]
+        # Persist one card per candidate. A malformed item can no longer poison
+        # a ten-item batch and make every recurring review card disappear.
+        for name, change in subscription_changes:
             try:
                 result = await subscription_handler(
-                    {"changes": batch},
+                    {"changes": [change]},
                     session_id=runtime_session_id,
                     actor=session.owner_user_id,
                 )
@@ -519,7 +717,7 @@ async def create_csv_recurring_proposals(
                     error=str(exc),
                 )
                 warnings.append(
-                    "Recurring subscriptions were detected, but one review card "
+                    f"{name} was confirmed as a subscription, but its review card "
                     "could not be prepared."
                 )
             else:
@@ -528,37 +726,75 @@ async def create_csv_recurring_proposals(
                     groups.append(reference)
 
     installment_handler = handlers.get("propose_installment")
-    for candidate in candidates.get("installments", []):
+    for _candidate_id, detected_kind, candidate, review in entries:
+        classification = (
+            str(review.get("classification"))
+            if isinstance(review, Mapping)
+            else detected_kind
+        )
+        if classification != "installment":
+            continue
         if (
             installment_handler is None
             or not isinstance(candidate, dict)
             or float(candidate.get("confidence") or 0) < 0.7
         ):
             continue
+        details = review.get("details") if isinstance(review, Mapping) else None
+        effective = dict(candidate)
+        if isinstance(details, Mapping):
+            effective.update(details)
         row = _candidate_row(candidate, rows_by_number)
         account_id = _entity_id(row, "account") if row else None
         category_id = _entity_id(row, "category") if row else None
-        count = candidate.get("installment_count")
-        if count not in {3, 6, 12, 24}:
+        count = effective.get("installments_total") or effective.get(
+            "installment_count"
+        )
+        try:
+            count = int(count)
+        except (TypeError, ValueError):
+            count = 0
+        if count < 2:
             warnings.append(
                 "Installment candidate "
                 f"{candidate.get('merchant') or 'Unknown'} has no supported tenor."
             )
             continue
         payload = {
-            "name": str(candidate.get("merchant") or "Installment"),
-            "total_amount": candidate.get("total_amount"),
-            "currency": candidate.get("currency")
+            "name": str(
+                effective.get("name") or effective.get("merchant") or "Installment"
+            ),
+            "total_amount": effective.get("total_amount"),
+            "original_amount": effective.get("original_amount"),
+            "currency": effective.get("currency")
             or (row.normalized_data.get("currency") if row else None),
-            "frequency": "monthly",
+            "frequency": _frequency(
+                effective.get("frequency") or effective.get("cadence") or "monthly"
+            ),
             "installments_total": count,
-            "installment_amount": candidate.get("payment_amount"),
-            "start_date": row.normalized_data.get("date") if row else None,
+            "installments_paid": int(effective.get("installments_paid") or 0),
+            "installment_amount": effective.get("installment_amount")
+            or effective.get("payment_amount"),
+            "fee_total": effective.get("fee_total"),
+            "fee_per_period": effective.get("fee_per_period"),
+            "start_date": effective.get("start_date")
+            or (row.normalized_data.get("date") if row else None),
             "account_id": account_id,
             "category_id": category_id,
             "tags": ["Fixed Expenses"],
         }
-        if not all(payload.values()):
+        required = (
+            payload["name"],
+            payload["total_amount"],
+            payload["currency"],
+            payload["frequency"],
+            payload["installments_total"],
+            payload["installment_amount"],
+            payload["start_date"],
+            payload["account_id"],
+            payload["category_id"],
+        )
+        if not all(required):
             warnings.append(
                 "Installment candidate "
                 f"{candidate.get('merchant') or 'Unknown'} needs more details."
@@ -577,8 +813,8 @@ async def create_csv_recurring_proposals(
                 error=str(exc),
             )
             warnings.append(
-                "A recurring installment was detected, but its review card could "
-                "not be prepared."
+                f"{payload['name']} was confirmed as an installment, but its "
+                "review card could not be prepared."
             )
         else:
             reference = _group_reference(result, kind="create_installment")
@@ -593,7 +829,12 @@ __all__ = [
     "create_csv_recurring_proposals",
     "create_default_recurring_proposal_handlers",
     "detect_deterministic_subscription_candidates",
+    "normalize_recurring_review",
+    "pending_recurring_review_count",
+    "recurring_candidate_entries",
+    "recurring_candidate_id",
     "recurring_candidate_row_groups_from_mapping",
     "recurring_candidate_row_numbers",
     "recurring_candidate_row_numbers_from_mapping",
+    "with_recurring_review",
 ]

@@ -15,6 +15,7 @@ from vestry.imports.matching import ExistingTransaction
 from vestry.imports.recurring import (
     create_csv_recurring_proposals,
     detect_deterministic_subscription_candidates,
+    recurring_candidate_id,
 )
 
 
@@ -127,6 +128,42 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
         fingerprint=None,
         transaction_id=UUID("00000000-0000-0000-0000-000000000666"),
     )
+    subscription_candidate = session.mapping["candidate_proposals"]["subscriptions"][0]
+    installment_candidate = session.mapping["candidate_proposals"]["installments"][0]
+    session = replace(
+        session,
+        mapping={
+            **session.mapping,
+            "recurring_reviews": {
+                recurring_candidate_id("subscription", subscription_candidate): {
+                    "classification": "subscription",
+                    "details": {
+                        "name": "Netflix Family",
+                        "amount": "88",
+                        "currency": "HKD",
+                        "frequency": "monthly",
+                        "billing_anchor_date": "2026-07-01",
+                    },
+                },
+                recurring_candidate_id("installment", installment_candidate): {
+                    "classification": "installment",
+                    "details": {
+                        "name": "MacBook Air and LG 4k",
+                        "currency": "HKD",
+                        "frequency": "monthly",
+                        "installments_total": 12,
+                        "installments_paid": 4,
+                        "installment_amount": "1000",
+                        "total_amount": "12000",
+                        "original_amount": "11400",
+                        "fee_total": "600",
+                        "fee_per_period": "50",
+                        "start_date": "2026-03-01",
+                    },
+                },
+            },
+        },
+    )
 
     result = await create_csv_recurring_proposals(
         session=session,
@@ -139,8 +176,14 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
 
     assert [value[0] for value in calls] == ["subscription", "installment"]
     assert calls[0][1]["changes"][0]["action"] == "create"
+    assert calls[0][1]["changes"][0]["name"] == "Netflix Family"
     assert calls[0][1]["changes"][0]["account_id"].endswith("444")
     assert calls[1][1]["installments_total"] == 12
+    assert calls[1][1]["installments_paid"] == 4
+    assert calls[1][1]["original_amount"] == "11400"
+    assert calls[1][1]["fee_total"] == "600"
+    assert calls[1][1]["fee_per_period"] == "50"
+    assert calls[1][1]["start_date"] == "2026-03-01"
     assert calls[1][1]["tags"] == ["Fixed Expenses"]
     assert all(value[2] == f"csv-import:{import_id}" for value in calls)
     assert all(value[3] == "owner-1" for value in calls)
@@ -202,6 +245,75 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
 
     assert [value[0] for value in calls] == ["subscription"]
     assert fallback_result.proposal_groups[0]["group_id"] == "grp_subscription"
+
+    first_candidate = {
+        "merchant": "Broken subscription",
+        "cadence": "monthly",
+        "amount": "88",
+        "currency": "HKD",
+        "row_indexes": [0],
+        "confidence": 0.91,
+    }
+    second_candidate = {
+        **first_candidate,
+        "merchant": "Healthy subscription",
+    }
+    isolated_session = replace(
+        session,
+        mapping={
+            "candidate_proposals": {
+                "subscriptions": [first_candidate, second_candidate],
+                "installments": [],
+            },
+            "recurring_reviews": {
+                recurring_candidate_id("subscription", candidate): {
+                    "classification": "subscription",
+                    "details": {
+                        "name": candidate["merchant"],
+                        "amount": "88",
+                        "currency": "HKD",
+                        "frequency": "monthly",
+                        "billing_anchor_date": "2026-07-01",
+                    },
+                }
+                for candidate in (first_candidate, second_candidate)
+            },
+        },
+    )
+
+    async def isolated_subscription_handler(
+        arguments: dict,
+        *,
+        session_id: str,
+        actor: str,
+    ) -> dict:
+        del session_id, actor
+        name = arguments["changes"][0]["name"]
+        if name == "Broken subscription":
+            raise ValueError("bad candidate")
+        return {
+            "proposal_group": {
+                "group_id": "grp_healthy",
+                "kind": "subscription_change",
+                "title": name,
+                "status": "pending",
+                "items": [{}],
+            }
+        }
+
+    isolated_result = await create_csv_recurring_proposals(
+        session=isolated_session,
+        rows_by_number={1: row},
+        handlers={"propose_subscription_change": isolated_subscription_handler},
+    )
+
+    assert [group["group_id"] for group in isolated_result.proposal_groups] == [
+        "grp_healthy"
+    ]
+    assert isolated_result.warnings == (
+        "Broken subscription was confirmed as a subscription, but its review card "
+        "could not be prepared.",
+    )
 
 
 def test_deterministic_subscription_detection_uses_cadence_and_stable_amounts() -> None:
@@ -348,9 +460,12 @@ def test_two_occurrences_need_an_explicit_recurring_signal() -> None:
             transaction_id=None,
         )
 
-    assert detect_deterministic_subscription_candidates(
-        (row(1, "2026-01-12", "Dining"), row(2, "2026-02-12", "Dining"))
-    ) == ()
+    assert (
+        detect_deterministic_subscription_candidates(
+            (row(1, "2026-01-12", "Dining"), row(2, "2026-02-12", "Dining"))
+        )
+        == ()
+    )
 
     candidates = detect_deterministic_subscription_candidates(
         (

@@ -394,14 +394,22 @@ def test_user_can_filter_detected_recurring_rows() -> None:
 
     assert len(session["recurring_candidates"]) == 1
     candidate = session["recurring_candidates"][0]
-    assert candidate == {
-        "merchant": "Netflix Premium",
-        "cadence": "monthly",
-        "amount": 88.0,
+    assert candidate["id"].startswith("recurring-")
+    assert candidate["detected_kind"] == "subscription"
+    assert candidate["review_status"] == "pending"
+    assert candidate["classification"] is None
+    assert candidate["merchant"] == "Netflix Premium"
+    assert candidate["cadence"] == "monthly"
+    assert candidate["amount"] == 88.0
+    assert candidate["currency"] == "HKD"
+    assert candidate["occurrences"] == 3
+    assert candidate["row_numbers"] == [3, 2, 1]
+    assert candidate["details"] == {
+        "name": "Netflix Premium",
         "currency": "HKD",
-        "confidence": candidate["confidence"],
-        "occurrences": 3,
-        "row_numbers": [3, 2, 1],
+        "frequency": "monthly",
+        "amount": "88.0",
+        "billing_anchor_date": "2026-03-12",
     }
     assert candidate["confidence"] >= 0.9
     assert recurring.status_code == 200, recurring.text
@@ -413,9 +421,94 @@ def test_user_can_filter_detected_recurring_rows() -> None:
         "Netflix Premium"
     }
     assert all(
-        item["recurring"]["cadence"] == "monthly"
-        for item in recurring.json()["items"]
+        item["recurring"]["cadence"] == "monthly" for item in recurring.json()["items"]
     )
+
+
+def test_user_confirms_recurring_candidate_as_installment_before_import() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                (
+                    "Date,Description,Amount,Currency,Account,Category\n"
+                    "2026-01-12,Laptop plan,-432.31,CNY,Daily card,Shopping\n"
+                    "2026-02-12,Laptop plan,-432.31,CNY,Daily card,Shopping\n"
+                    "2026-03-12,Laptop plan,-432.31,CNY,Daily card,Shopping\n"
+                ),
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    session = client.get(f"/imports/{created['id']}").json()
+    candidate = session["recurring_candidates"][0]
+
+    domain_session = store._sessions[UUID(created["id"])]
+    store._sessions[domain_session.id] = replace(
+        domain_session,
+        entity_setup={
+            "accounts_confirmed_at": "2026-07-19T00:00:00Z",
+            "categories_confirmed_at": "2026-07-19T00:00:01Z",
+        },
+    )
+    blocked = client.post(
+        f"/imports/{created['id']}/approve",
+        json={
+            "version": session["version"],
+            "idempotency_key": "recurring-review-required",
+        },
+    )
+    assert blocked.status_code == 409
+    assert "Review all recurring candidates" in blocked.json()["detail"]
+
+    response = client.patch(
+        f"/imports/{created['id']}/recurring/{candidate['id']}",
+        json={
+            "version": session["version"],
+            "classification": "installment",
+            "details": {
+                "name": "MacBook Air and LG 4k",
+                "currency": "CNY",
+                "frequency": "monthly",
+                "installments_total": 12,
+                "installments_paid": 3,
+                "installment_amount": "432.31",
+                "total_amount": "5187.72",
+                "original_amount": "4999.00",
+                "fee_total": "188.72",
+                "fee_per_period": "15.73",
+                "start_date": "2026-01-12",
+            },
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    reviewed = response.json()["recurring_candidates"][0]
+    assert reviewed["review_status"] == "confirmed"
+    assert reviewed["classification"] == "installment"
+    assert reviewed["details"]["installments_total"] == 12
+    assert reviewed["details"]["installments_paid"] == 3
+    assert reviewed["details"]["fee_total"] == "188.72"
+
+    stale = client.patch(
+        f"/imports/{created['id']}/recurring/{candidate['id']}",
+        json={
+            "version": session["version"],
+            "classification": "not_recurring",
+            "details": {},
+        },
+    )
+    assert stale.status_code == 409
 
 
 def test_user_can_edit_staged_row_description_with_optimistic_versioning() -> None:

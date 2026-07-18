@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from copy import deepcopy
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -19,6 +20,7 @@ from vestry.imports.contracts import (
     CsvReviewResolutionRun,
 )
 from vestry.imports.reconcile import reconcile_row_issues
+from vestry.imports.recurring import recurring_candidate_entries
 from vestry.imports.row_readiness import compute_row_readiness, duplicate_decision
 
 
@@ -114,6 +116,10 @@ class CsvImportProposalGroupReferenceResponse(BaseModel):
 class CsvImportRecurringCandidateResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
+    id: str
+    detected_kind: Literal["subscription", "installment"]
+    review_status: Literal["pending", "confirmed"]
+    classification: Literal["subscription", "installment", "not_recurring"] | None
     merchant: str
     cadence: str
     amount: float | None = None
@@ -121,6 +127,7 @@ class CsvImportRecurringCandidateResponse(BaseModel):
     confidence: float
     occurrences: int
     row_numbers: list[int]
+    details: dict[str, Any]
 
 
 class CsvImportReconciliationAccountResponse(BaseModel):
@@ -214,9 +221,7 @@ class CsvImportSessionResponse(BaseModel):
                 "category_matches": _public_entity_matches(session.category_matches),
                 "entity_setup": _public_entity_setup(session.entity_setup),
                 "questions": _public_questions(session.mapping),
-                "recurring_candidates": _public_recurring_candidates(
-                    session.mapping
-                ),
+                "recurring_candidates": _public_recurring_candidates(session.mapping),
                 "proposal_groups": list(session.mapping.get("proposal_groups") or []),
                 "proposal_warnings": [
                     str(value)
@@ -252,6 +257,10 @@ class CsvImportRowEntityResponse(BaseModel):
     id: str | None = None
     name: str
     path: list[str] | None = None
+    type: Literal["expense", "income"] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
 
 
 class CsvImportRowSemanticResponse(BaseModel):
@@ -381,9 +390,7 @@ class CsvReviewResolutionRunResponse(BaseModel):
     updated_at: datetime
 
     @classmethod
-    def from_domain(
-        cls, run: CsvReviewResolutionRun
-    ) -> CsvReviewResolutionRunResponse:
+    def from_domain(cls, run: CsvReviewResolutionRun) -> CsvReviewResolutionRunResponse:
         return cls.model_validate(
             {
                 "id": run.id,
@@ -437,15 +444,18 @@ class CsvImportRowResponse(BaseModel):
     issues: list[str]
     issue_details: list[CsvImportRowIssueResponse] = Field(default_factory=list)
     readiness: CsvImportRowReadinessResponse
-    ai_resolution_status: Literal[
-        "queued",
-        "working",
-        "ready",
-        "needs_user",
-        "accepted",
-        "stale",
-        "failed",
-    ] | None = Field(default=None, exclude_if=lambda value: value is None)
+    ai_resolution_status: (
+        Literal[
+            "queued",
+            "working",
+            "ready",
+            "needs_user",
+            "accepted",
+            "stale",
+            "failed",
+        ]
+        | None
+    ) = Field(default=None, exclude_if=lambda value: value is None)
     suggestions: list[CsvReviewResolutionItemResponse] = Field(
         default_factory=list,
         exclude_if=lambda value: not value,
@@ -965,6 +975,14 @@ class CsvImportVersionRequest(BaseModel):
     version: int = Field(ge=1)
 
 
+class CsvImportRecurringReviewRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
+    version: int = Field(ge=1)
+    classification: Literal["subscription", "installment", "not_recurring"]
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
 class CsvReviewResolutionStartRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
@@ -1074,15 +1092,21 @@ def _public_progress(session: CsvImportSession) -> dict[str, Any]:
 
 
 def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]]:
-    proposals = mapping.get("candidate_proposals")
-    if not isinstance(proposals, dict):
-        return []
     result: list[dict[str, Any]] = []
-    for value in proposals.get("subscriptions", []):
-        if not isinstance(value, dict):
-            continue
+    for candidate_id, kind, value, review in recurring_candidate_entries(mapping):
+        review_details = review.get("details") if isinstance(review, Mapping) else None
+        review_details = review_details if isinstance(review_details, Mapping) else {}
         merchant = str(value.get("merchant") or "").strip()
-        cadence = str(value.get("cadence") or "").strip().casefold()
+        cadence = (
+            str(
+                value.get("cadence")
+                or value.get("frequency")
+                or review_details.get("frequency")
+                or "monthly"
+            )
+            .strip()
+            .casefold()
+        )
         if not merchant or not cadence:
             continue
         row_numbers: list[int] = []
@@ -1095,7 +1119,7 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
                 row_numbers.append(row_number)
         if not row_numbers:
             continue
-        raw_amount = value.get("amount")
+        raw_amount = value.get("amount") or value.get("payment_amount")
         try:
             amount = float(Decimal(str(raw_amount))) if raw_amount is not None else None
         except (InvalidOperation, ValueError):
@@ -1106,16 +1130,48 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
             if isinstance(evidence, dict)
             else len(row_numbers)
         )
+        default_details: dict[str, Any] = {
+            "name": merchant,
+            "currency": str(value.get("currency") or "").strip().upper(),
+            "frequency": cadence,
+        }
+        if kind == "subscription":
+            default_details["amount"] = str(value.get("amount") or "")
+            if isinstance(evidence, Mapping) and evidence.get("latest_date"):
+                default_details["billing_anchor_date"] = str(evidence["latest_date"])
+        else:
+            default_details.update(
+                {
+                    "installment_amount": str(value.get("payment_amount") or ""),
+                    "total_amount": str(value.get("total_amount") or ""),
+                    "installments_total": value.get("installment_count"),
+                    "installments_paid": value.get("installments_paid", 0),
+                    "fee_total": value.get("fee_total"),
+                    "fee_per_period": value.get("fee_per_period"),
+                }
+            )
+            if isinstance(evidence, Mapping) and evidence.get("first_date"):
+                default_details["start_date"] = str(evidence["first_date"])
+        default_details.update(review_details)
+        classification = (
+            str(review.get("classification"))
+            if isinstance(review, Mapping) and review.get("classification")
+            else None
+        )
         result.append(
             {
+                "id": candidate_id,
+                "detected_kind": kind,
+                "review_status": "confirmed" if review is not None else "pending",
+                "classification": classification,
                 "merchant": merchant,
                 "cadence": cadence,
                 "amount": amount,
-                "currency": str(value.get("currency") or "").strip().upper()
-                or None,
+                "currency": str(value.get("currency") or "").strip().upper() or None,
                 "confidence": float(value.get("confidence") or 0.0),
                 "occurrences": max(occurrences, len(row_numbers)),
                 "row_numbers": row_numbers,
+                "details": default_details,
             }
         )
     return result
@@ -1305,6 +1361,12 @@ def _row_entity(value: Any) -> dict[str, Any] | None:
         "id": str(value["id"]) if value.get("id") else None,
         "name": str(value["name"]),
         "path": list(value["path"]) if value.get("path") else None,
+        "type": (
+            str(value.get("type") or value.get("category_type"))
+            if str(value.get("type") or value.get("category_type") or "")
+            in {"expense", "income"}
+            else None
+        ),
     }
 
 

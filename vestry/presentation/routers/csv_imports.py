@@ -41,6 +41,7 @@ from vestry.presentation.schemas.csv_imports import (
     CsvImportCategoriesConfirmRequest,
     CsvImportCategoryStrategyResponse,
     CsvImportMappingUpdateRequest,
+    CsvImportRecurringReviewRequest,
     CsvImportRowCurrencyUpdateRequest,
     CsvImportRowDecisionsRequest,
     CsvImportRowDuplicateDecisionRequest,
@@ -792,6 +793,35 @@ async def update_csv_import_mapping(
             session_id=session_id,
             version=request.version,
             mapping=request.to_domain_mapping(base_mapping=current.mapping),
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvImportSessionResponse.from_domain(session)
+
+
+@router.patch(
+    "/{session_id}/recurring/{candidate_id}",
+    response_model=CsvImportSessionResponse,
+)
+async def review_csv_import_recurring_candidate(
+    session_id: UUID,
+    candidate_id: str,
+    request: CsvImportRecurringReviewRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvImportSessionResponse:
+    try:
+        session = await service.review_recurring_candidate(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            version=request.version,
+            candidate_id=candidate_id,
+            classification=request.classification,
+            details=request.details,
         )
     except (
         CsvImportNotFoundError,

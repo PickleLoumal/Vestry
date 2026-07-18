@@ -21,6 +21,7 @@ from vestry.imports.contracts import (
     CsvReviewResolutionRun,
     CsvReviewResolutionRunStatus,
 )
+from vestry.imports.recurring import pending_recurring_review_count
 from vestry.imports.store import CsvImportStore
 from vestry.imports.workflow import finalize_csv_import_post_commit
 
@@ -608,6 +609,25 @@ class CsvImportService:
             mapping=mapping,
         )
 
+    async def review_recurring_candidate(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        version: int,
+        candidate_id: str,
+        classification: str,
+        details: dict,
+    ) -> CsvImportSession:
+        return await self._store.review_recurring_candidate(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            candidate_id=candidate_id,
+            classification=classification,
+            details=details,
+        )
+
     async def reanalyze(
         self,
         *,
@@ -691,6 +711,12 @@ class CsvImportService:
             if not current.entity_setup.get("categories_confirmed_at"):
                 raise CsvImportStateError(
                     "Confirm categories before approving this import"
+                )
+            pending_recurring = pending_recurring_review_count(current.mapping)
+            if pending_recurring:
+                raise CsvImportStateError(
+                    "Review all recurring candidates before approving this import "
+                    f"({pending_recurring} remaining)"
                 )
         claim = await self._store.begin_commit(
             session_id=session_id,

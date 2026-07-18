@@ -1839,6 +1839,9 @@ async def test_cookie_unlinked_transfer_named_rows_stay_income() -> None:
     assert all("counter_account" not in row.normalized_data for row in rows.items)
     assert all(row.relationship is None for row in rows.items)
     assert all(row.issues == () for row in rows.items)
+    assert all(
+        row.normalized_data["category"]["type"] == "income" for row in rows.items
+    )
     assert len(analyzed.category_matches) == 1
     category_match = analyzed.category_matches[0]
     assert category_match["resolution"] == "create"

@@ -43,7 +43,10 @@ from vestry.imports.normalization import (
 )
 from vestry.imports.parser import CsvColumnKind, CsvProfile, parse_csv
 from vestry.imports.reconcile import reconcile_rows
-from vestry.imports.recurring import detect_deterministic_subscription_candidates
+from vestry.imports.recurring import (
+    detect_deterministic_subscription_candidates,
+    pending_recurring_review_count,
+)
 from vestry.imports.row_readiness import count_rows_to_review
 from vestry.imports.semantic_analysis import (
     CsvSemanticBatchResult,
@@ -1035,7 +1038,7 @@ class CsvImportAnalysisService:
             )
         status = (
             CsvImportStatus.NEEDS_INPUT
-            if mapping["questions"]
+            if mapping["questions"] or pending_recurring_review_count(mapping) > 0
             else CsvImportStatus.READY
         )
         return await self._store.complete_analysis(
@@ -1919,6 +1922,7 @@ def _resolve_final_row_categories(
                 "id": resolution.category_id,
                 "name": category.name,
                 "path": list(source_path),
+                "type": category.category_type,
             }
         else:
             match = _category_proposal(
@@ -1934,6 +1938,7 @@ def _resolve_final_row_categories(
                     "id": reuse["entity_id"],
                     "name": reuse["entity_name"],
                     "path": list(reuse.get("path") or []),
+                    "type": reuse["category_type"],
                 }
             else:
                 normalized_data["category"] = {
@@ -1942,6 +1947,7 @@ def _resolve_final_row_categories(
                     "path": list(match["path"]),
                     "source_value": source_value,
                     "proposal_key": match["proposal_key"],
+                    "type": match["category_type"],
                 }
         matches[(source_value, str(transaction_type))] = match
         output.append(replace(row, normalized_data=normalized_data))
@@ -3081,7 +3087,9 @@ def _category_proposal(
         )
         if suggested_path:
             source_path = suggested_path
-        category_type = str(ai_candidate.get("transaction_type") or category_type)
+        # The parsed row direction is authoritative. AI may improve the path,
+        # but allowing it to flip this value creates an expense category for
+        # an income row (or vice versa) that only fails at ledger commit.
         confidence = float(ai_candidate.get("confidence") or 1.0)
     else:
         confidence = 1.0
@@ -3677,6 +3685,7 @@ def _analyze_rows(
                         "id": category_id,
                         "name": category.name,
                         "path": list(source_path),
+                        "type": category.category_type,
                     }
                 else:
                     proposal = _category_proposal(
@@ -3696,6 +3705,7 @@ def _analyze_rows(
                             "id": category_id,
                             "name": reuse["entity_name"],
                             "path": list(reuse.get("path") or []),
+                            "type": reuse["category_type"],
                         }
                     else:
                         match = proposal
@@ -3706,6 +3716,7 @@ def _analyze_rows(
                             "path": proposed_path,
                             "source_value": draft.category_source_value,
                             "proposal_key": match["proposal_key"],
+                            "type": match["category_type"],
                         }
                 category_match_by_source[
                     (draft.category_source_value, direction_value)
@@ -3723,6 +3734,7 @@ def _analyze_rows(
                 normalized_data["category"] = {
                     "id": category_id,
                     "name": category.name if category else str(category_id),
+                    "type": category.category_type if category else direction_value,
                 }
 
             if account_scope_id:
