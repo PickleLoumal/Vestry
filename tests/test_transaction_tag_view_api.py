@@ -105,8 +105,18 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
 def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
     calls: list[tuple] = []
 
-    async def _summary(_self, *, start_date=None, end_date=None, tag=None):
-        calls.append(("summary", start_date, end_date, tag))
+    async def _summary(
+        _self,
+        *,
+        start_date=None,
+        end_date=None,
+        tag=None,
+        category_id=None,
+        include_descendants=True,
+    ):
+        calls.append(
+            ("summary", start_date, end_date, tag, category_id, include_descendants)
+        )
         return {
             "income": 0.0,
             "expense": 388.5,
@@ -123,7 +133,9 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert calls == [("summary", date(2026, 2, 1), date(2026, 2, 28), "意外支出")]
+    assert calls == [
+        ("summary", date(2026, 2, 1), date(2026, 2, 28), "意外支出", None, True)
+    ]
     assert response.json() == {
         "income": 0.0,
         "expense": 388.5,
@@ -131,6 +143,53 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
         "entries": 3,
         "currency": "HKD",
     }
+
+
+def test_transactions_summary_endpoint_forwards_category_id(monkeypatch):
+    calls: list[tuple] = []
+
+    async def _summary(
+        _self,
+        *,
+        start_date=None,
+        end_date=None,
+        tag=None,
+        category_id=None,
+        include_descendants=True,
+    ):
+        calls.append(
+            ("summary", start_date, end_date, tag, category_id, include_descendants)
+        )
+        return {
+            "income": 0.0,
+            "expense": 120.0,
+            "balance": -120.0,
+            "entries": 2,
+            "currency": "HKD",
+        }
+
+    monkeypatch.setattr(LedgerAnalyticsRepository, "get_transaction_summary", _summary)
+    client = TestClient(_transactions_app())
+
+    response = client.get(
+        "/transactions/summary?start_date=2026-02-01&end_date=2026-02-28"
+        "&category_id=cat-entertainment",
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert calls == [
+        (
+            "summary",
+            date(2026, 2, 1),
+            date(2026, 2, 28),
+            None,
+            "cat-entertainment",
+            True,
+        )
+    ]
+    assert response.json()["expense"] == 120.0
+    assert response.json()["entries"] == 2
 
 
 def test_transactions_business_tags_endpoint_returns_counts(monkeypatch):

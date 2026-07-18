@@ -1,8 +1,10 @@
 """Safe GLM-assisted defaults for the manual transaction form.
 
 The deterministic bookkeeping matcher supplies history evidence and remains the
-fallback. GLM 5.2 may only select canonical account/category IDs and canonical
-ledger tags; model output never becomes an unconstrained ledger write.
+fallback. When that matcher already returns high-confidence account + category
+defaults, the LLM rerank is skipped. Otherwise the model may only select
+canonical account/category IDs and canonical ledger tags; model output never
+becomes an unconstrained ledger write.
 """
 
 from __future__ import annotations
@@ -88,6 +90,13 @@ def _overall_confidence(account_confidence: str, category_confidence: str) -> st
     if account_rank > 0 or category_rank > 0:
         return "low"
     return "none"
+
+
+def _deterministic_is_authoritative(fallback: dict[str, Any]) -> bool:
+    """Skip LLM when ledger history already gives a strong account+category pair."""
+    if str(fallback.get("confidence") or "").strip().lower() != "high":
+        return False
+    return bool(fallback.get("top_account")) and bool(fallback.get("top_category"))
 
 
 class TransactionDefaultsSuggestionService:
@@ -344,6 +353,14 @@ class TransactionDefaultsSuggestionService:
             fallback["tag_confidence"] = "none"
         if normalized_type == "transfer":
             return fallback
+        if _deterministic_is_authoritative(fallback):
+            logger.debug(
+                "transaction_defaults_skip_llm",
+                reason="deterministic_high_confidence",
+                match_strategy=fallback.get("match_strategy"),
+                confidence=fallback.get("confidence"),
+            )
+            return fallback
 
         if self._llm is None:
             try:
@@ -381,7 +398,7 @@ class TransactionDefaultsSuggestionService:
                         tags=allowed_tags,
                         fallback=fallback,
                     ),
-                    max_tokens=512,
+                    max_tokens=256,
                     temperature=0.0,
                     json_mode=True,
                     model=binding.model,

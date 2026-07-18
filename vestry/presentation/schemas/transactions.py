@@ -377,7 +377,7 @@ class TransactionListResponse(BaseModel):
 
 
 class TransactionSummaryResponse(BaseModel):
-    """Tag/date-filtered transaction summary for the journal header."""
+    """Tag/date/category-filtered transaction summary for the journal header."""
 
     model_config = ConfigDict(strict=True)
 

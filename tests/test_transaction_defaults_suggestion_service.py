@@ -190,7 +190,7 @@ async def test_glm_selects_only_canonical_candidates_with_thinking_disabled() ->
     assert llm.calls == [
         {
             "messages": ANY,
-            "max_tokens": 512,
+            "max_tokens": 256,
             "temperature": 0.0,
             "json_mode": True,
             "model": "glm-5.2",
@@ -230,6 +230,35 @@ async def test_glm_discards_invented_ids_and_tags() -> None:
     )
 
     assert result == fallback
+
+
+@pytest.mark.asyncio
+async def test_high_confidence_deterministic_skips_llm() -> None:
+    fallback = _fallback()
+    fallback["confidence"] = "high"
+    fallback["top_account_confidence"] = "high"
+    fallback["top_category_confidence"] = "high"
+    fallback["tag_confidence"] = "high"
+
+    class _UnusedLLM(_FakeLLM):
+        async def chat(self, **_kwargs: Any) -> str:
+            raise AssertionError("high-confidence deterministic must skip LLM")
+
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=_DeterministicDefaults(fallback),
+        llm=_UnusedLLM({}),
+        repository=_CanonicalRepository(),
+    )
+
+    result = await service.suggest(
+        query="和朋友聚餐",
+        amount=Decimal("680"),
+        transaction_type="expense",
+    )
+
+    assert result == fallback
+    assert result["confidence"] == "high"
+    assert result["match_basis"] == "text_similarity"
 
 
 @pytest.mark.asyncio

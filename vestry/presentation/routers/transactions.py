@@ -342,14 +342,23 @@ async def transaction_summary(
             f"{', '.join(CANONICAL_LEDGER_TAGS)}."
         ),
     ),
+    category_id: str | None = Query(
+        None, description="Filter summary by category id (includes descendants by default)"
+    ),
+    include_descendants: bool = Query(
+        True,
+        description="When category_id is set, include all descendant categories.",
+    ),
 ) -> TransactionSummaryResponse:
-    """Get tag/date-filtered transaction summary for the journal header."""
+    """Get tag/date/category-filtered transaction summary for the journal header."""
     try:
         analytics = LedgerAnalyticsRepository()
         summary = await analytics.get_transaction_summary(
             start_date=start_date,
             end_date=end_date,
             tag=_normalize_tag(tag),
+            category_id=(category_id or "").strip() or None,
+            include_descendants=include_descendants,
         )
         return TransactionSummaryResponse(**summary)
     except Exception as exc:
