@@ -587,6 +587,7 @@ async def evaluate_goals(
                 account_activity_days=body.account_activity_days,
                 tag=body.tag,
                 overview_anchor_date=body.overview_anchor_date,
+                overview_range_start=body.overview_range_start,
             )
         snapshots = await _get_evaluation_service().evaluate_active_goals(quant_report)
         return GoalEvaluationResponse.model_validate(

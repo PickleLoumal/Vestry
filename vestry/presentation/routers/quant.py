@@ -75,6 +75,7 @@ async def quant_deepscan(
                 account_activity_days=body.account_activity_days,
                 tag=body.tag,
                 overview_anchor_date=body.overview_anchor_date,
+                overview_range_start=body.overview_range_start,
             )
 
     except MissingFxRatesError as exc:

@@ -265,6 +265,62 @@ async def test_transaction_summary_uses_reporting_currency_and_hybrid_flow_rows(
 
 
 @pytest.mark.asyncio
+async def test_transaction_summary_filters_by_category_id(monkeypatch):
+    repo = LedgerAnalyticsRepository()
+    flow_rows_mock = AsyncMock(
+        return_value=[
+            {
+                "type": "expense",
+                "amount_base": 80.0,
+                "category_id": "cat-a",
+            },
+            {
+                "type": "expense",
+                "amount_base": 20.0,
+                "category_id": "cat-b",
+            },
+            {
+                "type": "income",
+                "amount_base": 50.0,
+                "category_id": "cat-a",
+            },
+        ]
+    )
+
+    class _DummySession:
+        async def scalar(self, _stmt):
+            return 2
+
+        async def execute(self, _stmt):
+            class _Result:
+                def all(self):
+                    return []
+
+            return _Result()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
+    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
+    monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
+    monkeypatch.setattr(
+        repo,
+        "_resolve_category_filter_ids",
+        AsyncMock(return_value={"cat-a"}),
+    )
+
+    summary = await repo.get_transaction_summary(category_id="cat-a")
+
+    assert summary["expense"] == 80.0
+    assert summary["income"] == 50.0
+    assert summary["balance"] == -30.0
+    assert summary["entries"] == 2
+
+
+@pytest.mark.asyncio
 async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatch):
     repo = LedgerAnalyticsRepository()
     flow_rows_mock = AsyncMock(

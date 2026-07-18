@@ -1079,6 +1079,7 @@ class QuantAgent:
         account_activity_days: int = 30,
         tag: str | None = None,
         overview_anchor_date: str | None = None,
+        overview_range_start: str | None = None,
     ) -> QuantReport:
         """
         Execute a full scan with currency normalization.
@@ -1107,6 +1108,11 @@ class QuantAgent:
                 overview_anchor = (
                     date.fromisoformat(overview_anchor_date)
                     if overview_anchor_date
+                    else None
+                )
+                overview_start = (
+                    date.fromisoformat(overview_range_start)
+                    if overview_range_start
                     else None
                 )
 
@@ -1168,9 +1174,23 @@ class QuantAgent:
                     _timed("monthly_cashflow", repo.get_monthly_cashflow(cash_flow_months, tag=tag_norm)),
                     _timed("category_breakdown_expense", repo.get_category_breakdown("Expense", tag=tag_norm)),
                     _timed("category_breakdown_revenue", repo.get_category_breakdown("Revenue", tag=tag_norm)),
-                    _timed("expense_daily_windows_1m", repo.get_expense_daily_windows_1m(tag_norm, anchor_date=overview_anchor)),
+                    _timed(
+                        "expense_daily_windows_1m",
+                        repo.get_expense_daily_windows_1m(
+                            tag_norm,
+                            anchor_date=overview_anchor,
+                            range_start=overview_start,
+                        ),
+                    ),
                     _timed("expense_mtd_vs_prior", repo.get_expense_mtd_vs_prior_mtd(tag_norm)),
-                    _timed("income_daily_windows_1m", repo.get_income_daily_windows_1m(tag_norm, anchor_date=overview_anchor)),
+                    _timed(
+                        "income_daily_windows_1m",
+                        repo.get_income_daily_windows_1m(
+                            tag_norm,
+                            anchor_date=overview_anchor,
+                            range_start=overview_start,
+                        ),
+                    ),
                     _timed("income_mtd_vs_prior", repo.get_income_mtd_vs_prior_mtd(tag_norm)),
                     _timed(
                         "necessary_fixed_cashflow",
@@ -1192,7 +1212,9 @@ class QuantAgent:
                     ),
                     _optional_timed(
                         "resilience_floor_inputs",
-                        repo.get_resilience_floor_inputs(as_of=overview_anchor, horizon_days=30),
+                        # Overview chart windows may pin overview_anchor to a
+                        # historical period; floor/baseline stay as-of today.
+                        repo.get_resilience_floor_inputs(as_of=None, horizon_days=30),
                         {},
                     ),
                 )
@@ -1211,7 +1233,7 @@ class QuantAgent:
                         "Daily Expenses": daily_cash_flow,
                         "Unexpected Expenses": unexpected_cash_flow,
                     },
-                    as_of=overview_anchor,
+                    as_of=None,
                 )
 
                 # Calculate avg_expense for net_worth calculation
@@ -1313,7 +1335,7 @@ class QuantAgent:
                         "as_of": str(
                             resilience_floor_inputs.get(
                                 "as_of",
-                                (overview_anchor or date.today()).isoformat(),
+                                date.today().isoformat(),
                             )
                         ),
                         "method": (
