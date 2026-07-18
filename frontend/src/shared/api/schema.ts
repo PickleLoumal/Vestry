@@ -2814,6 +2814,23 @@ export interface paths {
         patch: operations["update_csv_import_mapping_imports__session_id__mapping_patch"];
         trace?: never;
     };
+    "/imports/{session_id}/recurring/{candidate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Review Csv Import Recurring Candidate */
+        patch: operations["review_csv_import_recurring_candidate_imports__session_id__recurring__candidate_id__patch"];
+        trace?: never;
+    };
     "/imports/{session_id}/reanalyze": {
         parameters: {
             query?: never;
@@ -4822,6 +4839,11 @@ export interface components {
             custom_amount?: number | null;
             /** Funding Account Id */
             funding_account_id: string;
+            /**
+             * Funding Amount
+             * @description Amount debited from the funding account in its own currency
+             */
+            funding_amount?: number | null;
             /** Over Under Decision */
             over_under_decision?: ("carry" | "overpay" | "reconcile") | null;
             /** Idempotency Key */
@@ -5185,6 +5207,20 @@ export interface components {
         };
         /** CsvImportRecurringCandidateResponse */
         CsvImportRecurringCandidateResponse: {
+            /** Id */
+            id: string;
+            /**
+             * Detected Kind
+             * @enum {string}
+             */
+            detected_kind: "subscription" | "installment";
+            /**
+             * Review Status
+             * @enum {string}
+             */
+            review_status: "pending" | "confirmed";
+            /** Classification */
+            classification: ("subscription" | "installment" | "not_recurring") | null;
             /** Merchant */
             merchant: string;
             /** Cadence */
@@ -5199,6 +5235,24 @@ export interface components {
             occurrences: number;
             /** Row Numbers */
             row_numbers: number[];
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        /** CsvImportRecurringReviewRequest */
+        CsvImportRecurringReviewRequest: {
+            /** Version */
+            version: number;
+            /**
+             * Classification
+             * @enum {string}
+             */
+            classification: "subscription" | "installment" | "not_recurring";
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            };
         };
         /** CsvImportRowCurrencyUpdateRequest */
         CsvImportRowCurrencyUpdateRequest: {
@@ -5278,6 +5332,8 @@ export interface components {
             name: string;
             /** Path */
             path?: string[] | null;
+            /** Type */
+            type?: ("expense" | "income") | null;
         };
         /**
          * CsvImportRowIssueResponse
@@ -8937,6 +8993,12 @@ export interface components {
             expected_current_balance: string;
             /** Idempotency Key */
             idempotency_key: string;
+            /**
+             * Date
+             * Format: date
+             * @description Ledger date for the reconciliation correction entry
+             */
+            date?: string;
             /** Notes */
             notes?: string | null;
         };
@@ -16985,7 +17047,7 @@ export interface operations {
                 page_size?: number;
                 decision?: ("include" | "exclude") | null;
                 attention?: "incomplete" | null;
-                resolution_status?: ("unprocessed" | "resolved" | "needs_user") | null;
+                resolution_status?: ("unprocessed" | "resolved" | "needs_user" | "failed") | null;
                 pending_only?: boolean;
                 recurring_only?: boolean;
                 transaction_type?: ("expense" | "income" | "transfer") | null;
@@ -17617,6 +17679,46 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CsvImportMappingUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_csv_import_recurring_candidate_imports__session_id__recurring__candidate_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                candidate_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportRecurringReviewRequest"];
             };
         };
         responses: {

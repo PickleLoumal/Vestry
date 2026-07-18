@@ -13094,7 +13094,8 @@
                   "enum": [
                     "unprocessed",
                     "resolved",
-                    "needs_user"
+                    "needs_user",
+                    "failed"
                   ],
                   "type": "string"
                 },
@@ -14622,6 +14623,100 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CsvImportMappingUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvImportSessionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/{session_id}/recurring/{candidate_id}": {
+      "patch": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Review Csv Import Recurring Candidate",
+        "operationId": "review_csv_import_recurring_candidate_imports__session_id__recurring__candidate_id__patch",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "candidate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Candidate Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CsvImportRecurringReviewRequest"
               }
             }
           }
@@ -19690,6 +19785,19 @@
             "type": "string",
             "title": "Funding Account Id"
           },
+          "funding_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Amount",
+            "description": "Amount debited from the funding account in its own currency"
+          },
           "over_under_decision": {
             "anyOf": [
               {
@@ -20865,6 +20973,42 @@
       },
       "CsvImportRecurringCandidateResponse": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "detected_kind": {
+            "type": "string",
+            "enum": [
+              "subscription",
+              "installment"
+            ],
+            "title": "Detected Kind"
+          },
+          "review_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed"
+            ],
+            "title": "Review Status"
+          },
+          "classification": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "subscription",
+                  "installment",
+                  "not_recurring"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification"
+          },
           "merchant": {
             "type": "string",
             "title": "Merchant"
@@ -20909,17 +21053,56 @@
             },
             "type": "array",
             "title": "Row Numbers"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
           }
         },
         "type": "object",
         "required": [
+          "id",
+          "detected_kind",
+          "review_status",
+          "classification",
           "merchant",
           "cadence",
           "confidence",
           "occurrences",
-          "row_numbers"
+          "row_numbers",
+          "details"
         ],
         "title": "CsvImportRecurringCandidateResponse"
+      },
+      "CsvImportRecurringReviewRequest": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "subscription",
+              "installment",
+              "not_recurring"
+            ],
+            "title": "Classification"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "classification"
+        ],
+        "title": "CsvImportRecurringReviewRequest"
       },
       "CsvImportRowCurrencyUpdateRequest": {
         "properties": {
@@ -21143,6 +21326,21 @@
               }
             ],
             "title": "Path"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "expense",
+                  "income"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
           }
         },
         "type": "object",
@@ -30527,6 +30725,12 @@
             "maxLength": 255,
             "minLength": 8,
             "title": "Idempotency Key"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date",
+            "description": "Ledger date for the reconciliation correction entry"
           },
           "notes": {
             "anyOf": [

@@ -2198,6 +2198,11 @@ export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTarget
       .max(
         reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyIdempotencyKeyMax
       ),
+    date: zod
+      .string()
+      .date()
+      .optional()
+      .describe('Ledger date for the reconciliation correction entry'),
     notes: zod
       .union([
         zod
