@@ -18,8 +18,13 @@ _COMPLETE_REF_PREFIX_PATTERN = re.compile(
 )
 
 
-def _normalize_fact_id(value: str) -> str:
+def normalize_fact_id(value: str) -> str:
+    """Canonical comparison key for fact ids (case/punctuation-insensitive)."""
     return re.sub(r"[^a-z0-9]", "", value.lower())
+
+
+# Backwards-compatible private alias (internal callers/tests).
+_normalize_fact_id = normalize_fact_id
 
 
 class CitationNormalizer:
