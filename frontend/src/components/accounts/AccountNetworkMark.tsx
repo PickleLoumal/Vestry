@@ -1,0 +1,42 @@
+import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
+import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
+import { cn } from '@/lib/utils'
+import { WalletCardsIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+
+export type AccountNetworkMarkAccount = {
+  name?: string | null
+  card_network?: string | null
+} | null
+
+/** Card-network mark for account picker triggers and list rows. */
+export function AccountNetworkMark({
+  account,
+  muted = false,
+  className,
+}: {
+  account: AccountNetworkMarkAccount
+  /** Soften the system wallet mark in dropdown lists; pills keep full contrast. */
+  muted?: boolean
+  className?: string
+}) {
+  const network = resolveCardNetwork(account?.card_network, account?.name ?? '')
+  if (!account || network === 'generic') {
+    return (
+      <HugeiconsIcon
+        icon={WalletCardsIcon}
+        size={15}
+        strokeWidth={1.7}
+        className={cn('shrink-0', muted ? 'text-zinc-300' : 'text-zinc-700', className)}
+        aria-hidden
+      />
+    )
+  }
+  return (
+    <CardNetworkLogo
+      network={network}
+      tone="brand"
+      className={cn('size-4 shrink-0 object-contain', className)}
+    />
+  )
+}
