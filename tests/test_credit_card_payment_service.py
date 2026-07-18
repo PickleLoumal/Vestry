@@ -12,7 +12,6 @@ from vestry.ledger.services.credit_card_statements import (
     classify_payment,
     remaining_statement_due,
     resolve_payment_amount,
-    validate_funding_currency,
 )
 
 
@@ -175,9 +174,32 @@ def test_payment_helpers_identify_already_paid_statement() -> None:
     ) == Decimal("0.00")
 
 
-def test_payment_rejects_funding_account_in_another_currency() -> None:
-    with pytest.raises(ValueError, match="same currency"):
-        validate_funding_currency(card_currency="HKD", funding_currency="USD")
+def test_payment_uses_card_amount_for_same_currency_funding() -> None:
+    assert CreditCardPaymentService._resolve_funding_amount(
+        payment_amount=Decimal("930.00"),
+        card_currency="CNY",
+        funding_amount=None,
+        funding_currency="CNY",
+    ) == Decimal("930.00")
+
+
+def test_payment_accepts_explicit_cross_currency_funding_amount() -> None:
+    assert CreditCardPaymentService._resolve_funding_amount(
+        payment_amount=Decimal("930.00"),
+        card_currency="CNY",
+        funding_amount=Decimal("128.75"),
+        funding_currency="USD",
+    ) == Decimal("128.75")
+
+
+def test_cross_currency_payment_requires_funding_amount() -> None:
+    with pytest.raises(ValueError, match="funding_amount is required"):
+        CreditCardPaymentService._resolve_funding_amount(
+            payment_amount=Decimal("930.00"),
+            card_currency="CNY",
+            funding_amount=None,
+            funding_currency="USD",
+        )
 
 
 def test_reconcile_target_preserves_unrelated_open_cycle_balance() -> None:

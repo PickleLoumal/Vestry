@@ -52,6 +52,7 @@ class _CanonicalReconciliationRequest:
     currency: str
     expected_current_balance: Decimal
     idempotency_key: str
+    transaction_date: date
     notes: str | None
     trigger_source: str
 
@@ -178,6 +179,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
         currency: str,
         expected_current_balance: str,
         idempotency_key: str,
+        transaction_date: date | str | None = None,
         notes: str | None = None,
         trigger_source: str = "account_detail_inline_edit",
         session=None,
@@ -188,6 +190,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
             "currency": currency,
             "expected_current_balance": expected_current_balance,
             "idempotency_key": idempotency_key,
+            "transaction_date": transaction_date,
             "notes": notes,
             "trigger_source": trigger_source,
         }
@@ -213,6 +216,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
         idempotency_key: str,
         notes: str | None,
         trigger_source: str,
+        transaction_date: date | str | None = None,
     ) -> dict[str, Any]:
         account = await self._load_user_account(
             session,
@@ -228,6 +232,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
             currency=currency,
             expected_current_balance=expected_current_balance,
             idempotency_key=idempotency_key,
+            transaction_date=transaction_date,
             notes=notes,
             trigger_source=trigger_source,
         )
@@ -280,6 +285,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
         idempotency_key: str,
         notes: str | None,
         trigger_source: str,
+        transaction_date: date | str | None = None,
     ) -> _CanonicalReconciliationRequest:
         try:
             cur = normalize_currency_code(currency)
@@ -315,6 +321,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
                 field_name="expected_current_balance",
             ),
             idempotency_key=key,
+            transaction_date=self._parse_transaction_date(transaction_date),
             notes=normalized_notes,
             trigger_source=normalized_trigger_source,
         )
@@ -332,6 +339,19 @@ class AccountReconciliationService(LedgerRepositoryBase):
             return quantize_currency_amount(amount, currency)
         except (InvalidOperation, ValueError) as exc:
             raise ReconciliationError(f"{field_name}: {exc}") from exc
+
+    @staticmethod
+    def _parse_transaction_date(value: date | str | None) -> date:
+        if value is None:
+            return date.today()
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        try:
+            return date.fromisoformat(str(value).strip())
+        except ValueError as exc:
+            raise ReconciliationError("transaction_date must be an ISO date") from exc
 
     async def _load_idempotent_reconciliation(
         self,
@@ -449,7 +469,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
             source_id, dest_id = str(account.id), str(contra.id)
 
         writer = TransactionWriteService(ledger_id=str(account.ledger_id))
-        today = date.today().isoformat()
+        transaction_date = canonical.transaction_date.isoformat()
         payload = {
             "type": "transfer",
             "entry_kind": "reconciliation",
@@ -457,8 +477,8 @@ class AccountReconciliationService(LedgerRepositoryBase):
             "destination_account_id": dest_id,
             "amount": format(amount, "f"),
             "currency": cur,
-            "date": today,
-            "transaction_date": today,
+            "date": transaction_date,
+            "transaction_date": transaction_date,
             "description": canonical.notes or "Balance reconciliation",
             "exclude_from_budget": True,
             "exclude_from_ei": True,

@@ -208,6 +208,11 @@ class CreditCardStatementPaymentRequest(BaseModel):
     mode: PaymentMode
     custom_amount: float | None = Field(None, ge=0)
     funding_account_id: str
+    funding_amount: float | None = Field(
+        None,
+        gt=0,
+        description="Amount debited from the funding account in its own currency",
+    )
     over_under_decision: OverUnderDecision | None = Field(None)
     idempotency_key: str = Field(..., min_length=8, max_length=255)
 

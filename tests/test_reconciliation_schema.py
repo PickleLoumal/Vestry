@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from pydantic import ValidationError
 
@@ -15,6 +17,29 @@ def test_reconcile_request_accepts_decimal_strings() -> None:
     )
     assert m.target_balance == "2661.79"
     assert m.expected_current_balance == "2787.26"
+    assert m.date == date.today()
+
+
+def test_reconcile_request_accepts_an_explicit_transaction_date() -> None:
+    request = TargetBalanceReconcileRequest(
+        target_balance="2661.79",
+        currency="CNY",
+        expected_current_balance="2787.26",
+        idempotency_key="abcd1234ef",
+        date=date(2026, 7, 18),
+    )
+
+    assert request.date == date(2026, 7, 18)
+
+
+def test_reconcile_request_parses_the_json_date_shape() -> None:
+    request = TargetBalanceReconcileRequest.model_validate_json(
+        '{"target_balance":"2661.79","currency":"CNY",'
+        '"expected_current_balance":"2787.26","idempotency_key":"abcd1234ef",'
+        '"date":"2026-07-18"}'
+    )
+
+    assert request.date == date(2026, 7, 18)
 
 
 @pytest.mark.parametrize(

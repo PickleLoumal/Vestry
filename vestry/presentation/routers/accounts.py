@@ -95,6 +95,7 @@ async def reconcile_account_target_balance(
             currency=request.currency,
             expected_current_balance=request.expected_current_balance,
             idempotency_key=request.idempotency_key,
+            transaction_date=request.date,
             notes=request.notes,
         )
     except ReconciliationStaleBalanceError as exc:
@@ -251,11 +252,12 @@ async def pay_credit_card_statement(
             statement_id=statement_id,
             mode=request.mode,
             custom_amount=(
-                None
-                if request.custom_amount is None
-                else str(request.custom_amount)
+                None if request.custom_amount is None else str(request.custom_amount)
             ),
             funding_account_id=request.funding_account_id,
+            funding_amount=(
+                None if request.funding_amount is None else str(request.funding_amount)
+            ),
             decision=request.over_under_decision,
             idempotency_key=request.idempotency_key,
         )

@@ -1,5 +1,5 @@
 from contextlib import AbstractAsyncContextManager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -81,11 +81,13 @@ async def test_apply_target_balance_reuses_caller_transaction(monkeypatch) -> No
         currency="HKD",
         expected_current_balance="90.00",
         idempotency_key="reconcile-0001",
+        transaction_date=date(2026, 7, 18),
         session=session,
     )
 
     assert result == expected
     assert apply_in_session.await_args.kwargs["session"] is session
+    assert apply_in_session.await_args.kwargs["transaction_date"] == date(2026, 7, 18)
 
 
 @pytest.mark.asyncio
@@ -276,3 +278,7 @@ async def test_reconciliation_router_maps_idempotency_conflict_to_http_409() -> 
 
     assert exc_info.value.status_code == 409
     assert "different payload" in str(exc_info.value.detail)
+    assert (
+        service.apply_target_balance.await_args.kwargs["transaction_date"]
+        == request.date
+    )

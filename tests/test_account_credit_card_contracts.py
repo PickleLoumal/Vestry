@@ -356,6 +356,7 @@ def test_credit_card_statement_api_schemas() -> None:
         mode="custom",
         custom_amount=1500,
         funding_account_id="account-2",
+        funding_amount=200,
         over_under_decision="carry",
         idempotency_key="statement-payment-0001",
     )
@@ -366,6 +367,7 @@ def test_credit_card_statement_api_schemas() -> None:
     assert statement.manual_close_actionable is True
     assert carry_request.disabled is True
     assert payment.mode == "custom"
+    assert payment.funding_amount == 200
     assert payment.over_under_decision == "carry"
     assert payment.idempotency_key == "statement-payment-0001"
 
