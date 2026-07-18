@@ -269,7 +269,7 @@ export function BudgetingPage() {
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
             <header>
               <h1 className="text-2xl font-medium tracking-[-0.03em] text-zinc-950">Budgeting</h1>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
+              <p className="mt-2 text-sm leading-6 text-zinc-500">
                 Set a monthly plan and track how spending is pacing against it.
               </p>
             </header>

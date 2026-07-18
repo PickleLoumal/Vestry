@@ -942,15 +942,13 @@ export function GoalsPage() {
             </div>
           ) : (
             <div className="flex flex-col items-center gap-4 py-20 text-center">
-              <div className="flex size-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
-                <HugeiconsIcon
-                  icon={Target02Icon}
-                  size={20}
-                  strokeWidth={1.6}
-                  className="text-zinc-500"
-                  aria-hidden
-                />
-              </div>
+              <HugeiconsIcon
+                icon={Target02Icon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
+              />
               <div className="space-y-1.5">
                 <p className="text-sm font-medium text-zinc-900">No goals yet</p>
                 <p className="max-w-sm text-[13px] text-zinc-500">

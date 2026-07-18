@@ -60,9 +60,9 @@ export function PrivacyDiagnosticsPage() {
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <header className="mb-2">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">Privacy and diagnostics</h1>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
-              Choose whether Vestry may send pseudonymous analytics to the EU and scrubbed crash
-              reports to Germany. Financial data remains on this device.
+            <p className="mt-2 text-sm leading-6 text-zinc-500">
+              Choose whether Vestry may share product analytics and crash reports. Financial data
+              remains on this device.
             </p>
           </header>
 

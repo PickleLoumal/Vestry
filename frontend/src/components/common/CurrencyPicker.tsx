@@ -166,6 +166,8 @@ export function CurrencyPicker({
   useCurrencyPopoverMotion(popoverContentRef, open)
 
   const compact = variant === 'pill'
+  /** Embedded / settings menus stay denser than the standalone money-field picker. */
+  const denseMenu = compact || variant === 'embedded' || variant === 'settings'
 
   const renderOption = (option: CurrencyPickerOption) => (
     <CommandItem
@@ -175,27 +177,29 @@ export function CurrencyPicker({
       data-currency-option
       className={cn(
         'transition-colors data-[selected=true]:bg-zinc-50',
-        compact ? 'h-8 rounded-md px-2' : 'h-14 rounded-xl px-3'
+        compact
+          ? 'h-8 rounded-md px-2'
+          : denseMenu
+            ? 'h-9 rounded-lg px-2'
+            : 'h-14 rounded-xl px-3'
       )}
       onSelect={() => {
         onValueChange(option.code)
         setOpen(false)
       }}
     >
-      <CurrencyOptionRow option={option} compact={compact} />
+      <CurrencyOptionRow option={option} compact={denseMenu} />
       {option.code === normalizedValue ? (
         <span
           aria-label="Selected"
           className={cn(
             'ml-auto flex shrink-0 items-center justify-center text-zinc-500',
-            compact
-              ? 'size-4'
-              : 'size-6 rounded-full bg-zinc-100'
+            denseMenu ? 'size-4' : 'size-6 rounded-full bg-zinc-100'
           )}
         >
           <HugeiconsIcon
             icon={Tick02Icon}
-            size={compact ? 11 : 14}
+            size={denseMenu ? 11 : 14}
             strokeWidth={2.2}
             aria-hidden
           />
@@ -209,7 +213,7 @@ export function CurrencyPicker({
       <CommandGroup
         heading={heading}
         className={cn(
-          compact
+          denseMenu
             ? '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-0.5 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-400'
             : '[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-2 [&_[cmdk-group-heading]]:pt-1 [&_[cmdk-group-heading]]:text-[13px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-500',
           className
@@ -255,10 +259,15 @@ export function CurrencyPicker({
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker
-            className="h-12 w-auto min-w-[6.75rem] shrink-0 justify-start gap-3 rounded-[16px] bg-zinc-50 px-3 py-2 text-left shadow-none ring-1 ring-black/[0.02] hover:bg-zinc-100/70 disabled:opacity-50"
+            className="h-10 w-auto min-w-0 shrink-0 justify-start gap-2 rounded-full bg-zinc-50 px-3 py-0 text-left shadow-none ring-1 ring-black/[0.02] hover:bg-zinc-100/70 disabled:opacity-50"
           >
-            <CurrencyFlag key={selected?.code ?? normalizedValue} code={normalizedValue} />
-            <span className="truncate text-[16px] font-semibold tracking-[-0.02em] text-zinc-950">
+            <CurrencyFlag
+              key={selected?.code ?? normalizedValue}
+              code={normalizedValue}
+              variant="small"
+              className="size-4"
+            />
+            <span className="truncate text-[14px] font-semibold tracking-[-0.02em] text-zinc-950">
               {selected ? selected.code : 'Select Currency'}
             </span>
           </Button>
@@ -344,24 +353,22 @@ export function CurrencyPicker({
       <PopoverContent
         ref={popoverContentRef}
         align={variant === 'settings' ? 'end' : 'start'}
-        sideOffset={compact ? 6 : 12}
+        sideOffset={denseMenu ? 6 : 12}
         onWheelCapture={(event) => event.stopPropagation()}
         onTouchMoveCapture={(event) => event.stopPropagation()}
         className={cn(
           'border border-zinc-100 bg-white/98 backdrop-blur',
           compact
             ? 'w-56 rounded-xl p-1.5 shadow-[0_0_0_1px_rgba(0,0,0,0.04),0_8px_24px_-12px_rgba(24,24,27,0.35)]'
-            : 'rounded-[18px] p-4 shadow-[0_24px_70px_-38px_rgba(24,24,27,0.5)]',
-          !compact &&
-            (variant === 'standalone'
-              ? 'w-[min(34rem,var(--radix-popover-trigger-width))]'
-              : 'w-[min(34rem,calc(100vw-2rem))]')
+            : denseMenu
+              ? 'w-[min(18rem,calc(100vw-2rem))] rounded-2xl p-2 shadow-[0_16px_40px_-28px_rgba(24,24,27,0.45)]'
+              : 'w-[min(34rem,var(--radix-popover-trigger-width))] rounded-[18px] p-4 shadow-[0_24px_70px_-38px_rgba(24,24,27,0.5)]'
         )}
       >
         <Command
           className={cn(
             '[&_[cmdk-input-wrapper]]:border-b-0',
-            compact &&
+            denseMenu &&
               '[&_[cmdk-input-wrapper]]:h-8 [&_[cmdk-input-wrapper]_svg]:size-3.5 [&_[cmdk-input-wrapper]]:px-2'
           )}
           filter={(optionValue, search) =>
@@ -369,25 +376,29 @@ export function CurrencyPicker({
           }
         >
           <CommandInput
-            placeholder={compact ? 'Search currency' : 'Type a currency / country'}
+            placeholder={denseMenu ? 'Search currency' : 'Type a currency / country'}
             className={cn(
               'placeholder:text-zinc-400',
-              compact ? 'h-8 text-[12px]' : 'h-12 text-[15px]'
+              compact ? 'h-8 text-[12px]' : denseMenu ? 'h-8 text-[13px]' : 'h-12 text-[15px]'
             )}
           />
           <CommandList
             data-currency-command-list
             className={cn(
               'touch-pan-y overscroll-contain',
-              compact ? 'max-h-64 pt-1' : 'max-h-[26rem] pt-3'
+              compact
+                ? 'max-h-64 pt-1'
+                : denseMenu
+                  ? 'max-h-72 pt-1.5'
+                  : 'max-h-[26rem] pt-3'
             )}
           >
-            <CommandEmpty className={compact ? 'py-4 text-[11px]' : undefined}>
+            <CommandEmpty className={denseMenu ? 'py-4 text-[11px]' : undefined}>
               No matching ISO currency.
             </CommandEmpty>
             {renderGroup('Your currency', userCurrencyOptions)}
-            {renderGroup('Popular currencies', popularOptions, compact ? 'mt-1' : 'mt-3')}
-            {renderGroup('All currencies', allOptions, compact ? 'mt-1' : 'mt-3')}
+            {renderGroup('Popular currencies', popularOptions, denseMenu ? 'mt-1' : 'mt-3')}
+            {renderGroup('All currencies', allOptions, denseMenu ? 'mt-1' : 'mt-3')}
           </CommandList>
         </Command>
       </PopoverContent>

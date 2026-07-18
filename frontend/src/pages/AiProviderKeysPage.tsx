@@ -24,7 +24,7 @@ export function AiProviderKeysPage() {
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <header className="mb-2">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">AI provider keys</h1>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-zinc-500">
+            <p className="mt-2 text-sm leading-6 text-zinc-500">
               Manage the model providers used by Vestry's local services on this Mac.
             </p>
           </header>

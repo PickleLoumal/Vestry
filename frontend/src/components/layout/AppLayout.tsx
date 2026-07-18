@@ -33,8 +33,8 @@ import {
   MoreHorizontalIcon,
   PencilEdit02Icon,
   Settings02Icon,
-  StarsIcon,
   Target02Icon,
+  UserCircleIcon,
   WalletCardsIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
@@ -399,8 +399,8 @@ function SidebarProfileFooter({
           onNavigate()
         }}
       >
-        <HugeiconsIcon icon={StarsIcon} size={17} strokeWidth={1.6} aria-hidden />
-        Dream
+        <HugeiconsIcon icon={UserCircleIcon} size={15} strokeWidth={1.6} aria-hidden />
+        Profile
       </Link>
       <Link
         to="/settings/budgeting"
@@ -410,7 +410,7 @@ function SidebarProfileFooter({
           onNavigate()
         }}
       >
-        <HugeiconsIcon icon={ChartHistogramIcon} size={17} strokeWidth={1.6} aria-hidden />
+        <HugeiconsIcon icon={ChartHistogramIcon} size={15} strokeWidth={1.6} aria-hidden />
         Budget
       </Link>
       <Link
@@ -421,7 +421,7 @@ function SidebarProfileFooter({
           onNavigate()
         }}
       >
-        <HugeiconsIcon icon={Settings02Icon} size={17} strokeWidth={1.6} aria-hidden />
+        <HugeiconsIcon icon={Settings02Icon} size={15} strokeWidth={1.6} aria-hidden />
         Settings
       </Link>
       <button
@@ -431,7 +431,7 @@ function SidebarProfileFooter({
           void handleLogout()
         }}
       >
-        <HugeiconsIcon icon={Logout03Icon} size={17} strokeWidth={1.6} aria-hidden />
+        <HugeiconsIcon icon={Logout03Icon} size={15} strokeWidth={1.6} aria-hidden />
         Log out
       </button>
     </div>
