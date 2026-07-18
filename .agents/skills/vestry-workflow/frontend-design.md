@@ -224,6 +224,8 @@ Use the accepted compact geometry:
 ### Setting rows and currency controls
 
 - Use left-side title/short description and a compact right-side control.
+- Render primary setting-row titles at `14px` (`text-sm`) with medium weight; keep page and section titles at their own higher hierarchy.
+- Keep optional AI feature switches at the compact `32×18px` setting scale with a `14px` thumb; do not enlarge them to the default form-switch size.
 - Show reporting currency as `flag + ISO code`; omit duplicated currency symbols.
 - Reduce card padding so the row reads as a setting, not a marketing panel.
 
@@ -821,6 +823,13 @@ table.
   minus, unset → blank (no amber dot / no Status semantics).
 - **To review** tab + header count = Status incomplete and not excluded
   (`attention=incomplete` / `counts.to_review`). It is not `decision=pending`.
+- Keep review status and transaction type as two combinable filter dimensions.
+  `Expense` / `Income` use compact, cancellable pills beside the status tabs;
+  filtering is server-side so totals and pagination remain truthful. Each type
+  pill shows its count within the active status filter; facet counts ignore the
+  active type selection so neither pill collapses itself to zero.
+- Transient review request failures use the global Sonner toast. Do not insert
+  error rows above the queue or shift the table when an action fails.
 - Hide the queue/detail scrollbars visually (`scrollbar-hide`); keep scroll.
 - The whole row is the click target for opening detail. Do not require clicking
   only the transaction name.
@@ -1021,6 +1030,8 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Show avatar editing through hover blur plus centered edit icon.
 - Remove the black focus frame from Profile name fields; retain a restrained accessible focus state.
 - Move AI provider keys to their own settings page.
+- Keep AI model selection on a separate `/settings/ai-models` page — never mix model pickers into the API-key page.
+- AI models page is catalog-driven: group by product surface, one row per ModelSlot, model picker on the right via `VestrySelectionMenu` (same menu language as session-history Group / transaction tag filter — not shadcn `Select`), optional enable switch when the slot supports it, single footer Save.
 - Remove per-key helper descriptions, `Configured`, and `Remove` copy from the default key list.
 - Represent a persisted key with a check icon rather than `(saved)` text.
 - Consolidate provider-key saving into the page footer, matching Profile.
