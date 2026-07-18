@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from typing import Any
 from uuid import UUID
 
 from vestry.imports.contracts import CsvImportRow
@@ -18,6 +19,14 @@ HistoricalFxRateProvider = Callable[
     Awaitable[dict[HistoricalFxRateKey, Decimal]],
 ]
 
+SETTLEMENT_CONFIRMATION_REQUIRED = {
+    "code": "settlement_confirmation_required",
+    "message": (
+        "Confirm the received amount suggested from the source transfer."
+    ),
+    "field": "settled_amount",
+}
+
 
 async def empty_historical_fx_rates(
     _owner_user_id: str,
@@ -27,22 +36,123 @@ async def empty_historical_fx_rates(
     return {}
 
 
+def _suggested_settlement_patch(
+    *,
+    amount: Decimal,
+    settled_currency: str,
+    source_amount: object,
+    source_currency: str,
+) -> dict[str, Any]:
+    """Source-derived settlement that still needs an explicit confirm."""
+
+    return {
+        "original_amount": source_amount,
+        "original_currency": source_currency,
+        "settled_amount": float(
+            quantize_currency_amount(amount, settled_currency)
+        ),
+        "settled_currency": settled_currency,
+        "settlement_confirmed": False,
+    }
+
+
+def _entity_has_identity(entity: object) -> bool:
+    return isinstance(entity, dict) and bool(
+        entity.get("id") or entity.get("proposal_key") or entity.get("name")
+    )
+
+
+def suggest_transfer_settlement_from_source(
+    data: dict,
+    *,
+    accounts: tuple[ExistingAccount, ...] = (),
+    account_matches: tuple[dict, ...] = (),
+) -> dict[str, Any] | None:
+    """Suggest received amount from the source leg when FX is not required.
+
+    Safe sources: same-currency destination, unresolved destination (new
+    account inherits the row currency), or an executed FX rate. Never invents
+    a market-converted amount for cross-currency transfers. When the
+    destination is already identified but its native currency cannot be
+    resolved (for example reconcile-on-read without the accounts catalog),
+    leave settlement empty rather than guessing same-currency.
+    """
+
+    if data.get("transaction_type") != "transfer":
+        return None
+    if data.get("settled_amount") is not None:
+        return None
+    if data.get("settlement_confirmed") is True:
+        return None
+    source_currency = str(data.get("currency") or "").upper()
+    try:
+        amount = Decimal(str(data.get("amount") or ""))
+    except (InvalidOperation, ValueError):
+        return None
+    if amount <= 0 or len(source_currency) != 3:
+        return None
+
+    destination_currency = _account_native_currency(
+        data.get("counter_account"),
+        accounts=accounts,
+        account_matches=account_matches,
+    )
+    executed_rate = data.get("executed_fx_rate")
+    if executed_rate is not None and destination_currency:
+        try:
+            rate = Decimal(str(executed_rate))
+        except (InvalidOperation, ValueError):
+            rate = Decimal("0")
+        if rate > 0:
+            return _suggested_settlement_patch(
+                amount=amount * rate,
+                settled_currency=destination_currency,
+                source_amount=data.get("amount"),
+                source_currency=source_currency,
+            )
+
+    if destination_currency == source_currency:
+        return _suggested_settlement_patch(
+            amount=amount,
+            settled_currency=source_currency,
+            source_amount=data.get("amount"),
+            source_currency=source_currency,
+        )
+    if destination_currency is None and not _entity_has_identity(
+        data.get("counter_account")
+    ):
+        # Destination still unset — assume the eventual account inherits the
+        # source currency (same construction as fx_preflight assumed transfers).
+        return _suggested_settlement_patch(
+            amount=amount,
+            settled_currency=source_currency,
+            source_amount=data.get("amount"),
+            source_currency=source_currency,
+        )
+    return None
+
+
 def cross_currency_transfer_issue(
     data: dict,
     *,
     accounts: tuple[ExistingAccount, ...],
     account_matches: tuple[dict, ...],
 ) -> dict | None:
+    """Flag transfers whose booked amount currency differs from the destination.
+
+    ``from`` is always the row's booked currency (``normalized_data.currency``),
+    matching ``apply_historical_fx_preflight`` — never the source account's
+    native currency. Preferring the source-account native used to emit false
+    ``HKD → CNY`` warnings when the row was booked in CNY but an account match
+    still carried a stale/wrong HKD tag.
+    """
+
     if (
         data.get("transaction_type") != "transfer"
         or data.get("settled_amount") is not None
     ):
         return None
-    source_currency = _account_native_currency(
-        data.get("account"),
-        accounts=accounts,
-        account_matches=account_matches,
-    ) or str(data.get("currency") or "").upper()
+    source_currency = str(data.get("currency") or "").upper()
     destination_currency = _account_native_currency(
         data.get("counter_account"),
         accounts=accounts,
@@ -148,14 +258,12 @@ async def apply_historical_fx_preflight(
                 # unknown; it will be created in the row's currency, making
                 # the transfer same-currency by construction.
                 data.update(
-                    {
-                        "original_amount": data.get("amount"),
-                        "original_currency": source_currency,
-                        "settled_amount": float(
-                            quantize_currency_amount(amount, source_currency)
-                        ),
-                        "settled_currency": source_currency,
-                    }
+                    _suggested_settlement_patch(
+                        amount=amount,
+                        settled_currency=source_currency,
+                        source_amount=data.get("amount"),
+                        source_currency=source_currency,
+                    )
                 )
                 prepared[row.row_number] = replace(row, normalized_data=data)
                 assumed_transfer_settlements += 1
@@ -187,13 +295,14 @@ async def apply_historical_fx_preflight(
                 prepared[row.row_number] = replace(
                     row,
                     normalized_data=data,
-                    decision="pending",
                     issues=issues,
                 )
                 continue
             data["settled_currency"] = native_currency
             data.setdefault("original_amount", data.get("amount"))
             data.setdefault("original_currency", source_currency)
+            # Mapped / user-supplied settlement is already authoritative.
+            data.setdefault("settlement_confirmed", True)
             prepared[row.row_number] = replace(row, normalized_data=data)
             actual_settlements += 1
             continue
@@ -206,17 +315,12 @@ async def apply_historical_fx_preflight(
                 rate = Decimal("0")
             if rate > 0:
                 data.update(
-                    {
-                        "original_amount": data.get("amount"),
-                        "original_currency": source_currency,
-                        "settled_amount": float(
-                            quantize_currency_amount(
-                                amount * rate,
-                                native_currency,
-                            )
-                        ),
-                        "settled_currency": native_currency,
-                    }
+                    _suggested_settlement_patch(
+                        amount=amount * rate,
+                        settled_currency=native_currency,
+                        source_amount=data.get("amount"),
+                        source_currency=source_currency,
+                    )
                 )
                 prepared[row.row_number] = replace(row, normalized_data=data)
                 executed_rate_settlements += 1
@@ -225,14 +329,12 @@ async def apply_historical_fx_preflight(
         if source_currency == native_currency:
             if transaction_type == "transfer":
                 data.update(
-                    {
-                        "original_amount": data.get("amount"),
-                        "original_currency": source_currency,
-                        "settled_amount": float(
-                            quantize_currency_amount(amount, native_currency)
-                        ),
-                        "settled_currency": native_currency,
-                    }
+                    _suggested_settlement_patch(
+                        amount=amount,
+                        settled_currency=native_currency,
+                        source_amount=data.get("amount"),
+                        source_currency=source_currency,
+                    )
                 )
                 prepared[row.row_number] = replace(row, normalized_data=data)
             else:
@@ -258,7 +360,6 @@ async def apply_historical_fx_preflight(
             )
             prepared[row.row_number] = replace(
                 row,
-                decision="pending",
                 issues=issues,
             )
             missing_transfer_settlements += 1
@@ -319,7 +420,6 @@ async def apply_historical_fx_preflight(
         output.append(
             replace(
                 prepared_row,
-                decision="pending",
                 issues=issues,
             )
         )
@@ -344,7 +444,9 @@ async def apply_historical_fx_preflight(
 __all__ = [
     "HistoricalFxRateKey",
     "HistoricalFxRateProvider",
+    "SETTLEMENT_CONFIRMATION_REQUIRED",
     "apply_historical_fx_preflight",
     "cross_currency_transfer_issue",
     "empty_historical_fx_rates",
+    "suggest_transfer_settlement_from_source",
 ]

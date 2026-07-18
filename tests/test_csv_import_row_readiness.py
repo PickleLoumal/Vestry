@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from vestry.imports.contracts import CsvImportRow
 from vestry.imports.row_readiness import (
+    compute_row_readiness,
     count_rows_to_review,
     row_needs_status_review,
     row_readiness_complete,
@@ -41,6 +42,12 @@ def test_missing_category_keeps_non_transfer_incomplete() -> None:
     row = _row()
     assert row_readiness_complete(row) is False
     assert row_needs_status_review(row) is True
+    readiness = compute_row_readiness(row)
+    assert {"code": "missing_category", "label": "a category"} in readiness["blockers"]
+    category_item = next(
+        item for item in readiness["checklist"] if item["id"] == "category"
+    )
+    assert category_item["done"] is False
 
 
 def test_category_present_marks_ready() -> None:
@@ -56,6 +63,30 @@ def test_category_present_marks_ready() -> None:
     )
     assert row_readiness_complete(row) is True
     assert row_needs_status_review(row) is False
+
+
+def test_decision_never_gates_review_only_readiness_does() -> None:
+    """Include/exclude is an action, not a review state — a Status-complete
+    row needs no review regardless of its decision (legacy "pending" rows
+    are normalized to include at read time)."""
+    row = _row(
+        decision="pending",
+        normalized_data={
+            "date": "2026-07-01",
+            "amount": 50.0,
+            "currency": "CNY",
+            "account": {"id": str(uuid4()), "name": "零钱"},
+            "category": {
+                "id": str(uuid4()),
+                "name": "Refunds",
+                "path": ["Income", "Refunds"],
+            },
+            "transaction_type": "income",
+        },
+    )
+    assert row_readiness_complete(row) is True
+    assert row_needs_status_review(row) is False
+    assert count_rows_to_review([row]) == 0
 
 
 def test_excluded_rows_are_not_to_review_even_if_incomplete() -> None:

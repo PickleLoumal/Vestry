@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
@@ -14,6 +15,7 @@ from vestry.imports.contracts import (
 from vestry.imports.matching import ExistingAccount
 from vestry.imports.store import (
     InMemoryCsvImportStore,
+    PostgresCsvImportStore,
     _guard_cross_currency_transfers,
     _rows_are_commit_ready,
 )
@@ -146,7 +148,7 @@ def test_commit_guard_loads_native_currency_for_existing_account_ids() -> None:
     )
 
     assert blocked == 1
-    assert guarded[0].decision == "pending"
+    assert guarded[0].decision == "include"
     assert guarded[0].issues[0]["code"] == (
         "cross_currency_transfer_missing_settlement"
     )
@@ -316,12 +318,13 @@ async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None
 
     assert result.status is CsvImportStatus.NEEDS_INPUT
     assert result.counts["committed"] == 1
-    assert result.counts["included"] == 1
+    # Failed row stays included — the ledger_rejected issue alone holds approve.
+    assert result.counts["included"] == 2
     assert result.counts["issues"] == 1
     assert result.mapping["questions"] == [
         {
             "field": "rows",
-            "question": "Resolve the issues on pending rows before import.",
+            "question": "Resolve the issues on rows that need review before import.",
         }
     ]
     # The good row keeps its posted transaction so a re-approve skips it.
@@ -330,10 +333,29 @@ async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None
     failed_row = next(row for row in rows.items if row.row_number == 2)
     assert committed_row.transaction_id is not None
     assert failed_row.transaction_id is None
-    assert failed_row.decision == "pending"
+    assert failed_row.decision == "include"
     assert failed_row.issues[-1]["code"] == "ledger_rejected"
     assert "JPY supports 0 minor units" in failed_row.issues[-1]["message"]
     assert len(writer.payloads) == 2
+
+
+def test_postgres_commit_isolates_row_failures_with_savepoint_not_full_rollback() -> None:
+    """A ledger rejection must not full-rollback the outer AsyncSession.
+
+    Full ``session.rollback()`` expires every loaded ORM instance. The next
+    sync attribute touch (``row.issues``) then raises MissingGreenlet (xd2s)
+    and escalates a single-row currency rejection into Import paused.
+    """
+
+    source = inspect.getsource(PostgresCsvImportStore.commit_import)
+    loop_start = source.index("committed = already_committed")
+    loop_end = source.index(
+        "counts = dict(session_row.counts)",
+        loop_start,
+    )
+    loop = source[loop_start:loop_end]
+    assert "async with db.begin_nested()" in loop
+    assert "await db.rollback()" not in loop
 
 
 async def test_commit_blocks_minor_unit_precision_rows_before_posting() -> None:
@@ -411,7 +433,7 @@ async def test_commit_blocks_minor_unit_precision_rows_before_posting() -> None:
     assert result.status is CsvImportStatus.NEEDS_INPUT
     assert writer.payloads == []
     assert rows is not None
-    assert rows.items[0].decision == "pending"
+    assert rows.items[0].decision == "include"
     assert rows.items[0].issues[0]["code"] == "amount_precision"
     assert "JPY supports 0 decimal places" in rows.items[0].issues[0]["message"]
 
@@ -511,17 +533,18 @@ async def test_commit_returns_cross_currency_transfer_to_row_review() -> None:
     )
 
     assert result.status is CsvImportStatus.NEEDS_INPUT
-    assert result.counts["included"] == 0
+    # Decision stays include; the settlement issue alone holds approve.
+    assert result.counts["included"] == 1
     assert result.counts["issues"] == 1
     assert result.mapping["questions"] == [
         {
             "field": "rows",
-            "question": "Resolve the issues on pending rows before import.",
+            "question": "Resolve the issues on rows that need review before import.",
         }
     ]
     assert writer.payloads == []
     assert rows is not None
-    assert rows.items[0].decision == "pending"
+    assert rows.items[0].decision == "include"
     assert rows.items[0].issues[0]["code"] == (
         "cross_currency_transfer_missing_settlement"
     )

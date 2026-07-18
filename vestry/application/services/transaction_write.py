@@ -675,6 +675,47 @@ class TransactionWriteService(LedgerRepositoryBase):
                 else source_row.currency
             )
         ).upper()
+
+        source_currency = str(source_row.currency).upper()
+        if transaction_type == "transfer" and original_currency != source_currency:
+            # The sent leg must post in the source account's currency. When
+            # the transfer was recorded in another currency (common in bank
+            # CSVs), convert the sent amount with the ledger FX service
+            # instead of letting the journal reject the posting outright.
+            if (
+                payload.get("settled_amount") is None
+                and original_currency == settlement_currency
+            ):
+                # Recorded in the destination currency: the recorded amount
+                # is what actually arrived — keep it as the settled leg.
+                payload = {
+                    **payload,
+                    "settled_amount": quantize_currency_amount(
+                        amount, settlement_currency
+                    ),
+                    "settled_currency": settlement_currency,
+                }
+            source_leg_rate = await self._fx_service.get_rate(
+                original_currency,
+                source_currency,
+                as_of=self._to_date(
+                    payload.get("date") or payload.get("transaction_date")
+                ),
+                session=session,
+                ledger_id=ledger_id,
+            )
+            amount = quantize_currency_amount(
+                amount * source_leg_rate,
+                source_currency,
+            )
+            original_currency = source_currency
+            payload = {
+                **payload,
+                "amount": amount,
+                "original_amount": amount,
+                "original_currency": original_currency,
+            }
+
         if original_currency == settlement_currency:
             return payload
 

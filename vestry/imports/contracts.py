@@ -82,6 +82,7 @@ class CsvImportRowPage:
     page_size: int
     total: int
     pages: int
+    transaction_type_counts: dict[str, int]
 
 
 @dataclass(frozen=True, slots=True)

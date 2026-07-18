@@ -148,7 +148,12 @@ def refresh_ledger_precheck_issues(row: CsvImportRow) -> CsvImportRow:
 def apply_ledger_precheck(
     rows: list[CsvImportRow] | tuple[CsvImportRow, ...],
 ) -> tuple[list[CsvImportRow], int]:
-    """Attach precheck issues and demote blocked include rows to pending."""
+    """Attach precheck issues to rows that the ledger would reject.
+
+    Decisions are never touched: an issue keeps the row in "to review"
+    (row readiness) which is the single import gate. ``blocked`` counts the
+    included rows that picked up a precheck blocker.
+    """
 
     output: list[CsvImportRow] = []
     blocked = 0
@@ -163,8 +168,7 @@ def apply_ledger_precheck(
             and issue.get("code") != LEDGER_REJECTED_CODE
             for issue in refreshed.issues
         )
-        if has_blocker and refreshed.decision == "include":
-            refreshed = replace(refreshed, decision="pending")
+        if has_blocker:
             blocked += 1
         output.append(refreshed)
     return output, blocked

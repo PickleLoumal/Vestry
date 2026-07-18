@@ -42,7 +42,9 @@ from vestry.imports.normalization import (
     normalize_csv_row,
 )
 from vestry.imports.parser import CsvColumnKind, CsvProfile, parse_csv
+from vestry.imports.reconcile import reconcile_rows
 from vestry.imports.recurring import detect_deterministic_subscription_candidates
+from vestry.imports.row_readiness import count_rows_to_review
 from vestry.imports.semantic_analysis import (
     CsvSemanticBatchResult,
     CsvSemanticClassification,
@@ -883,7 +885,8 @@ class CsvImportAnalysisService:
             deep_review_rows = tuple(
                 row
                 for row in staged_rows
-                if row.relationship is not None and row.decision == "pending"
+                if row.relationship is not None
+                and row.relationship.get("status") == "needs_confirmation"
             )
             deep_review_triggered = (
                 len(deep_review_rows)
@@ -933,7 +936,8 @@ class CsvImportAnalysisService:
                     len(deep_review_rows) if deep_review_triggered else 0
                 ),
                 "manual_confirmation": sum(
-                    row.relationship is not None and row.decision == "pending"
+                    row.relationship is not None
+                    and row.relationship.get("status") == "needs_confirmation"
                     for row in staged_rows
                 ),
             }
@@ -973,6 +977,15 @@ class CsvImportAnalysisService:
             staged_rows,
             account_matches=account_matches,
         )
+        # Persist derivable issues (e.g. missing_category) so Review text and
+        # Status share one issue stream — not a frontend checklist fallback.
+        staged_rows = tuple(
+            reconcile_rows(
+                staged_rows,
+                account_matches=account_matches,
+                accounts=context.accounts,
+            )
+        )
         mapping["commit_readiness"] = commit_readiness
         deterministic_subscriptions = detect_deterministic_subscription_candidates(
             staged_rows,
@@ -1009,11 +1022,13 @@ class CsvImportAnalysisService:
                 if currency
             }
         )
-        if any(row.decision == "pending" for row in staged_rows):
+        if count_rows_to_review(staged_rows, account_matches=account_matches) > 0:
             mapping["questions"].append(
                 {
                     "field": "rows",
-                    "question": ("Resolve the issues on pending rows before import."),
+                    "question": (
+                        "Resolve the issues on rows that need review before import."
+                    ),
                 }
             )
         status = (
@@ -1133,24 +1148,19 @@ def _enforce_commit_readiness(
     *,
     account_matches: tuple[dict, ...],
 ) -> tuple[tuple[CsvImportRow, ...], dict[str, int]]:
-    approved_account_proposals = {
-        str(match["proposal_key"])
-        for match in account_matches
-        if match.get("resolution") == "create" and match.get("proposal_key")
-    }
+    """Account-gate issues are owned by ``reconcile_row_issues``.
 
-    def materializable_account(value: object) -> bool:
-        if not isinstance(value, dict):
-            return False
-        if value.get("id"):
-            return True
-        proposal_key = str(value.get("proposal_key") or "")
-        return bool(proposal_key and proposal_key in approved_account_proposals)
+    This stage only strips the legacy overlapping codes so the following
+    reconcile pass can emit exactly one account issue per field.
+    """
 
-    issue_codes = {
+    from vestry.imports.reconcile import reconcile_row_issues
+
+    legacy_account_gate_codes = {
         "unapproved_account",
         "unapproved_counter_account",
         "same_transfer_account",
+        "unresolved_account",
     }
     output: list[CsvImportRow] = []
     blocked_rows = 0
@@ -1158,59 +1168,27 @@ def _enforce_commit_readiness(
         if row.decision != "include":
             output.append(row)
             continue
-        issues = [
-            issue
-            for issue in row.issues
-            if not isinstance(issue, dict) or issue.get("code") not in issue_codes
-        ]
-        account = row.normalized_data.get("account")
-        if not materializable_account(account):
-            issues.append(
-                {
-                    "code": "unapproved_account",
-                    "message": (
-                        "Choose or approve an account before importing this row."
-                    ),
-                    "field": "account",
-                }
-            )
-        if row.normalized_data.get("transaction_type") == "transfer":
-            counter_account = row.normalized_data.get("counter_account")
-            if not materializable_account(counter_account):
-                issues.append(
-                    {
-                        "code": "unapproved_counter_account",
-                        "message": (
-                            "Choose or approve a destination account before "
-                            "importing this transfer."
-                        ),
-                        "field": "counter_account",
-                    }
-                )
-            elif (
-                materializable_account(account)
-                and isinstance(account, dict)
-                and isinstance(counter_account, dict)
-                and _entity_identity(account) == _entity_identity(counter_account)
-            ):
-                issues.append(
-                    {
-                        "code": "same_transfer_account",
-                        "message": (
-                            "Choose two different accounts before importing "
-                            "this transfer."
-                        ),
-                        "field": "counter_account",
-                    }
-                )
-        if issues:
+        # Drop prior account-gate noise; reconcile rebuilds the ladder.
+        stripped = replace(
+            row,
+            issues=tuple(
+                issue
+                for issue in row.issues
+                if not isinstance(issue, dict)
+                or issue.get("code") not in legacy_account_gate_codes
+            ),
+        )
+        reconciled = reconcile_row_issues(
+            stripped, account_matches=account_matches
+        )
+        if reconciled.issues:
             blocked_rows += 1
-            output.append(replace(row, decision="pending", issues=tuple(issues)))
-        else:
-            output.append(row)
+        output.append(reconciled)
     return tuple(output), {
         "blocked_rows": blocked_rows,
-        "ready_rows": sum(row.decision == "include" for row in output),
+        "ready_rows": sum(
+            row.decision == "include" and not row.issues for row in output
+        ),
     }
 
 
@@ -1362,7 +1340,6 @@ def _manual_semantic_row(
     )
     return replace(
         row,
-        decision="pending",
         issues=issues,
         relationship={
             "layer": layer,
@@ -1509,7 +1486,7 @@ def _apply_semantic_result(
         elif auto_resolved and not remaining_issues:
             next_decision = "include"
         else:
-            next_decision = "pending"
+            next_decision = "include"
             remaining_issues = (
                 *remaining_issues,
                 {
@@ -1709,7 +1686,7 @@ def _apply_deterministic_source_rules(
                         replace(
                             row,
                             normalized_data=normalized_data,
-                            decision="pending" if issues else "include",
+                            decision="include",
                             issues=issues,
                             relationship={
                                 "layer": 1,
@@ -1746,7 +1723,7 @@ def _apply_deterministic_source_rules(
                 row,
                 normalized_data=normalized_data,
                 issues=remaining_issues,
-                decision="pending" if remaining_issues else "include",
+                decision="include",
             )
             current_account = resolved_account
             current_key = _account_shape_key(current_account)
@@ -1783,7 +1760,7 @@ def _apply_deterministic_source_rules(
                 replace(
                     row,
                     normalized_data=normalized_data,
-                    decision="pending" if issues else "include",
+                    decision="include",
                     issues=issues,
                     relationship={
                         "layer": 1,
@@ -1809,7 +1786,7 @@ def _apply_deterministic_source_rules(
                 replace(
                     row,
                     normalized_data=normalized_data,
-                    decision="pending" if issues else "include",
+                    decision="include",
                     issues=issues,
                     relationship={
                         "layer": 1,
@@ -2088,9 +2065,8 @@ def _recompute_duplicate_detection(
                     "field": "duplicate",
                 }
             )
-            decision = "pending"
         elif row.duplicate is not None and row.decision == "exclude":
-            decision = "pending" if issues else "include"
+            decision = "include"
         candidates.append(
             ExistingTransaction(
                 transaction_id=f"csv-row:{row.row_number}",
@@ -2132,7 +2108,6 @@ def _append_relationship_issue(
     )
     return replace(
         row,
-        decision="pending",
         issues=issues,
         relationship={
             "layer": 1,
@@ -2226,6 +2201,7 @@ def _apply_deterministic_metadata_relationships(
                         "original_currency": source.normalized_data.get("currency"),
                         "settled_amount": destination.normalized_data.get("amount"),
                         "settled_currency": destination.normalized_data.get("currency"),
+                        "settlement_confirmed": False,
                     }
                 )
             source_data.pop("category", None)
@@ -2258,7 +2234,7 @@ def _apply_deterministic_metadata_relationships(
             output[source.row_number] = replace(
                 source,
                 normalized_data=source_data,
-                decision="pending" if source_issues else "include",
+                decision="include",
                 issues=source_issues,
                 relationship=relationship,
             )
@@ -2393,7 +2369,7 @@ def _collapse_linked_transfer_rows(
                 analyzed_source,
                 normalized_data=source_data,
                 confidence=confidence,
-                decision="pending" if source_issues else "include",
+                decision="include",
                 issues=source_issues,
                 relationship={
                     "layer": 2,
@@ -3399,7 +3375,7 @@ def _analyze_rows(
                     raw_data=dict(zip(profile.headers, parsed.values, strict=False)),
                     normalized_data={},
                     confidence=0.0,
-                    decision="pending",
+                    decision="include",
                     issues=(issue,),
                     duplicate=None,
                     relationship=None,
@@ -3458,6 +3434,8 @@ def _analyze_rows(
                 normalized_data["counterparty"] = draft.counterparty
             if draft.settled_amount is not None:
                 normalized_data["settled_amount"] = float(draft.settled_amount)
+                # File-mapped settlement is authoritative — no confirm pill.
+                normalized_data["settlement_confirmed"] = True
             if draft.settled_currency is not None:
                 normalized_data["settled_currency"] = draft.settled_currency
             if draft.executed_fx_rate is not None:
@@ -3787,9 +3765,7 @@ def _analyze_rows(
                 )
 
         decision = (
-            "exclude"
-            if duplicate and duplicate["status"] == "exact"
-            else ("pending" if issues else "include")
+            "exclude" if duplicate and duplicate["status"] == "exact" else "include"
         )
         rows.append(
             CsvImportRow(

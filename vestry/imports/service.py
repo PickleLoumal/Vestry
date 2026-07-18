@@ -190,6 +190,7 @@ class CsvImportService:
         page_size: int,
         decision: str | None = None,
         attention: str | None = None,
+        transaction_type: str | None = None,
         confidence: str | None = None,
         account_id: uuid.UUID | None = None,
         category_id: uuid.UUID | None = None,
@@ -202,6 +203,7 @@ class CsvImportService:
             page_size=page_size,
             decision=decision,
             attention=attention,
+            transaction_type=transaction_type,
             confidence=confidence,
             account_id=account_id,
             category_id=category_id,
@@ -323,6 +325,42 @@ class CsvImportService:
             row_id=row_id,
             settled_amount=settled_amount,
             settled_currency=settled_currency,
+        )
+
+    async def update_row_transaction_type(
+        self,
+        *,
+        session_id: uuid.UUID,
+        owner_user_id: str,
+        version: int,
+        row_id: uuid.UUID,
+        transaction_type: str,
+    ) -> CsvImportSession:
+        return await self._store.update_row_transaction_type(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            row_id=row_id,
+            transaction_type=transaction_type,
+        )
+
+    async def apply_duplicate_decisions(
+        self,
+        *,
+        session_id: uuid.UUID,
+        owner_user_id: str,
+        version: int,
+        row_ids: set[uuid.UUID],
+        decision: str,
+        match_transaction_id: str | None = None,
+    ) -> CsvImportSession:
+        return await self._store.apply_duplicate_decisions(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            version=version,
+            row_ids=row_ids,
+            decision=decision,
+            match_transaction_id=match_transaction_id,
         )
 
     async def assign_rows(

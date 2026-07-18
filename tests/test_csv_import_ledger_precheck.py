@@ -67,7 +67,7 @@ def test_unsupported_currency_is_flagged() -> None:
     assert "ZZZ" in issues[0]["message"]
 
 
-def test_apply_ledger_precheck_demotes_blocked_include_rows() -> None:
+def test_apply_ledger_precheck_attaches_issues_without_changing_decision() -> None:
     bad = _row({"amount": 19.41, "currency": "JPY"})
     good = _row({"amount": 42.5, "currency": "HKD"}, id=UUID(int=2), row_number=2)
     excluded = _row(
@@ -80,7 +80,8 @@ def test_apply_ledger_precheck_demotes_blocked_include_rows() -> None:
     rows, blocked = apply_ledger_precheck([bad, good, excluded])
 
     assert blocked == 1
-    assert rows[0].decision == "pending"
+    # Decision stays include — the issue alone puts the row in "to review".
+    assert rows[0].decision == "include"
     assert rows[0].issues[0]["code"] == "amount_precision"
     assert rows[1].decision == "include"
     assert rows[1].issues == ()

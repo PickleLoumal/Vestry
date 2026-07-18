@@ -43,6 +43,7 @@ from vestry.presentation.schemas.csv_imports import (
     CsvImportMappingUpdateRequest,
     CsvImportRowCurrencyUpdateRequest,
     CsvImportRowDecisionsRequest,
+    CsvImportRowDuplicateDecisionRequest,
     CsvImportRowPageResponse,
     CsvImportRowsAssignmentRequest,
     CsvImportRowSettlementUpdateRequest,
@@ -175,8 +176,11 @@ async def list_csv_import_rows(
     transaction_repo: TransactionRepositoryDep,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=250),
-    decision: Literal["pending", "include", "exclude"] | None = Query(None),
+    decision: Literal["include", "exclude"] | None = Query(None),
     attention: Literal["incomplete"] | None = Query(None),
+    transaction_type: Literal["expense", "income", "transfer"] | None = Query(
+        None
+    ),
     confidence: Literal["high", "medium", "low"] | None = Query(None),
     account_id: UUID | None = Query(None),
     category_id: UUID | None = Query(None),
@@ -188,6 +192,7 @@ async def list_csv_import_rows(
         page_size=page_size,
         decision=decision,
         attention=attention,
+        transaction_type=transaction_type,
         confidence=confidence,
         account_id=account_id,
         category_id=category_id,
@@ -204,6 +209,7 @@ async def list_csv_import_rows(
     return CsvImportRowPageResponse.from_domain(
         result,
         mapping=session.mapping,
+        account_matches=session.account_matches,
         transaction_lookup=transaction_lookup,
     )
 
@@ -240,6 +246,34 @@ async def update_csv_import_row_decisions(
     return CsvImportSessionResponse.from_domain(session)
 
 
+@router.patch(
+    "/{session_id}/rows/duplicates",
+    response_model=CsvImportSessionResponse,
+)
+async def update_csv_import_duplicate_decisions(
+    session_id: UUID,
+    request: CsvImportRowDuplicateDecisionRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvImportSessionResponse:
+    try:
+        session = await service.apply_duplicate_decisions(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            version=request.version,
+            row_ids=set(request.row_ids),
+            decision=request.decision,
+            match_transaction_id=request.match_transaction_id,
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvImportSessionResponse.from_domain(session)
+
+
 async def _proposal_assignment_entity(
     *,
     service: CsvImportService,
@@ -257,7 +291,9 @@ async def _proposal_assignment_entity(
     if session is None:
         raise HTTPException(status_code=404, detail="CSV import not found")
     matches = (
-        session.account_matches if field == "account" else session.category_matches
+        session.account_matches
+        if field in {"account", "counter_account"}
+        else session.category_matches
     )
     match = next(
         (
@@ -306,7 +342,7 @@ async def assign_csv_import_rows(
             field=request.field,
             proposal_key=request.proposal_key,
         )
-    elif request.field == "account":
+    elif request.field in {"account", "counter_account"}:
         record = await account_repo.get_account_by_id(str(request.entity_id))
         entity = (
             {"id": str(record["id"]), "name": str(record["name"])}
@@ -328,7 +364,7 @@ async def assign_csv_import_rows(
     if entity is None:
         raise HTTPException(
             status_code=404,
-            detail=f"{request.field.title()} not found",
+            detail=f"{request.field.replace('_', ' ').title()} not found",
         )
     try:
         session = await service.assign_rows(
@@ -417,13 +453,24 @@ async def update_csv_import_row(
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
 ) -> CsvImportSessionResponse:
     try:
-        session = await service.update_row_description(
-            owner_user_id=current_user.actor,
-            session_id=session_id,
-            version=request.version,
-            row_id=row_id,
-            description=request.description,
-        )
+        version = request.version
+        if request.transaction_type is not None:
+            session = await service.update_row_transaction_type(
+                owner_user_id=current_user.actor,
+                session_id=session_id,
+                version=version,
+                row_id=row_id,
+                transaction_type=request.transaction_type,
+            )
+            version = session.version
+        if request.description is not None:
+            session = await service.update_row_description(
+                owner_user_id=current_user.actor,
+                session_id=session_id,
+                version=version,
+                row_id=row_id,
+                description=request.description,
+            )
     except (
         CsvImportNotFoundError,
         CsvImportVersionConflictError,

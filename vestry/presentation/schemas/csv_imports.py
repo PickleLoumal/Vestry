@@ -12,6 +12,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.imports.contracts import CsvImportRowPage, CsvImportSession
+from vestry.imports.reconcile import reconcile_row_issues
+from vestry.imports.row_readiness import compute_row_readiness, duplicate_decision
 
 
 class CsvImportProgressResponse(BaseModel):
@@ -246,6 +248,44 @@ class CsvImportRowDuplicateMatchResponse(BaseModel):
     date: str | None = None
     amount: float | None = None
     currency: str | None = None
+    decision: Literal["none", "not_duplicate", "confirmed_duplicate"] = "none"
+
+
+class CsvImportRowIssueResponse(BaseModel):
+    """Structured row issue: ``code`` drives behaviour, ``field`` anchors UI."""
+
+    model_config = ConfigDict(strict=True)
+
+    code: str
+    message: str
+    field: str | None = None
+
+
+class CsvImportRowReadinessBlockerResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    code: str
+    label: str
+
+
+class CsvImportRowReadinessItemResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    id: str
+    label: str
+    done: bool
+
+
+class CsvImportRowReadinessResponse(BaseModel):
+    """Server-computed Status checklist and Include gate for one row."""
+
+    model_config = ConfigDict(strict=True)
+
+    complete: bool
+    blockers: list[CsvImportRowReadinessBlockerResponse] = Field(
+        default_factory=list
+    )
+    checklist: list[CsvImportRowReadinessItemResponse] = Field(default_factory=list)
 
 
 class CsvImportRowResponse(BaseModel):
@@ -264,13 +304,18 @@ class CsvImportRowResponse(BaseModel):
     category: CsvImportRowEntityResponse | None
     transaction_type: str | None
     semantic: CsvImportRowSemanticResponse | None
-    decision: Literal["pending", "include", "exclude"]
+    decision: Literal["include", "exclude"]
     duplicate_status: Literal["none", "exact", "possible"]
+    duplicate_decision: Literal["none", "not_duplicate", "confirmed_duplicate"] = (
+        "none"
+    )
     duplicate_matches: list[CsvImportRowDuplicateMatchResponse] = Field(
         default_factory=list
     )
     confidence: float
     issues: list[str]
+    issue_details: list[CsvImportRowIssueResponse] = Field(default_factory=list)
+    readiness: CsvImportRowReadinessResponse
     raw: dict[str, str | None]
 
 
@@ -282,6 +327,7 @@ class CsvImportRowPageResponse(BaseModel):
     page_size: int
     total: int
     pages: int
+    transaction_type_counts: dict[str, int]
 
     @classmethod
     def from_domain(
@@ -289,6 +335,7 @@ class CsvImportRowPageResponse(BaseModel):
         result: CsvImportRowPage,
         *,
         mapping: dict[str, Any],
+        account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
         transaction_lookup: dict[str, dict[str, Any]] | None = None,
     ) -> CsvImportRowPageResponse:
         confidence_values = [
@@ -299,6 +346,10 @@ class CsvImportRowPageResponse(BaseModel):
         mapping_confidence = min(confidence_values, default=0.5)
         items = []
         for row in result.items:
+            # Reconcile on read so derivable issues (missing_category, …) stay
+            # authoritative for Review/Status even on sessions analyzed before
+            # the issue was introduced — without requiring a reanalyze write.
+            row = reconcile_row_issues(row, account_matches=account_matches)
             normalized = row.normalized_data
             raw = {
                 str(key): _string_or_none(value) for key, value in row.raw_data.items()
@@ -316,6 +367,13 @@ class CsvImportRowPageResponse(BaseModel):
                             continue
                         transaction_id = str(match.get("transaction_id") or "")
                         hydrated = (transaction_lookup or {}).get(transaction_id, {})
+                        match_decision = str(match.get("decision") or "none")
+                        if match_decision not in {
+                            "none",
+                            "not_duplicate",
+                            "confirmed_duplicate",
+                        }:
+                            match_decision = "none"
                         duplicate_matches.append(
                             {
                                 "transaction_id": transaction_id,
@@ -340,6 +398,7 @@ class CsvImportRowPageResponse(BaseModel):
                                 "currency": _string_or_none(
                                     match.get("currency") or hydrated.get("currency")
                                 ),
+                                "decision": match_decision,
                             }
                         )
             items.append(
@@ -367,11 +426,16 @@ class CsvImportRowPageResponse(BaseModel):
                     ),
                     "decision": row.decision,
                     "duplicate_status": duplicate_status,
+                    "duplicate_decision": duplicate_decision(row),
                     "duplicate_matches": duplicate_matches,
                     "confidence": row.confidence
                     if row.confidence is not None
                     else mapping_confidence,
                     "issues": [_issue_message(issue) for issue in row.issues],
+                    "issue_details": [_issue_detail(issue) for issue in row.issues],
+                    "readiness": compute_row_readiness(
+                        row, account_matches=account_matches
+                    ),
                     "raw": raw,
                 }
             )
@@ -382,6 +446,7 @@ class CsvImportRowPageResponse(BaseModel):
                 "page_size": result.page_size,
                 "total": result.total,
                 "pages": result.pages,
+                "transaction_type_counts": result.transaction_type_counts,
             }
         )
 
@@ -401,10 +466,43 @@ class CsvImportRowDecisionsRequest(BaseModel):
 
 
 class CsvImportRowUpdateRequest(BaseModel):
+    """Row PATCH: edit the description and/or decide the transaction type.
+
+    ``transaction_type`` covers all three direction issues
+    (``neutral_transaction`` / ``unknown_transaction_direction`` /
+    ``excluded_source_direction``) — including ``transfer``, which Chinese
+    payment exports (WeChat/Alipay) need for credit-card repayments and
+    wallet withdrawals.
+    """
+
     model_config = ConfigDict(strict=False, str_strip_whitespace=True)
 
     version: int = Field(ge=1)
-    description: str = Field(min_length=1, max_length=500)
+    description: str | None = Field(default=None, min_length=1, max_length=500)
+    transaction_type: Literal["expense", "income", "transfer"] | None = None
+
+    @model_validator(mode="after")
+    def _require_an_edit(self) -> CsvImportRowUpdateRequest:
+        if self.description is None and self.transaction_type is None:
+            raise ValueError(
+                "Provide a description or a transaction_type to update"
+            )
+        return self
+
+
+class CsvImportRowDuplicateDecisionRequest(BaseModel):
+    """Duplicate decision for one or many rows.
+
+    When ``match_transaction_id`` is set, only that Related match is decided;
+    otherwise the decision applies to every match on each selected row (bulk).
+    """
+
+    model_config = ConfigDict(strict=False)
+
+    version: int = Field(ge=1)
+    row_ids: list[UUID] = Field(min_length=1, max_length=1000)
+    decision: Literal["not_duplicate", "confirmed_duplicate"]
+    match_transaction_id: str | None = None
 
 
 class CsvImportRowCurrencyUpdateRequest(BaseModel):
@@ -437,7 +535,7 @@ class CsvImportRowsAssignmentRequest(BaseModel):
 
     version: int = Field(ge=1)
     row_ids: list[UUID] = Field(min_length=1, max_length=1000)
-    field: Literal["account", "category"]
+    field: Literal["account", "counter_account", "category"]
     entity_id: UUID | None = None
     proposal_key: str | None = Field(default=None, min_length=1, max_length=128)
 
@@ -965,6 +1063,17 @@ def _issue_message(value: Any) -> str:
     if isinstance(value, dict):
         return str(value.get("message") or value.get("code") or "Mapping issue")
     return str(value)
+
+
+def _issue_detail(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        field = str(value.get("field") or "") or None
+        return {
+            "code": str(value.get("code") or "unknown"),
+            "message": _issue_message(value),
+            "field": field,
+        }
+    return {"code": "unknown", "message": str(value), "field": None}
 
 
 def _string_or_none(value: Any) -> str | None:

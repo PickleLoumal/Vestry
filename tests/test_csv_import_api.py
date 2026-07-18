@@ -221,9 +221,23 @@ def test_analysis_profiles_the_file_and_makes_a_complete_mapping_ready() -> None
                 "semantic": None,
                 "decision": "include",
                 "duplicate_status": "none",
+                "duplicate_decision": "none",
                 "duplicate_matches": [],
                 "confidence": 1.0,
                 "issues": [],
+                "issue_details": [],
+                "readiness": {
+                    "complete": False,
+                    "blockers": [],
+                    "checklist": [
+                        {"id": "date", "label": "Date", "done": True},
+                        {"id": "amount", "label": "Amount", "done": True},
+                        {"id": "currency", "label": "Currency", "done": True},
+                        {"id": "account", "label": "Account", "done": True},
+                        {"id": "type", "label": "Type", "done": True},
+                        {"id": "category", "label": "Category", "done": False},
+                    ],
+                },
                 "raw": {
                     "Date": "2026-07-01",
                     "Description": "Coffee",
@@ -290,6 +304,56 @@ def test_user_can_exclude_staged_rows_with_optimistic_versioning() -> None:
         },
     )
     assert stale.status_code == 409
+
+
+def test_user_can_filter_staged_rows_by_transaction_type() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                (
+                    "Date,Description,Amount\n"
+                    "2026-07-01,Coffee,-42.00\n"
+                    "2026-07-02,Salary,5000.00\n"
+                ),
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+
+    expenses = client.get(
+        f"/imports/{created['id']}/rows?transaction_type=expense"
+    )
+    incomes = client.get(
+        f"/imports/{created['id']}/rows?transaction_type=income"
+    )
+
+    assert expenses.status_code == 200, expenses.text
+    assert expenses.json()["total"] == 1
+    assert expenses.json()["transaction_type_counts"] == {
+        "expense": 1,
+        "income": 1,
+        "transfer": 0,
+    }
+    assert expenses.json()["items"][0]["description"] == "Coffee"
+    assert incomes.status_code == 200, incomes.text
+    assert incomes.json()["total"] == 1
+    assert incomes.json()["transaction_type_counts"] == {
+        "expense": 1,
+        "income": 1,
+        "transfer": 0,
+    }
+    assert incomes.json()["items"][0]["description"] == "Salary"
 
 
 def test_user_can_edit_staged_row_description_with_optimistic_versioning() -> None:
@@ -367,6 +431,260 @@ def test_user_can_confirm_currency_on_one_staged_row() -> None:
     refreshed = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
     assert refreshed["currency"] == "CNY"
     assert all("Confirm the currency" not in issue for issue in refreshed["issues"])
+
+
+def test_user_can_decide_transaction_type_on_a_neutral_row() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount\n2026-07-01,信用卡还款,-42.00\n",
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    session_id = UUID(created["id"])
+    # Simulate a neutral direction row (WeChat/Alipay-style exports): the
+    # analysis could not decide, so the type is unset and the issue is present.
+    stored = store._rows[session_id][0]
+    data = dict(stored.normalized_data)
+    data.pop("transaction_type", None)
+    store._rows[session_id] = [
+        replace(
+            stored,
+            normalized_data=data,
+            issues=(
+                {
+                    "code": "neutral_transaction",
+                    "message": "Decide the direction for this row.",
+                    "field": "direction",
+                },
+            ),
+        )
+    ]
+    ready = client.get(f"/imports/{created['id']}").json()
+    row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+    assert "neutral_transaction" in [
+        issue["code"] for issue in row["issue_details"]
+    ]
+
+    response = client.patch(
+        f"/imports/{created['id']}/rows/{row['id']}",
+        json={"version": ready["version"], "transaction_type": "income"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["version"] == ready["version"] + 1
+    refreshed = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+    assert refreshed["transaction_type"] == "income"
+    assert refreshed["amount"] == 42.0  # normalized amounts stay absolute
+    assert "neutral_transaction" not in [
+        issue["code"] for issue in refreshed["issue_details"]
+    ]
+
+    invalid = client.patch(
+        f"/imports/{created['id']}/rows/{row['id']}",
+        json={"version": ready["version"] + 1, "transaction_type": "refund"},
+    )
+    assert invalid.status_code == 422
+
+    empty = client.patch(
+        f"/imports/{created['id']}/rows/{row['id']}",
+        json={"version": ready["version"] + 1},
+    )
+    assert empty.status_code == 422
+
+
+def test_transfer_type_decision_hands_over_to_destination_blockers() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount\n2026-07-01,零钱提现,-100.00\n",
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    session_id = UUID(created["id"])
+    stored = store._rows[session_id][0]
+    store._rows[session_id] = [
+        replace(
+            stored,
+            normalized_data={
+                **dict(stored.normalized_data),
+                "category": {"id": str(UUID(int=77)), "name": "Fees", "type": "expense"},
+            },
+        )
+    ]
+    ready = client.get(f"/imports/{created['id']}").json()
+    row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+
+    response = client.patch(
+        f"/imports/{created['id']}/rows/{row['id']}",
+        json={"version": ready["version"], "transaction_type": "transfer"},
+    )
+
+    assert response.status_code == 200, response.text
+    refreshed = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+    assert refreshed["transaction_type"] == "transfer"
+    assert refreshed["category"] is None  # transfers carry no category
+    blocker_codes = [
+        blocker["code"] for blocker in refreshed["readiness"]["blockers"]
+    ]
+    assert "unresolved_destination_account" in blocker_codes
+
+
+def test_user_can_decide_duplicates_in_bulk() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                (
+                    "Date,Description,Amount\n"
+                    "2026-07-01,Coffee,-42.00\n"
+                    "2026-07-01,Coffee,-42.00\n"
+                ),
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    session_id = UUID(created["id"])
+    duplicate_issue = {
+        "code": "possible_duplicate",
+        "message": "A similar transaction already exists.",
+        "field": "duplicate",
+    }
+    # Both duplicate kinds share the same decision lifecycle: one in-file
+    # match (csv-row: prefix) and one match against a committed transaction.
+    duplicates = [
+        {
+            "status": "possible",
+            "matches": [
+                {"transaction_id": "csv-row:2", "kind": "in_file", "confidence": 0.9}
+            ],
+        },
+        {
+            "status": "possible",
+            "matches": [
+                {
+                    "transaction_id": str(UUID(int=55)),
+                    "kind": "existing",
+                    "confidence": 0.8,
+                    # Pre-hydrated identity fields (as the analysis pipeline
+                    # persists them) — no ledger lookup needed at read time.
+                    "description": "Coffee",
+                    "date": "2026-07-01",
+                    "amount": -42.0,
+                    "currency": "HKD",
+                }
+            ],
+        },
+    ]
+    store._rows[session_id] = [
+        replace(stored, duplicate=duplicate, issues=(duplicate_issue,))
+        for stored, duplicate in zip(
+            store._rows[session_id], duplicates, strict=True
+        )
+    ]
+    ready = client.get(f"/imports/{created['id']}").json()
+    rows = client.get(f"/imports/{created['id']}/rows").json()["items"]
+    for row in rows:
+        assert row["duplicate_decision"] == "none"
+        issues_item = next(
+            item
+            for item in row["readiness"]["checklist"]
+            if item["id"] == "issues"
+        )
+        assert issues_item["done"] is False
+
+    kept = client.patch(
+        f"/imports/{created['id']}/rows/duplicates",
+        json={
+            "version": ready["version"],
+            "row_ids": [row["id"] for row in rows],
+            "decision": "not_duplicate",
+        },
+    )
+
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["version"] == ready["version"] + 1
+    refreshed = client.get(f"/imports/{created['id']}/rows").json()["items"]
+    for row in refreshed:
+        assert row["duplicate_decision"] == "not_duplicate"
+        assert row["duplicate_status"] == "possible"  # detection is kept
+        assert row["duplicate_matches"]  # matches stay traceable
+        issues_item = next(
+            item
+            for item in row["readiness"]["checklist"]
+            if item["id"] == "issues"
+        )
+        assert issues_item["done"] is True
+
+    confirmed = client.patch(
+        f"/imports/{created['id']}/rows/duplicates",
+        json={
+            "version": ready["version"] + 1,
+            "row_ids": [rows[0]["id"]],
+            "decision": "confirmed_duplicate",
+        },
+    )
+
+    assert confirmed.status_code == 200, confirmed.text
+    body = confirmed.json()
+    assert body["counts"]["excluded"] == 1
+    excluded = client.get(f"/imports/{created['id']}/rows?decision=exclude").json()
+    assert excluded["total"] == 1
+    assert excluded["items"][0]["duplicate_decision"] == "confirmed_duplicate"
+
+    stale = client.patch(
+        f"/imports/{created['id']}/rows/duplicates",
+        json={
+            "version": ready["version"],
+            "row_ids": [rows[0]["id"]],
+            "decision": "not_duplicate",
+        },
+    )
+    assert stale.status_code == 409
+
+    unknown = client.patch(
+        f"/imports/{created['id']}/rows/duplicates",
+        json={
+            "version": ready["version"] + 2,
+            "row_ids": [str(UUID(int=999))],
+            "decision": "not_duplicate",
+        },
+    )
+    assert unknown.status_code == 404
 
 
 def test_user_mapping_correction_is_versioned_and_reanalyzed() -> None:

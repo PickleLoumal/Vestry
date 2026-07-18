@@ -1,28 +1,87 @@
-"""Row readiness checklist — keep in sync with frontend rowReadiness.ts."""
+"""Server-authoritative row readiness (Status checklist + Include gate).
+
+Single source of truth for "is this row ready": the row response exposes the
+computed structure (``complete`` / ``blockers`` / ``checklist``) and the
+frontend only renders it. Judgments are driven by issue *codes* — reconcile
+(``vestry.imports.reconcile``) keeps those codes fresh after every edit, so no
+message-text heuristics are needed anywhere.
+"""
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from vestry.imports.contracts import CsvImportRow
 
-_FX_ISSUE_RE = re.compile(
-    r"Historical FX is unavailable|cross-currency transfer needs|"
-    r"settled amount is invalid|settled currency|executed FX rate",
-    re.IGNORECASE,
-)
-_CATEGORY_ISSUE_RE = re.compile(r"categor", re.IGNORECASE)
-_LEAF_CATEGORY_RE = re.compile(r"leaf category", re.IGNORECASE)
-_DUPLICATE_ISSUE_RE = re.compile(r"match|duplicate", re.IGNORECASE)
-_LEDGER_REJECTED_RE = re.compile(r"Import failed for this row", re.IGNORECASE)
 _VALID_TYPES = frozenset({"expense", "income", "transfer"})
 
+_DATE_ISSUE_CODES = frozenset({"invalid_date"})
+_AMOUNT_ISSUE_CODES = frozenset({"invalid_amount", "amount_precision"})
+_CURRENCY_ISSUE_CODES = frozenset(
+    {
+        "invalid_currency",
+        "currency_confirmation_required",
+        "unsupported_currency",
+    }
+)
+_ACCOUNT_ISSUE_CODES = frozenset(
+    {
+        "unresolved_account",
+        "unresolved_account_currency",
+        "unapproved_account",
+    }
+)
+_DESTINATION_ISSUE_CODES = frozenset(
+    {
+        "unapproved_counter_account",
+        "same_transfer_account",
+    }
+)
+_TYPE_ISSUE_CODES = frozenset(
+    {
+        "neutral_transaction",
+        "unknown_transaction_direction",
+        "excluded_source_direction",
+    }
+)
+_CATEGORY_ISSUE_CODES = frozenset({"missing_category"})
+FX_ISSUE_CODES = frozenset(
+    {
+        "cross_currency_transfer_missing_settlement",
+        "missing_historical_fx_rate",
+        "settled_currency_mismatch",
+        "invalid_settled_amount",
+        "invalid_settled_currency",
+        "settlement_confirmation_required",
+    }
+)
+_LEDGER_ISSUE_CODES = frozenset({"ledger_rejected"})
+_DUPLICATE_ISSUE_CODES = frozenset({"possible_duplicate"})
 
-def _issue_text(issue: Any) -> str:
+_CLAIMED_ISSUE_CODES = (
+    _DATE_ISSUE_CODES
+    | _AMOUNT_ISSUE_CODES
+    | _CURRENCY_ISSUE_CODES
+    | _ACCOUNT_ISSUE_CODES
+    | _DESTINATION_ISSUE_CODES
+    | _TYPE_ISSUE_CODES
+    | _CATEGORY_ISSUE_CODES
+    | FX_ISSUE_CODES
+    | _LEDGER_ISSUE_CODES
+    | _DUPLICATE_ISSUE_CODES
+)
+
+
+def _issue_code(issue: Any) -> str:
     if isinstance(issue, dict):
-        return str(issue.get("message") or issue.get("code") or "")
-    return str(issue)
+        return str(issue.get("code") or "")
+    return ""
+
+
+def _issue_field(issue: Any) -> str:
+    if isinstance(issue, dict):
+        return str(issue.get("field") or "")
+    return ""
 
 
 def _entity_identity(entity: dict[str, Any] | None) -> str | None:
@@ -72,13 +131,6 @@ def _entity_can_commit(
     return False
 
 
-def _category_satisfied(row: CsvImportRow) -> bool:
-    category = row.normalized_data.get("category")
-    if not isinstance(category, dict) or not category.get("name"):
-        return False
-    return not any(_LEAF_CATEGORY_RE.search(_issue_text(issue)) for issue in row.issues)
-
-
 def _duplicate_status(row: CsvImportRow) -> str:
     if not isinstance(row.duplicate, dict):
         return "none"
@@ -88,72 +140,234 @@ def _duplicate_status(row: CsvImportRow) -> str:
     return status
 
 
+_DUPLICATE_DECISIONS = frozenset({"not_duplicate", "confirmed_duplicate"})
+
+
+def _match_duplicate_decision(value: Any) -> str:
+    decision = str(value or "none")
+    return decision if decision in _DUPLICATE_DECISIONS else "none"
+
+
+def rollup_duplicate_decision(duplicate: dict[str, Any]) -> str:
+    """Derive the row-level decision from per-match decisions.
+
+    - any ``confirmed_duplicate`` ⇒ row is a duplicate
+    - every match ``not_duplicate`` ⇒ row kept
+    - otherwise still pending (``none``)
+    Legacy row-level ``decision`` is used when matches carry no per-match flags.
+    """
+
+    raw_matches = duplicate.get("matches")
+    matches = (
+        [item for item in raw_matches if isinstance(item, dict)]
+        if isinstance(raw_matches, list)
+        else []
+    )
+    if matches:
+        decisions = [_match_duplicate_decision(item.get("decision")) for item in matches]
+        if any(item == "confirmed_duplicate" for item in decisions):
+            return "confirmed_duplicate"
+        if all(item == "not_duplicate" for item in decisions):
+            return "not_duplicate"
+        if any(item != "none" for item in decisions):
+            return "none"
+    return _match_duplicate_decision(duplicate.get("decision"))
+
+
+def duplicate_decision(row: CsvImportRow) -> str:
+    """The user's explicit duplicate decision for this row, if any.
+
+    Prefers the rollup of per-match decisions when matches are present so a
+    multi-match Related row stays pending until every match is resolved (or
+    any match is confirmed as a duplicate).
+    """
+
+    if not isinstance(row.duplicate, dict):
+        return "none"
+    decision = rollup_duplicate_decision(row.duplicate)
+    if decision not in _DUPLICATE_DECISIONS:
+        return "none"
+    return decision
+
+
+def compute_row_readiness(
+    row: CsvImportRow,
+    *,
+    account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
+) -> dict[str, Any]:
+    """Return ``{complete, blockers, checklist}`` for one row.
+
+    ``blockers`` are the hard Include gates; ``checklist`` is the Status ring.
+    Both are derived from row data + issue codes only (no message text).
+    """
+
+    normalized = row.normalized_data
+    date = normalized.get("date")
+    amount = normalized.get("amount")
+    currency = normalized.get("currency")
+    account = normalized.get("account")
+    account = account if isinstance(account, dict) else None
+    counter_account = normalized.get("counter_account")
+    counter_account = counter_account if isinstance(counter_account, dict) else None
+    category = normalized.get("category")
+    category = category if isinstance(category, dict) else None
+    transaction_type = normalized.get("transaction_type")
+
+    codes = {_issue_code(issue) for issue in row.issues} - {""}
+    has_unresolved_destination = any(
+        _issue_code(issue) == "unresolved_account"
+        and _issue_field(issue) == "counter_account"
+        for issue in row.issues
+    )
+    has_unresolved_account_issue = any(
+        _issue_code(issue) in _ACCOUNT_ISSUE_CODES
+        and not (
+            _issue_code(issue) == "unresolved_account"
+            and _issue_field(issue) == "counter_account"
+        )
+        for issue in row.issues
+    )
+
+    date_done = bool(date) and not (codes & _DATE_ISSUE_CODES)
+    amount_done = (
+        amount is not None and amount != 0 and not (codes & _AMOUNT_ISSUE_CODES)
+    )
+    currency_done = bool(currency) and not (codes & _CURRENCY_ISSUE_CODES)
+    account_done = (
+        _entity_can_commit(account, account_matches)
+        and not has_unresolved_account_issue
+    )
+    type_done = (
+        isinstance(transaction_type, str)
+        and transaction_type in _VALID_TYPES
+        and not (codes & _TYPE_ISSUE_CODES)
+    )
+    is_transfer = transaction_type == "transfer"
+
+    checklist: list[dict[str, Any]] = [
+        {"id": "date", "label": "Date", "done": date_done},
+        {"id": "amount", "label": "Amount", "done": amount_done},
+        {"id": "currency", "label": "Currency", "done": currency_done},
+        {"id": "account", "label": "Account", "done": account_done},
+        {"id": "type", "label": "Type", "done": type_done},
+    ]
+
+    destination_resolved = _entity_can_commit(counter_account, account_matches)
+    distinct_destination = destination_resolved and _entity_identity(
+        account
+    ) != _entity_identity(counter_account)
+    if is_transfer:
+        checklist.append(
+            {
+                "id": "destination",
+                "label": "Destination",
+                "done": (
+                    distinct_destination
+                    and not (codes & _DESTINATION_ISSUE_CODES)
+                    and not has_unresolved_destination
+                ),
+            }
+        )
+    else:
+        # Merchant CSVs often have no category column — still required here.
+        # ``missing_category`` (reconcile) is the issue that surfaces Review text.
+        checklist.append(
+            {
+                "id": "category",
+                "label": "Category",
+                "done": (
+                    bool(category and category.get("name"))
+                    and not (codes & _CATEGORY_ISSUE_CODES)
+                ),
+            }
+        )
+
+    has_fx_issue = bool(codes & FX_ISSUE_CODES)
+    if has_fx_issue:
+        checklist.append({"id": "fx", "label": "FX settlement", "done": False})
+
+    has_ledger_issue = bool(codes & _LEDGER_ISSUE_CODES)
+    if has_ledger_issue:
+        checklist.append({"id": "ledger", "label": "Import error", "done": False})
+
+    other_issue_count = sum(
+        1
+        for issue in row.issues
+        if _issue_code(issue) not in _CLAIMED_ISSUE_CODES
+    )
+    duplicate_status = _duplicate_status(row)
+    has_duplicate_signal = (
+        duplicate_status != "none" or bool(codes & _DUPLICATE_ISSUE_CODES)
+    )
+    # A duplicate signal stays pending until the user records a decision
+    # (not_duplicate / confirmed_duplicate); the detection itself is kept.
+    duplicate_pending = (
+        has_duplicate_signal and duplicate_decision(row) == "none"
+    )
+    if other_issue_count > 0 or has_duplicate_signal:
+        checklist.append(
+            {
+                "id": "issues",
+                "label": (
+                    "Duplicate check" if other_issue_count == 0 else "Clear issues"
+                ),
+                "done": other_issue_count == 0 and not duplicate_pending,
+            }
+        )
+
+    blockers: list[dict[str, str]] = []
+    if not date:
+        blockers.append({"code": "missing_date", "label": "date"})
+    if amount is None or amount == 0:
+        blockers.append({"code": "missing_amount", "label": "non-zero amount"})
+    if not currency:
+        blockers.append({"code": "missing_currency", "label": "currency"})
+    if not _entity_can_commit(account, account_matches):
+        blockers.append({"code": "unresolved_account", "label": "resolved account"})
+    if not isinstance(transaction_type, str) or transaction_type not in _VALID_TYPES:
+        blockers.append(
+            {"code": "invalid_transaction_type", "label": "valid transaction type"}
+        )
+    if is_transfer:
+        if not destination_resolved:
+            blockers.append(
+                {
+                    "code": "unresolved_destination_account",
+                    "label": "resolved destination account",
+                }
+            )
+        elif not distinct_destination:
+            blockers.append(
+                {
+                    "code": "same_transfer_account",
+                    "label": "a different destination account",
+                }
+            )
+    elif not (category and category.get("name")):
+        blockers.append({"code": "missing_category", "label": "a category"})
+    if has_fx_issue:
+        blockers.append(
+            {"code": "fx_settlement", "label": "valid FX settlement details"}
+        )
+    if has_ledger_issue:
+        blockers.append(
+            {"code": "ledger_rejected", "label": "a resolved import error"}
+        )
+
+    complete = all(item["done"] for item in checklist)
+    return {"complete": complete, "blockers": blockers, "checklist": checklist}
+
+
 def row_readiness_complete(
     row: CsvImportRow,
     *,
     account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
 ) -> bool:
     """Return True when the Status checklist is fully satisfied."""
-    normalized = row.normalized_data
-    date = normalized.get("date")
-    amount = normalized.get("amount")
-    currency = normalized.get("currency")
-    account = normalized.get("account")
-    counter_account = normalized.get("counter_account")
-    transaction_type = normalized.get("transaction_type")
-    issue_texts = [_issue_text(issue) for issue in row.issues]
 
-    if not date:
-        return False
-    if amount is None or amount == 0:
-        return False
-    if not currency:
-        return False
-    if not _entity_can_commit(account if isinstance(account, dict) else None, account_matches):
-        return False
-    if not isinstance(transaction_type, str) or transaction_type not in _VALID_TYPES:
-        return False
-
-    if transaction_type == "transfer":
-        counter = counter_account if isinstance(counter_account, dict) else None
-        if not _entity_can_commit(counter, account_matches):
-            return False
-        if _entity_identity(account if isinstance(account, dict) else None) == _entity_identity(
-            counter
-        ):
-            return False
-    elif not _category_satisfied(row):
-        return False
-
-    if any(_FX_ISSUE_RE.search(text) for text in issue_texts):
-        return False
-
-    # A commit-time ledger rejection always needs review, regardless of the
-    # error text (which may mention categories, currencies, and so on).
-    if any(
-        (isinstance(issue, dict) and issue.get("code") == "ledger_rejected")
-        or _LEDGER_REJECTED_RE.search(_issue_text(issue))
-        for issue in row.issues
-    ):
-        return False
-
-    other_issues = [
-        text
-        for text in issue_texts
-        if text
-        and not _FX_ISSUE_RE.search(text)
-        and not _CATEGORY_ISSUE_RE.search(text)
-        and not _LEDGER_REJECTED_RE.search(text)
-    ]
-    duplicate_status = _duplicate_status(row)
-    has_duplicate_signal = duplicate_status != "none" or any(
-        _DUPLICATE_ISSUE_RE.search(text) for text in other_issues
+    return bool(
+        compute_row_readiness(row, account_matches=account_matches)["complete"]
     )
-    if other_issues or has_duplicate_signal:
-        if other_issues or duplicate_status != "none":
-            return False
-
-    return True
 
 
 def row_needs_status_review(
@@ -161,7 +375,13 @@ def row_needs_status_review(
     *,
     account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
 ) -> bool:
-    """To review predicate: Status incomplete and not excluded."""
+    """To-review predicate — the strict and only import gate.
+
+    Excluded rows are done. Every other row needs review exactly while its
+    Status checklist is incomplete. Include/exclude is an action, never a
+    review state: a row with open issues stays included and blocks approve
+    until the issues are fixed or the row is excluded.
+    """
     if row.decision == "exclude":
         return False
     return not row_readiness_complete(row, account_matches=account_matches)
@@ -173,5 +393,18 @@ def count_rows_to_review(
     account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
 ) -> int:
     return sum(
-        1 for row in rows if row_needs_status_review(row, account_matches=account_matches)
+        1
+        for row in rows
+        if row_needs_status_review(row, account_matches=account_matches)
     )
+
+
+__all__ = [
+    "FX_ISSUE_CODES",
+    "compute_row_readiness",
+    "count_rows_to_review",
+    "duplicate_decision",
+    "rollup_duplicate_decision",
+    "row_needs_status_review",
+    "row_readiness_complete",
+]

@@ -279,9 +279,12 @@ async def test_analysis_marks_row_pending_when_account_cannot_be_materialized(
 
     assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert rows is not None
-    assert rows.items[0].decision == "pending"
+    # Proposal present but not approved → unapproved only (not unresolved).
     assert {issue["code"] for issue in rows.items[0].issues} >= {
         "unapproved_account"
+    }
+    assert "unresolved_account" not in {
+        issue["code"] for issue in rows.items[0].issues
     }
 
 
@@ -453,10 +456,12 @@ async def test_cross_currency_transfer_requires_actual_settlement(
         rate_provider=historical_rates,
     )
 
-    assert result[0].decision == "pending"
+    assert result[0].decision == "include"
     assert result[0].issues[0]["code"] == (
         "cross_currency_transfer_missing_settlement"
     )
+    # Booked row currency (USD), not the source account native (HKD).
+    assert "from USD to JPY" in result[0].issues[0]["message"]
     assert mapping["requires_historical_fx_input"] is True
 
 
@@ -504,6 +509,7 @@ async def test_transfer_to_unknown_currency_account_assumes_same_currency(
     assert result[0].issues == ()
     assert result[0].normalized_data["settled_amount"] == 1000
     assert result[0].normalized_data["settled_currency"] == "CNY"
+    assert result[0].normalized_data["settlement_confirmed"] is False
     assert mapping["fx_preflight"]["assumed_same_currency_transfer_rows"] == 1
     assert mapping["requires_historical_fx_input"] is False
 

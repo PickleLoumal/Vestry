@@ -31,6 +31,10 @@ from vestry.imports.recurring import (
 )
 from vestry.imports.store import PostgresCsvImportStore
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.runtime.model_routing import (
+    load_actor_model_preferences,
+    preferences_scope,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -80,8 +84,11 @@ async def run_csv_import_analysis(
     """Analyze one durable import session without assuming a task runtime."""
 
     store = PostgresCsvImportStore()
+    # The csv_import model slot must honor the owner's settings-page choice
+    # in every runtime (in-process task or Celery worker).
+    model_preferences = await load_actor_model_preferences(owner_user_id)
     try:
-        with ledger_owner_scope(owner_user_id):
+        with preferences_scope(model_preferences), ledger_owner_scope(owner_user_id):
             session = await CsvImportAnalysisService(
                 store=store,
                 context_provider=load_csv_import_analysis_context,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol
@@ -27,9 +27,9 @@ from vestry.imports.fx_preflight import cross_currency_transfer_issue
 from vestry.imports.ledger_precheck import (
     apply_ledger_precheck,
     ledger_rejected_issue,
-    refresh_ledger_precheck_issues,
 )
 from vestry.imports.matching import ExistingAccount
+from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.row_readiness import count_rows_to_review, row_needs_status_review
 from vestry.imports.models import (
     CsvImportAuditModel,
@@ -50,6 +50,7 @@ logger = get_logger(__name__)
 
 _HIGH_CONFIDENCE_THRESHOLD = 0.90
 _MEDIUM_CONFIDENCE_THRESHOLD = 0.70
+_TRANSACTION_TYPES = ("expense", "income", "transfer")
 _STALE_PROCESSING_ERROR = (
     "Background processing was interrupted. Retry this import to continue."
 )
@@ -70,6 +71,19 @@ _ANALYSIS_IN_PROGRESS_STATUSES = frozenset(
 )
 
 
+def _row_transaction_type(row: CsvImportRow) -> str:
+    return str(row.normalized_data.get("transaction_type") or "expense")
+
+
+def _transaction_type_counts(rows: Iterable[CsvImportRow]) -> dict[str, int]:
+    counts = dict.fromkeys(_TRANSACTION_TYPES, 0)
+    for row in rows:
+        transaction_type = _row_transaction_type(row)
+        if transaction_type in counts:
+            counts[transaction_type] += 1
+    return counts
+
+
 def _in_progress_statuses_for_operation(
     operation: str,
 ) -> frozenset[CsvImportStatus]:
@@ -86,7 +100,7 @@ def _validate_row_assignment(
     field: str,
     entity: dict[str, Any],
 ) -> None:
-    if field not in {"account", "category"}:
+    if field not in {"account", "counter_account", "category"}:
         raise ValueError("Unsupported CSV row assignment field")
     has_identity = bool(
         str(entity.get("id") or "").strip()
@@ -96,6 +110,16 @@ def _validate_row_assignment(
         raise ValueError(
             "Assigned entity must include an id or proposal key and a name"
         )
+    if field == "counter_account":
+        for row in rows:
+            transaction_type = str(
+                row.normalized_data.get("transaction_type") or ""
+            ).strip()
+            if transaction_type != "transfer":
+                raise CsvImportStateError(
+                    "Only transfer rows can be assigned a destination account"
+                )
+        return
     if field != "category":
         return
     category_type = str(entity.get("type") or "").strip()
@@ -116,36 +140,108 @@ def _validate_row_assignment(
             )
 
 
-def _without_currency_confirmation(
-    issues: tuple[dict[str, Any], ...],
-) -> tuple[dict[str, Any], ...]:
-    return tuple(
-        issue
-        for issue in issues
-        if issue.get("code") != "currency_confirmation_required"
-        and issue.get("field") != "currency"
-    )
-
-
 def _needs_currency_confirmation(issues: tuple[dict[str, Any], ...]) -> bool:
     return any(
         issue.get("code") == "currency_confirmation_required" for issue in issues
     )
 
 
-def _without_settlement_issues(
-    issues: tuple[dict[str, Any], ...],
-) -> tuple[dict[str, Any], ...]:
-    resolved_codes = {
-        "cross_currency_transfer_missing_settlement",
-        "invalid_settled_amount",
-        "invalid_settled_currency",
-        "missing_historical_fx_rate",
-        "settled_currency_mismatch",
-    }
-    return tuple(
-        issue for issue in issues if str(issue.get("code") or "") not in resolved_codes
+VALID_ROW_TRANSACTION_TYPES = frozenset({"expense", "income", "transfer"})
+DUPLICATE_DECISIONS = frozenset({"not_duplicate", "confirmed_duplicate"})
+
+
+def _normalized_data_with_transaction_type(
+    normalized_data: Mapping[str, Any],
+    transaction_type: str,
+) -> dict[str, Any]:
+    """Apply a user-decided direction to one row's normalized data.
+
+    Normalized amounts are stored as absolute values for every
+    ``amount_direction`` mode (signed / debit_credit / absolute_with_direction
+    all pass through ``abs()`` at normalization time) — direction lives only in
+    ``transaction_type``, so no sign flip is needed here. Entity fields that no
+    longer apply to the new direction are dropped, mirroring the analysis
+    pipeline (transfers carry no category; only transfers carry a
+    counter account).
+    """
+
+    if transaction_type not in VALID_ROW_TRANSACTION_TYPES:
+        raise ValueError(f"Unsupported transaction type: {transaction_type}")
+    data = dict(normalized_data)
+    data["transaction_type"] = transaction_type
+    amount = data.get("amount")
+    if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+        data["amount"] = abs(float(amount))
+    if transaction_type == "transfer":
+        data.pop("category", None)
+    else:
+        data.pop("counter_account", None)
+        category = data.get("category")
+        category_type = (
+            str(category.get("type") or "") if isinstance(category, dict) else ""
+        )
+        if category_type in {"expense", "income"} and (
+            category_type != transaction_type
+        ):
+            data.pop("category", None)
+    return data
+
+
+def _duplicate_with_decision(
+    duplicate: Mapping[str, Any] | None,
+    decision: str,
+    *,
+    match_transaction_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Record a duplicate decision without erasing the detection.
+
+    When ``match_transaction_id`` is set, only that match is updated; otherwise
+    the decision applies to every match (bulk / legacy row-level action).
+    The row-level ``decision`` is the rollup of per-match decisions.
+    """
+
+    from vestry.imports.row_readiness import rollup_duplicate_decision
+
+    if decision not in DUPLICATE_DECISIONS:
+        raise ValueError(f"Unsupported duplicate decision: {decision}")
+    if not isinstance(duplicate, Mapping):
+        return None
+    data = dict(duplicate)
+    raw_matches = data.get("matches")
+    matches = (
+        [dict(item) for item in raw_matches if isinstance(item, dict)]
+        if isinstance(raw_matches, list)
+        else []
     )
+    if matches:
+        next_matches: list[dict[str, Any]] = []
+        for match in matches:
+            updated = dict(match)
+            target = str(updated.get("transaction_id") or "")
+            if match_transaction_id is None or target == match_transaction_id:
+                updated["decision"] = decision
+            next_matches.append(updated)
+        data["matches"] = next_matches
+        data["decision"] = rollup_duplicate_decision(data)
+    else:
+        data["decision"] = decision
+    return data
+
+
+def _reconcile_row_model(
+    row: CsvImportRowModel,
+    *,
+    account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]],
+) -> None:
+    """Re-derive a persisted row's issues (and suggestion patches) after a mutation."""
+
+    reconciled = reconcile_row_issues(
+        _row_to_domain(row), account_matches=tuple(account_matches)
+    )
+    if list(reconciled.issues) != list(row.issues or []):
+        row.issues = list(reconciled.issues)
+    if dict(reconciled.normalized_data) != dict(row.normalized_data or {}):
+        row.normalized_data = dict(reconciled.normalized_data)
 
 
 def _resolution_keys(
@@ -323,6 +419,7 @@ class CsvImportStore(Protocol):
         page_size: int,
         decision: str | None = None,
         attention: str | None = None,
+        transaction_type: str | None = None,
         confidence: str | None = None,
         account_id: UUID | None = None,
         category_id: UUID | None = None,
@@ -411,6 +508,27 @@ class CsvImportStore(Protocol):
         row_id: UUID,
         settled_amount: float,
         settled_currency: str,
+    ) -> CsvImportSession: ...
+
+    async def update_row_transaction_type(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        row_id: UUID,
+        transaction_type: str,
+    ) -> CsvImportSession: ...
+
+    async def apply_duplicate_decisions(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        row_ids: set[UUID],
+        decision: str,
+        match_transaction_id: str | None = None,
     ) -> CsvImportSession: ...
 
     async def assign_rows(
@@ -706,10 +824,11 @@ class InMemoryCsvImportStore:
             except Exception as exc:  # noqa: BLE001 — isolate per-row failures
                 # One bad row must not fail the whole import: keep posting the
                 # rest, then hand the failures back to review for a re-fix.
+                # The row stays included — the ledger_rejected issue alone
+                # puts it back into "to review" and blocks the next approve.
                 next_rows.append(
                     replace(
                         row,
-                        decision="pending",
                         issues=(
                             *_without_ledger_rejected(row.issues),
                             ledger_rejected_issue(str(exc)),
@@ -837,7 +956,6 @@ class InMemoryCsvImportStore:
             or current.status not in _ANALYSIS_IN_PROGRESS_STATUSES
         ):
             return current
-        decisions = "include" if status is CsvImportStatus.READY else "pending"
         staged_rows: list[CsvImportRow] = list(rows or ())
         if rows is None:
             for index, parsed_row in enumerate(profile.rows, start=1):
@@ -850,7 +968,7 @@ class InMemoryCsvImportStore:
                         ),
                         normalized_data={},
                         confidence=None,
-                        decision=decisions,
+                        decision="include",
                         issues=(),
                         duplicate=None,
                         relationship=None,
@@ -904,6 +1022,7 @@ class InMemoryCsvImportStore:
         page_size: int,
         decision: str | None = None,
         attention: str | None = None,
+        transaction_type: str | None = None,
         confidence: str | None = None,
         account_id: UUID | None = None,
         category_id: UUID | None = None,
@@ -943,14 +1062,24 @@ class InMemoryCsvImportStore:
                 if str((row.normalized_data.get("category") or {}).get("id"))
                 == str(category_id)
             ]
+        transaction_type_counts = _transaction_type_counts(rows)
+        if transaction_type is not None:
+            rows = [
+                row for row in rows if _row_transaction_type(row) == transaction_type
+            ]
         total = len(rows)
         start = (page - 1) * page_size
+        page_rows = rows[start : start + page_size]
+        matches = tuple(session.account_matches)
         return CsvImportRowPage(
-            items=tuple(rows[start : start + page_size]),
+            items=tuple(
+                _present_row(row, account_matches=matches) for row in page_rows
+            ),
             page=page,
             page_size=page_size,
             total=total,
             pages=max(1, (total + page_size - 1) // page_size),
+            transaction_type_counts=transaction_type_counts,
         )
 
     async def get_rows_by_numbers(
@@ -966,8 +1095,9 @@ class InMemoryCsvImportStore:
         )
         if session is None:
             raise CsvImportNotFoundError(session_id)
+        matches = tuple(session.account_matches)
         return {
-            row.row_number: row
+            row.row_number: _present_row(row, account_matches=matches)
             for row in self._rows.get(session_id, [])
             if row.row_number in row_numbers
         }
@@ -1114,37 +1244,7 @@ class InMemoryCsvImportStore:
             replace(row, decision=decisions.get(row.id, row.decision)) for row in rows
         ]
         self._rows[session_id] = updated_rows
-        counts = _with_to_review_count(
-            {
-                **dict(current.counts),
-                "included": sum(row.decision == "include" for row in updated_rows),
-                "excluded": sum(row.decision == "exclude" for row in updated_rows),
-            },
-            updated_rows,
-            account_matches=current.account_matches,
-        )
-        mapping = dict(current.mapping)
-        ready = _rows_are_commit_ready(updated_rows)
-        if ready:
-            mapping["questions"] = [
-                question
-                for question in mapping.get("questions", [])
-                if not isinstance(question, dict) or question.get("field") != "rows"
-            ]
-        ready = ready and not mapping.get("questions")
-        next_status = CsvImportStatus.READY if ready else CsvImportStatus.NEEDS_INPUT
-        updated = replace(
-            current,
-            status=next_status,
-            version=current.version + 1,
-            counts=counts,
-            mapping=mapping,
-            progress=replace(current.progress, stage=next_status.value),
-            allowed_actions=_analysis_actions(
-                status=next_status,
-                included=int(counts["included"]),
-            ),
-        )
+        updated = _apply_review_session_state(current, updated_rows)
         self._sessions[session_id] = updated
         return updated
 
@@ -1211,12 +1311,16 @@ class InMemoryCsvImportStore:
         # inherited the same unconfirmed default, not just the edited row.
         propagate = _needs_currency_confirmation(target.issues)
         next_rows = [
-            refresh_ledger_precheck_issues(
+            reconcile_row_issues(
                 replace(
                     row,
-                    normalized_data={**row.normalized_data, "currency": currency},
-                    issues=_without_currency_confirmation(row.issues),
-                )
+                    normalized_data={
+                        **row.normalized_data,
+                        "currency": currency,
+                        "currency_confirmed": True,
+                    },
+                ),
+                account_matches=current.account_matches,
             )
             if row.id == row_id
             or (propagate and _needs_currency_confirmation(row.issues))
@@ -1228,14 +1332,8 @@ class InMemoryCsvImportStore:
         if propagate:
             mapping["default_currency"] = currency
             mapping.pop("currency_requires_confirmation", None)
-        updated = replace(
-            current,
-            version=current.version + 1,
-            mapping=mapping,
-            counts=_with_to_review_count(
-                current.counts, next_rows, account_matches=current.account_matches
-            ),
-            updated_at=datetime.now(tz=current.updated_at.tzinfo),
+        updated = _apply_review_session_state(
+            replace(current, mapping=mapping), next_rows
         )
         self._sessions[session_id] = updated
         return updated
@@ -1261,30 +1359,105 @@ class InMemoryCsvImportStore:
         if not any(row.id == row_id for row in rows):
             raise CsvImportNotFoundError("CSV import row not found")
         next_rows = [
-            refresh_ledger_precheck_issues(
+            reconcile_row_issues(
                 replace(
                     row,
                     normalized_data={
                         **row.normalized_data,
                         "settled_amount": settled_amount,
                         "settled_currency": settled_currency,
+                        "settlement_confirmed": True,
                     },
-                    issues=_without_settlement_issues(row.issues),
-                )
+                ),
+                account_matches=current.account_matches,
             )
             if row.id == row_id
             else row
             for row in rows
         ]
         self._rows[session_id] = next_rows
-        updated = replace(
-            current,
-            version=current.version + 1,
-            counts=_with_to_review_count(
-                current.counts, next_rows, account_matches=current.account_matches
-            ),
-            updated_at=datetime.now(tz=current.updated_at.tzinfo),
-        )
+        updated = _apply_review_session_state(current, next_rows)
+        self._sessions[session_id] = updated
+        return updated
+
+    async def update_row_transaction_type(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        row_id: UUID,
+        transaction_type: str,
+    ) -> CsvImportSession:
+        current = self._sessions.get(session_id)
+        if current is None or current.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        if current.version != version:
+            raise CsvImportVersionConflictError(current.version)
+        if current.status in {CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED}:
+            raise CsvImportStateError("CSV import cannot be edited after approval")
+        rows = self._rows.get(session_id, [])
+        if not any(row.id == row_id for row in rows):
+            raise CsvImportNotFoundError("CSV import row not found")
+        next_rows = [
+            reconcile_row_issues(
+                replace(
+                    row,
+                    normalized_data=_normalized_data_with_transaction_type(
+                        row.normalized_data, transaction_type
+                    ),
+                ),
+                account_matches=current.account_matches,
+            )
+            if row.id == row_id
+            else row
+            for row in rows
+        ]
+        self._rows[session_id] = next_rows
+        updated = _apply_review_session_state(current, next_rows)
+        self._sessions[session_id] = updated
+        return updated
+
+    async def apply_duplicate_decisions(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        row_ids: set[UUID],
+        decision: str,
+        match_transaction_id: str | None = None,
+    ) -> CsvImportSession:
+        current = self._sessions.get(session_id)
+        if current is None or current.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        if current.version != version:
+            raise CsvImportVersionConflictError(current.version)
+        if current.status in {CsvImportStatus.COMMITTING, CsvImportStatus.COMMITTED}:
+            raise CsvImportStateError("CSV import cannot be edited after approval")
+        rows = self._rows.get(session_id, [])
+        known_ids = {row.id for row in rows}
+        if not row_ids <= known_ids:
+            raise CsvImportNotFoundError("CSV import row not found")
+        next_rows: list[CsvImportRow] = []
+        for row in rows:
+            if row.id not in row_ids:
+                next_rows.append(row)
+                continue
+            duplicate = _duplicate_with_decision(
+                row.duplicate,
+                decision,
+                match_transaction_id=match_transaction_id,
+            )
+            if duplicate is None:
+                next_rows.append(row)
+                continue
+            updated_row = replace(row, duplicate=duplicate)
+            if duplicate.get("decision") == "confirmed_duplicate":
+                updated_row = replace(updated_row, decision="exclude")
+            next_rows.append(updated_row)
+        self._rows[session_id] = next_rows
+        updated = _apply_review_session_state(current, next_rows)
         self._sessions[session_id] = updated
         return updated
 
@@ -1311,26 +1484,22 @@ class InMemoryCsvImportStore:
             raise CsvImportNotFoundError("CSV import row not found")
         _validate_row_assignment(selected, field=field, entity=entity)
         next_rows = [
-            replace(
-                row,
-                normalized_data={
-                    **row.normalized_data,
-                    field: dict(entity),
-                },
+            reconcile_row_issues(
+                replace(
+                    row,
+                    normalized_data={
+                        **row.normalized_data,
+                        field: dict(entity),
+                    },
+                ),
+                account_matches=current.account_matches,
             )
             if row.id in row_ids
             else row
             for row in rows
         ]
         self._rows[session_id] = next_rows
-        updated = replace(
-            current,
-            version=current.version + 1,
-            counts=_with_to_review_count(
-                current.counts, next_rows, account_matches=current.account_matches
-            ),
-            updated_at=datetime.now(tz=current.updated_at.tzinfo),
-        )
+        updated = _apply_review_session_state(current, next_rows)
         self._sessions[session_id] = updated
         return updated
 
@@ -1407,15 +1576,21 @@ class InMemoryCsvImportStore:
             account_resolutions=resolutions,
             category_resolutions={},
         )
-        updated = replace(
-            current,
-            version=current.version + 1,
-            account_matches=tuple(account_matches),
-            entity_setup=_confirmed_entity_setup(
-                current.entity_setup,
-                accounts_confirmed_at=datetime.now(timezone.utc).isoformat(),
+        next_rows = [
+            reconcile_row_issues(row, account_matches=tuple(account_matches))
+            for row in self._rows.get(session_id, [])
+        ]
+        self._rows[session_id] = next_rows
+        updated = _apply_review_session_state(
+            replace(
+                current,
+                account_matches=tuple(account_matches),
+                entity_setup=_confirmed_entity_setup(
+                    current.entity_setup,
+                    accounts_confirmed_at=datetime.now(timezone.utc).isoformat(),
+                ),
             ),
-            updated_at=datetime.now(tz=current.updated_at.tzinfo),
+            next_rows,
         )
         self._sessions[session_id] = updated
         return updated
@@ -1468,17 +1643,23 @@ class InMemoryCsvImportStore:
             account_resolutions={},
             category_resolutions=resolutions,
         )
-        updated = replace(
-            current,
-            version=current.version + 1,
-            category_matches=tuple(category_matches),
-            entity_setup=_confirmed_entity_setup(
-                current.entity_setup,
-                categories_confirmed_at=datetime.now(timezone.utc).isoformat(),
-                category_source=source,
-                strategy_id=strategy_id,
+        next_rows = [
+            reconcile_row_issues(row, account_matches=current.account_matches)
+            for row in self._rows.get(session_id, [])
+        ]
+        self._rows[session_id] = next_rows
+        updated = _apply_review_session_state(
+            replace(
+                current,
+                category_matches=tuple(category_matches),
+                entity_setup=_confirmed_entity_setup(
+                    current.entity_setup,
+                    categories_confirmed_at=datetime.now(timezone.utc).isoformat(),
+                    category_source=source,
+                    strategy_id=strategy_id,
+                ),
             ),
-            updated_at=datetime.now(tz=current.updated_at.tzinfo),
+            next_rows,
         )
         self._sessions[session_id] = updated
         return updated
@@ -1766,9 +1947,6 @@ class PostgresCsvImportStore:
             )
             staged_rows = rows
             if staged_rows is None:
-                default_decision = (
-                    "include" if status is CsvImportStatus.READY else "pending"
-                )
                 staged_rows = tuple(
                     CsvImportRow(
                         id=UUID(int=index),
@@ -1778,7 +1956,7 @@ class PostgresCsvImportStore:
                         ),
                         normalized_data={},
                         confidence=None,
-                        decision=default_decision,
+                        decision="include",
                         issues=(),
                         duplicate=None,
                         relationship=None,
@@ -1853,6 +2031,7 @@ class PostgresCsvImportStore:
         page_size: int,
         decision: str | None = None,
         attention: str | None = None,
+        transaction_type: str | None = None,
         confidence: str | None = None,
         account_id: UUID | None = None,
         category_id: UUID | None = None,
@@ -1869,7 +2048,14 @@ class PostgresCsvImportStore:
             account_matches = tuple(session_row.account_matches or [])
             filters = [CsvImportRowModel.session_id == session_id]
             if attention != "incomplete" and decision is not None:
-                filters.append(CsvImportRowModel.decision == decision)
+                if decision == "include":
+                    # Legacy sessions persisted "pending" (normalized to
+                    # include at read time) — keep those rows visible.
+                    filters.append(
+                        CsvImportRowModel.decision.in_(["include", "pending"])
+                    )
+                else:
+                    filters.append(CsvImportRowModel.decision == decision)
             if confidence == "high":
                 filters.append(
                     CsvImportRowModel.confidence >= _HIGH_CONFIDENCE_THRESHOLD
@@ -1896,6 +2082,10 @@ class PostgresCsvImportStore:
                     CsvImportRowModel.normalized_data["category"]["id"].astext
                     == str(category_id)
                 )
+            transaction_type_expression = func.coalesce(
+                CsvImportRowModel.normalized_data["transaction_type"].astext,
+                "expense",
+            )
 
             if attention == "incomplete":
                 # Readiness is JSON-shaped; filter in Python then paginate.
@@ -1912,9 +2102,21 @@ class PostgresCsvImportStore:
                 )
                 domain_rows = [
                     row
-                    for row in (_row_to_domain(model) for model in candidate_rows)
+                    for row in (
+                        _present_row(
+                            _row_to_domain(model), account_matches=account_matches
+                        )
+                        for model in candidate_rows
+                    )
                     if row_needs_status_review(row, account_matches=account_matches)
                 ]
+                transaction_type_counts = _transaction_type_counts(domain_rows)
+                if transaction_type is not None:
+                    domain_rows = [
+                        row
+                        for row in domain_rows
+                        if _row_transaction_type(row) == transaction_type
+                    ]
                 total = len(domain_rows)
                 start = (page - 1) * page_size
                 page_items = domain_rows[start : start + page_size]
@@ -1924,7 +2126,25 @@ class PostgresCsvImportStore:
                     page_size=page_size,
                     total=total,
                     pages=max(1, (total + page_size - 1) // page_size),
+                    transaction_type_counts=transaction_type_counts,
                 )
+
+            type_count_rows = (
+                await db.execute(
+                    select(
+                        transaction_type_expression,
+                        func.count(CsvImportRowModel.id),
+                    )
+                    .where(*filters)
+                    .group_by(transaction_type_expression)
+                )
+            ).all()
+            transaction_type_counts = dict.fromkeys(_TRANSACTION_TYPES, 0)
+            for raw_transaction_type, count in type_count_rows:
+                if raw_transaction_type in transaction_type_counts:
+                    transaction_type_counts[raw_transaction_type] = int(count)
+            if transaction_type is not None:
+                filters.append(transaction_type_expression == transaction_type)
 
             total = int(
                 await db.scalar(
@@ -1946,11 +2166,17 @@ class PostgresCsvImportStore:
                 .all()
             )
             return CsvImportRowPage(
-                items=tuple(_row_to_domain(row) for row in rows),
+                items=tuple(
+                    _present_row(
+                        _row_to_domain(row), account_matches=account_matches
+                    )
+                    for row in rows
+                ),
                 page=page,
                 page_size=page_size,
                 total=total,
                 pages=max(1, (total + page_size - 1) // page_size),
+                transaction_type_counts=transaction_type_counts,
             )
 
     async def get_rows_by_numbers(
@@ -1963,14 +2189,15 @@ class PostgresCsvImportStore:
         if not row_numbers:
             return {}
         async with session_scope() as db:
-            owned = await db.scalar(
-                select(CsvImportSessionModel.id).where(
+            session_row = await db.scalar(
+                select(CsvImportSessionModel).where(
                     CsvImportSessionModel.id == session_id,
                     CsvImportSessionModel.owner_user_id == owner_user_id,
                 )
             )
-            if owned is None:
+            if session_row is None:
                 raise CsvImportNotFoundError(session_id)
+            account_matches = tuple(session_row.account_matches or [])
             rows = (
                 (
                     await db.execute(
@@ -1983,7 +2210,12 @@ class PostgresCsvImportStore:
                 .scalars()
                 .all()
             )
-            return {row.row_number: _row_to_domain(row) for row in rows}
+            return {
+                row.row_number: _present_row(
+                    _row_to_domain(row), account_matches=account_matches
+                )
+                for row in rows
+            }
 
     async def record_post_commit_proposals(
         self,
@@ -2191,18 +2423,6 @@ class PostgresCsvImportStore:
             for row in rows:
                 row.decision = decisions[row.id]
             await db.flush()
-            decision_counts = dict(
-                (
-                    await db.execute(
-                        select(
-                            CsvImportRowModel.decision,
-                            func.count(CsvImportRowModel.id),
-                        )
-                        .where(CsvImportRowModel.session_id == session_id)
-                        .group_by(CsvImportRowModel.decision)
-                    )
-                ).all()
-            )
             all_rows = (
                 (
                     await db.execute(
@@ -2214,138 +2434,7 @@ class PostgresCsvImportStore:
                 .scalars()
                 .all()
             )
-            counts = _with_to_review_count(
-                {
-                    **dict(session_row.counts),
-                    "included": int(decision_counts.get("include", 0)),
-                    "excluded": int(decision_counts.get("exclude", 0)),
-                },
-                [_row_to_domain(row) for row in all_rows],
-                account_matches=tuple(session_row.account_matches or []),
-            )
-            session_row.counts = counts
-            pending_count = int(
-                await db.scalar(
-                    select(func.count(CsvImportRowModel.id)).where(
-                        CsvImportRowModel.session_id == session_id,
-                        CsvImportRowModel.decision == "pending",
-                    )
-                )
-                or 0
-            )
-            invalid_included_count = int(
-                await db.scalar(
-                    select(func.count(CsvImportRowModel.id)).where(
-                        CsvImportRowModel.session_id == session_id,
-                        CsvImportRowModel.decision == "include",
-                        or_(
-                            CsvImportRowModel.normalized_data["date"].astext.is_(None),
-                            CsvImportRowModel.normalized_data["amount"].astext.is_(
-                                None
-                            ),
-                            CsvImportRowModel.normalized_data["currency"].astext.is_(
-                                None
-                            ),
-                            (
-                                CsvImportRowModel.normalized_data["account"][
-                                    "id"
-                                ].astext.is_(None)
-                                & CsvImportRowModel.normalized_data["account"][
-                                    "proposal_key"
-                                ].astext.is_(None)
-                            ),
-                            CsvImportRowModel.normalized_data[
-                                "transaction_type"
-                            ].astext.is_(None),
-                            CsvImportRowModel.normalized_data[
-                                "transaction_type"
-                            ].astext.notin_(("expense", "income", "transfer")),
-                            and_(
-                                CsvImportRowModel.normalized_data[
-                                    "transaction_type"
-                                ].astext
-                                == "transfer",
-                                or_(
-                                    and_(
-                                        CsvImportRowModel.normalized_data[
-                                            "counter_account"
-                                        ]["id"].astext.is_(None),
-                                        CsvImportRowModel.normalized_data[
-                                            "counter_account"
-                                        ]["proposal_key"].astext.is_(None),
-                                    ),
-                                    and_(
-                                        CsvImportRowModel.normalized_data["account"][
-                                            "id"
-                                        ].astext.is_not(None),
-                                        CsvImportRowModel.normalized_data["account"][
-                                            "id"
-                                        ].astext
-                                        == CsvImportRowModel.normalized_data[
-                                            "counter_account"
-                                        ]["id"].astext,
-                                    ),
-                                    and_(
-                                        CsvImportRowModel.normalized_data["account"][
-                                            "proposal_key"
-                                        ].astext.is_not(None),
-                                        CsvImportRowModel.normalized_data["account"][
-                                            "proposal_key"
-                                        ].astext
-                                        == CsvImportRowModel.normalized_data[
-                                            "counter_account"
-                                        ]["proposal_key"].astext,
-                                    ),
-                                ),
-                            ),
-                        ),
-                    )
-                )
-                or 0
-            )
-            blocking_issue_count = int(
-                await db.scalar(
-                    select(func.count(CsvImportRowModel.id)).where(
-                        CsvImportRowModel.session_id == session_id,
-                        CsvImportRowModel.decision == "include",
-                        CsvImportRowModel.issues.contains(
-                            [
-                                {
-                                    "code": (
-                                        "cross_currency_transfer_missing_settlement"
-                                    )
-                                }
-                            ]
-                        ),
-                    )
-                )
-                or 0
-            )
-            mapping = dict(session_row.mapping)
-            ready = (
-                pending_count == 0
-                and invalid_included_count == 0
-                and blocking_issue_count == 0
-            )
-            if ready:
-                mapping["questions"] = [
-                    question
-                    for question in mapping.get("questions", [])
-                    if not isinstance(question, dict) or question.get("field") != "rows"
-                ]
-            ready = ready and not mapping.get("questions")
-            next_status = (
-                CsvImportStatus.READY if ready else CsvImportStatus.NEEDS_INPUT
-            )
-            session_row.mapping = mapping
-            session_row.status = next_status.value
-            session_row.progress_stage = next_status.value
-            session_row.allowed_actions = list(
-                _analysis_actions(
-                    status=next_status,
-                    included=int(counts["included"]),
-                )
-            )
+            _set_session_to_review_count(session_row, all_rows)
             session_row.version += 1
             await db.flush()
             await db.refresh(session_row)
@@ -2437,11 +2526,13 @@ class PostgresCsvImportStore:
             # Confirming a session-level currency guess resolves every row
             # that inherited the same unconfirmed default, not just this row.
             propagate = _needs_currency_confirmation(tuple(row.issues or []))
-            row.normalized_data = {**row.normalized_data, "currency": currency}
-            row.issues = list(_without_currency_confirmation(tuple(row.issues or [])))
-            row.issues = list(
-                refresh_ledger_precheck_issues(_row_to_domain(row)).issues
-            )
+            account_matches = tuple(session_row.account_matches or [])
+            row.normalized_data = {
+                **row.normalized_data,
+                "currency": currency,
+                "currency_confirmed": True,
+            }
+            _reconcile_row_model(row, account_matches=account_matches)
             if propagate:
                 siblings = (
                     await db.scalars(
@@ -2460,13 +2551,9 @@ class PostgresCsvImportStore:
                     sibling.normalized_data = {
                         **sibling.normalized_data,
                         "currency": currency,
+                        "currency_confirmed": True,
                     }
-                    sibling.issues = list(_without_currency_confirmation(issues))
-                    sibling.issues = list(
-                        refresh_ledger_precheck_issues(
-                            _row_to_domain(sibling)
-                        ).issues
-                    )
+                    _reconcile_row_model(sibling, account_matches=account_matches)
                 mapping = dict(session_row.mapping or {})
                 mapping["default_currency"] = currency
                 mapping.pop("currency_requires_confirmation", None)
@@ -2530,10 +2617,10 @@ class PostgresCsvImportStore:
                 **row.normalized_data,
                 "settled_amount": settled_amount,
                 "settled_currency": settled_currency,
+                "settlement_confirmed": True,
             }
-            row.issues = list(_without_settlement_issues(tuple(row.issues or [])))
-            row.issues = list(
-                refresh_ledger_precheck_issues(_row_to_domain(row)).issues
+            _reconcile_row_model(
+                row, account_matches=tuple(session_row.account_matches or [])
             )
             all_rows = (
                 (
@@ -2546,6 +2633,156 @@ class PostgresCsvImportStore:
                 .scalars()
                 .all()
             )
+            _set_session_to_review_count(session_row, all_rows)
+            session_row.version += 1
+            await db.flush()
+            await db.refresh(session_row)
+            return self._to_domain(session_row)
+
+    async def update_row_transaction_type(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        row_id: UUID,
+        transaction_type: str,
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            session_row = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if session_row is None:
+                raise CsvImportNotFoundError(session_id)
+            if session_row.version != version:
+                raise CsvImportVersionConflictError(session_row.version)
+            if session_row.status in {
+                CsvImportStatus.COMMITTING.value,
+                CsvImportStatus.COMMITTED.value,
+            }:
+                raise CsvImportStateError("CSV import cannot be edited after approval")
+            row = await db.scalar(
+                select(CsvImportRowModel)
+                .where(
+                    CsvImportRowModel.session_id == session_id,
+                    CsvImportRowModel.id == row_id,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                raise CsvImportNotFoundError("CSV import row not found")
+            row.normalized_data = _normalized_data_with_transaction_type(
+                row.normalized_data, transaction_type
+            )
+            _reconcile_row_model(
+                row, account_matches=tuple(session_row.account_matches or [])
+            )
+            all_rows = (
+                (
+                    await db.execute(
+                        select(CsvImportRowModel).where(
+                            CsvImportRowModel.session_id == session_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            _set_session_to_review_count(session_row, all_rows)
+            session_row.version += 1
+            await db.flush()
+            await db.refresh(session_row)
+            return self._to_domain(session_row)
+
+    async def apply_duplicate_decisions(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+        version: int,
+        row_ids: set[UUID],
+        decision: str,
+        match_transaction_id: str | None = None,
+    ) -> CsvImportSession:
+        async with session_scope() as db:
+            session_row = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if session_row is None:
+                raise CsvImportNotFoundError(session_id)
+            if session_row.version != version:
+                raise CsvImportVersionConflictError(session_row.version)
+            if session_row.status in {
+                CsvImportStatus.COMMITTING.value,
+                CsvImportStatus.COMMITTED.value,
+            }:
+                raise CsvImportStateError("CSV import cannot be edited after approval")
+            rows = (
+                (
+                    await db.execute(
+                        select(CsvImportRowModel)
+                        .where(
+                            CsvImportRowModel.session_id == session_id,
+                            CsvImportRowModel.id.in_(row_ids),
+                        )
+                        .with_for_update()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if len(rows) != len(row_ids):
+                raise CsvImportNotFoundError("CSV import row not found")
+            for row in rows:
+                duplicate = _duplicate_with_decision(
+                    row.duplicate,
+                    decision,
+                    match_transaction_id=match_transaction_id,
+                )
+                if duplicate is None:
+                    continue
+                row.duplicate = duplicate
+                if duplicate.get("decision") == "confirmed_duplicate":
+                    row.decision = "exclude"
+            await db.flush()
+            decision_counts = dict(
+                (
+                    await db.execute(
+                        select(
+                            CsvImportRowModel.decision,
+                            func.count(CsvImportRowModel.id),
+                        )
+                        .where(CsvImportRowModel.session_id == session_id)
+                        .group_by(CsvImportRowModel.decision)
+                    )
+                ).all()
+            )
+            all_rows = (
+                (
+                    await db.execute(
+                        select(CsvImportRowModel).where(
+                            CsvImportRowModel.session_id == session_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            session_row.counts = {
+                **dict(session_row.counts),
+                "included": int(decision_counts.get("include", 0)),
+                "excluded": int(decision_counts.get("exclude", 0)),
+            }
             _set_session_to_review_count(session_row, all_rows)
             session_row.version += 1
             await db.flush()
@@ -2598,11 +2835,13 @@ class PostgresCsvImportStore:
                 raise CsvImportNotFoundError("CSV import row not found")
             domain_rows = [_row_to_domain(row) for row in rows]
             _validate_row_assignment(domain_rows, field=field, entity=entity)
+            account_matches = tuple(session_row.account_matches or [])
             for row in rows:
                 row.normalized_data = {
                     **row.normalized_data,
                     field: dict(entity),
                 }
+                _reconcile_row_model(row, account_matches=account_matches)
             all_rows = (
                 (
                     await db.execute(
@@ -2653,7 +2892,7 @@ class PostgresCsvImportStore:
     async def _rewrite_session_rows(
         db: Any,
         *,
-        session_id: UUID,
+        session_row: CsvImportSessionModel,
         account_resolutions: dict[str, dict[str, Any]],
         category_resolutions: dict[str, dict[str, Any]],
     ) -> None:
@@ -2661,13 +2900,14 @@ class PostgresCsvImportStore:
             (
                 await db.execute(
                     select(CsvImportRowModel)
-                    .where(CsvImportRowModel.session_id == session_id)
+                    .where(CsvImportRowModel.session_id == session_row.id)
                     .with_for_update()
                 )
             )
             .scalars()
             .all()
         )
+        account_matches = tuple(session_row.account_matches or [])
         for row in rows:
             normalized_data = _rewrite_row_entity_references(
                 row.normalized_data,
@@ -2676,6 +2916,8 @@ class PostgresCsvImportStore:
             )
             if normalized_data is not None:
                 row.normalized_data = normalized_data
+            _reconcile_row_model(row, account_matches=account_matches)
+        _set_session_to_review_count(session_row, rows)
 
     async def confirm_accounts(
         self,
@@ -2708,7 +2950,7 @@ class PostgresCsvImportStore:
             )
             await self._rewrite_session_rows(
                 db,
-                session_id=session_id,
+                session_row=session_row,
                 account_resolutions=resolutions,
                 category_resolutions={},
             )
@@ -2775,7 +3017,7 @@ class PostgresCsvImportStore:
             )
             await self._rewrite_session_rows(
                 db,
-                session_id=session_id,
+                session_row=session_row,
                 account_resolutions={},
                 category_resolutions=resolutions,
             )
@@ -3087,30 +3329,62 @@ class PostgresCsvImportStore:
                 if row.decision != "include" or row.transaction_id is not None:
                     continue
                 try:
-                    result = await transaction_writer.create_transaction(
-                        _transaction_payload(session_id, _row_to_domain(row)),
-                        session=db,
-                        ledger_id=session_row.ledger_id,
-                    )
-                    if not result.get("success") or not isinstance(
-                        result.get("transaction"), dict
-                    ):
-                        raise ValueError(
-                            str(result.get("message") or "Ledger rejected this row")
+                    # SAVEPOINT isolation: a rejected row must discard only its
+                    # staged journal writes. A full session.rollback() expires
+                    # every ORM instance and the next sync attribute touch
+                    # raises MissingGreenlet (sqlalchemy xd2s), which used to
+                    # escalate a single ledger rejection into Import paused.
+                    async with db.begin_nested():
+                        result = await transaction_writer.create_transaction(
+                            _transaction_payload(session_id, _row_to_domain(row)),
+                            session=db,
+                            ledger_id=session_row.ledger_id,
                         )
-                    transaction_id = UUID(str(result["transaction"]["id"]))
+                        if not result.get("success") or not isinstance(
+                            result.get("transaction"), dict
+                        ):
+                            raise ValueError(
+                                str(
+                                    result.get("message")
+                                    or "Ledger rejected this row"
+                                )
+                            )
+                        transaction_id = UUID(str(result["transaction"]["id"]))
+                        row.transaction_id = transaction_id
+                        db.add(
+                            CsvImportAuditModel(
+                                session_id=session_id,
+                                row_number=row.row_number,
+                                fingerprint=row.fingerprint or "",
+                                outcome="committed",
+                                mapping_version=session_row.version,
+                                target_refs={
+                                    "account_id": (
+                                        row.normalized_data.get("account") or {}
+                                    ).get("id"),
+                                    "category_id": (
+                                        row.normalized_data.get("category") or {}
+                                    ).get("id"),
+                                    "source_external_id": row.normalized_data.get(
+                                        "external_id"
+                                    ),
+                                },
+                                transaction_id=transaction_id,
+                            )
+                        )
+                        committed += 1
+                        session_row.progress_completed = committed
+                        session_row.progress_total = progress_total
                 except Exception as exc:  # noqa: BLE001 — isolate per-row failures
-                    # One bad row must not fail the whole import: discard this
-                    # row's staged journal writes, keep posting the rest, and
-                    # hand the failure back to review for an individual re-fix.
+                    # Nested savepoint already rolled back; instances stay live.
                     logger.warning(
                         "csv_import_row_commit_failed",
                         session_id=str(session_id),
                         row_number=row.row_number,
                         error=str(exc),
                     )
-                    await db.rollback()
-                    row.decision = "pending"
+                    # Keep the row included: the ledger_rejected issue alone
+                    # returns it to "to review" and blocks the next approve.
                     row.issues = [
                         *_without_ledger_rejected(list(row.issues or [])),
                         ledger_rejected_issue(str(exc)),
@@ -3120,31 +3394,6 @@ class PostgresCsvImportStore:
                     session_row.progress_total = progress_total
                     await db.commit()
                     continue
-                row.transaction_id = transaction_id
-                db.add(
-                    CsvImportAuditModel(
-                        session_id=session_id,
-                        row_number=row.row_number,
-                        fingerprint=row.fingerprint or "",
-                        outcome="committed",
-                        mapping_version=session_row.version,
-                        target_refs={
-                            "account_id": (
-                                row.normalized_data.get("account") or {}
-                            ).get("id"),
-                            "category_id": (
-                                row.normalized_data.get("category") or {}
-                            ).get("id"),
-                            "source_external_id": row.normalized_data.get(
-                                "external_id"
-                            ),
-                        },
-                        transaction_id=transaction_id,
-                    )
-                )
-                committed += 1
-                session_row.progress_completed = committed
-                session_row.progress_total = progress_total
                 # Commit each posted row so GET /imports can observe real progress.
                 await db.commit()
             counts = dict(session_row.counts)
@@ -3618,12 +3867,31 @@ def _row_to_domain(row: CsvImportRowModel) -> CsvImportRow:
         raw_data=dict(row.raw_data or {}),
         normalized_data=dict(row.normalized_data or {}),
         confidence=float(row.confidence) if row.confidence is not None else None,
-        decision=row.decision,
+        # Legacy sessions persisted a third "pending" decision (a review
+        # state, since removed): normalize to include — open issues alone
+        # keep such rows in "to review".
+        decision="include" if row.decision == "pending" else row.decision,
         issues=tuple(row.issues or []),
         duplicate=dict(row.duplicate) if row.duplicate is not None else None,
         relationship=(dict(row.relationship) if row.relationship is not None else None),
         fingerprint=row.fingerprint,
         transaction_id=row.transaction_id,
+    )
+
+
+def _present_row(
+    row: CsvImportRow,
+    *,
+    account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
+) -> CsvImportRow:
+    """Hydrate a row for API/Review: collapse stale overlapping gate issues.
+
+    ``edited=False`` — reads must keep commit-rejection (``ledger_rejected``)
+    issues; only a real mutation invalidates that snapshot.
+    """
+
+    return reconcile_row_issues(
+        row, account_matches=tuple(account_matches), edited=False
     )
 
 
@@ -3645,21 +3913,86 @@ def _with_to_review_count(
     account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     next_counts = {str(key): value for key, value in dict(counts).items()}
+    next_counts["included"] = sum(row.decision == "include" for row in rows)
+    next_counts["excluded"] = sum(row.decision == "exclude" for row in rows)
     next_counts["to_review"] = count_rows_to_review(
         rows, account_matches=account_matches
     )
     return next_counts
 
 
+def _review_session_state(
+    *,
+    mapping: Mapping[str, Any] | dict[str, Any],
+    counts: Mapping[str, Any] | dict[str, Any],
+    rows: list[CsvImportRow] | tuple[CsvImportRow, ...],
+    account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
+) -> tuple[CsvImportStatus, dict[str, Any], dict[str, Any], tuple[str, ...]]:
+    """Recompute status / counts / mapping questions / allowed_actions.
+
+    Call after every row edit — not only decision patches — so clearing the
+    last Status blocker (or Include decision) can flip the session to ready
+    and expose ``approve``.
+    """
+    next_counts = _with_to_review_count(
+        counts, rows, account_matches=account_matches
+    )
+    next_mapping = dict(mapping)
+    ready = _rows_are_commit_ready(list(rows), account_matches=account_matches)
+    if ready:
+        next_mapping["questions"] = [
+            question
+            for question in next_mapping.get("questions", [])
+            if not isinstance(question, dict) or question.get("field") != "rows"
+        ]
+    ready = ready and not next_mapping.get("questions")
+    next_status = CsvImportStatus.READY if ready else CsvImportStatus.NEEDS_INPUT
+    actions = _analysis_actions(
+        status=next_status,
+        included=int(next_counts.get("included", 0)),
+    )
+    return next_status, next_counts, next_mapping, actions
+
+
+def _apply_review_session_state(
+    current: CsvImportSession,
+    rows: list[CsvImportRow] | tuple[CsvImportRow, ...],
+) -> CsvImportSession:
+    next_status, next_counts, next_mapping, actions = _review_session_state(
+        mapping=current.mapping,
+        counts=current.counts,
+        rows=rows,
+        account_matches=current.account_matches,
+    )
+    return replace(
+        current,
+        status=next_status,
+        version=current.version + 1,
+        counts=next_counts,
+        mapping=next_mapping,
+        progress=replace(current.progress, stage=next_status.value),
+        allowed_actions=actions,
+        updated_at=datetime.now(tz=current.updated_at.tzinfo),
+    )
+
+
 def _set_session_to_review_count(
     session_row: CsvImportSessionModel,
     row_models: list[CsvImportRowModel] | tuple[CsvImportRowModel, ...],
 ) -> None:
-    session_row.counts = _with_to_review_count(
-        session_row.counts,
-        [_row_to_domain(row) for row in row_models],
+    """Refresh counts **and** ready/approve state after Postgres row edits."""
+    domain_rows = [_row_to_domain(row) for row in row_models]
+    next_status, next_counts, next_mapping, actions = _review_session_state(
+        mapping=session_row.mapping or {},
+        counts=session_row.counts or {},
+        rows=domain_rows,
         account_matches=tuple(session_row.account_matches or []),
     )
+    session_row.counts = next_counts
+    session_row.mapping = next_mapping
+    session_row.status = next_status.value
+    session_row.progress_stage = next_status.value
+    session_row.allowed_actions = list(actions)
 
 
 def _row_has_non_duplicate_issue(row: CsvImportRow) -> bool:
@@ -3689,7 +4022,7 @@ def _mapping_with_row_review_question(mapping: dict) -> dict:
     questions.append(
         {
             "field": "rows",
-            "question": "Resolve the issues on pending rows before import.",
+            "question": "Resolve the issues on rows that need review before import.",
         }
     )
     updated["questions"] = questions
@@ -3709,10 +4042,12 @@ def _guard_cross_currency_transfers(
     account_matches: tuple[dict, ...],
     accounts: tuple[ExistingAccount, ...] = (),
 ) -> tuple[list[CsvImportRow], int]:
+    """Attach the missing-settlement issue; never touch the decision."""
+
     guarded: list[CsvImportRow] = []
     blocked = 0
     for row in rows:
-        if row.decision != "include":
+        if row.decision != "include" or row.transaction_id is not None:
             guarded.append(row)
             continue
         issue = cross_currency_transfer_issue(
@@ -3732,48 +4067,25 @@ def _guard_cross_currency_transfers(
             ),
             issue,
         )
-        guarded.append(replace(row, decision="pending", issues=issues))
+        guarded.append(replace(row, issues=issues))
         blocked += 1
     return guarded, blocked
 
 
-def _rows_are_commit_ready(rows: list[CsvImportRow]) -> bool:
-    if any(row.decision == "pending" for row in rows):
-        return False
-    for row in rows:
-        if row.decision != "include":
-            continue
-        data = row.normalized_data
-        account = data.get("account")
-        transaction_type = data.get("transaction_type")
-        if not all((data.get("date"), data.get("amount"), data.get("currency"))):
-            return False
-        if transaction_type not in {"expense", "income", "transfer"}:
-            return False
-        if not isinstance(account, dict) or not (
-            account.get("id") or account.get("proposal_key")
-        ):
-            return False
-        if transaction_type == "transfer":
-            if any(
-                isinstance(issue, dict)
-                and issue.get("code")
-                == "cross_currency_transfer_missing_settlement"
-                for issue in row.issues
-            ):
-                return False
-            counter_account = data.get("counter_account")
-            if not isinstance(counter_account, dict) or not (
-                counter_account.get("id") or counter_account.get("proposal_key")
-            ):
-                return False
-            account_identity = account.get("id") or account.get("proposal_key")
-            counter_identity = counter_account.get("id") or counter_account.get(
-                "proposal_key"
-            )
-            if account_identity == counter_identity:
-                return False
-    return True
+def _rows_are_commit_ready(
+    rows: list[CsvImportRow],
+    *,
+    account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
+) -> bool:
+    """Single import gate: nothing left to review.
+
+    Row readiness (Status checklist) is the strict and only requirement.
+    Include/exclude never blocks the pipeline — an included row with open
+    issues simply counts as "to review" and holds approve until fixed or
+    excluded.
+    """
+
+    return count_rows_to_review(rows, account_matches=account_matches) == 0
 
 
 def _analysis_actions(
