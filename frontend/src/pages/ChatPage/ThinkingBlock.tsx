@@ -2564,13 +2564,14 @@ const ThinkingBlockComponent = ({
     const tier = resolveLlmPricingTier(pricingModelId)
     const model = pricingModelId?.trim() || 'default'
     const input = usage.input_tokens ?? 0
+    const cachedInput = usage.cached_input_tokens ?? 0
     const output = usage.output_tokens ?? 0
     const reasoning = usage.reasoning_tokens ?? 0
     return [
       `Estimated synthesis cost (${model})`,
-      `${input.toLocaleString()} input · ${output.toLocaleString()} output · ${reasoning.toLocaleString()} reasoning tokens`,
+      `${input.toLocaleString()} input (${cachedInput.toLocaleString()} cached) · ${output.toLocaleString()} output · ${reasoning.toLocaleString()} reasoning tokens`,
       `$${tier.inputPerMTok}/MTok in · $${tier.outputPerMTok}/MTok out`,
-      'Excludes skill-discovery classifier and other sidecar LLM calls.',
+      'This run only. Open AI usage in Settings for every Vestry AI request.',
     ].join('\n')
   }, [usage, pricingModelId, runCostLabel])
 
