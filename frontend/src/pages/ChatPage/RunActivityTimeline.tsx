@@ -2,14 +2,7 @@ import { ChevronRightIcon } from '@/components/ui/Icons'
 import { StructuredDocumentRenderer } from '@/components/widgets'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { FactRow, NormalizedToolDisplay, VerifiedClaim } from '@/shared/api/streaming'
-import {
-  BookOpen01Icon,
-  ComputerTerminal01Icon,
-  Search01Icon,
-  Wrench01Icon,
-} from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { useId, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { RunTimelineItem } from './types'
 
@@ -17,7 +10,11 @@ type ToolTimelineItem = Extract<RunTimelineItem, { kind: 'tool' }>
 type NonCommentaryTimelineItem = Exclude<RunTimelineItem, { kind: 'commentary' }>
 type TimelineRenderContext = { isActive: boolean }
 type ToolCapability = NormalizedToolDisplay['capability_kind']
-type ToolSemanticIcon = ToolCapability | 'mixed'
+type CapabilitySummaryPart = {
+  verb: string
+  count: number
+  unit: string
+}
 
 type TimelineSegment =
   | { kind: 'item'; item: RunTimelineItem }
@@ -56,17 +53,6 @@ const toolDisplay = (item: ToolTimelineItem): NormalizedToolDisplay | null =>
 const resolveToolCapability = (item: ToolTimelineItem): ToolCapability =>
   toolDisplay(item)?.capability_kind ?? 'legacy_unknown'
 
-const semanticIcon = {
-  skill: BookOpen01Icon,
-  read: BookOpen01Icon,
-  search: Search01Icon,
-  command: ComputerTerminal01Icon,
-  analysis: Wrench01Icon,
-  action: Wrench01Icon,
-  legacy_unknown: Wrench01Icon,
-  mixed: Wrench01Icon,
-} as const
-
 const isToolTerminal = (item: ToolTimelineItem): boolean => {
   const metadata = asRecord(item.step.metadata)
   const status = nonBlankString(metadata?.status)?.toLowerCase()
@@ -80,24 +66,28 @@ const isToolTerminal = (item: ToolTimelineItem): boolean => {
   )
 }
 
-const capabilityPhrase = (capability: ToolCapability, count: number, active: boolean): string => {
+const capabilitySummaryPart = (
+  capability: ToolCapability,
+  count: number,
+  active: boolean
+): CapabilitySummaryPart => {
   const plural = (singular: string, pluralForm = `${singular}s`) =>
     count === 1 ? singular : pluralForm
   switch (capability) {
     case 'skill':
-      return `${active ? 'Learning' : 'Learned'} ${count} ${plural('skill')}`
+      return { verb: active ? 'Learning' : 'Learned', count, unit: plural('skill') }
     case 'read':
-      return `${active ? 'Reading' : 'Read'} ${count} ${plural('book')}`
+      return { verb: active ? 'Reading' : 'Read', count, unit: plural('book') }
     case 'search':
-      return `${active ? 'Searching' : 'Searched'} ${count} ${plural('source')}`
+      return { verb: active ? 'Searching' : 'Searched', count, unit: plural('source') }
     case 'command':
-      return `${active ? 'Running' : 'Ran'} ${count} ${plural('command')}`
+      return { verb: active ? 'Running' : 'Ran', count, unit: plural('command') }
     case 'action':
-      return `${active ? 'Running' : 'Completed'} ${count} ${plural('action')}`
+      return { verb: active ? 'Running' : 'Completed', count, unit: plural('action') }
     case 'analysis':
-      return `${active ? 'Loading' : 'Loaded'} ${count} ${plural('tool')}`
+      return { verb: active ? 'Loading' : 'Loaded', count, unit: plural('tool') }
     case 'legacy_unknown':
-      return `${active ? 'Running' : 'Ran'} ${count} ${plural('tool')}`
+      return { verb: active ? 'Running' : 'Ran', count, unit: plural('tool') }
   }
 }
 
@@ -105,7 +95,7 @@ const summarizeParallelTools = (
   tools: ToolTimelineItem[],
   size: number,
   active: boolean
-): string => {
+): CapabilitySummaryPart[] => {
   const orderedCounts = new Map<ToolCapability, number>()
   for (const item of tools) {
     const capability = resolveToolCapability(item)
@@ -116,12 +106,43 @@ const summarizeParallelTools = (
     orderedCounts.set('legacy_unknown', (orderedCounts.get('legacy_unknown') ?? 0) + notYetObserved)
   }
 
-  return [...orderedCounts.entries()]
-    .map(([capability, count], index) => {
-      const phrase = capabilityPhrase(capability, count, active)
-      return index === 0 ? phrase : `${phrase.charAt(0).toLowerCase()}${phrase.slice(1)}`
-    })
-    .join(', ')
+  return [...orderedCounts.entries()].map(([capability, count]) =>
+    capabilitySummaryPart(capability, count, active)
+  )
+}
+
+const parallelSummaryLabel = (parts: CapabilitySummaryPart[]): string =>
+  parts.map((part) => `${part.verb} ${part.count} ${part.unit}`).join(', ')
+
+const ParallelToolSummaryText = ({
+  parts,
+  chevron,
+}: {
+  parts: CapabilitySummaryPart[]
+  chevron: ReactNode
+}) => {
+  if (parts.length === 0) return null
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-baseline gap-1" data-tool-group-summary>
+      <span className="min-w-0 truncate">
+        {parts.map((part, index) => (
+          <Fragment key={`${part.verb}-${part.unit}-${index}`}>
+            {index > 0 ? <span className="text-zinc-400">,</span> : null}
+            {index > 0 ? ' ' : null}
+            <span
+              className={index > 0 ? 'ml-1 font-normal text-zinc-400' : 'font-normal text-zinc-400'}
+              {...(index === 0 ? { 'data-tool-group-summary-verb': '' } : {})}
+            >
+              {part.verb}
+            </span>{' '}
+            <span className="text-zinc-700">{part.count}</span>{' '}
+            <span className="text-zinc-500">{part.unit}</span>
+          </Fragment>
+        ))}
+      </span>
+      {chevron}
+    </span>
+  )
 }
 
 const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
@@ -187,68 +208,47 @@ const ParallelToolGroup = ({
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
   const active = tools.length < size || tools.some((item) => !isToolTerminal(item))
   const expanded = userExpanded ?? active
-  const childIconKinds = tools.map(resolveToolCapability)
-  const firstIconKind = childIconKinds[0] ?? 'legacy_unknown'
-  const hasMixedSemanticIcons = childIconKinds.some((kind) => kind !== firstIconKind)
-  const summaryIconKind: ToolSemanticIcon = hasMixedSemanticIcons ? 'mixed' : firstIconKind
-  const summary = summarizeParallelTools(tools, size, active)
+  const summaryParts = summarizeParallelTools(tools, size, active)
+  const summaryLabel = parallelSummaryLabel(summaryParts)
 
   return (
     <div
-      className="my-4"
+      className="my-4 flex flex-col gap-2"
       data-run-timeline-item="tool_group"
       data-parallel-tool-group={groupId}
       data-testid={`parallel-tool-group-${groupId}`}
     >
       <button
         type="button"
-        className="group flex w-full items-center gap-2 text-left text-[13px] leading-relaxed text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/70"
+        className="group inline-flex max-w-full items-baseline text-left text-[13px] leading-relaxed text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/70"
         aria-expanded={expanded}
         aria-controls={panelId}
+        aria-label={summaryLabel}
         onClick={() => setUserExpanded((current) => !(current ?? active))}
       >
-        <span
-          className="inline-flex size-4 shrink-0 items-center justify-center text-zinc-400"
-          data-tool-group-summary-icon={summaryIconKind}
-        >
-          <HugeiconsIcon
-            icon={semanticIcon[summaryIconKind]}
-            size={14}
-            strokeWidth={1.6}
-            aria-hidden
-          />
-        </span>
-        <span className="min-w-0 flex-1 truncate">{summary}</span>
-        <span
-          aria-hidden="true"
-          className={`inline-flex size-4 shrink-0 items-center justify-center text-zinc-400 transition-transform duration-150 ease-out ${expanded ? 'rotate-90' : ''}`}
-        >
-          <ChevronRightIcon className="size-3" strokeWidth={1.5} />
-        </span>
+        <ParallelToolSummaryText
+          parts={summaryParts}
+          chevron={
+            <span
+              aria-hidden="true"
+              className={`inline-flex size-4 shrink-0 items-center justify-center text-zinc-400 transition-transform duration-150 ease-out ${expanded ? 'rotate-90' : ''}`}
+            >
+              <ChevronRightIcon className="size-3" strokeWidth={1.5} />
+            </span>
+          }
+        />
       </button>
 
-      <div id={panelId} hidden={!expanded} className="mt-2 space-y-3">
+      {/* Same gap-2 as header→first row; do not add a second mt-* here. */}
+      <div id={panelId} hidden={!expanded} className="flex flex-col gap-2">
         {tools.map((item, index) => (
           <div
             key={item.callId}
-            className="flex min-w-0 items-start gap-2"
+            className="min-w-0"
             data-run-timeline-item="tool"
             data-call-id={item.callId}
           >
-            <span
-              className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center text-zinc-400"
-              data-tool-group-child-icon={childIconKinds[index]}
-            >
-              <HugeiconsIcon
-                icon={semanticIcon[childIconKinds[index] ?? 'legacy_unknown']}
-                size={14}
-                strokeWidth={1.6}
-                aria-hidden
-              />
-            </span>
-            <div className="min-w-0 flex-1">
-              {renderItem(item, { isActive: isActive && index === tools.length - 1 })}
-            </div>
+            {renderItem(item, { isActive: isActive && index === tools.length - 1 })}
           </div>
         ))}
       </div>

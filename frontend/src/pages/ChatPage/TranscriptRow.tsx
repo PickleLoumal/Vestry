@@ -197,7 +197,7 @@ export const TranscriptRow = ({ msg, onEditMessage }: TranscriptRowProps) => {
         <div className="group flex min-w-0 max-w-4xl flex-col items-end gap-1">
           <div className="w-fit max-w-full rounded-2xl bg-zinc-50 px-4 py-3">
             <CollapsibleMessageBody key={msg.content}>
-              <div className="text-left text-[16px] font-normal leading-relaxed whitespace-pre-wrap text-zinc-900">
+              <div className="text-left text-[15px] font-normal leading-relaxed whitespace-pre-wrap text-zinc-900">
                 <UserMessageContent msg={msg} />
               </div>
             </CollapsibleMessageBody>
@@ -232,7 +232,7 @@ export const TranscriptRow = ({ msg, onEditMessage }: TranscriptRowProps) => {
 
   return (
     <div className="py-1">
-      <div className="max-w-5xl rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-[15px] leading-7 text-zinc-700">
+      <div className="max-w-5xl rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-[14px] leading-7 text-zinc-700">
         <CollapsibleMessageBody key={msg.content}>
           <div className="whitespace-pre-wrap">{msg.content}</div>
         </CollapsibleMessageBody>

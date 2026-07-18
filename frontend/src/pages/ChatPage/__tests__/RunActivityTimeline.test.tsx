@@ -143,11 +143,12 @@ describe('RunActivityTimeline parallel tool groups', () => {
 
     const toggle = screen.getByRole('button', { name: /Learned 3 skills/i })
     expect(toggle).not.toHaveTextContent(/Ran 3 tools/i)
-    expect(toggle.querySelector('[data-tool-group-summary-icon="skill"]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
 
     await user.click(toggle)
     const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
-    expect(panel?.querySelectorAll('[data-tool-group-child-icon="skill"]')).toHaveLength(3)
+    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeNull()
   })
 
   it('does not call a mixed Skill batch tools in its fallback summary', () => {
@@ -180,7 +181,8 @@ describe('RunActivityTimeline parallel tool groups', () => {
 
     const toggle = screen.getByRole('button', { name: /Learned 1 skill, ran 1 command/i })
     expect(toggle).not.toHaveTextContent(/Ran 2 tools/i)
-    expect(toggle.querySelector('[data-tool-group-summary-icon="mixed"]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
   })
 
   it('collapses a completed parallel group and expands every call in original order', async () => {
@@ -220,12 +222,14 @@ describe('RunActivityTimeline parallel tool groups', () => {
       'data-run-timeline-item',
       'tool_group'
     )
-    expect(toggle.querySelector('[data-tool-group-summary-icon="search"]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
 
     await user.click(toggle)
 
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(panel).not.toHaveAttribute('hidden')
+    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeNull()
     const visibleRows = within(panel!)
     expect(visibleRows.getByTestId('tool-row-call-1')).toHaveTextContent(
       'call-1:Completed tool_call-1:12'
@@ -233,7 +237,6 @@ describe('RunActivityTimeline parallel tool groups', () => {
     expect(visibleRows.getByTestId('tool-row-call-2')).toHaveTextContent(
       'call-2:Completed tool_call-2:12'
     )
-    expect(panel?.querySelectorAll('[data-tool-group-child-icon="search"]')).toHaveLength(2)
   })
 
   it('defaults an active mixed group open and preserves an explicit user choice after completion', async () => {
@@ -268,10 +271,10 @@ describe('RunActivityTimeline parallel tool groups', () => {
       name: /Reading 1 book, searching 1 source/i,
     })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle.querySelector('[data-tool-group-summary-icon="mixed"]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
     const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
-    expect(panel?.querySelector('[data-tool-group-child-icon="read"]')).toBeInTheDocument()
-    expect(panel?.querySelector('[data-tool-group-child-icon="search"]')).toBeInTheDocument()
+    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeNull()
 
     await user.click(toggle)
     await user.click(toggle)
@@ -519,11 +522,12 @@ describe('RunActivityTimeline parallel tool groups', () => {
     )
 
     const toggle = screen.getByRole('button', { name: /Loaded 1 tool, read 1 book/i })
-    expect(toggle.querySelector('[data-tool-group-summary-icon="mixed"]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
+    expect(toggle.querySelector('[data-tool-group-summary-verb]')).toHaveTextContent('Loaded')
+    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
     await user.click(toggle)
     const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
     expect(panel).not.toHaveClass('pl-6')
-    expect(panel?.querySelector('[data-tool-group-child-icon="analysis"]')).toBeInTheDocument()
-    expect(panel?.querySelector('[data-tool-group-child-icon="read"]')).toBeInTheDocument()
+    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeNull()
   })
 })

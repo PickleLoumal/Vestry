@@ -38,6 +38,7 @@ import {
   resolveTimelineToolPermission,
 } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
+import { useStreamedNarrativeReveal } from './streamedTextReveal'
 import type { ChatMessage, MessageFeedback, RunTimelineItem, ToolPermissionState } from './types'
 
 /** Resolved permissions echoed on the *next* assistant message use empty arguments; hide those without dropping the original request card (still has payload). */
@@ -300,12 +301,21 @@ const NarrativeSection = ({
   const hasStructuredNarrative = hasAnalysisParts(parts)
   const hasFallbackContent = !hasStructuredNarrative && msg.content.trim().length > 0
   const containerClassName = msg.isLoading ? 'mt-4 max-w-5xl' : 'max-w-5xl'
+  // Streamed answer text flows in progressively (client-side pacing); fully
+  // hydrated history renders instantly because the cursor starts at the
+  // mount-time length.
+  const { visibleParts, visibleContent, revealComplete } = useStreamedNarrativeReveal(
+    parts,
+    msg.content,
+    hasStructuredNarrative,
+    msg.isLoading || msg.sseComplete === false
+  )
   const referencedArtifactIds = new Set(
     parts.flatMap((part) => (part.type === 'artifact_ref' ? [part.artifact_id] : []))
   )
-  const fallbackArtifacts = (msg.artifacts ?? []).filter(
-    (artifact) => !referencedArtifactIds.has(artifact.artifact_id)
-  )
+  const fallbackArtifacts = revealComplete
+    ? (msg.artifacts ?? []).filter((artifact) => !referencedArtifactIds.has(artifact.artifact_id))
+    : []
   const artifactFallback = fallbackArtifacts.map((artifact) => (
     <section
       key={artifact.artifact_id}
@@ -331,7 +341,7 @@ const NarrativeSection = ({
     return (
       <div className={containerClassName} data-final-answer-body>
         <StructuredDocumentRenderer
-          parts={parts}
+          parts={visibleParts}
           facts={facts}
           artifacts={msg.artifacts}
           verifiedClaims={msg.verifiedClaims}
@@ -352,7 +362,7 @@ const NarrativeSection = ({
     <div className={containerClassName} data-final-answer-body>
       {hasFallbackContent ? (
         <Markdown
-          content={msg.content}
+          content={visibleContent}
           scopeId={messageScopeId}
           showFormulaAccordion={false}
           formulas={msg.formulas}

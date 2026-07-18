@@ -1020,9 +1020,12 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
   return out
 }
 
-/** Matches tool-step header first column so verb + tool slug lines up with meta `Data` / body column. */
+/** Matches meta rows (`Data` / `Sources`): fixed label column + content. */
 const META_ROW_GAP_CLASS = 'gap-3'
 const META_LABEL_COL_CLASS = 'w-14 shrink-0'
+/** Tool headers stay inline: verb + name with CSS gap (flex collapses bare whitespace). */
+const TOOL_HEADER_VERB_CLASS = 'shrink-0 text-[13px] font-normal text-zinc-400 py-0.5'
+const TOOL_HEADER_ROW_CLASS = 'inline-flex min-w-0 max-w-full items-baseline gap-1.5'
 
 /** Fade in/out for timeline rows — matches expand/collapse easing in this file */
 const THINKING_TIMELINE_EASE = [0.23, 1, 0.32, 1] as const
@@ -1628,7 +1631,7 @@ const renderStepAction = (action: string) => {
   return <span>{action}</span>
 }
 
-/** Two-column layout aligned with `renderMetaRow`: verb in label column, tool slug in content column. */
+/** Inline tool header: verb immediately followed by name / counts (no fixed verb column). */
 const renderAlignedToolHeaderAction = (
   action: string,
   chevron: ReactNode | null,
@@ -1637,11 +1640,11 @@ const renderAlignedToolHeaderAction = (
   const completed = action.match(/^Completed\s+(.+)$/)
   if (completed) {
     return (
-      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-        <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-700 py-0.5`}>
+      <div className={TOOL_HEADER_ROW_CLASS}>
+        <span className="shrink-0 text-[13px] font-normal text-zinc-700 py-0.5">
           {TOOL_FINISHED_VERB}
-        </span>
-        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        </span>{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
           <span className="font-mono text-[12px] text-zinc-500 tracking-tight">{completed[1]}</span>
           {chevron}
         </span>
@@ -1651,13 +1654,9 @@ const renderAlignedToolHeaderAction = (
   const calling = action.match(/^Calling\s+(.+)$/)
   if (calling) {
     return (
-      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-        {renderStatusText(
-          'Calling',
-          isActive,
-          `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
-        )}{' '}
-        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <div className={TOOL_HEADER_ROW_CLASS}>
+        {renderStatusText('Calling', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{calling[1]}</span>
           {chevron}
         </span>
@@ -1667,13 +1666,9 @@ const renderAlignedToolHeaderAction = (
   const executing = action.match(/^Executing\s+(.+)$/)
   if (executing) {
     return (
-      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-        {renderStatusText(
-          'Executing',
-          isActive,
-          `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
-        )}{' '}
-        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <div className={TOOL_HEADER_ROW_CLASS}>
+        {renderStatusText('Executing', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{executing[1]}</span>
           {chevron}
         </span>
@@ -1684,13 +1679,9 @@ const renderAlignedToolHeaderAction = (
   if (askingQuestion) {
     const count = askingQuestion[1] ?? null
     return (
-      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-        {renderStatusText(
-          'Asking',
-          isActive,
-          `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
-        )}{' '}
-        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <div className={TOOL_HEADER_ROW_CLASS}>
+        {renderStatusText('Asking', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
           {count ? <span>{count}</span> : null}
           {count ? ' ' : null}
           <span className={count ? 'text-zinc-500' : undefined}>
@@ -1704,11 +1695,9 @@ const renderAlignedToolHeaderAction = (
   const askedQuestion = action.match(/^Asked\s+(\d+)\s+questions?$/)
   if (askedQuestion) {
     return (
-      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-        <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-700 py-0.5`}>
-          Asked
-        </span>{' '}
-        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <div className={TOOL_HEADER_ROW_CLASS}>
+        <span className="shrink-0 text-[13px] font-normal text-zinc-700 py-0.5">Asked</span>{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
           <span>{askedQuestion[1]}</span>{' '}
           <span className="text-zinc-500">
             {askedQuestion[1] === '1' ? 'question' : 'questions'}
@@ -1721,13 +1710,9 @@ const renderAlignedToolHeaderAction = (
   const matchedSkills = action.match(/^(Matching|Matched)\s+(\d+)\s+skills?$/)
   if (matchedSkills) {
     return (
-      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-        {renderStatusText(
-          matchedSkills[1],
-          isActive,
-          `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
-        )}{' '}
-        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <div className={TOOL_HEADER_ROW_CLASS}>
+        {renderStatusText(matchedSkills[1], isActive, TOOL_HEADER_VERB_CLASS)}{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
           <span>{matchedSkills[2]}</span>{' '}
           <span className="text-zinc-500">{matchedSkills[2] === '1' ? 'skill' : 'skills'}</span>
           {chevron}
@@ -1738,11 +1723,9 @@ const renderAlignedToolHeaderAction = (
   const failed = action.match(/^Failed\s+([^:]+):\s*(.+)$/)
   if (failed) {
     return (
-      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-        <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`}>
-          Failed
-        </span>
-        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <div className={TOOL_HEADER_ROW_CLASS}>
+        <span className={TOOL_HEADER_VERB_CLASS}>Failed</span>{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
           <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{failed[1]}</span>
           <span className="text-zinc-400 text-[11px] truncate max-w-[200px]">{failed[2]}</span>
           {chevron}
@@ -1754,13 +1737,9 @@ const renderAlignedToolHeaderAction = (
     const [verb, ...detailParts] = action.split(/\s+/)
     const detail = detailParts.join(' ')
     return (
-      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-        {renderStatusText(
-          verb,
-          true,
-          `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
-        )}{' '}
-        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      <div className={TOOL_HEADER_ROW_CLASS}>
+        {renderStatusText(verb, true, TOOL_HEADER_VERB_CLASS)}{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
           {detail}
           {chevron}
         </span>
@@ -1768,7 +1747,7 @@ const renderAlignedToolHeaderAction = (
     )
   }
   return (
-    <span className="flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+    <span className="inline-flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
       {renderStepAction(action)}
       {chevron}
     </span>
@@ -1859,13 +1838,9 @@ const renderStructuredToolHeaderAction = (
   }
 
   return (
-    <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
-      {renderStatusText(
-        verb,
-        isActive,
-        `${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`
-      )}{' '}
-      <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+    <div className={TOOL_HEADER_ROW_CLASS}>
+      {renderStatusText(verb, isActive, TOOL_HEADER_VERB_CLASS)}{' '}
+      <span className="min-w-0 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
         <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{name}</span>
         {detail ? (
           <span className="text-zinc-400 text-[11px] truncate max-w-[240px]">{detail}</span>
