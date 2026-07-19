@@ -28,6 +28,7 @@ from langfuse import observe
 
 from vestry.domain.health import DataHealthReport
 from vestry.logging import get_logger
+from vestry.ledger.business_date import ledger_business_date
 
 if TYPE_CHECKING:
     from vestry.application.services.references import ReferenceCollector
@@ -1335,7 +1336,7 @@ class QuantAgent:
                         "as_of": str(
                             resilience_floor_inputs.get(
                                 "as_of",
-                                date.today().isoformat(),
+                                ledger_business_date().isoformat(),
                             )
                         ),
                         "method": (

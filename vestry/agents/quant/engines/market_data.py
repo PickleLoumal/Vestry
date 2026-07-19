@@ -48,8 +48,15 @@ class MarketDataEngine:
         self.scout = scout_sources
         self._fx_cache: dict[str, dict[str, float]] = {}
         self._returns_cache: dict[str, pd.DataFrame] = {}
+        self._price_history_cache: dict[str, tuple[datetime, pd.DataFrame]] = {}
+        self._price_history_inflight: dict[str, asyncio.Task[pd.DataFrame]] = {}
+        self._price_history_lock = asyncio.Lock()
         self._cache_timestamp: datetime | None = None
         self._cache_ttl_seconds = 3600  # 1 hour
+        # Quotes and the latest daily candle should refresh more frequently than
+        # portfolio-risk inputs. Repeated callers within one chat run still
+        # share one provider request through ``_price_history_inflight``.
+        self._price_history_ttl_seconds = 300
 
     def _is_cache_valid(self) -> bool:
         """Check if cache is still valid."""
@@ -361,7 +368,16 @@ class MarketDataEngine:
 
         # Fallback: Direct OpenBB access
         if obb:
-            return await asyncio.to_thread(self._fetch_macro_openbb)
+            openbb_context = await asyncio.to_thread(self._fetch_macro_openbb)
+            if any(
+                value is not None
+                for value in (
+                    openbb_context.inflation_rate,
+                    openbb_context.risk_free_rate,
+                    openbb_context.gdp_growth,
+                )
+            ):
+                return openbb_context
 
         # Last resort: Default values
         return MacroContext(
@@ -426,8 +442,15 @@ class MarketDataEngine:
         if self._is_cache_valid() and cache_key in self._returns_cache:
             return self._returns_cache[cache_key]
 
-        # Fetch historical prices via yfinance (most reliable for historical data)
-        returns_df = await asyncio.to_thread(self._fetch_historical_yfinance, tickers, period)
+        # Reuse the same price-history seam as user-facing quote/history tools.
+        # This avoids a second Yahoo request when risk analysis follows a market
+        # lookup in the same process.
+        prices = await self.get_price_history(tickers=tickers, period=period)
+        returns_df = (
+            prices.pct_change(fill_method=None).dropna()
+            if not prices.empty
+            else pd.DataFrame()
+        )
 
         # Cache result
         if not returns_df.empty:
@@ -436,31 +459,196 @@ class MarketDataEngine:
 
         return returns_df
 
-    def _fetch_historical_yfinance(self, tickers: list[str], period: str) -> pd.DataFrame:
-        """Fetch historical prices and compute returns using yfinance."""
-        if not yf:
+    async def get_price_history(
+        self,
+        *,
+        tickers: list[str],
+        period: str,
+    ) -> pd.DataFrame:
+        """Return adjusted-close history through one cached, single-flight seam."""
+
+        normalized = tuple(
+            dict.fromkeys(
+                str(ticker).strip().upper()
+                for ticker in tickers
+                if str(ticker).strip()
+            )
+        )
+        if not normalized:
             return pd.DataFrame()
+        cache_key = f"{','.join(sorted(normalized))}_{period}"
+        now = datetime.now()
+
+        async with self._price_history_lock:
+            cached = self._price_history_cache.get(cache_key)
+            if cached is not None:
+                cached_at, frame = cached
+                if now - cached_at < timedelta(seconds=self._price_history_ttl_seconds):
+                    return frame.copy()
+                self._price_history_cache.pop(cache_key, None)
+
+            task = self._price_history_inflight.get(cache_key)
+            if task is None:
+                task = asyncio.create_task(
+                    asyncio.to_thread(
+                        self._fetch_price_history_yfinance,
+                        list(normalized),
+                        period,
+                    )
+                )
+                self._price_history_inflight[cache_key] = task
 
         try:
-            # Download all tickers at once (more efficient)
-            data = yf.download(tickers, period=period, progress=False)
+            frame = await asyncio.shield(task)
+        finally:
+            async with self._price_history_lock:
+                if self._price_history_inflight.get(cache_key) is task and task.done():
+                    self._price_history_inflight.pop(cache_key, None)
 
-            if data.empty:
-                return pd.DataFrame()
+        if not frame.empty:
+            async with self._price_history_lock:
+                self._price_history_cache[cache_key] = (datetime.now(), frame.copy())
+        return frame.copy()
 
-            # Extract close prices
-            if len(tickers) == 1:
-                prices = data["Close"].to_frame(name=tickers[0])
-            else:
-                prices = data["Close"]
+    async def get_quote_history(
+        self,
+        *,
+        tickers: list[str],
+        period: str = "3mo",
+    ) -> dict[str, Any]:
+        """Fetch quote and trend data together, backed by one price request.
 
-            # Calculate daily returns
-            returns = prices.pct_change().dropna()
+        The returned interface deliberately separates compact ``market_data`` /
+        ``history_summary`` values (for fact extraction) from ``series`` (for
+        charting). Callers do not need to know which provider or cache served it.
+        """
 
-            return returns
-        except Exception as e:
-            logger.debug("market_data_historical_error", error=str(e))
+        prices = await self.get_price_history(tickers=tickers, period=period)
+        if prices.empty:
+            return {
+                "period": period,
+                "market_data": {},
+                "history_summary": {},
+                "series": {},
+                "source": "Yahoo Finance",
+            }
+
+        market_data: dict[str, dict[str, Any]] = {}
+        history_summary: dict[str, dict[str, Any]] = {}
+        series_payload: dict[str, list[dict[str, Any]]] = {}
+        for ticker in tickers:
+            symbol = str(ticker).strip().upper()
+            if not symbol or symbol not in prices.columns:
+                continue
+            closes = pd.to_numeric(prices[symbol], errors="coerce").dropna()
+            if closes.empty:
+                continue
+
+            latest = float(closes.iloc[-1])
+            previous = float(closes.iloc[-2]) if len(closes) > 1 else None
+            first = float(closes.iloc[0])
+            change_percent = (
+                ((latest / previous) - 1.0) * 100.0
+                if previous is not None and previous > 0
+                else None
+            )
+            period_return = (
+                ((latest / first) - 1.0) * 100.0 if first > 0 else None
+            )
+            drawdowns = (closes / closes.cummax() - 1.0) * 100.0
+            quote_currency = self._infer_quote_currency(symbol)
+            as_of = closes.index[-1].date().isoformat()
+            start_date = closes.index[0].date().isoformat()
+
+            market_data[symbol] = {
+                "price": latest,
+                "currency": quote_currency,
+                "change_percent": change_percent,
+                "as_of": as_of,
+                "source_url": f"https://finance.yahoo.com/quote/{symbol}",
+            }
+            history_summary[symbol] = {
+                "period": period,
+                "start_date": start_date,
+                "as_of": as_of,
+                "start_price": first,
+                "end_price": latest,
+                "period_return_percent": period_return,
+                "period_high": float(closes.max()),
+                "period_low": float(closes.min()),
+                "max_drawdown_percent": float(drawdowns.min()),
+                "observation_count": len(closes),
+                "currency": quote_currency,
+            }
+            series_payload[symbol] = [
+                {"date": index.date().isoformat(), "close": float(value)}
+                for index, value in closes.items()
+            ]
+
+        return {
+            "period": period,
+            "market_data": market_data,
+            "history_summary": history_summary,
+            "series": series_payload,
+            "source": "Yahoo Finance",
+        }
+
+    @staticmethod
+    def _infer_quote_currency(ticker: str) -> str:
+        if "-" in ticker:
+            suffix = ticker.rsplit("-", 1)[-1]
+            if len(suffix) == 3 and suffix.isalpha():
+                return suffix
+        if ticker.endswith("=X") and len(ticker) >= 8:
+            return ticker[-5:-2]
+        return "USD"
+
+    def _fetch_price_history_yfinance(
+        self,
+        tickers: list[str],
+        period: str,
+    ) -> pd.DataFrame:
+        """Download close prices once for quote, trend, and return callers."""
+
+        if not yf:
             return pd.DataFrame()
+        try:
+            data = yf.download(
+                tickers,
+                period=period,
+                progress=False,
+                auto_adjust=False,
+                threads=True,
+                timeout=10,
+            )
+            if data.empty or "Close" not in data:
+                return pd.DataFrame()
+            closes = data["Close"]
+            if isinstance(closes, pd.Series):
+                closes = closes.to_frame(name=tickers[0])
+            elif len(tickers) == 1 and len(closes.columns) == 1:
+                closes = closes.rename(columns={closes.columns[0]: tickers[0]})
+            closes.columns = [str(column).upper() for column in closes.columns]
+            return closes.sort_index().dropna(how="all")
+        except Exception as exc:
+            logger.warning(
+                "market_price_history_fetch_failed",
+                tickers=tickers,
+                period=period,
+                error=str(exc),
+            )
+            return pd.DataFrame()
+
+    def _fetch_historical_yfinance(
+        self,
+        tickers: list[str],
+        period: str,
+    ) -> pd.DataFrame:
+        """Compatibility helper for synchronous callers and older tests."""
+        prices = self._fetch_price_history_yfinance(tickers, period)
+        if prices.empty:
+            return pd.DataFrame()
+        return prices.pct_change(fill_method=None).dropna()
 
     async def get_crisis_scenario(
         self, scenario: str, tickers: list[str] | None = None

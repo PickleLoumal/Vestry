@@ -261,6 +261,116 @@ def extract_market_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def extract_market_history_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Project compact, citable trend facts from quote-history summaries."""
+
+    rows: list[dict[str, Any]] = []
+    summaries = payload.get("history_summary")
+    if not isinstance(summaries, dict):
+        return rows
+
+    metric_specs = (
+        ("start_price", "Start Price", "currency"),
+        ("end_price", "End Price", "currency"),
+        ("period_return_percent", "Period Return", "percent"),
+        ("period_high", "Period High", "currency"),
+        ("period_low", "Period Low", "currency"),
+        ("max_drawdown_percent", "Maximum Drawdown", "percent"),
+        ("observation_count", "Observations", "count"),
+    )
+    for ticker, raw in summaries.items():
+        if not isinstance(raw, dict):
+            continue
+        currency = str(raw.get("currency") or "USD")
+        period = str(raw.get("period") or payload.get("period") or "period")
+        source_url = f"https://finance.yahoo.com/quote/{ticker}"
+        for field, suffix, unit in metric_specs:
+            value = _coerce_float(raw.get(field))
+            if value is None:
+                continue
+            if unit == "currency":
+                display_value = _fmt_currency(value, currency)
+            elif unit == "percent":
+                display_value = _fmt_pct_precise(value)
+            else:
+                display_value = f"{int(value):,}"
+            rows.append({
+                "source": "scout",
+                "kind": "price" if unit == "currency" else "metric",
+                "label": f"{ticker} {period} {suffix}",
+                "numeric_value": value,
+                "display_value": display_value,
+                "unit": unit,
+                "currency": currency if unit == "currency" else None,
+                "fact_scope": "external_market",
+                "field_path": f"history_summary.{ticker}.{field}",
+                "url": source_url,
+            })
+
+        for field, suffix in (("start_date", "Start Date"), ("as_of", "As Of")):
+            value = raw.get(field)
+            if isinstance(value, str) and value.strip():
+                rows.append({
+                    "source": "scout",
+                    "kind": "context",
+                    "label": f"{ticker} {period} {suffix}",
+                    "display_value": value.strip(),
+                    "fact_scope": "external_market",
+                    "field_path": f"history_summary.{ticker}.{field}",
+                    "url": source_url,
+                })
+    return rows
+
+
+def extract_historical_return_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Summarize legacy raw return arrays so facts-only output remains useful."""
+
+    rows: list[dict[str, Any]] = []
+    raw_returns = payload.get("returns")
+    if not isinstance(raw_returns, dict):
+        raw_returns = payload
+    period = str(payload.get("period") or "period")
+    for ticker, raw_values in raw_returns.items():
+        if ticker == "period" or not isinstance(raw_values, list):
+            continue
+        values = [
+            value
+            for item in raw_values
+            if (value := _coerce_float(item)) is not None
+        ]
+        if not values:
+            continue
+        compounded = 1.0
+        for value in values:
+            compounded *= 1.0 + value
+        period_return = (compounded - 1.0) * 100.0
+        rows.extend((
+            {
+                "source": "scout",
+                "kind": "metric",
+                "label": f"{ticker} {period} Return",
+                "numeric_value": period_return,
+                "display_value": _fmt_pct_precise(period_return),
+                "unit": "percent",
+                "fact_scope": "external_market",
+                "field_path": f"returns.{ticker}",
+                "calculation_method": "Compounded provider daily returns.",
+                "url": f"https://finance.yahoo.com/quote/{ticker}",
+            },
+            {
+                "source": "scout",
+                "kind": "metric",
+                "label": f"{ticker} {period} Return Observations",
+                "numeric_value": float(len(values)),
+                "display_value": f"{len(values):,}",
+                "unit": "count",
+                "fact_scope": "external_market",
+                "field_path": f"returns.{ticker}",
+            },
+        ))
+    return rows
+
+
 # ---------------------------------------------------------------------------
 # Cashflow engines
 # ---------------------------------------------------------------------------
@@ -989,9 +1099,11 @@ __all__ = [
     "extract_drawdown_facts",
     "extract_formula_facts",
     "extract_fx_rate_facts",
+    "extract_historical_return_facts",
     "extract_life_event_facts",
     "extract_macro_facts",
     "extract_market_facts",
+    "extract_market_history_facts",
     "extract_no_facts",
     "extract_portfolio_risk_facts",
     "extract_prepay_vs_invest_facts",

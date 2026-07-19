@@ -327,6 +327,7 @@ def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
 
 _MARKET_FACTS_ONLY_TOOL_NAMES = (
     "market_snapshot",
+    "market_quote_history",
     "market_fx_rates",
     "market_macro_indicators",
     "market_historical_returns",
@@ -375,6 +376,29 @@ def _market_payloads() -> dict[str, dict]:
                 },
             },
             "summary": "TSLA trades at 361.83 with a 72.4 P/E.",
+        },
+        "market_quote_history": {
+            "period": "3mo",
+            "market_data": {
+                "BTC-USD": {
+                    "price": 67_500.0,
+                    "currency": "USD",
+                    "change_percent": 1.2,
+                }
+            },
+            "history_summary": {
+                "BTC-USD": {
+                    "period": "3mo",
+                    "start_price": 60_000.0,
+                    "end_price": 67_500.0,
+                    "period_return_percent": 12.5,
+                    "period_high": 70_000.0,
+                    "period_low": 58_000.0,
+                    "max_drawdown_percent": -8.2,
+                    "observation_count": 63,
+                    "currency": "USD",
+                }
+            },
         },
         "market_fx_rates": {
             "base_currency": "HKD",

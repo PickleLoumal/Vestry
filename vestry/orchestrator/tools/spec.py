@@ -197,8 +197,8 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
         name="ledger_recent_spending_read",
         description=(
             "Read-only: answer questions like 'list my latest X expenses' or "
-            "'what did I spend this week'. Defaults to this week in Asia/Hong_Kong "
-            "with up to 20 expense rows. For 'latest X expenses', set period='recent' "
+            "'what did I spend this week'. Defaults to this week in the actor's "
+            "profile timezone with up to 20 expense rows. For 'latest X expenses', set period='recent' "
             "and limit=X instead of using quant_get_expenses. For merchant/item "
             "questions like '麦当劳呢' or 'how many times did I eat pizza', pass "
             "match_query; it uses the same transaction matcher as bookkeeping defaults. "
@@ -1016,11 +1016,39 @@ _VALUATION_TOOLS: list[dict[str, Any]] = [
 
 _MARKET_TOOLS: list[dict[str, Any]] = [
     _function_tool(
+        name="market_quote_history",
+        description=(
+            "Preferred tool for user-facing market questions that need a latest quote, "
+            "recent price trend, or both. Fetches one or more tickers once and returns "
+            "citable quote and period-summary facts plus chart series. Use one widest "
+            "requested period; do not also call market_snapshot, "
+            "market_historical_returns, or market_macro_indicators unless the user "
+            "explicitly asks for separate macroeconomic context."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "tickers": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": 'Provider symbols (e.g. ["BTC-USD", "AAPL"]).',
+                },
+                "period": {
+                    "type": "string",
+                    "default": "3mo",
+                    "description": "One lookback window: 1mo, 3mo, 6mo, 1y, 2y, 5y, or 10y.",
+                },
+            },
+            "required": ["tickers"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
         name="market_snapshot",
         description=(
-            "Latest tradable quote snapshot for one or more tickers (equities/ETFs). "
-            "Treat as market-data delayed snapshots suitable for modeling, not a guaranteed "
-            "live order price."
+            "Latest delayed quote only for one or more tickers. For any request that also "
+            "mentions history, performance, trend, highs/lows, or a chart, use "
+            "market_quote_history instead and do not call this tool separately."
         ),
         parameters={
             "type": "object",
@@ -1057,9 +1085,9 @@ _MARKET_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="market_macro_indicators",
         description=(
-            "Macro context bundle (e.g. inflation, risk-free proxy, GDP growth) resolved via "
-            "the market-data stack (Scout/OpenBB when available, else configured defaults). "
-            "Values may be modelled or cached—state freshness when reporting to end users."
+            "Macroeconomic context bundle (inflation, risk-free proxy, GDP growth). Call "
+            "only when the user explicitly asks about macro conditions or their effect; "
+            "never use it merely to answer a quote or price-history question."
         ),
         parameters={
             "type": "object",
@@ -1070,9 +1098,9 @@ _MARKET_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="market_historical_returns",
         description=(
-            "Historical total-return or price-return series for risk and charting. Risk "
-            "tools call this automatically; invoke directly when you need the raw window "
-            "for explanation or visualization."
+            "Portfolio-risk input returning daily price returns. Risk tools call this "
+            "automatically. For user-facing price history, trend, or chart questions use "
+            "market_quote_history instead."
         ),
         parameters={
             "type": "object",
@@ -1456,6 +1484,7 @@ _FACTS_ONLY_TOOL_NAMES = frozenset({
     "quant_get_budget_diagnostics",
     "quant_simulate_spending",
     "market_snapshot",
+    "market_quote_history",
     "market_fx_rates",
     "market_macro_indicators",
     "market_historical_returns",
