@@ -30,10 +30,6 @@ from vestry.presentation.dependencies import (
     get_current_user,
     get_memory_service,
 )
-from vestry.runtime.model_routing import (
-    load_user_model_preferences,
-    preferences_scope,
-)
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.ledger_reads import (
     LedgerRecentSpendingReadResponse,
@@ -57,6 +53,10 @@ from vestry.presentation.schemas.transactions import (
     TransactionSummaryResponse,
     TransactionUpdateRequest,
 )
+from vestry.runtime.model_routing import (
+    load_user_model_preferences,
+    preferences_scope,
+)
 
 router = APIRouter()
 
@@ -76,11 +76,23 @@ def _get_defaults_service() -> TransactionDefaultsSuggestionService:
     return TransactionDefaultsSuggestionService()
 
 
+def _normalize_filter_values(values: list[str] | None) -> list[str] | None:
+    """Strip, de-duplicate, and discard empty/``all`` query values."""
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for value in values or []:
+        item = value.strip()
+        if not item or item.casefold() == "all" or item in seen:
+            continue
+        seen.add(item)
+        normalized.append(item)
+    return normalized or None
+
+
 def _normalize_tag(tag: str | None) -> str | None:
-    normalized = (tag or "").strip()
-    if not normalized or normalized.lower() == "all":
-        return None
-    return normalized
+    """Normalize legacy single-value tag filters used by other endpoints."""
+    normalized = _normalize_filter_values([tag] if tag is not None else None)
+    return normalized[0] if normalized else None
 
 
 def _map_request_type(tx_type: str) -> str:
@@ -188,7 +200,7 @@ async def list_transactions(
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
-    tag: str | None = Query(
+    tag: list[str] | None = Query(
         None,
         description=(
             "Filter transactions by historical ledger tag. "
@@ -196,8 +208,14 @@ async def list_transactions(
             f"{', '.join(CANONICAL_LEDGER_TAGS)}."
         ),
     ),
-    category_id: str | None = Query(
+    category_id: list[str] | None = Query(
         None, description="Filter by category id (Accounts matrix drill-down)"
+    ),
+    tag_operator: Literal["any", "not"] = Query(
+        "any", description="Include or exclude the selected tag values."
+    ),
+    category_operator: Literal["any", "not"] = Query(
+        "any", description="Include or exclude the selected category subtrees."
     ),
     include_descendants: bool = Query(
         True,
@@ -220,16 +238,18 @@ async def list_transactions(
     """
     try:
         repo = _get_repo()
-        normalized_tag = _normalize_tag(tag)
-        normalized_category_id = (category_id or "").strip() or None
+        normalized_tags = _normalize_filter_values(tag)
+        normalized_category_ids = _normalize_filter_values(category_id)
 
         if start_date and end_date:
             transactions = await repo.get_by_date_range(
                 start_date,
                 end_date,
-                tag=normalized_tag,
-                category_id=normalized_category_id,
+                tag=normalized_tags,
+                category_id=normalized_category_ids,
                 include_descendants=include_descendants,
+                tag_operator=tag_operator,
+                category_operator=category_operator,
             )
             total = len(transactions)
             # Manual pagination for date-filtered results
@@ -240,9 +260,11 @@ async def list_transactions(
             transactions, total = await repo.get_page(
                 page=page,
                 limit=limit,
-                tag=normalized_tag,
-                category_id=normalized_category_id,
+                tag=normalized_tags,
+                category_id=normalized_category_ids,
                 include_descendants=include_descendants,
+                tag_operator=tag_operator,
+                category_operator=category_operator,
             )
 
         analytics = LedgerAnalyticsRepository()
@@ -334,7 +356,7 @@ async def list_transactions(
 async def transaction_summary(
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
-    tag: str | None = Query(
+    tag: list[str] | None = Query(
         None,
         description=(
             "Filter summary by historical ledger tag. "
@@ -342,8 +364,17 @@ async def transaction_summary(
             f"{', '.join(CANONICAL_LEDGER_TAGS)}."
         ),
     ),
-    category_id: str | None = Query(
-        None, description="Filter summary by category id (includes descendants by default)"
+    category_id: list[str] | None = Query(
+        None,
+        description=(
+            "Filter summary by category id (includes descendants by default)"
+        ),
+    ),
+    tag_operator: Literal["any", "not"] = Query(
+        "any", description="Include or exclude the selected tag values."
+    ),
+    category_operator: Literal["any", "not"] = Query(
+        "any", description="Include or exclude the selected category subtrees."
     ),
     include_descendants: bool = Query(
         True,
@@ -356,9 +387,11 @@ async def transaction_summary(
         summary = await analytics.get_transaction_summary(
             start_date=start_date,
             end_date=end_date,
-            tag=_normalize_tag(tag),
-            category_id=(category_id or "").strip() or None,
+            tag=_normalize_filter_values(tag),
+            category_id=_normalize_filter_values(category_id),
             include_descendants=include_descendants,
+            tag_operator=tag_operator,
+            category_operator=category_operator,
         )
         return TransactionSummaryResponse(**summary)
     except Exception as exc:

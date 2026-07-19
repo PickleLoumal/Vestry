@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import and_, func, or_, select
 
@@ -69,10 +69,16 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         }
 
     @staticmethod
-    def _normalize_tag(tag: str | None) -> str | None:
-        normalized = (tag or "").strip()
-        if not normalized or normalized.lower() == "all":
-            return None
+    def _normalize_filter_values(values: str | list[str] | None) -> list[str]:
+        raw_values = [values] if isinstance(values, str) else values or []
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for value in raw_values:
+            item = value.strip()
+            if not item or item.casefold() == "all" or item in seen:
+                continue
+            seen.add(item)
+            normalized.append(item)
         return normalized
 
     def _build_conditions(
@@ -81,8 +87,10 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         ledger_id,
         start_date: date | None = None,
         end_date: date | None = None,
-        tag: str | None = None,
+        tag: str | list[str] | None = None,
         category_ids: set[Any] | None = None,
+        tag_operator: Literal["any", "not"] = "any",
+        category_operator: Literal["any", "not"] = "any",
     ) -> list[Any]:
         conditions: list[Any] = [TransactionModel.ledger_id == ledger_id]
         if start_date is not None:
@@ -90,9 +98,14 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         if end_date is not None:
             conditions.append(TransactionModel.date <= end_date)
         if category_ids is not None:
-            conditions.append(TransactionModel.category_id.in_(category_ids))
-        normalized_tag = self._normalize_tag(tag)
-        if normalized_tag is not None:
+            category_predicate = TransactionModel.category_id.in_(category_ids)
+            conditions.append(
+                category_predicate
+                if category_operator == "any"
+                else or_(TransactionModel.category_id.is_(None), ~category_predicate)
+            )
+        tag_predicates: list[Any] = []
+        for normalized_tag in self._normalize_filter_values(tag):
             if normalized_tag.casefold() == TAG_QUERY_UNTAGGED.casefold():
                 has_canonical = or_(
                     *[
@@ -100,15 +113,20 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                         for label in CANONICAL_LEDGER_TAGS
                     ]
                 )
-                conditions.append(~has_canonical)
+                tag_predicates.append(~has_canonical)
             else:
                 literals = business_tag_literals_for_filter(normalized_tag)
                 if literals:
-                    conditions.append(
+                    tag_predicates.append(
                         or_(
                             *[TransactionModel.tags.contains([lit]) for lit in literals]
                         )
                     )
+        if tag_predicates:
+            tag_predicate = or_(*tag_predicates)
+            conditions.append(
+                tag_predicate if tag_operator == "any" else ~tag_predicate
+            )
         return conditions
 
     async def get_all(self, limit: int = 500, max_pages: int = 20) -> list[Transaction]:
@@ -204,17 +222,43 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     stack.append(child)
         return ids
 
+    async def _resolve_category_filters_ids(
+        self,
+        *,
+        session,
+        ledger_id,
+        category_id: str | list[str] | None,
+        include_descendants: bool,
+    ) -> set[Any] | None:
+        """Resolve every selected category root and union the matching subtrees."""
+        roots = self._normalize_filter_values(category_id)
+        if not roots:
+            return None
+        resolved: set[Any] = set()
+        for root in roots:
+            root_ids = await self._resolve_category_filter_ids(
+                session=session,
+                ledger_id=ledger_id,
+                category_id=root,
+                include_descendants=include_descendants,
+            )
+            if root_ids:
+                resolved.update(root_ids)
+        return resolved
+
     async def get_by_date_range(
         self,
         start_date: date,
         end_date: date,
-        tag: str | None = None,
-        category_id: str | None = None,
+        tag: str | list[str] | None = None,
+        category_id: str | list[str] | None = None,
         include_descendants: bool = True,
+        tag_operator: Literal["any", "not"] = "any",
+        category_operator: Literal["any", "not"] = "any",
     ) -> list[Transaction]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            category_ids = await self._resolve_category_filter_ids(
+            category_ids = await self._resolve_category_filters_ids(
                 session=session,
                 ledger_id=ledger_id,
                 category_id=category_id,
@@ -226,6 +270,8 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 end_date=end_date,
                 tag=tag,
                 category_ids=category_ids,
+                tag_operator=tag_operator,
+                category_operator=category_operator,
             )
             stmt = (
                 select(TransactionModel)
@@ -241,10 +287,12 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         self,
         page: int,
         limit: int = 50,
-        tag: str | None = None,
+        tag: str | list[str] | None = None,
         user_id: str | None = None,
-        category_id: str | None = None,
+        category_id: str | list[str] | None = None,
         include_descendants: bool = True,
+        tag_operator: Literal["any", "not"] = "any",
+        category_operator: Literal["any", "not"] = "any",
     ) -> tuple[list[Transaction], int]:
         if user_id and user_id != self._owner_user_id:
             scoped = type(self)(ledger_id=self._ledger_id, owner_user_id=user_id)
@@ -254,6 +302,8 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 tag=tag,
                 category_id=category_id,
                 include_descendants=include_descendants,
+                tag_operator=tag_operator,
+                category_operator=category_operator,
             )
 
         safe_page = max(1, page)
@@ -262,14 +312,18 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            category_ids = await self._resolve_category_filter_ids(
+            category_ids = await self._resolve_category_filters_ids(
                 session=session,
                 ledger_id=ledger_id,
                 category_id=category_id,
                 include_descendants=include_descendants,
             )
             conditions = self._build_conditions(
-                ledger_id=ledger_id, tag=tag, category_ids=category_ids
+                ledger_id=ledger_id,
+                tag=tag,
+                category_ids=category_ids,
+                tag_operator=tag_operator,
+                category_operator=category_operator,
             )
             count_stmt = select(func.count(TransactionModel.id))
             list_stmt = (
@@ -292,13 +346,21 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         *,
         start_date: date | None = None,
         end_date: date | None = None,
-        tag: str | None = None,
+        tag: str | list[str] | None = None,
+        category_id: str | list[str] | None = None,
+        include_descendants: bool = True,
+        tag_operator: Literal["any", "not"] = "any",
+        category_operator: Literal["any", "not"] = "any",
     ) -> dict[str, float | int]:
         analytics = LedgerAnalyticsRepository(ledger_id=self._ledger_id)
         return await analytics.get_transaction_summary(
             start_date=start_date,
             end_date=end_date,
             tag=tag,
+            category_id=category_id,
+            include_descendants=include_descendants,
+            tag_operator=tag_operator,
+            category_operator=category_operator,
         )
 
     async def get_category_breakdown(

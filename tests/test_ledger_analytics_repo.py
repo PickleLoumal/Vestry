@@ -319,6 +319,13 @@ async def test_transaction_summary_filters_by_category_id(monkeypatch):
     assert summary["balance"] == -30.0
     assert summary["entries"] == 2
 
+    excluded = await repo.get_transaction_summary(
+        category_id="cat-a", category_operator="not"
+    )
+    assert excluded["expense"] == 20.0
+    assert excluded["income"] == 0.0
+    assert excluded["balance"] == -20.0
+
 
 @pytest.mark.asyncio
 async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatch):

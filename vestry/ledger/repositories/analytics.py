@@ -10,7 +10,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 from statistics import median
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import aliased
@@ -48,6 +48,30 @@ from vestry.ledger.tag_query import (
 def _tags_match_untagged_filter(tags: list[str] | None) -> bool:
     """True when no business bucket tag (短/长) is present."""
     return extract_business_tag_from_stored(tags) is None
+
+
+def _normalize_filter_values(values: str | list[str] | None) -> list[str]:
+    raw_values = [values] if isinstance(values, str) else values or []
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for value in raw_values:
+        item = value.strip()
+        if not item or item.casefold() == "all" or item in seen:
+            continue
+        seen.add(item)
+        normalized.append(item)
+    return normalized
+
+
+def _tags_match_any_filter(
+    stored_tags: list[str] | None, selected_tags: list[str]
+) -> bool:
+    return any(
+        _tags_match_untagged_filter(stored_tags)
+        if selected.casefold() == TAG_QUERY_UNTAGGED.casefold()
+        else row_matches_business_tag_filter(stored_tags, selected)
+        for selected in selected_tags
+    )
 
 
 def _empty_account_activity_series(
@@ -279,11 +303,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         start_bound: date | None = None,
         end_bound: date | None = None,
         tx_type: str | None = None,
-        tag: str | None = None,
+        tag: str | list[str] | None = None,
+        tag_operator: Literal["any", "not"] = "any",
         respect_budget_exclusion: bool = False,
         respect_ei_exclusion: bool = False,
     ) -> list[dict[str, Any]]:
-        normalized_tag = (tag or "").strip().lower() or None
+        normalized_tags = _normalize_filter_values(tag)
         rate_cache: dict[tuple[str, str, str], Decimal] = {}
         rows: list[dict[str, Any]] = []
         category_cache: dict[tuple[str | None, str], dict[str, Any]] = {}
@@ -336,11 +361,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         legacy_rows = (await session.execute(legacy_stmt)).all()
         for row in legacy_rows:
             tags = list(row.tags or [])
-            if normalized_tag is not None:
-                if normalized_tag == TAG_QUERY_UNTAGGED:
-                    if not _tags_match_untagged_filter(tags):
-                        continue
-                elif not row_matches_business_tag_filter(tags, tag or ""):
+            if normalized_tags:
+                matches_tag = _tags_match_any_filter(tags, normalized_tags)
+                if (tag_operator == "any" and not matches_tag) or (
+                    tag_operator == "not" and matches_tag
+                ):
                     continue
             exclude_from_budget = bool(getattr(row, "exclude_from_budget", False))
             exclude_from_ei = bool(getattr(row, "exclude_from_ei", False))
@@ -436,11 +461,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             if tx_type is not None and flow_type != tx_type:
                 continue
             tags = list(row.projection_tags or [])
-            if normalized_tag is not None:
-                if normalized_tag == TAG_QUERY_UNTAGGED:
-                    if not _tags_match_untagged_filter(tags):
-                        continue
-                elif not row_matches_business_tag_filter(tags, tag or ""):
+            if normalized_tags:
+                matches_tag = _tags_match_any_filter(tags, normalized_tags)
+                if (tag_operator == "any" and not matches_tag) or (
+                    tag_operator == "not" and matches_tag
+                ):
                     continue
             exclude_from_budget = bool(getattr(row, "exclude_from_budget", False))
             exclude_from_ei = bool(getattr(row, "exclude_from_ei", False))
@@ -2000,19 +2025,44 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     stack.append(child)
         return ids
 
+    async def _resolve_category_filters_ids(
+        self,
+        *,
+        session,
+        ledger_id,
+        category_id: str | list[str] | None,
+        include_descendants: bool = True,
+    ) -> set[Any] | None:
+        roots = _normalize_filter_values(category_id)
+        if not roots:
+            return None
+        resolved: set[Any] = set()
+        for root in roots:
+            root_ids = await self._resolve_category_filter_ids(
+                session=session,
+                ledger_id=ledger_id,
+                category_id=root,
+                include_descendants=include_descendants,
+            )
+            if root_ids:
+                resolved.update(root_ids)
+        return resolved
+
     async def get_transaction_summary(
         self,
         *,
         start_date: date | None = None,
         end_date: date | None = None,
-        tag: str | None = None,
-        category_id: str | None = None,
+        tag: str | list[str] | None = None,
+        category_id: str | list[str] | None = None,
         include_descendants: bool = True,
+        tag_operator: Literal["any", "not"] = "any",
+        category_operator: Literal["any", "not"] = "any",
     ) -> dict[str, float | int | str]:
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             base_currency = await self._reporting_currency(session, ledger_id)
-            category_ids = await self._resolve_category_filter_ids(
+            category_ids = await self._resolve_category_filters_ids(
                 session=session,
                 ledger_id=ledger_id,
                 category_id=category_id,
@@ -2026,6 +2076,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 end_bound=end_date,
                 tx_type=None,
                 tag=tag,
+                tag_operator=tag_operator,
                 respect_ei_exclusion=True,
             )
             if category_ids is not None:
@@ -2033,8 +2084,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 flow_rows = [
                     row
                     for row in flow_rows
-                    if row.get("category_id") is not None
-                    and str(row["category_id"]) in allowed
+                    if (
+                        row.get("category_id") is not None
+                        and str(row["category_id"]) in allowed
+                    )
+                    == (category_operator == "any")
                 ]
             entries_stmt = select(func.count(TransactionModel.id)).where(
                 TransactionModel.ledger_id == ledger_id,
@@ -2046,24 +2100,40 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ),
             )
             if category_ids is not None:
+                category_predicate = TransactionModel.category_id.in_(category_ids)
                 entries_stmt = entries_stmt.where(
-                    TransactionModel.category_id.in_(category_ids)
-                )
-            normalized_tag = (tag or "").strip().lower()
-            if normalized_tag == TAG_QUERY_UNTAGGED:
-                has_canonical = or_(
-                    *[
-                        TransactionModel.tags.contains([label])
-                        for label in CANONICAL_LEDGER_TAGS
-                    ]
-                )
-                entries_stmt = entries_stmt.where(~has_canonical)
-            elif normalized_tag:
-                lit_list = list(business_tag_literals_for_filter(tag or ""))
-                if lit_list:
-                    entries_stmt = entries_stmt.where(
-                        or_(*[TransactionModel.tags.contains([lit]) for lit in lit_list])
+                    category_predicate
+                    if category_operator == "any"
+                    else or_(
+                        TransactionModel.category_id.is_(None), ~category_predicate
                     )
+                )
+            tag_predicates: list[Any] = []
+            for selected_tag in _normalize_filter_values(tag):
+                if selected_tag.casefold() == TAG_QUERY_UNTAGGED.casefold():
+                    has_canonical = or_(
+                        *[
+                            TransactionModel.tags.contains([label])
+                            for label in CANONICAL_LEDGER_TAGS
+                        ]
+                    )
+                    tag_predicates.append(~has_canonical)
+                    continue
+                lit_list = list(business_tag_literals_for_filter(selected_tag))
+                if lit_list:
+                    tag_predicates.append(
+                        or_(
+                            *[
+                                TransactionModel.tags.contains([lit])
+                                for lit in lit_list
+                            ]
+                        )
+                    )
+            if tag_predicates:
+                tag_predicate = or_(*tag_predicates)
+                entries_stmt = entries_stmt.where(
+                    tag_predicate if tag_operator == "any" else ~tag_predicate
+                )
             entries = await session.scalar(entries_stmt)
 
             income = round(
