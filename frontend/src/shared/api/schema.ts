@@ -17047,7 +17047,7 @@ export interface operations {
                 page_size?: number;
                 decision?: ("include" | "exclude") | null;
                 attention?: "incomplete" | null;
-                resolution_status?: ("unprocessed" | "resolved" | "needs_user" | "failed") | null;
+                resolution_status?: ("unprocessed" | "resolved" | "applied" | "needs_user" | "failed") | null;
                 pending_only?: boolean;
                 recurring_only?: boolean;
                 transaction_type?: ("expense" | "income" | "transfer") | null;
