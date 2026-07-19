@@ -214,16 +214,19 @@ Accepted shell rules:
 
 | Layer | Padding |
 | --- | --- |
-| `VestrySelectionMenuContent` | Explicit `p-0`, then own `px-3 pt-2 pb-2` |
-| Menus with a muted section label (`Group`, …) | Keep the shell `pt-2 pb-2`; the label sits near the top so the gap is less noticeable |
-| Connected Model · Effort root (`ChatModelEffortPicker`) | Override to `pt-1 pb-1` — no section label, so the shell must be tighter than Group menus |
-| Cascade flyout (`VestrySelectionMenuCascade`) | Own `px-3 py-2.5`; do not inherit the root’s tight override blindly |
+| `VestrySelectionMenuContent` | Explicit `p-0`, then own `px-3 pt-2 pb-1` |
+| Menus with a muted section label (`Business tag`, `Group`, …) | Keep shared `pt-2` above the label; `pb-1` under the last option — do not mirror with `pb-2` or the bottom looks emptier than the top |
+| Connected Model · Effort root (`ChatModelEffortPicker`) | Override to `pt-1 pb-1` — no section label, so the shell must be tighter than labeled menus |
+| Transactions Filter By root (`Tag` / `Category` NavRows) | Override to `pt-1 pb-1` — label-less root (same as Model · Effort); do not use `pt-0` or the first NavRow hugs the shell |
+| Cascade flyout (`VestrySelectionMenuCascade`) | Own `px-3 pt-2.5 pb-1` — top keeps label air; bottom matches labeled Content (`pb-1`), not cancelled to `pb-0` |
+| Stacked cascade columns (`stackIndex` ≥ 1) | Sibling of prior flyout (not nested — `overflow-y-auto` clips). Visible L2→L3 gap ≈ 4px to match the padded L1→L2 look; L2/L3 share `reserveColumns` so they flip together |
 
 - Always reset with `p-0` before applying menu-owned padding. Never rely on
   `pt-*` alone to “win” over Popover defaults.
-- When tightening the top, mirror the bottom (`pt-1` ⇒ `pb-1`). Asymmetric
-  reserved space after a single NavRow (e.g. GLM 4.7 with no Effort row) is a
-  regression of the same bug.
+- Labeled menus intentionally use `pt-2 pb-1` (top breathes for the label;
+  bottom stays tight). Label-less roots that tighten the top must still mirror
+  (`pt-1` ⇒ `pb-1`) — asymmetric reserved space after a single NavRow
+  (e.g. GLM 4.7 with no Effort row) is a regression.
 - NavRow hover/active radius stays `rounded-[10px]` (not `rounded-[8px]`). Match
   ChatInput’s menu geometry; do not invent a second radius for settings reuse.
 - Cascade panels prefer the **right** of the root, with a clear horizontal gap

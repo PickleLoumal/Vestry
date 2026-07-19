@@ -11,6 +11,15 @@ import {
 import { PopoverContent } from './popover'
 
 const CASCADE_VIEWPORT_MARGIN = 3
+/** Must match `w-[210px]` on the cascade shell. */
+const CASCADE_PANEL_WIDTH_PX = 210
+/** First flyout offset from the root — `ml-4` (16px); the root's own px-3
+ * padding eats ~12px of it, so the *visible* L1→L2 gap is only ~4px. */
+const CASCADE_COLUMN_GAP_PX = 16
+/** Visible gap between stacked flyout columns (L2→L3…). Kept tight to match
+ * the ~4px visible L1→L2 gap; deeper columns are measured edge-to-edge from
+ * the root origin, so there is no padding to subtract here. */
+const CASCADE_STACK_GAP_PX = 4
 
 function readPreferredTop(style: CSSProperties | undefined): number {
   const raw = style?.top
@@ -20,6 +29,13 @@ function readPreferredTop(style: CSSProperties | undefined): number {
     if (Number.isFinite(parsed)) return parsed
   }
   return 0
+}
+
+/** Horizontal inset from the root’s near edge to this panel’s near edge. */
+function cascadeStackInsetPx(stackIndex: number): number {
+  const index = Math.max(0, Math.floor(stackIndex))
+  if (index <= 0) return CASCADE_COLUMN_GAP_PX
+  return CASCADE_COLUMN_GAP_PX + index * (CASCADE_PANEL_WIDTH_PX + CASCADE_STACK_GAP_PX)
 }
 
 type VestrySelectionMenuContentProps = ComponentProps<typeof PopoverContent>
@@ -38,7 +54,10 @@ export function VestrySelectionMenuContent({
       sideOffset={sideOffset}
       className={cn(
         // Reset PopoverContent's default `p-4` before applying menu padding.
-        'w-[174px] rounded-[14px] border-zinc-200/90 bg-white p-0 px-3 pt-2 pb-2 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]',
+        // Labeled menus need pt-2 above the section label; keep pb-1 so the last
+        // option does not sit on an empty cushion (pt-2/pb-2 looked bottom-heavy).
+        // Label-less roots (ChatModelEffortPicker) override to pt-1 pb-1.
+        'w-[174px] rounded-[14px] border-zinc-200/90 bg-white p-0 px-3 pt-2 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]',
         className
       )}
       {...props}
@@ -136,6 +155,13 @@ export function VestrySelectionMenuCascade({
   side = 'right',
   style,
   viewportMargin = CASCADE_VIEWPORT_MARGIN,
+  /** 0 = first flyout (L2). 1 = next column (L3), same gap as L1→L2. */
+  stackIndex = 0,
+  /**
+   * Columns that must fit on the preferred side (including this panel).
+   * Keep L2/L3 in sync when a deeper column is open so they flip together.
+   */
+  reserveColumns,
 }: {
   className?: string
   children: ReactNode
@@ -144,9 +170,18 @@ export function VestrySelectionMenuCascade({
   style?: CSSProperties
   /** Minimum gap from viewport edges (px). */
   viewportMargin?: number
+  stackIndex?: number
+  reserveColumns?: number
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const preferredTop = readPreferredTop(style)
+  const resolvedStackIndex = Math.max(0, Math.floor(stackIndex))
+  const stackInsetPx = cascadeStackInsetPx(resolvedStackIndex)
+  const flipColumns = Math.max(
+    resolvedStackIndex + 1,
+    Math.max(1, Math.floor(reserveColumns ?? resolvedStackIndex + 1))
+  )
+  const flipReachPx = cascadeStackInsetPx(flipColumns - 1) + CASCADE_PANEL_WIDTH_PX
   const [resolvedSide, setResolvedSide] = useState<'left' | 'right'>(side)
 
   // top / maxHeight are applied imperatively inside reposition() — never via
@@ -164,22 +199,20 @@ export function VestrySelectionMenuCascade({
       const vw = window.innerWidth
       const maxHeight = Math.max(0, vh - margin * 2)
       const parentRect = parent.getBoundingClientRect()
-      const gap = 16 // ml-4 / mr-4
 
       // Constrain height first so vertical collision uses the clamped box.
       el.style.maxHeight = `${maxHeight}px`
       el.style.top = `${preferredTop}px`
       const panelRect = el.getBoundingClientRect()
       const height = panelRect.height
-      const width = panelRect.width
 
       let nextSide = side
       if (side === 'right') {
-        if (parentRect.right + gap + width > vw - margin) {
-          if (parentRect.left - gap - width >= margin) nextSide = 'left'
+        if (parentRect.right + flipReachPx > vw - margin) {
+          if (parentRect.left - flipReachPx >= margin) nextSide = 'left'
         }
-      } else if (parentRect.left - gap - width < margin) {
-        if (parentRect.right + gap + width <= vw - margin) nextSide = 'right'
+      } else if (parentRect.left - flipReachPx < margin) {
+        if (parentRect.right + flipReachPx <= vw - margin) nextSide = 'right'
       }
 
       let viewportTop = parentRect.top + preferredTop
@@ -201,19 +234,31 @@ export function VestrySelectionMenuCascade({
       window.removeEventListener('resize', reposition)
       window.removeEventListener('scroll', reposition, true)
     }
-  }, [children, preferredTop, side, viewportMargin])
+  }, [children, flipReachPx, preferredTop, side, viewportMargin])
 
   const { top: _styleTop, maxHeight: _styleMaxHeight, ...restStyle } = style ?? {}
   void _styleTop
   void _styleMaxHeight
 
+  // stackIndex > 0 uses inline left/right so JIT does not need dynamic class names.
+  const stackedStyle: CSSProperties | undefined =
+    resolvedStackIndex > 0
+      ? resolvedSide === 'left'
+        ? { right: `calc(100% + ${stackInsetPx}px)`, marginRight: 0, left: 'auto' }
+        : { left: `calc(100% + ${stackInsetPx}px)`, marginLeft: 0, right: 'auto' }
+      : undefined
+
   return (
     <div
       ref={ref}
-      style={restStyle}
+      style={{ ...restStyle, ...stackedStyle }}
       className={cn(
-        'absolute z-50 w-[210px] overflow-y-auto overscroll-contain rounded-[14px] border border-zinc-200/90 bg-white px-3 py-2.5 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]',
-        resolvedSide === 'left' ? 'right-full mr-4' : 'left-full ml-4',
+        // Labeled flyouts: keep top air for the section label; use pb-1 so the
+        // last option does not sit on an empty cushion (same as Content shell).
+        'absolute z-50 w-[210px] overflow-y-auto overscroll-contain rounded-[14px] border border-zinc-200/90 bg-white px-3 pt-2.5 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]',
+        resolvedStackIndex === 0 &&
+          (resolvedSide === 'left' ? 'right-full mr-4' : 'left-full ml-4'),
+        resolvedStackIndex > 0 && 'z-[60]',
         className
       )}
     >
