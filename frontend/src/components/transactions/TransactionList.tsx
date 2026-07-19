@@ -2,10 +2,10 @@ import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/acc
 import type { AccountResponse } from '@/shared/api/generated/model'
 import { useCategories } from '@/features/categories/hooks'
 import type { CategoryRecord } from '@/features/categories/types'
-import { FilterIcon, InvoiceIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { FilterMailIcon, PlusSignIcon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { cn } from '../../lib/utils'
 import { MoneyParts } from '../common/MoneyParts'
 import { StatementTimeline } from '../timeline/StatementTimeline'
@@ -17,10 +17,15 @@ import {
   VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
 } from '../ui/vestry-selection-menu'
+import { FilteredTransactionsEmpty } from './FilteredTransactionsEmpty'
 import { type Period, PeriodSelector } from './PeriodSelector'
 import { TransactionCard } from './TransactionCard'
 import { TransactionDateRangeDialog } from './TransactionDateRangeDialog'
-import { useTransactionSummary, useTransactionsList } from './api'
+import {
+  type TransactionFilterOperator,
+  useTransactionSummary,
+  useTransactionsList,
+} from './api'
 import {
   daySpanInclusive,
   formatLocalDate,
@@ -36,11 +41,13 @@ type MetricKind = 'expense' | 'income' | 'balance'
 interface TransactionListProps {
   onEdit?: (transaction: TransactionResponse) => void
   onAddTransaction?: () => void
-  activeTag?: string
-  onTagChange?: (tag: string) => void
-  /** Active category leaf id from the page (URL / drilldown). */
-  categoryId?: string | null
-  onCategoryChange?: (categoryId: string | null) => void
+  activeTags?: string[]
+  onTagsChange?: (tags: string[]) => void
+  tagOperator?: TransactionFilterOperator
+  /** Active category leaf ids from the page (repeatable URL filters). */
+  categoryIds?: string[]
+  onCategoryIdsChange?: (categoryIds: string[]) => void
+  categoryOperator?: TransactionFilterOperator
   className?: string
 }
 
@@ -65,8 +72,18 @@ function compareCategoryLabels(a: CategoryRecord, b: CategoryRecord): number {
 }
 
 function categoryFilterLabel(category: CategoryRecord | null | undefined): string {
-  if (!category) return 'All'
-  return category.name || category.full_path || 'All'
+  if (!category) return 'Unknown category'
+  return category.name || category.full_path || 'Unknown category'
+}
+
+function selectionSummary(labels: string[]): string {
+  if (labels.length === 0) return 'All'
+  if (labels.length === 1) return labels[0]
+  return `${labels.length} selected`
+}
+
+function toggleSelection(values: string[], value: string): string[] {
+  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value]
 }
 
 function buildCategoryFilterModel(categories: CategoryRecord[]): CategoryFilterModel {
@@ -259,16 +276,24 @@ function extractAccounts(payload: unknown): AccountResponse[] {
   return Array.isArray(data) ? (data as AccountResponse[]) : []
 }
 
-export function TransactionList({
+/**
+ * Memoized: the page-level create/edit dialog toggles page state, and without
+ * memo every open/close re-reconciles the whole journal (up to 500 rows) in
+ * the same frame the dialog mounts. Handlers passed in must be stable.
+ */
+export const TransactionList = memo(function TransactionList({
   onEdit,
   onAddTransaction,
-  activeTag,
-  onTagChange,
-  categoryId = null,
-  onCategoryChange,
+  activeTags,
+  onTagsChange,
+  tagOperator = 'any',
+  categoryIds,
+  onCategoryIdsChange,
+  categoryOperator = 'any',
   className,
 }: TransactionListProps) {
-  const [internalTag, setInternalTag] = useState<string>('all')
+  const [internalTags, setInternalTags] = useState<string[]>([])
+  const [internalCategoryIds, setInternalCategoryIds] = useState<string[]>([])
   const [period, setPeriod] = useState<Period>('mtd')
   const [page, setPage] = useState(1)
   const [customStartDate, setCustomStartDate] = useState('')
@@ -278,9 +303,10 @@ export function TransactionList({
   const [filterCascade, setFilterCascade] = useState<FilterCascade>(null)
   const [categoryGroupId, setCategoryGroupId] = useState<string | null>(null)
 
-  const isControlled = activeTag !== undefined && onTagChange !== undefined
-  const selectedTag = isControlled ? activeTag : internalTag
-  const setSelectedTag = isControlled ? onTagChange : setInternalTag
+  const selectedTags = activeTags ?? internalTags
+  const selectedCategoryIds = categoryIds ?? internalCategoryIds
+  const setSelectedTags = onTagsChange ?? setInternalTags
+  const setSelectedCategoryIds = onCategoryIdsChange ?? setInternalCategoryIds
 
   const { data: businessTagsData } = useTransactionBusinessTags()
   const { data: categoriesData } = useCategories()
@@ -289,16 +315,21 @@ export function TransactionList({
     () => buildTagViewOptions(resolveBusinessTagOptions(businessTagsData)),
     [businessTagsData]
   )
-  const selectedTagLabel =
-    tagViewOptions.find((option) => option.value === selectedTag)?.label ?? 'All'
+  const selectedTagLabels = selectedTags.map(
+    (tag) => tagViewOptions.find((option) => option.value === tag)?.label ?? tag
+  )
+  const selectedTagLabel = selectionSummary(selectedTagLabels)
   const categoryFilterModel = useMemo(
     () => buildCategoryFilterModel(categoriesData?.items ?? []),
     [categoriesData?.items]
   )
-  const selectedCategory =
-    (categoriesData?.items ?? []).find((category) => category.id === categoryId) ?? null
-  const selectedCategoryLabel = categoryFilterLabel(selectedCategory)
-  const filtersActive = selectedTag !== 'all' || Boolean(categoryId)
+  const selectedCategoryLabels = selectedCategoryIds.map((categoryId) =>
+    categoryFilterLabel(
+      (categoriesData?.items ?? []).find((category) => category.id === categoryId)
+    )
+  )
+  const selectedCategoryLabel = selectionSummary(selectedCategoryLabels)
+  const filtersActive = selectedTags.length > 0 || selectedCategoryIds.length > 0
   const activeCategoryGroup =
     categoryFilterModel.groups.find((group) => group.parent.id === categoryGroupId) ?? null
   const accountsById = useMemo(
@@ -342,16 +373,20 @@ export function TransactionList({
     limit,
     startDate: startDate || undefined,
     endDate: endDate || undefined,
-    tag: selectedTag,
-    categoryId: categoryId || undefined,
+    tag: selectedTags,
+    categoryId: selectedCategoryIds,
+    tagOperator,
+    categoryOperator,
   })
   const showListSkeleton = isPending && data === undefined
 
   const summaryParams = {
     startDate: startDate || undefined,
     endDate: endDate || undefined,
-    tag: selectedTag,
-    categoryId: categoryId || undefined,
+    tag: selectedTags,
+    categoryId: selectedCategoryIds,
+    tagOperator,
+    categoryOperator,
   }
 
   const { data: summaryData, isPending: summaryPending } = useTransactionSummary(summaryParams)
@@ -365,8 +400,10 @@ export function TransactionList({
 
   const { data: priorSummaryData, isPending: priorSummaryPending } = useTransactionSummary({
     ...(comparisonSummaryParams ?? {}),
-    tag: selectedTag,
-    categoryId: categoryId || undefined,
+    tag: selectedTags,
+    categoryId: selectedCategoryIds,
+    tagOperator,
+    categoryOperator,
     enabled: showComparison,
   })
   const priorLoading = showComparison && priorSummaryPending && priorSummaryData === undefined
@@ -377,7 +414,7 @@ export function TransactionList({
   // Reset page when period / tag / category changes
   useEffect(() => {
     setPage(1)
-  }, [period, selectedTag, categoryId])
+  }, [period, selectedTags, selectedCategoryIds])
 
   const summary = summaryData ?? { income: 0, expense: 0, balance: 0, entries: 0 }
   const summaryCurrency =
@@ -432,9 +469,9 @@ export function TransactionList({
   const hasMore = page < totalPages
 
   return (
-    <div className={cn('relative flex h-full flex-col font-sans', className)}>
+    <div className={cn('relative flex min-h-0 flex-1 flex-col font-sans', className)}>
       {/* Header — tag views, period control, KPI strip */}
-      <div className="mb-10 flex flex-col gap-8">
+      <div className="mb-10 flex shrink-0 flex-col gap-8">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <PeriodSelector
             value={period}
@@ -456,37 +493,33 @@ export function TransactionList({
                   aria-label={`Filter${
                     filtersActive
                       ? ` by tag ${selectedTagLabel}${
-                          categoryId ? `, category ${selectedCategoryLabel}` : ''
+                          selectedCategoryIds.length > 0
+                            ? `, category ${selectedCategoryLabel}`
+                            : ''
                         }`
                       : ''
                   }`}
                   title={
                     filtersActive
                       ? `Filter: ${selectedTagLabel}${
-                          categoryId ? ` · ${selectedCategoryLabel}` : ''
+                          selectedCategoryIds.length > 0 ? ` · ${selectedCategoryLabel}` : ''
                         }`
                       : 'Filter'
                   }
                   className={cn(
-                    'relative inline-flex h-7 w-7 items-center justify-center rounded-full border bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+                    'inline-flex h-7 w-7 items-center justify-center rounded-full border bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
                     filtersActive
                       ? 'border-zinc-300 text-zinc-900'
                       : 'border-zinc-200 text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700'
                   )}
                 >
                   <HugeiconsIcon
-                    icon={FilterIcon}
+                    icon={FilterMailIcon}
                     size={14}
                     strokeWidth={1.8}
                     className="shrink-0"
                     aria-hidden
                   />
-                  {filtersActive ? (
-                    <span
-                      className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-zinc-900 ring-2 ring-white"
-                      aria-hidden
-                    />
-                  ) : null}
                 </button>
               </PopoverTrigger>
               <VestrySelectionMenuContent
@@ -515,8 +548,18 @@ export function TransactionList({
                         <VestrySelectionMenuOption
                           key={option.value}
                           label={option.label}
-                          selected={selectedTag === option.value}
-                          onSelect={() => setSelectedTag(option.value)}
+                          selected={
+                            option.value === 'all'
+                              ? selectedTags.length === 0
+                              : selectedTags.includes(option.value)
+                          }
+                          onSelect={() =>
+                            setSelectedTags(
+                              option.value === 'all'
+                                ? []
+                                : toggleSelection(selectedTags, option.value)
+                            )
+                          }
                         />
                       ))}
                     </VestrySelectionMenuCascade>
@@ -531,20 +574,25 @@ export function TransactionList({
                       <VestrySelectionMenuLabel>Category</VestrySelectionMenuLabel>
                       <VestrySelectionMenuOption
                         label="All"
-                        selected={!categoryId}
+                        selected={selectedCategoryIds.length === 0}
                         onSelect={() => {
                           setCategoryGroupId(null)
-                          onCategoryChange?.(null)
+                          setSelectedCategoryIds([])
                         }}
                       />
                       {categoryFilterModel.groups.map((group) => {
-                        const selectedChild =
-                          group.items.find((item) => item.id === categoryId) ?? null
+                        const selectedChildren = group.items.filter((item) =>
+                          selectedCategoryIds.includes(item.id)
+                        )
+                        const groupValue =
+                          selectedChildren.length === 0
+                            ? ''
+                            : selectionSummary(selectedChildren.map(categoryFilterLabel))
                         return (
                           <VestrySelectionMenuNavRow
                             key={group.parent.id}
                             label={group.parent.name || group.parent.full_path}
-                            value={selectedChild ? categoryFilterLabel(selectedChild) : ''}
+                            value={groupValue}
                             active={categoryGroupId === group.parent.id}
                             onSelect={() =>
                               setCategoryGroupId((current) =>
@@ -558,10 +606,12 @@ export function TransactionList({
                         <VestrySelectionMenuOption
                           key={category.id}
                           label={category.name || category.full_path}
-                          selected={categoryId === category.id}
+                          selected={selectedCategoryIds.includes(category.id)}
                           onSelect={() => {
                             setCategoryGroupId(null)
-                            onCategoryChange?.(category.id)
+                            setSelectedCategoryIds(
+                              toggleSelection(selectedCategoryIds, category.id)
+                            )
                           }}
                         />
                       ))}
@@ -590,17 +640,20 @@ export function TransactionList({
                           ) *
                             CATEGORY_CASCADE_ROW_HEIGHT_PX,
                       }}
-                    >
-                      <VestrySelectionMenuLabel>
-                        {activeCategoryGroup.parent.name ||
-                          activeCategoryGroup.parent.full_path}
-                      </VestrySelectionMenuLabel>
+                      >
+                        <VestrySelectionMenuLabel>
+                          {activeCategoryGroup.parent.name || activeCategoryGroup.parent.full_path}
+                        </VestrySelectionMenuLabel>
                       {activeCategoryGroup.items.map((category) => (
                         <VestrySelectionMenuOption
                           key={category.id}
                           label={category.name || category.full_path}
-                          selected={categoryId === category.id}
-                          onSelect={() => onCategoryChange?.(category.id)}
+                          selected={selectedCategoryIds.includes(category.id)}
+                          onSelect={() =>
+                            setSelectedCategoryIds(
+                              toggleSelection(selectedCategoryIds, category.id)
+                            )
+                          }
                         />
                       ))}
                     </VestrySelectionMenuCascade>
@@ -699,18 +752,18 @@ export function TransactionList({
         </div>
       </div>
 
-      {/* Content Area */}
-      <div className="relative flex-1">
+      {/* Content Area — fills remaining column so empty states can sit mid-pane */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Loading */}
         {showListSkeleton && (
-          <div className="py-20 text-center text-[13px] text-zinc-400">
+          <div className="flex flex-1 flex-col items-center justify-center text-[13px] text-zinc-400">
             <span className="animate-pulse">Loading journal{'\u2026'}</span>
           </div>
         )}
 
         {/* Error */}
         {isError && (
-          <div className="flex flex-col items-center gap-3 py-20 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
             <p className="text-[13px] text-zinc-500">
               {error?.message || 'Unable to load transactions'}
             </p>
@@ -726,33 +779,37 @@ export function TransactionList({
 
         {/* Empty */}
         {!showListSkeleton && !isError && groupedTransactions.length === 0 && (
-          <div className="flex flex-col items-center gap-4 py-20 text-center">
-            <HugeiconsIcon
-              icon={InvoiceIcon}
-              size={20}
-              strokeWidth={1.6}
-              className="text-zinc-500"
-              aria-hidden
-            />
-            <p className="text-[13px] text-zinc-500">No activity in this period.</p>
-            {onAddTransaction ? (
-              <button
-                type="button"
-                aria-label="Add transaction"
-                onClick={onAddTransaction}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-              >
-                <HugeiconsIcon
-                  icon={PlusSignIcon}
-                  size={14}
-                  strokeWidth={1.8}
-                  className="shrink-0 text-zinc-500"
-                  aria-hidden
-                />
-                Add transaction
-              </button>
-            ) : null}
-          </div>
+          filtersActive ? (
+            <FilteredTransactionsEmpty />
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
+              <HugeiconsIcon
+                icon={TransactionIcon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
+              />
+              <p className="text-[13px] text-zinc-500">No activity in this period.</p>
+              {onAddTransaction ? (
+                <button
+                  type="button"
+                  aria-label="Add transaction"
+                  onClick={onAddTransaction}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                >
+                  <HugeiconsIcon
+                    icon={PlusSignIcon}
+                    size={14}
+                    strokeWidth={1.8}
+                    className="shrink-0 text-zinc-500"
+                    aria-hidden
+                  />
+                  Add transaction
+                </button>
+              ) : null}
+            </div>
+          )
         )}
 
         {/* List — statement-style day timeline: node, hairline rail, day header, rows */}
@@ -831,4 +888,4 @@ export function TransactionList({
       </div>
     </div>
   )
-}
+})

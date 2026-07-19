@@ -6,61 +6,128 @@
  */
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { useCategories } from '@/features/categories/hooks'
-import { Cancel01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
 
 import {
   AccountTransactionCreateForm,
+  TAG_FILTER_UNTAGGED,
   TransactionList,
   type TransactionResponse,
   isBalanceReconciliationTransaction,
 } from '../../components/transactions'
+import { TransactionActiveFilterChips } from '../../components/transactions/TransactionFilterChips'
+import type { TransactionFilterOperator } from '../../components/transactions/api'
+import {
+  resolveBusinessTagOptions,
+  useTransactionBusinessTags,
+} from '../../components/transactions/useTransactionBusinessTags'
 
 type TransactionDialogState =
   | { mode: 'create' }
   | { mode: 'edit'; transaction: TransactionResponse }
   | null
 
+function resolveActiveTagLabel(tag: string): string {
+  if (tag === TAG_FILTER_UNTAGGED) return '未分类'
+  return tag
+}
+
+function normalizedSearchParamValues(searchParams: URLSearchParams, key: string): string[] {
+  const seen = new Set<string>()
+  return searchParams.getAll(key).flatMap((raw) => {
+    const value = raw.trim()
+    if (!value || value.toLowerCase() === 'all' || seen.has(value)) return []
+    seen.add(value)
+    return [value]
+  })
+}
+
+function readFilterOperator(
+  searchParams: URLSearchParams,
+  key: 'tag_operator' | 'category_operator'
+): TransactionFilterOperator {
+  return searchParams.get(key) === 'not' ? 'not' : 'any'
+}
+
 export function TransactionsPage() {
   const [transactionDialog, setTransactionDialog] = useState<TransactionDialogState>(null)
   const [transactionSubmitting, setTransactionSubmitting] = useState(false)
-  const [activeTag, setActiveTag] = useState<string>('all')
   const [searchParams, setSearchParams] = useSearchParams()
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const categoriesQuery = useCategories()
-  const categoryFilter = useMemo(() => {
-    const raw = searchParams.get('category')?.trim()
-    return raw || null
-  }, [searchParams])
-  const filteredCategory = useMemo(
-    () => categoriesQuery.data?.items.find((category) => category.id === categoryFilter) ?? null,
-    [categoriesQuery.data?.items, categoryFilter]
+  const { data: businessTagsData } = useTransactionBusinessTags()
+  const activeTags = useMemo(() => normalizedSearchParamValues(searchParams, 'tag'), [searchParams])
+  const categoryIds = useMemo(
+    () => normalizedSearchParamValues(searchParams, 'category'),
+    [searchParams]
   )
-  const categoryLabel =
-    filteredCategory?.full_path ||
-    filteredCategory?.name ||
-    (categoriesQuery.isLoading ? 'Loading category…' : 'Unknown category')
+  const tagOperator = readFilterOperator(searchParams, 'tag_operator')
+  const categoryOperator = readFilterOperator(searchParams, 'category_operator')
+  const categoryLabels = useMemo(() => {
+    const categories = categoriesQuery.data?.items ?? []
+    return categoryIds.map((categoryId) => {
+      const category = categories.find((item) => item.id === categoryId)
+      if (category) return category.name || category.full_path
+      return categoriesQuery.isLoading ? 'Loading…' : 'Unknown category'
+    })
+  }, [categoriesQuery.data?.items, categoriesQuery.isLoading, categoryIds])
+  const tagLabels = useMemo(() => {
+    const known = resolveBusinessTagOptions(businessTagsData)
+    return activeTags.map((tag) => {
+      const resolved = resolveActiveTagLabel(tag)
+      if (tag === TAG_FILTER_UNTAGGED) return resolved
+      return known.includes(tag) ? tag : resolved
+    })
+  }, [activeTags, businessTagsData])
 
-  const setCategoryFilter = (categoryId: string | null) => {
+  const setFilterValues = useCallback(
+    (key: 'tag' | 'category', values: string[]) => {
+      const next = new URLSearchParams(searchParams)
+      next.delete(key)
+      for (const value of values) next.append(key, value)
+      if (values.length === 0) next.delete(`${key}_operator`)
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams]
+  )
+
+  const setFilterOperator = (
+    key: 'tag_operator' | 'category_operator',
+    operator: TransactionFilterOperator
+  ) => {
     const next = new URLSearchParams(searchParams)
-    if (categoryId) next.set('category', categoryId)
-    else next.delete('category')
+    if (operator === 'not') next.set(key, operator)
+    else next.delete(key)
     setSearchParams(next, { replace: true })
   }
 
-  const clearCategoryFilter = () => setCategoryFilter(null)
-
-  const handleEdit = (transaction: TransactionResponse) => {
+  // Stable handlers so the memoized journal list skips the dialog open/close
+  // re-render — mounting the create form must not re-reconcile 500 rows.
+  const handleEdit = useCallback((transaction: TransactionResponse) => {
     if (isBalanceReconciliationTransaction(transaction)) return
     setTransactionSubmitting(false)
     setTransactionDialog({ mode: 'edit', transaction })
-  }
+  }, [])
+
+  const categoriesLoading = categoriesQuery.isLoading
+  const handleAddTransaction = useCallback(() => {
+    if (categoryIds.length === 1 && categoriesLoading) return
+    setTransactionSubmitting(false)
+    setTransactionDialog({ mode: 'create' })
+  }, [categoryIds, categoriesLoading])
+
+  const handleTagsChange = useCallback(
+    (tags: string[]) => setFilterValues('tag', tags),
+    [setFilterValues]
+  )
+  const handleCategoryIdsChange = useCallback(
+    (ids: string[]) => setFilterValues('category', ids),
+    [setFilterValues]
+  )
 
   const editingTransaction =
     transactionDialog?.mode === 'edit' ? transactionDialog.transaction : null
@@ -75,48 +142,29 @@ export function TransactionsPage() {
           aria-label="Transactions"
         >
           <section className="relative flex min-h-[calc(100vh-7rem)] w-full max-w-4xl flex-col overflow-visible xl:h-full xl:min-h-0">
-            {categoryFilter ? (
-              <aside
-                aria-label={`Filtered by category: ${categoryLabel}`}
-                data-category-filter-bar
-                className="mt-3 mb-3 flex h-8 items-center gap-2 rounded-full bg-white pr-0.5 pl-3 shadow-[0_0_0_1px_rgba(0,0,0,0.07),0_1px_2px_-1px_rgba(0,0,0,0.05)]"
-              >
-                <div
-                  data-category-filter-value
-                  className="flex min-w-0 flex-1 items-center gap-2"
-                >
-                  <CategoryTreeMarker
-                    color={filteredCategory?.color || '#A1A1AA'}
-                    group={filteredCategory ? !filteredCategory.is_leaf : false}
-                  />
-                  <span className="truncate text-[12px] font-medium leading-4 text-zinc-800">
-                    {categoryLabel}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={clearCategoryFilter}
-                  aria-label="Clear category filter"
-                  title="Clear category filter"
-                  className="flex size-7 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-[background-color,color,scale] duration-150 ease-out hover:bg-zinc-100/70 hover:text-zinc-900 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/40"
-                >
-                  <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
-                </button>
-              </aside>
-            ) : null}
-            <div className="scrollbar-hide -mx-2 min-h-0 flex-1 overflow-visible px-2 xl:overflow-y-auto xl:pr-3">
-              <div className="flex flex-col pb-4 pt-5">
+            <TransactionActiveFilterChips
+              tagLabels={tagLabels}
+              tagOperator={tagOperator}
+              onTagOperatorChange={(operator) => setFilterOperator('tag_operator', operator)}
+              onClearTag={() => setFilterValues('tag', [])}
+              categoryLabels={categoryLabels}
+              categoryOperator={categoryOperator}
+              onCategoryOperatorChange={(operator) =>
+                setFilterOperator('category_operator', operator)
+              }
+              onClearCategory={() => setFilterValues('category', [])}
+            />
+            <div className="scrollbar-hide -mx-2 flex min-h-0 flex-1 flex-col overflow-visible px-2 xl:overflow-y-auto xl:pr-3">
+              <div className="flex min-h-0 flex-1 flex-col pb-4 pt-5">
                 <TransactionList
                   onEdit={handleEdit}
-                  onAddTransaction={() => {
-                    if (categoryFilter && categoriesQuery.isLoading) return
-                    setTransactionSubmitting(false)
-                    setTransactionDialog({ mode: 'create' })
-                  }}
-                  activeTag={activeTag}
-                  onTagChange={setActiveTag}
-                  categoryId={categoryFilter}
-                  onCategoryChange={setCategoryFilter}
+                  onAddTransaction={handleAddTransaction}
+                  activeTags={activeTags}
+                  onTagsChange={handleTagsChange}
+                  tagOperator={tagOperator}
+                  categoryIds={categoryIds}
+                  onCategoryIdsChange={handleCategoryIdsChange}
+                  categoryOperator={categoryOperator}
                 />
               </div>
             </div>
@@ -146,15 +194,17 @@ export function TransactionsPage() {
           }}
           motion="none"
           overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
-          className="flex h-[min(480px,calc(100vh-2rem))] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden p-0 has-[[data-transaction-type=transfer]]:h-[min(672px,calc(100vh-2rem))] sm:max-w-[760px]"
+          className="flex h-[min(480px,calc(100vh-2rem))] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-visible p-0 has-[[data-transaction-type=transfer]]:h-[min(672px,calc(100vh-2rem))] sm:max-w-[760px]"
         >
           {transactionDialog ? (
             <AccountTransactionCreateForm
               key={editingTransaction?.id ?? 'create'}
               categories={categoriesQuery.data?.items ?? []}
               transaction={editingTransaction}
-              initialCategoryId={editingTransaction ? null : categoryFilter}
-              initialTag={editingTransaction ? null : activeTag}
+              initialCategoryId={
+                editingTransaction || categoryIds.length !== 1 ? null : categoryIds[0]
+              }
+              initialTag={editingTransaction || activeTags.length !== 1 ? null : activeTags[0]}
               fxRates={layoutContext?.marketData?.fx_rates}
               fxRatesLoading={layoutContext?.marketLoading ?? false}
               onCancel={() => setTransactionDialog(null)}

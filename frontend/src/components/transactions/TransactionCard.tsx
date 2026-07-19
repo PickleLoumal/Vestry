@@ -1,7 +1,7 @@
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { ArrowLeftRight, CalendarRange, Pencil, Scale, Trash2 } from 'lucide-react'
-import type { KeyboardEvent } from 'react'
+import { type KeyboardEvent, memo } from 'react'
 import { toast } from 'sonner'
 import { cn } from '../../lib/utils'
 import { MoneyParts } from '../common/MoneyParts'
@@ -174,7 +174,7 @@ function TransactionAccountPill({
  * the sign — not colour — carries direction. Row click edits; quiet inline
  * actions surface on hover.
  */
-export function TransactionCard({
+export const TransactionCard = memo(function TransactionCard({
   transaction,
   accountsById,
   onEdit,
@@ -376,4 +376,4 @@ export function TransactionCard({
       </div>
     </div>
   )
-}
+})

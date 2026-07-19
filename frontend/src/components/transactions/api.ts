@@ -29,6 +29,30 @@ import type {
   TransactionType,
 } from './types'
 
+type TransactionFilterParam = string | string[]
+export type TransactionFilterOperator = 'any' | 'not'
+
+function appendRepeatedFilter(
+  searchParams: URLSearchParams,
+  key: string,
+  value: TransactionFilterParam | undefined,
+  { dropAll = false }: { dropAll?: boolean } = {}
+): boolean {
+  const values = Array.isArray(value) ? value : value == null ? [] : [value]
+  const seen = new Set<string>()
+  let appended = false
+  for (const raw of values) {
+    const normalized = raw.trim()
+    if (!normalized || (dropAll && normalized.toLowerCase() === 'all') || seen.has(normalized)) {
+      continue
+    }
+    seen.add(normalized)
+    searchParams.append(key, normalized)
+    appended = true
+  }
+  return appended
+}
+
 // Query keys for cache invalidation
 export const transactionKeys = {
   all: ['transactions'] as const,
@@ -37,15 +61,19 @@ export const transactionKeys = {
     limit?: number
     startDate?: string
     endDate?: string
-    tag?: string
-    categoryId?: string
+    tag?: TransactionFilterParam
+    categoryId?: TransactionFilterParam
+    tagOperator?: TransactionFilterOperator
+    categoryOperator?: TransactionFilterOperator
     includeDescendants?: boolean
   }) => [...transactionKeys.all, 'list', params] as const,
   summary: (params: {
     startDate?: string
     endDate?: string
-    tag?: string
-    categoryId?: string
+    tag?: TransactionFilterParam
+    categoryId?: TransactionFilterParam
+    tagOperator?: TransactionFilterOperator
+    categoryOperator?: TransactionFilterOperator
   }) => [...transactionKeys.all, 'summary', params] as const,
   categoryBreakdown: (params: { startDate?: string; endDate?: string; tag?: string }) =>
     [...transactionKeys.all, 'categoryBreakdown', params] as const,
@@ -115,8 +143,10 @@ export function useTransactionsList(
     limit?: number
     startDate?: string
     endDate?: string
-    tag?: string
-    categoryId?: string
+    tag?: TransactionFilterParam
+    categoryId?: TransactionFilterParam
+    tagOperator?: TransactionFilterOperator
+    categoryOperator?: TransactionFilterOperator
     includeDescendants?: boolean
     enabled?: boolean
   } = {}
@@ -129,6 +159,8 @@ export function useTransactionsList(
     endDate,
     tag,
     categoryId,
+    tagOperator = 'any',
+    categoryOperator = 'any',
     includeDescendants = true,
     enabled = true,
   } = params
@@ -143,10 +175,13 @@ export function useTransactionsList(
       })
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)
-      if (tag && tag !== 'all') searchParams.set('tag', tag)
-      if (categoryId) {
-        searchParams.set('category_id', categoryId)
+      appendRepeatedFilter(searchParams, 'tag', tag, { dropAll: true })
+      if (tagOperator === 'not') searchParams.set('tag_operator', tagOperator)
+      if (appendRepeatedFilter(searchParams, 'category_id', categoryId)) {
         searchParams.set('include_descendants', String(includeDescendants))
+      }
+      if (categoryOperator === 'not') {
+        searchParams.set('category_operator', categoryOperator)
       }
 
       return customFetch<TransactionListResponse>(`/transactions/list?${searchParams.toString()}`, {
@@ -190,22 +225,43 @@ export function useTransactionSummary(
   params: {
     startDate?: string
     endDate?: string
-    tag?: string
-    categoryId?: string
+    tag?: TransactionFilterParam
+    categoryId?: TransactionFilterParam
+    tagOperator?: TransactionFilterOperator
+    categoryOperator?: TransactionFilterOperator
     enabled?: boolean
   } = {}
 ) {
-  const { startDate, endDate, tag, categoryId, enabled = true } = params
+  const {
+    startDate,
+    endDate,
+    tag,
+    categoryId,
+    tagOperator = 'any',
+    categoryOperator = 'any',
+    enabled = true,
+  } = params
 
   return useQuery({
-    queryKey: transactionKeys.summary({ startDate, endDate, tag, categoryId }),
+    queryKey: transactionKeys.summary({
+      startDate,
+      endDate,
+      tag,
+      categoryId,
+      tagOperator,
+      categoryOperator,
+    }),
     enabled,
     queryFn: async () => {
       const searchParams = new URLSearchParams()
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)
-      if (tag && tag !== 'all') searchParams.set('tag', tag)
-      if (categoryId) searchParams.set('category_id', categoryId)
+      appendRepeatedFilter(searchParams, 'tag', tag, { dropAll: true })
+      appendRepeatedFilter(searchParams, 'category_id', categoryId)
+      if (tagOperator === 'not') searchParams.set('tag_operator', tagOperator)
+      if (categoryOperator === 'not') {
+        searchParams.set('category_operator', categoryOperator)
+      }
 
       const query = searchParams.toString()
       return customFetch<TransactionSummaryResponse>(

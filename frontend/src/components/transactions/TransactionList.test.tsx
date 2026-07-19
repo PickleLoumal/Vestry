@@ -96,6 +96,16 @@ const CATEGORIES_PAYLOAD = {
       is_leaf: true,
       sort_order: 1,
     },
+    {
+      id: 'cat-tea',
+      name: 'Tea',
+      type: 'expense',
+      parent_id: 'cat-food',
+      full_path: 'Food / Tea',
+      depth: 1,
+      is_leaf: true,
+      sort_order: 2,
+    },
   ],
   total: 2,
 }
@@ -218,23 +228,71 @@ describe('TransactionList — date range and business tag filters', () => {
     expect(screen.getByRole('button', { name: '未分类' })).toBeInTheDocument()
   })
 
-  it('notifies the page when a category leaf is selected', async () => {
+  it('toggles multiple category leaves without closing the cascade', async () => {
     businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
       data: BUSINESS_TAGS_PAYLOAD,
       isLoading: false,
     })
-    const onCategoryChange = vi.fn()
-
     const { TransactionList } = await import('./TransactionList')
-    renderWithClient(<TransactionList onCategoryChange={onCategoryChange} />)
+    renderWithClient(<TransactionList />)
     const user = userEvent.setup()
 
     await user.click(screen.getByRole('button', { name: /^Filter$/ }))
     await user.click(screen.getByRole('button', { name: /^Category/ }))
     await user.click(screen.getByRole('button', { name: /^Food/ }))
     await user.click(screen.getByRole('button', { name: 'Coffee' }))
+    await user.click(screen.getByRole('button', { name: 'Tea' }))
 
-    expect(onCategoryChange).toHaveBeenCalledWith('cat-coffee')
+    expect(screen.getByRole('button', { name: 'Coffee' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Tea' })).toHaveAttribute('aria-pressed', 'true')
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ categoryId: ['cat-coffee', 'cat-tea'] })
+    )
+  })
+
+  it('toggles multiple tags with OR filter params and keeps the popover open', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: /^Filter$/ }))
+    await user.click(screen.getByRole('button', { name: /^Tag/ }))
+    await user.click(screen.getByRole('button', { name: 'Fixed Expenses' }))
+    await user.click(screen.getByRole('button', { name: 'Daily Expenses' }))
+
+    expect(screen.getByRole('button', { name: 'Fixed Expenses' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Daily Expenses' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tag: ['Fixed Expenses', 'Daily Expenses'] })
+    )
+  })
+
+  it('shows the filtered empty state when filters match no rows', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(
+      <TransactionList activeTags={['Fixed Expenses']} categoryIds={['cat-coffee']} />
+    )
+
+    expect(screen.getByRole('status')).toHaveAttribute('data-filtered-empty')
+    expect(screen.getByText('No transactions matching the filters')).toBeInTheDocument()
+    expect(screen.queryByText('No activity in this period.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add transaction' })).not.toBeInTheDocument()
   })
 
   it('selects root-level category leaves without a third cascade', async () => {
@@ -259,17 +317,17 @@ describe('TransactionList — date range and business tag filters', () => {
       data: BUSINESS_TAGS_PAYLOAD,
       isLoading: false,
     })
-    const onCategoryChange = vi.fn()
+    const onCategoryIdsChange = vi.fn()
 
     const { TransactionList } = await import('./TransactionList')
-    renderWithClient(<TransactionList onCategoryChange={onCategoryChange} />)
+    renderWithClient(<TransactionList onCategoryIdsChange={onCategoryIdsChange} />)
     const user = userEvent.setup()
 
     await user.click(screen.getByRole('button', { name: /^Filter$/ }))
     await user.click(screen.getByRole('button', { name: /^Category/ }))
     await user.click(screen.getByRole('button', { name: 'Salary' }))
 
-    expect(onCategoryChange).toHaveBeenCalledWith('cat-salary')
+    expect(onCategoryIdsChange).toHaveBeenCalledWith(['cat-salary'])
   })
 
   it('opens the shared two-month date picker from the custom calendar tab', async () => {

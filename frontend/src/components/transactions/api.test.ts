@@ -1,9 +1,64 @@
-import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook, waitFor } from '@testing-library/react'
+import { type ReactNode, createElement } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { invalidateLedgerDerivedQueries } from './api'
+const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
+
+vi.mock('@/shared/api/fetcher', () => ({ customFetch: apiMocks.customFetch }))
+
+import { invalidateLedgerDerivedQueries, useTransactionSummary, useTransactionsList } from './api'
+
+function queryWrapper({ children }: { children: ReactNode }) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return createElement(QueryClientProvider, { client: queryClient }, children)
+}
 
 describe('invalidateLedgerDerivedQueries', () => {
+  beforeEach(() => {
+    apiMocks.customFetch.mockReset().mockResolvedValue({
+      transactions: [],
+      total: 0,
+      page: 1,
+      limit: 50,
+      income: 0,
+      expense: 0,
+      balance: 0,
+      entries: 0,
+      currency: 'HKD',
+    })
+  })
+
+  it('appends repeated tag and category params for list and summary', async () => {
+    renderHook(
+      () => {
+        useTransactionsList({
+          tag: ['Fixed Expenses', 'Daily Expenses'],
+          categoryId: ['cat-food', 'cat-travel'],
+          tagOperator: 'not',
+          categoryOperator: 'not',
+        })
+        useTransactionSummary({
+          tag: ['Fixed Expenses', 'Daily Expenses'],
+          categoryId: ['cat-food', 'cat-travel'],
+          tagOperator: 'not',
+          categoryOperator: 'not',
+        })
+      },
+      { wrapper: queryWrapper }
+    )
+
+    await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledTimes(2))
+    const urls = apiMocks.customFetch.mock.calls.map(([url]) => String(url))
+    for (const url of urls) {
+      const params = new URL(url, 'http://vestry.test').searchParams
+      expect(params.getAll('tag')).toEqual(['Fixed Expenses', 'Daily Expenses'])
+      expect(params.getAll('category_id')).toEqual(['cat-food', 'cat-travel'])
+      expect(params.get('tag_operator')).toBe('not')
+      expect(params.get('category_operator')).toBe('not')
+    }
+  })
+
   it('invalidates the budget plan cache used by the app toolbar', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

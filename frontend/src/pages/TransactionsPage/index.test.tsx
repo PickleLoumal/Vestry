@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -24,15 +24,30 @@ vi.mock('@/features/categories/hooks', () => ({
           color: '#0F172A',
           is_leaf: true,
         },
+        { id: 'cat-books', name: 'Books', full_path: 'Learning / Books', is_leaf: true },
+        { id: 'cat-coffee', name: 'Coffee', full_path: 'Food / Coffee', is_leaf: true },
+        { id: 'cat-travel', name: 'Travel', full_path: 'Travel', is_leaf: true },
       ],
     },
     isLoading: false,
   }),
 }))
 
+vi.mock('../../components/transactions/useTransactionBusinessTags', () => ({
+  useTransactionBusinessTags: () => ({
+    data: {
+      tags: ['Fixed Expenses'],
+      total_transactions_with_business_tag: 1,
+    },
+    isLoading: false,
+  }),
+  resolveBusinessTagOptions: (payload?: { tags?: string[] } | null) => payload?.tags ?? [],
+}))
+
 vi.mock('../../components/transactions', async () => {
   const { DialogDescription, DialogTitle } = await import('@/components/ui/dialog')
   return {
+    TAG_FILTER_UNTAGGED: '__untagged__',
     AccountTransactionCreateForm: ({
       transaction,
       initialCategoryId,
@@ -74,11 +89,19 @@ vi.mock('../../components/transactions', async () => {
     TransactionList: ({
       onEdit,
       onAddTransaction,
-      categoryId,
+      activeTags,
+      onTagsChange,
+      tagOperator,
+      categoryIds,
+      categoryOperator,
     }: {
       onEdit: (transaction: { id: string }) => void
       onAddTransaction?: () => void
-      categoryId?: string | null
+      activeTags?: string[]
+      onTagsChange?: (tags: string[]) => void
+      tagOperator?: string
+      categoryIds?: string[]
+      categoryOperator?: string
     }) => (
       <div>
         <button type="button" onClick={onAddTransaction}>
@@ -86,10 +109,16 @@ vi.mock('../../components/transactions', async () => {
         </button>
         <button
           type="button"
-          data-category-id={categoryId ?? ''}
+          data-active-tags={(activeTags ?? []).join('|')}
+          data-tag-operator={tagOperator ?? ''}
+          data-category-ids={(categoryIds ?? []).join('|')}
+          data-category-operator={categoryOperator ?? ''}
           onClick={() => onEdit({ id: 'tx-1' })}
         >
           Open editor
+        </button>
+        <button type="button" onClick={() => onTagsChange?.(['Fixed Expenses', 'Daily Expenses'])}>
+          Apply tag filter
         </button>
       </div>
     ),
@@ -164,7 +193,7 @@ describe('TransactionsPage', () => {
     )
     expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-mode', 'create')
     expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-category-id', 'cat-ai')
-    expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-tag', 'all')
+    expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-tag', '')
     expect(journalMain).toHaveClass('max-w-4xl')
 
     fireEvent.click(screen.getByRole('button', { name: 'Close form' }))
@@ -187,40 +216,61 @@ describe('TransactionsPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('shows the filtered category path and clears the URL filter', () => {
+  it('reads repeated URL filters, formats multi-value chips, and clears dimensions independently', async () => {
     render(
-      <MemoryRouter initialEntries={['/transactions?category=cat-ai']}>
+      <MemoryRouter
+        initialEntries={[
+          '/transactions?tag=Fixed%20Expenses&tag=Daily%20Expenses&category=cat-ai&category=cat-books&category=cat-coffee&category=cat-travel',
+        ]}
+      >
         <TransactionsPage />
       </MemoryRouter>
     )
 
-    const filterBar = screen.getByRole('complementary', {
-      name: 'Filtered by category: App 订阅 / AI',
-    })
-    expect(filterBar).toHaveClass('h-10', 'rounded-full', 'bg-white', 'pl-3')
-    expect(filterBar).not.toHaveClass('bg-[#F4F7F4]', 'p-1')
-    expect(filterBar.querySelector('[data-category-filter-value]')).not.toHaveClass(
-      'rounded-lg',
-      'bg-white',
-      'shadow-[0_0_0_1px_rgba(0,0,0,0.05),0_1px_2px_-1px_rgba(0,0,0,0.04)]'
-    )
-    expect(screen.queryByText('Filtered category')).not.toBeInTheDocument()
-    expect(screen.getByText('App 订阅 / AI')).toBeInTheDocument()
+    const chips = screen.getByRole('region', { name: 'Active filters' })
+    expect(chips).toHaveAttribute('data-transaction-filter-chips')
+    expect(screen.getByText('Category')).toBeInTheDocument()
+    expect(screen.getByText('Fixed Expenses, Daily Expenses')).toBeInTheDocument()
+    expect(screen.getByText('4 categories')).toBeInTheDocument()
+    expect(screen.getAllByText('is any of')).toHaveLength(2)
     expect(screen.getByRole('button', { name: 'Open editor' })).toHaveAttribute(
-      'data-category-id',
-      'cat-ai'
+      'data-active-tags',
+      'Fixed Expenses|Daily Expenses'
     )
-    expect(screen.getByRole('button', { name: 'Clear category filter' })).toHaveClass(
-      'size-10',
-      'active:scale-[0.96]'
+    expect(screen.getByRole('button', { name: 'Open editor' })).toHaveAttribute(
+      'data-category-ids',
+      'cat-ai|cat-books|cat-coffee|cat-travel'
     )
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Change Tag filter operator, currently is any of',
+      })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'is not' }))
+    expect(
+      screen.getByRole('button', { name: 'Change Tag filter operator, currently is not' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open editor' })).toHaveAttribute(
+      'data-tag-operator',
+      'not'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply tag filter' }))
+    expect(screen.getByText('Fixed Expenses, Daily Expenses')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear category filter' }))
-
-    expect(screen.queryByText('Filtered category')).not.toBeInTheDocument()
+    expect(screen.queryByText('Category')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open editor' })).toHaveAttribute(
-      'data-category-id',
+      'data-category-ids',
       ''
     )
+    expect(screen.getByText('Tag')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear tag filter' }))
+    // Exit height/opacity animation keeps the region mounted briefly.
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Active filters' })).not.toBeInTheDocument()
+    })
   })
 })
