@@ -48,10 +48,12 @@ class _AutoPostSession:
         subscription: SimpleNamespace,
         account: SimpleNamespace,
         existing_external_refs: list[str],
+        transactions: list[tuple] | None = None,
     ) -> None:
         self._subscription = subscription
         self._account = account
         self._existing_external_refs = existing_external_refs
+        self._transactions = transactions or []
         self._execute_calls = 0
 
     async def execute(self, _stmt: object) -> _FakeExecuteResult:
@@ -60,6 +62,8 @@ class _AutoPostSession:
             return _FakeExecuteResult([self._subscription])
         if self._execute_calls in {2, 3}:
             return _FakeExecuteResult(self._existing_external_refs)
+        if self._execute_calls == 4:
+            return _FakeExecuteResult(self._transactions)
         return _FakeExecuteResult([])
 
     async def get(self, model: object, key: object) -> SimpleNamespace | None:
@@ -98,6 +102,14 @@ class _CapturingWriteService:
     async def create_transaction(self, payload, **_kwargs):
         self.payloads.append(payload)
         return {"transaction": {"id": str(uuid4())}}
+
+
+class _FixedFxService:
+    async def get_rate(self, *_args, **_kwargs) -> Decimal:
+        return Decimal("6.8028251913")
+
+    async def convert_amount(self, *_args, **_kwargs) -> Decimal:
+        return Decimal("115.57")
 
 
 def test_subscription_repository_create_signature_rejects_stale_alias() -> None:
@@ -257,6 +269,67 @@ async def test_auto_post_posts_recently_backdated_anchor_after_subscription_crea
 
 
 @pytest.mark.asyncio
+async def test_auto_post_does_not_duplicate_imported_foreign_currency_occurrence(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    subscription_id = uuid4()
+    account_id = uuid4()
+    subscription = SimpleNamespace(
+        id=subscription_id,
+        ledger_id=ledger_id,
+        name="RIZE",
+        amount=Decimal("16.99"),
+        currency="USD",
+        frequency="monthly",
+        billing_anchor_date=date(2026, 7, 9),
+        category_id=None,
+        account_id=account_id,
+        tags=["Fixed Expenses"],
+        auto_post=True,
+        active=True,
+        created_at=datetime(2026, 7, 19, tzinfo=timezone.utc),
+    )
+    account = SimpleNamespace(id=account_id, ledger_id=ledger_id, currency="CNY")
+    session = _AutoPostSession(
+        subscription=subscription,
+        account=account,
+        existing_external_refs=[],
+        transactions=[
+            (
+                date(2026, 7, 9),
+                "RIZE",
+                Decimal("-115.57"),
+                "CNY",
+                None,
+                None,
+                Decimal("16.99"),
+                "USD",
+            ),
+        ],
+    )
+    write_service = _CapturingWriteService()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerSubscriptionRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.subscription.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+    monkeypatch.setattr(repo, "_get_fx_service", _FixedFxService)
+
+    result = await repo.run_auto_post(as_of=date(2026, 7, 19))
+
+    assert write_service.payloads == []
+    assert result["posted_count"] == 0
+
+
+@pytest.mark.asyncio
 async def test_paid_occurrence_dates_match_historical_transactions() -> None:
     subscription_id = uuid4()
     account_id = uuid4()
@@ -273,15 +346,45 @@ async def test_paid_occurrence_dates_match_historical_transactions() -> None:
     session = _PaidHistorySession(
         external_refs=[f"subscription:{subscription_id}:2026-04-08"],
         transactions=[
-            (date(2026, 5, 8), "Readwise", Decimal("-6.50"), None, None),
-            (date(2026, 5, 9), "Readwise", Decimal("-5.00"), None, None),
-            (date(2026, 5, 10), "Other", Decimal("-6.50"), None, None),
+            (
+                date(2026, 5, 8),
+                "Readwise",
+                Decimal("-6.50"),
+                "USD",
+                None,
+                None,
+                None,
+                None,
+            ),
+            (
+                date(2026, 5, 9),
+                "Readwise",
+                Decimal("-5.00"),
+                "USD",
+                None,
+                None,
+                None,
+                None,
+            ),
+            (
+                date(2026, 5, 10),
+                "Other",
+                Decimal("-6.50"),
+                "USD",
+                None,
+                None,
+                None,
+                None,
+            ),
             (
                 date(2026, 5, 11),
                 "Subscription: Readwise",
                 Decimal("-1.00"),
+                "USD",
                 None,
                 "subscription_charge",
+                None,
+                None,
             ),
         ],
     )
@@ -317,7 +420,16 @@ async def test_paid_occurrence_dates_include_recent_backdated_anchor_tx() -> Non
     session = _PaidHistorySession(
         external_refs=[],
         transactions=[
-            (date(2026, 7, 3), "Readwise", Decimal("-6.50"), None, None),
+            (
+                date(2026, 7, 3),
+                "Readwise",
+                Decimal("-6.50"),
+                "USD",
+                None,
+                None,
+                None,
+                None,
+            ),
         ],
     )
 
