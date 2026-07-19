@@ -47,11 +47,14 @@ export function TransactionsPage() {
     filteredCategory?.name ||
     (categoriesQuery.isLoading ? 'Loading category…' : 'Unknown category')
 
-  const clearCategoryFilter = () => {
+  const setCategoryFilter = (categoryId: string | null) => {
     const next = new URLSearchParams(searchParams)
-    next.delete('category')
+    if (categoryId) next.set('category', categoryId)
+    else next.delete('category')
     setSearchParams(next, { replace: true })
   }
+
+  const clearCategoryFilter = () => setCategoryFilter(null)
 
   const handleEdit = (transaction: TransactionResponse) => {
     if (isBalanceReconciliationTransaction(transaction)) return
@@ -113,6 +116,7 @@ export function TransactionsPage() {
                   activeTag={activeTag}
                   onTagChange={setActiveTag}
                   categoryId={categoryFilter}
+                  onCategoryChange={setCategoryFilter}
                 />
               </div>
             </div>

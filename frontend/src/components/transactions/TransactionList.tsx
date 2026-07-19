@@ -1,9 +1,8 @@
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import type { AccountResponse } from '@/shared/api/generated/model'
-import {
-  ArrowDown01Icon,
-} from '@/components/common/sharpArrowIcons'
-import { PlusSignIcon } from '@hugeicons/core-free-icons'
+import { useCategories } from '@/features/categories/hooks'
+import type { CategoryRecord } from '@/features/categories/types'
+import { FilterIcon, InvoiceIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { useEffect, useMemo, useState } from 'react'
@@ -12,8 +11,10 @@ import { MoneyParts } from '../common/MoneyParts'
 import { StatementTimeline } from '../timeline/StatementTimeline'
 import { Popover, PopoverTrigger } from '../ui/popover'
 import {
+  VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
   VestrySelectionMenuLabel,
+  VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
 } from '../ui/vestry-selection-menu'
 import { type Period, PeriodSelector } from './PeriodSelector'
@@ -37,8 +38,63 @@ interface TransactionListProps {
   onAddTransaction?: () => void
   activeTag?: string
   onTagChange?: (tag: string) => void
+  /** Active category leaf id from the page (URL / drilldown). */
   categoryId?: string | null
+  onCategoryChange?: (categoryId: string | null) => void
   className?: string
+}
+
+type FilterCascade = 'tag' | 'category' | null
+
+type CategoryFilterGroup = { parent: CategoryRecord; items: CategoryRecord[] }
+
+type CategoryFilterModel = {
+  groups: CategoryFilterGroup[]
+  rootLeaves: CategoryRecord[]
+}
+
+/** Label row + All option above grouped parents in the Category cascade. */
+const CATEGORY_CASCADE_HEADER_OFFSET_PX = 48
+const CATEGORY_CASCADE_ROW_HEIGHT_PX = 32
+
+function compareCategoryLabels(a: CategoryRecord, b: CategoryRecord): number {
+  const sortOrder =
+    (a.sort_order ?? Number.MAX_SAFE_INTEGER) - (b.sort_order ?? Number.MAX_SAFE_INTEGER)
+  if (sortOrder !== 0) return sortOrder
+  return (a.full_path || a.name).localeCompare(b.full_path || b.name, 'zh-Hans')
+}
+
+function categoryFilterLabel(category: CategoryRecord | null | undefined): string {
+  if (!category) return 'All'
+  return category.name || category.full_path || 'All'
+}
+
+function buildCategoryFilterModel(categories: CategoryRecord[]): CategoryFilterModel {
+  const categoryById = new Map(categories.map((category) => [category.id, category]))
+  const groups = new Map<string, CategoryFilterGroup>()
+  const rootLeaves: CategoryRecord[] = []
+
+  for (const category of categories) {
+    if (!category.is_leaf) continue
+    const parent = category.parent_id ? categoryById.get(category.parent_id) : null
+    if (!parent) {
+      rootLeaves.push(category)
+      continue
+    }
+    const group = groups.get(parent.id) ?? { parent, items: [] }
+    group.items.push(category)
+    groups.set(parent.id, group)
+  }
+
+  return {
+    groups: Array.from(groups.values())
+      .map((group) => ({
+        ...group,
+        items: group.items.sort(compareCategoryLabels),
+      }))
+      .sort((a, b) => compareCategoryLabels(a.parent, b.parent)),
+    rootLeaves: rootLeaves.sort(compareCategoryLabels),
+  }
 }
 
 interface GroupedTransactions {
@@ -209,21 +265,25 @@ export function TransactionList({
   activeTag,
   onTagChange,
   categoryId = null,
+  onCategoryChange,
   className,
 }: TransactionListProps) {
   const [internalTag, setInternalTag] = useState<string>('all')
-  const [period, setPeriod] = useState<Period>('last_month')
+  const [period, setPeriod] = useState<Period>('mtd')
   const [page, setPage] = useState(1)
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
   const [customPickerOpen, setCustomPickerOpen] = useState(false)
-  const [tagPickerOpen, setTagPickerOpen] = useState(false)
+  const [filterPickerOpen, setFilterPickerOpen] = useState(false)
+  const [filterCascade, setFilterCascade] = useState<FilterCascade>(null)
+  const [categoryGroupId, setCategoryGroupId] = useState<string | null>(null)
 
   const isControlled = activeTag !== undefined && onTagChange !== undefined
   const selectedTag = isControlled ? activeTag : internalTag
   const setSelectedTag = isControlled ? onTagChange : setInternalTag
 
   const { data: businessTagsData } = useTransactionBusinessTags()
+  const { data: categoriesData } = useCategories()
   const { data: accountsResponse } = useListAccountsAccountsGet()
   const tagViewOptions = useMemo(
     () => buildTagViewOptions(resolveBusinessTagOptions(businessTagsData)),
@@ -231,10 +291,36 @@ export function TransactionList({
   )
   const selectedTagLabel =
     tagViewOptions.find((option) => option.value === selectedTag)?.label ?? 'All'
+  const categoryFilterModel = useMemo(
+    () => buildCategoryFilterModel(categoriesData?.items ?? []),
+    [categoriesData?.items]
+  )
+  const selectedCategory =
+    (categoriesData?.items ?? []).find((category) => category.id === categoryId) ?? null
+  const selectedCategoryLabel = categoryFilterLabel(selectedCategory)
+  const filtersActive = selectedTag !== 'all' || Boolean(categoryId)
+  const activeCategoryGroup =
+    categoryFilterModel.groups.find((group) => group.parent.id === categoryGroupId) ?? null
   const accountsById = useMemo(
     () => new Map(extractAccounts(accountsResponse).map((account) => [account.id, account])),
     [accountsResponse]
   )
+
+  const handleFilterOpenChange = (next: boolean) => {
+    setFilterPickerOpen(next)
+    if (!next) {
+      setFilterCascade(null)
+      setCategoryGroupId(null)
+    }
+  }
+
+  const openFilterCascade = (next: FilterCascade) => {
+    setFilterCascade((current) => {
+      const resolved = current === next ? null : next
+      if (resolved !== 'category') setCategoryGroupId(null)
+      return resolved
+    })
+  }
 
   // Calculate dates based on period
   const periodDates = useMemo(() => getPeriodDates(period), [period])
@@ -363,37 +449,163 @@ export function TransactionList({
             }}
           />
           <div className="flex flex-wrap items-center gap-2 xl:justify-end">
-            <Popover open={tagPickerOpen} onOpenChange={setTagPickerOpen}>
+            <Popover open={filterPickerOpen} onOpenChange={handleFilterOpenChange}>
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  aria-label={`Filter by business tag: ${selectedTagLabel}`}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                  aria-label={`Filter${
+                    filtersActive
+                      ? ` by tag ${selectedTagLabel}${
+                          categoryId ? `, category ${selectedCategoryLabel}` : ''
+                        }`
+                      : ''
+                  }`}
+                  title={
+                    filtersActive
+                      ? `Filter: ${selectedTagLabel}${
+                          categoryId ? ` · ${selectedCategoryLabel}` : ''
+                        }`
+                      : 'Filter'
+                  }
+                  className={cn(
+                    'relative inline-flex h-7 w-7 items-center justify-center rounded-full border bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+                    filtersActive
+                      ? 'border-zinc-300 text-zinc-900'
+                      : 'border-zinc-200 text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700'
+                  )}
                 >
-                  <span className="text-zinc-500">Filter By:</span>
-                  <span className="truncate">{selectedTagLabel}</span>
                   <HugeiconsIcon
-                    icon={ArrowDown01Icon}
-                    size={13}
-                    strokeWidth={1.7}
-                    className="shrink-0 text-zinc-400"
+                    icon={FilterIcon}
+                    size={14}
+                    strokeWidth={1.8}
+                    className="shrink-0"
                     aria-hidden
                   />
+                  {filtersActive ? (
+                    <span
+                      className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-zinc-900 ring-2 ring-white"
+                      aria-hidden
+                    />
+                  ) : null}
                 </button>
               </PopoverTrigger>
-              <VestrySelectionMenuContent align="end" className="w-[210px]">
-                <VestrySelectionMenuLabel>Business tag</VestrySelectionMenuLabel>
-                {tagViewOptions.map((option) => (
-                  <VestrySelectionMenuOption
-                    key={option.value}
-                    label={option.label}
-                    selected={selectedTag === option.value}
-                    onSelect={() => {
-                      setSelectedTag(option.value)
-                      setTagPickerOpen(false)
-                    }}
+              <VestrySelectionMenuContent
+                align="end"
+                sideOffset={8}
+                className="w-[200px] overflow-visible pt-1 pb-1"
+              >
+                <div className="relative flex flex-col">
+                  <VestrySelectionMenuNavRow
+                    label="Tag"
+                    value={selectedTagLabel}
+                    active={filterCascade === 'tag'}
+                    onSelect={() => openFilterCascade('tag')}
                   />
-                ))}
+                  <VestrySelectionMenuNavRow
+                    label="Category"
+                    value={selectedCategoryLabel}
+                    active={filterCascade === 'category'}
+                    onSelect={() => openFilterCascade('category')}
+                  />
+
+                  {filterCascade === 'tag' ? (
+                    <VestrySelectionMenuCascade side="right" style={{ top: 0 }}>
+                      <VestrySelectionMenuLabel>Tag</VestrySelectionMenuLabel>
+                      {tagViewOptions.map((option) => (
+                        <VestrySelectionMenuOption
+                          key={option.value}
+                          label={option.label}
+                          selected={selectedTag === option.value}
+                          onSelect={() => setSelectedTag(option.value)}
+                        />
+                      ))}
+                    </VestrySelectionMenuCascade>
+                  ) : null}
+
+                  {filterCascade === 'category' ? (
+                    <VestrySelectionMenuCascade
+                      side="right"
+                      style={{ top: 32 }}
+                      reserveColumns={activeCategoryGroup ? 2 : 1}
+                    >
+                      <VestrySelectionMenuLabel>Category</VestrySelectionMenuLabel>
+                      <VestrySelectionMenuOption
+                        label="All"
+                        selected={!categoryId}
+                        onSelect={() => {
+                          setCategoryGroupId(null)
+                          onCategoryChange?.(null)
+                        }}
+                      />
+                      {categoryFilterModel.groups.map((group) => {
+                        const selectedChild =
+                          group.items.find((item) => item.id === categoryId) ?? null
+                        return (
+                          <VestrySelectionMenuNavRow
+                            key={group.parent.id}
+                            label={group.parent.name || group.parent.full_path}
+                            value={selectedChild ? categoryFilterLabel(selectedChild) : ''}
+                            active={categoryGroupId === group.parent.id}
+                            onSelect={() =>
+                              setCategoryGroupId((current) =>
+                                current === group.parent.id ? null : group.parent.id
+                              )
+                            }
+                          />
+                        )
+                      })}
+                      {categoryFilterModel.rootLeaves.map((category) => (
+                        <VestrySelectionMenuOption
+                          key={category.id}
+                          label={category.name || category.full_path}
+                          selected={categoryId === category.id}
+                          onSelect={() => {
+                            setCategoryGroupId(null)
+                            onCategoryChange?.(category.id)
+                          }}
+                        />
+                      ))}
+                    </VestrySelectionMenuCascade>
+                  ) : null}
+
+                  {/*
+                    Third level must be a sibling of the Category panel — nesting
+                    inside VestrySelectionMenuCascade is clipped by overflow-y-auto.
+                    stackIndex=1 keeps the same column gap as L1→L2 and flips with L2.
+                  */}
+                  {filterCascade === 'category' && activeCategoryGroup ? (
+                    <VestrySelectionMenuCascade
+                      side="right"
+                      stackIndex={1}
+                      reserveColumns={2}
+                      style={{
+                        top:
+                          32 +
+                          CATEGORY_CASCADE_HEADER_OFFSET_PX +
+                          Math.max(
+                            0,
+                            categoryFilterModel.groups.findIndex(
+                              (group) => group.parent.id === activeCategoryGroup.parent.id
+                            )
+                          ) *
+                            CATEGORY_CASCADE_ROW_HEIGHT_PX,
+                      }}
+                    >
+                      <VestrySelectionMenuLabel>
+                        {activeCategoryGroup.parent.name ||
+                          activeCategoryGroup.parent.full_path}
+                      </VestrySelectionMenuLabel>
+                      {activeCategoryGroup.items.map((category) => (
+                        <VestrySelectionMenuOption
+                          key={category.id}
+                          label={category.name || category.full_path}
+                          selected={categoryId === category.id}
+                          onSelect={() => onCategoryChange?.(category.id)}
+                        />
+                      ))}
+                    </VestrySelectionMenuCascade>
+                  ) : null}
+                </div>
               </VestrySelectionMenuContent>
             </Popover>
             {onAddTransaction ? (
@@ -514,8 +726,32 @@ export function TransactionList({
 
         {/* Empty */}
         {!showListSkeleton && !isError && groupedTransactions.length === 0 && (
-          <div className="py-20 text-center text-[13px] text-zinc-400">
-            No activity in this period.
+          <div className="flex flex-col items-center gap-4 py-20 text-center">
+            <HugeiconsIcon
+              icon={InvoiceIcon}
+              size={20}
+              strokeWidth={1.6}
+              className="text-zinc-500"
+              aria-hidden
+            />
+            <p className="text-[13px] text-zinc-500">No activity in this period.</p>
+            {onAddTransaction ? (
+              <button
+                type="button"
+                aria-label="Add transaction"
+                onClick={onAddTransaction}
+                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+              >
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  size={14}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-500"
+                  aria-hidden
+                />
+                Add transaction
+              </button>
+            ) : null}
           </div>
         )}
 
