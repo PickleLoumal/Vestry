@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { AccountNetworkMark } from './AccountNetworkMark'
 import { CardNetworkLogo } from './CardNetworkLogo'
 import { resolveCardNetwork } from './cardNetwork'
 
@@ -83,13 +84,17 @@ export function AccountCardPill({
           className
         )}
       >
-        {resolvedNetwork !== 'generic' ? (
-          <CardNetworkLogo
-            network={resolvedNetwork}
-            tone="brand"
-            className={cn(defaultLogoClassName(size, resolvedNetwork), logoClassName)}
-          />
-        ) : null}
+        {/* Always show a leading mark — issuer logo or wallet icon (never text-only). */}
+        <AccountNetworkMark
+          account={{ name: accountLabel || null, card_network: network }}
+          iconSize={size === 'xs' ? 11 : 14}
+          className={cn(
+            resolvedNetwork !== 'generic'
+              ? defaultLogoClassName(size, resolvedNetwork)
+              : undefined,
+            logoClassName
+          )}
+        />
         {accountLabel ? (
           <span className={cn('min-w-0 max-w-[16rem] truncate', textClassName)}>
             {accountLabel}

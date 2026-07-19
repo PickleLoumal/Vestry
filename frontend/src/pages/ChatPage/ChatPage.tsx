@@ -94,11 +94,12 @@ const CSV_IMPORT_POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', '
 /** Empty-state greetings — professional, simple financial check-in questions (Mark / Humanizer). */
 const EMPTY_STATE_GREETINGS = [
   'What would you like to analyze today?',
-  'Should we adjust your budget targets?',
+  'Would like to adjust your budget targets?',
   'What would you like to query in your ledger?',
-  'Are we modeling a travel budget today?',
+  'Would like to model a travel budget today?',
   'What financial scenarios should we model next?',
-  'Should we analyze your recent spending patterns?',
+  'Curious about your recent spending patterns?',
+  'Curious where your money is going?',
 ] as const
 
 function pickEmptyStateGreeting(): string {

@@ -1,10 +1,9 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { MetricCard } from '@/components/ui/MetricCard'
-import { VestrySelectionMenuLabel } from '@/components/ui/vestry-selection-menu'
+import { VestrySelectionMenuSeparator } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import type { AccountPreviewResponse } from './types'
+import type { AccountPreviewResponse, AccountPreviewTransaction } from './types'
 
 const PREVIEW_MONEY_FMT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
@@ -27,12 +26,12 @@ function PreviewMoney({
   )
 }
 
-/** Centered empty — no “Recent transactions” title above the copy. */
+/** Centered empty — no section title above the copy. */
 function RecentTransactionsEmpty({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        'flex min-h-[88px] flex-col items-center justify-center gap-2 px-2 py-4 text-center',
+        'flex min-h-[72px] flex-col items-center justify-center gap-2 px-2 py-3 text-center',
         className
       )}
     >
@@ -48,28 +47,62 @@ function RecentTransactionsEmpty({ className }: { className?: string }) {
   )
 }
 
-function PreviewBody({
+/**
+ * Description · amount only. Same weight/tracking/row height as L1 account
+ * Options (`h-8` icon rows, `font-normal` / `text-[13px]`); muted `text-zinc-400`
+ * so the header stays primary.
+ */
+function RecentTransactionRows({ transactions }: { transactions: AccountPreviewTransaction[] }) {
+  return (
+    <div>
+      {transactions.slice(0, 3).map((tx) => (
+        <div
+          key={tx.id}
+          className="flex h-8 items-center justify-between gap-3 text-[13px] font-normal tracking-[-0.01em]"
+        >
+          <div className="min-w-0 truncate text-zinc-400">
+            {tx.description || tx.transaction_type}
+          </div>
+          <PreviewMoney
+            amount={tx.amount}
+            currency={tx.currency}
+            className="shrink-0 text-[11px] font-normal text-zinc-400"
+          />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Account preview body shared by `@` cascade (L2) and pill hover.
+ * Consumers wrap with `VestrySelectionMenuShell` / `VestrySelectionMenuCascade`
+ * — never MetricCard.
+ */
+export function AccountPreviewCard({
   preview,
   labelSnapshot,
-  unavailable,
-  pending,
+  unavailable = false,
+  pending = false,
 }: {
   preview?: AccountPreviewResponse
   labelSnapshot: string
-  unavailable: boolean
-  pending: boolean
+  unavailable?: boolean
+  /** Fetch in flight — same footprint as loaded card */
+  pending?: boolean
 }) {
   if (pending && !preview) {
     return (
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-3">
+      <div>
+        <div className="flex h-8 items-center justify-between gap-3">
           <span className="block h-3 w-24 animate-pulse rounded bg-zinc-200/80" />
-          <span className="block h-3 w-20 animate-pulse rounded bg-zinc-200/80" />
+          <span className="block h-3 w-16 animate-pulse rounded bg-zinc-200/80" />
         </div>
-        <div className="h-3 w-28 animate-pulse rounded bg-zinc-100" />
-        <div className="space-y-2">
-          <div className="h-9 w-full animate-pulse rounded-lg bg-zinc-50" />
-          <div className="h-9 w-full animate-pulse rounded-lg bg-zinc-50" />
+        <VestrySelectionMenuSeparator />
+        <div>
+          <div className="h-8 w-full animate-pulse rounded bg-zinc-50" />
+          <div className="h-8 w-full animate-pulse rounded bg-zinc-50" />
+          <div className="h-8 w-full animate-pulse rounded bg-zinc-50" />
         </div>
       </div>
     )
@@ -77,8 +110,8 @@ function PreviewBody({
 
   if (unavailable || !preview) {
     return (
-      <div className="space-y-1.5">
-        <p className="truncate text-[13px] font-medium tracking-[-0.01em] text-zinc-900">
+      <div className="space-y-1.5 py-0.5">
+        <p className="truncate text-[13px] font-normal tracking-[-0.01em] text-zinc-900">
           {labelSnapshot}
         </p>
         <p className="text-[12px] font-normal leading-5 text-zinc-500">
@@ -90,147 +123,24 @@ function PreviewBody({
 
   const { account, recent_transactions: transactions } = preview
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 truncate text-[13px] font-medium tracking-[-0.01em] text-zinc-900">
-          {account.name}
-        </p>
+    <div>
+      <div className="flex h-8 items-center justify-between gap-3 text-[13px] font-normal tracking-[-0.01em]">
+        <p className="min-w-0 truncate text-zinc-900">{account.name}</p>
         <PreviewMoney
           amount={account.current_balance}
           currency={account.currency_code}
           className={cn(
-            'shrink-0 text-[12px] font-normal',
-            account.current_balance < 0 ? 'text-red-600' : 'text-zinc-900'
+            'shrink-0 text-[11px] font-normal',
+            account.current_balance < 0 ? 'text-red-600' : 'text-zinc-400'
           )}
         />
       </div>
+      <VestrySelectionMenuSeparator />
       {transactions.length === 0 ? (
         <RecentTransactionsEmpty />
       ) : (
-        <>
-          <VestrySelectionMenuLabel>Recent transactions</VestrySelectionMenuLabel>
-          <div className="space-y-2">
-            {transactions.slice(0, 3).map((tx) => (
-              <div key={tx.id} className="flex items-center justify-between gap-3 text-[12px]">
-                <div className="min-w-0">
-                  <div className="truncate font-medium text-zinc-900">
-                    {tx.description || tx.transaction_type}
-                  </div>
-                  <div className="text-[11px] font-normal text-zinc-400">{tx.transaction_date}</div>
-                </div>
-                <PreviewMoney
-                  amount={tx.amount}
-                  currency={tx.currency}
-                  className="shrink-0 font-normal text-zinc-900"
-                />
-              </div>
-            ))}
-          </div>
-        </>
+        <RecentTransactionRows transactions={transactions} />
       )}
     </div>
-  )
-}
-
-export function AccountPreviewCard({
-  preview,
-  labelSnapshot,
-  unavailable = false,
-  pending = false,
-  surface = 'card',
-}: {
-  preview?: AccountPreviewResponse
-  labelSnapshot: string
-  unavailable?: boolean
-  /** Fetch in flight — same footprint as loaded card */
-  pending?: boolean
-  /** `menu` = bare body for VestrySelection cascade; `card` = MetricCard (pill hover). */
-  surface?: 'card' | 'menu'
-}) {
-  const body = (
-    <PreviewBody
-      preview={preview}
-      labelSnapshot={labelSnapshot}
-      unavailable={unavailable}
-      pending={pending}
-    />
-  )
-
-  if (surface === 'menu') {
-    return body
-  }
-
-  if (pending && !preview) {
-    return (
-      <MetricCard
-        className="w-[21rem]"
-        label={<span className="block h-3 w-24 animate-pulse rounded bg-zinc-200/80" />}
-        headerEnd={<span className="block h-3 w-20 animate-pulse rounded bg-zinc-200/80" />}
-        contentClassName="space-y-2.5 pt-1"
-      >
-        <div className="h-3 w-28 animate-pulse rounded bg-zinc-100" />
-        <div className="space-y-2">
-          <div className="h-9 w-full animate-pulse rounded-lg bg-zinc-50" />
-          <div className="h-9 w-full animate-pulse rounded-lg bg-zinc-50" />
-        </div>
-      </MetricCard>
-    )
-  }
-
-  if (unavailable || !preview) {
-    return (
-      <MetricCard className="w-[20rem]" label={labelSnapshot} labelClassName="text-foreground">
-        <p className="text-[12px] font-normal leading-5 text-muted-foreground">
-          This account is deleted or unavailable. The historical mention is kept for readability.
-        </p>
-      </MetricCard>
-    )
-  }
-
-  const { account, recent_transactions: transactions } = preview
-  return (
-    <MetricCard
-      className="w-[21rem]"
-      label={account.name}
-      labelClassName="text-[13px] font-medium text-foreground"
-      headerEnd={
-        <PreviewMoney
-          amount={account.current_balance}
-          currency={account.currency_code}
-          className={cn(
-            'text-[12px] font-normal',
-            account.current_balance < 0 ? 'text-red-600' : 'text-foreground'
-          )}
-        />
-      }
-      contentClassName="space-y-2.5 pt-1"
-    >
-      {transactions.length === 0 ? (
-        <RecentTransactionsEmpty />
-      ) : (
-        <>
-          <div className="text-[11px] font-normal text-muted-foreground">Recent transactions</div>
-          <div className="space-y-2">
-            {transactions.slice(0, 3).map((tx) => (
-              <div key={tx.id} className="flex items-center justify-between gap-3 text-[12px]">
-                <div className="min-w-0">
-                  <div className="truncate font-medium text-foreground">
-                    {tx.description || tx.transaction_type}
-                  </div>
-                  <div className="text-[11px] font-normal text-muted-foreground">
-                    {tx.transaction_date}
-                  </div>
-                </div>
-                <PreviewMoney
-                  amount={tx.amount}
-                  currency={tx.currency}
-                  className="shrink-0 font-normal text-foreground"
-                />
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </MetricCard>
   )
 }

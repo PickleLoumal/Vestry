@@ -13,11 +13,14 @@ export type AccountNetworkMarkAccount = {
 export function AccountNetworkMark({
   account,
   muted = false,
+  iconSize = 15,
   className,
 }: {
   account: AccountNetworkMarkAccount
   /** Soften the system wallet mark in dropdown lists; pills keep full contrast. */
   muted?: boolean
+  /** Pixel size for the generic wallet icon (brand logos use `className` height). */
+  iconSize?: number
   className?: string
 }) {
   const network = resolveCardNetwork(account?.card_network, account?.name ?? '')
@@ -25,7 +28,7 @@ export function AccountNetworkMark({
     return (
       <HugeiconsIcon
         icon={WalletCardsIcon}
-        size={15}
+        size={iconSize}
         strokeWidth={1.7}
         className={cn('shrink-0', muted ? 'text-zinc-300' : 'text-zinc-700', className)}
         aria-hidden
@@ -36,7 +39,7 @@ export function AccountNetworkMark({
     <CardNetworkLogo
       network={network}
       tone="brand"
-      className={cn('size-4 shrink-0 object-contain', className)}
+      className={cn('shrink-0 object-contain', className ?? 'size-4')}
     />
   )
 }

@@ -609,18 +609,7 @@ export class ChatTranscriptStore {
       }
     }
 
-    if (event.event === 'run_started') {
-      if (runtime.activeRun && runtime.activeRun.runId === null) {
-        // Bind the locally-sent optimistic turn to its server run.
-        runtime.activeRun.runId = event.run_id
-        this.patch(sessionId, { activeRunId: event.run_id })
-        this.emit()
-      } else if (!runtime.activeRun || runtime.activeRun.runId !== event.run_id) {
-        // A run we did not initiate locally (resume / another client): rebuild
-        // the user + loading rows so its stream has somewhere to land.
-        this.startRemoteTurn(sessionId, event)
-      }
-    }
+    this.ensureRunForEnvelope(sessionId, runtime, event)
 
     const run = runtime.activeRun
     if (!run) {
@@ -652,60 +641,47 @@ export class ChatTranscriptStore {
     }
   }
 
-  private startRemoteTurn(
+  private ensureRunForEnvelope(
     sessionId: string,
-    event: Extract<RuntimeStreamEvent, { event: 'run_started' }>
+    runtime: SessionRuntime,
+    event: RuntimeStreamEvent
   ): void {
+    if (runtime.activeRun?.runId === event.run_id) return
+
+    if (event.event === 'run_started' && runtime.activeRun?.runId === null) {
+      // Bind the locally-sent optimistic turn to its server run.
+      runtime.activeRun.runId = event.run_id
+      this.patch(sessionId, { activeRunId: event.run_id })
+      this.emit()
+      return
+    }
+
+    // A reconnect can legitimately begin at the first event after
+    // run_started (including a terminal event). Never discard a persisted
+    // answer merely because the local optimistic run state was lost while
+    // the view was unmounted; create/adopt a row and project the event.
+    this.startRemoteTurn(sessionId, event)
+  }
+
+  private startRemoteTurn(sessionId: string, event: RuntimeStreamEvent): void {
     const runtime = this.ensure(sessionId)
     const snapshot = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    const query = event.input ?? ''
-
-    // Optimistic-dedup: if the tail already holds a matching user bubble + a
-    // loading strategist row (e.g. a just-sent local turn whose activeRun was
-    // dropped), adopt them instead of appending duplicates.
-    const tail = snapshot.messages
-    const loadingTail = tail[tail.length - 1]
-    const userTail = tail[tail.length - 2]
-    let loadingMessageId: number
-    let userMessageId: number
-    if (
-      loadingTail?.role === 'strategist' &&
-      loadingTail.isLoading &&
-      userTail?.role === 'user' &&
-      userTail.content === query
-    ) {
-      loadingMessageId = loadingTail.id
-      userMessageId = userTail.id
-    } else {
-      userMessageId = this.allocateMessageId(sessionId)
-      loadingMessageId = this.allocateMessageId(sessionId)
-      const thinkingStartTime = Date.now()
-      if (query) {
-        this.dispatchSilent(
-          sessionId,
-          chatPageActions.appendUserMessage(
-            buildUserMessage(userMessageId, query, mentionsFromRunStarted(event))
-          )
-        )
-      }
-      this.dispatchSilent(
-        sessionId,
-        chatPageActions.appendLoadingMessage(
-          buildLoadingMessage(loadingMessageId, thinkingStartTime)
-        )
-      )
-    }
+    const startedEvent = event.event === 'run_started' ? event : null
+    const query = startedEvent?.input ?? ''
+    const rows =
+      this.adoptRemoteTurnRows(snapshot.messages, query) ??
+      this.appendRemoteTurnRows(sessionId, query, startedEvent)
 
     runtime.activeRun = {
       runId: event.run_id,
       requestId: null,
-      loadingMessageId,
-      userMessageId: query ? userMessageId : undefined,
+      loadingMessageId: rows.loadingMessageId,
+      ...(rows.userMessageId !== undefined ? { userMessageId: rows.userMessageId } : {}),
       thinkingStartTime: Date.now(),
       projection: createRuntimeEventProjectionState(),
       hasStartedThinking: false,
       commitErrorToMessage: true,
-      thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
+      thinkingThrottle: this.makeThrottle(sessionId, rows.loadingMessageId),
     }
     this.patch(sessionId, {
       isProcessing: true,
@@ -713,6 +689,46 @@ export class ChatTranscriptStore {
       lastRunOutcome: null,
     })
     this.emit()
+  }
+
+  private adoptRemoteTurnRows(
+    messages: ChatMessage[],
+    query: string
+  ): { loadingMessageId: number; userMessageId?: number } | null {
+    const loadingTail = messages[messages.length - 1]
+    const userTail = messages[messages.length - 2]
+    if (loadingTail?.role !== 'strategist' || !loadingTail.isLoading) return null
+    if (query && (userTail?.role !== 'user' || userTail.content !== query)) return null
+    return {
+      loadingMessageId: loadingTail.id,
+      ...(userTail?.role === 'user' ? { userMessageId: userTail.id } : {}),
+    }
+  }
+
+  private appendRemoteTurnRows(
+    sessionId: string,
+    query: string,
+    startedEvent: Extract<RuntimeStreamEvent, { event: 'run_started' }> | null
+  ): { loadingMessageId: number; userMessageId?: number } {
+    const userMessageId = query ? this.allocateMessageId(sessionId) : undefined
+    const loadingMessageId = this.allocateMessageId(sessionId)
+    const thinkingStartTime = Date.now()
+    if (query && userMessageId !== undefined) {
+      this.dispatchSilent(
+        sessionId,
+        chatPageActions.appendUserMessage(
+          buildUserMessage(userMessageId, query, mentionsFromRunStarted(startedEvent))
+        )
+      )
+    }
+    this.dispatchSilent(
+      sessionId,
+      chatPageActions.appendLoadingMessage(buildLoadingMessage(loadingMessageId, thinkingStartTime))
+    )
+    return {
+      loadingMessageId,
+      ...(userMessageId !== undefined ? { userMessageId } : {}),
+    }
   }
 
   private finalizeTurn(sessionId: string, outcome: 'completed' | 'failed'): void {

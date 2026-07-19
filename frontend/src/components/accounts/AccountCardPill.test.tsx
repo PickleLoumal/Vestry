@@ -28,6 +28,29 @@ describe('AccountCardPill', () => {
     expect(screen.getByText('•••• 4821')).toBeInTheDocument()
   })
 
+  it('uses a wallet icon for account pills without an issuer network', () => {
+    const { container } = render(
+      <AccountCardPill variant="account" value="京东白条" network="generic" />
+    )
+
+    const pill = container.querySelector('.rounded-full')
+    expect(pill).not.toBeNull()
+    expect(pill).toHaveClass('bg-white')
+    const icon = pill?.querySelector('svg')
+    expect(icon).not.toBeNull()
+    expect(icon).toHaveAttribute('width', '14')
+    expect(container.querySelector('[data-card-network]')).toBeNull()
+    expect(screen.getByText('京东白条')).toBeInTheDocument()
+  })
+
+  it('uses a smaller wallet icon in xs account pills', () => {
+    const { container } = render(
+      <AccountCardPill variant="account" value="Cash" network="generic" size="xs" />
+    )
+
+    expect(container.querySelector('.rounded-full svg')).toHaveAttribute('width', '11')
+  })
+
   it('normalizes account labels that end with four digits', () => {
     expect(formatAccountCardPillLabel({ value: '汇丰One(3197)' })).toBe('•••• 3197')
   })

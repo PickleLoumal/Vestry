@@ -349,6 +349,30 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(newBoundId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/)
   })
 
+  it('prefills the composer from ?new=1&prefill= without draft restore wiping it', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
+    const prefill = 'Help me set a monthly budget for this month.'
+
+    const prefillWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter
+          initialEntries={[`/chat?new=1&prefill=${encodeURIComponent(prefill)}`]}
+        >
+          <ChatStreamProvider>{children}</ChatStreamProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper: prefillWrapper })
+
+    await waitFor(() => {
+      expect(result.current.input).toBe(prefill)
+    })
+    expect(result.current.sessionId).not.toBe('old-session')
+    expect(result.current.composerFocusKey).toBeGreaterThan(0)
+  })
+
   it('binds the requested standard Chat session from an automation deep-link', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
 

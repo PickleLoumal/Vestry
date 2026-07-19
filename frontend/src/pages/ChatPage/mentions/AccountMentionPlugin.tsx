@@ -1,9 +1,6 @@
-import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
+import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import {
   VestrySelectionMenuCascade,
-  VestrySelectionMenuLabel,
-  VestrySelectionMenuOption,
   VestrySelectionMenuShell,
 } from '@/components/ui/vestry-selection-menu'
 import { type AccountResponse, useListAccountsAccountsGet } from '@/shared/api'
@@ -37,8 +34,8 @@ const MENTION_MENU_WIDTH_PX = 210
 const MENTION_LIST_LIMIT = 5
 /** Gap between caret line and the mention menu (matches former mt-2 / mb-2). */
 const MENTION_MENU_GAP_PX = 8
-/** Must match VestrySelectionMenuLabel block + Option row height. */
-const CASCADE_LABEL_BLOCK_PX = 28
+/** Label-less shell uses `pt-1` (4px); must match Option row height below. */
+const CASCADE_TOP_PAD_PX = 4
 /** Icon option rows use `h-8` (see VestrySelectionMenuOption). */
 const CASCADE_OPTION_ROW_PX = 32
 export const ACCOUNT_MENTION_KEY_COMMAND_PRIORITY = COMMAND_PRIORITY_CRITICAL
@@ -325,7 +322,7 @@ export function AccountMentionPlugin({
     Boolean(previewTargetId) && previewQuery.isFetching && previewQuery.data == null
 
   const cascadeTopPx =
-    CASCADE_LABEL_BLOCK_PX + Math.max(0, previewRowIndex) * CASCADE_OPTION_ROW_PX
+    CASCADE_TOP_PAD_PX + Math.max(0, previewRowIndex) * CASCADE_OPTION_ROW_PX
 
   return (
     <VestrySelectionMenuShell
@@ -333,7 +330,7 @@ export function AccountMentionPlugin({
       aria-label="Mention account"
       onMouseEnter={cancelHoverLeaveTimer}
       onMouseLeave={scheduleHoverLeave}
-      className="absolute z-50 w-[210px] overflow-visible"
+      className="absolute z-50 w-[210px] overflow-visible pt-1 pb-1"
       style={{
         left: menuPosition.left,
         top: menuPosition.top,
@@ -342,20 +339,16 @@ export function AccountMentionPlugin({
       }}
     >
       <div className="relative flex flex-col">
-        <VestrySelectionMenuLabel>Account</VestrySelectionMenuLabel>
         {candidates.map((account, index) => {
-          const maskedLast4 = formatMaskedCardLast4(account.card_last4)
           const isActive =
             hoverAccountId != null
               ? account.id === hoverAccountId
               : activeIndex >= 0 && index === activeIndex
 
           return (
-            <VestrySelectionMenuOption
+            <AccountVestrySelectionOption
               key={account.id}
-              icon={<AccountNetworkMark account={account} muted />}
-              label={account.name}
-              value={maskedLast4 || undefined}
+              account={account}
               selected={false}
               active={isActive}
               showCheck={false}
@@ -377,13 +370,12 @@ export function AccountMentionPlugin({
           <VestrySelectionMenuCascade
             side="right"
             style={{ top: cascadeTopPx }}
-            className="w-[280px]"
+            className="w-[280px] pt-1 pb-1"
             aria-label={`${previewTargetLabel || 'Account'} preview`}
             onMouseEnter={cancelHoverLeaveTimer}
             onMouseLeave={scheduleHoverLeave}
           >
             <AccountPreviewCard
-              surface="menu"
               preview={previewQuery.data ?? undefined}
               labelSnapshot={previewTargetLabel}
               unavailable={previewQuery.isError && !previewQuery.data}
