@@ -29,7 +29,7 @@ import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import {
   Calendar03Icon,
   Cash01Icon,
-  Tag01Icon,
+  HashtagIcon,
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -355,7 +355,7 @@ export function AccountTransactionDetailSidebar({
           </DetailPropertyRow>
           <DetailPropertyRow
             label="Classification"
-            icon={<HugeiconsIcon icon={Tag01Icon} size={14} strokeWidth={1.7} />}
+            icon={<HugeiconsIcon icon={HashtagIcon} size={14} strokeWidth={1.7} />}
           >
             <span
               className={cn(

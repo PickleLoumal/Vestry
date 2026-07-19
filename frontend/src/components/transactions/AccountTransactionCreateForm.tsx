@@ -44,17 +44,19 @@ import type { MarketQuote } from '@/shared/api/generated/model'
 import { ledgerBusinessTagCoveredByOptions, longBusinessTagLabel } from '@/shared/businessTags'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
+  Alert02Icon,
   Calendar03Icon,
   Cancel01Icon,
-  InvoiceIcon,
-  Layers02Icon,
-  Tag01Icon,
+  TransactionIcon,
+  Layers01Icon,
+  HashtagIcon,
   Tick02Icon,
   Wallet01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ButtonHTMLAttributes, ComponentProps, FormEvent, ReactNode } from 'react'
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import {
@@ -335,6 +337,49 @@ function SuggestionCandidate({
     >
       {children}
     </button>
+  )
+}
+
+function TitleSuggestionPill({
+  title,
+  disabled,
+  onAccept,
+  onDismiss,
+}: {
+  title: string
+  disabled?: boolean
+  onAccept: () => void
+  onDismiss: () => void
+}) {
+  return (
+    <span
+      data-testid="transaction-title-suggestion"
+      className="inline-flex h-[26px] min-w-0 max-w-[16rem] items-center gap-1 rounded-full border border-dashed border-zinc-300 bg-white pl-2.5 pr-1 text-[12px] font-medium text-zinc-700"
+    >
+      <span className="min-w-0 truncate">{title}</span>
+      <span className="ml-0.5 flex shrink-0 items-center">
+        <button
+          type="button"
+          aria-label={`Use suggested title: ${title}`}
+          title={`Use suggested title: ${title}`}
+          disabled={disabled}
+          onClick={onAccept}
+          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40"
+        >
+          <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label="Dismiss suggested title"
+          title="Dismiss suggested title"
+          disabled={disabled}
+          onClick={onDismiss}
+          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40"
+        >
+          <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} aria-hidden />
+        </button>
+      </span>
+    </span>
   )
 }
 
@@ -851,7 +896,7 @@ function TagPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <AttributeChip
-          icon={Tag01Icon}
+          icon={HashtagIcon}
           label="Ledger tag"
           value={value}
           open={open}
@@ -1212,9 +1257,12 @@ export function AccountTransactionCreateForm({
   const [sourceTouched, setSourceTouched] = useState(isEdit)
   const [categoryTouched, setCategoryTouched] = useState(initialCategoryIsValid)
   const [tagTouched, setTagTouched] = useState(Boolean(initialFormTag))
+  const [titleSuggestionDismissedKey, setTitleSuggestionDismissedKey] = useState('')
 
   const suggestionAmount = isPositiveAmount(amount) ? Number(amount) : null
   const trimmedDescription = description.trim()
+  const headerTitle =
+    trimmedDescription || (isEdit ? 'Edit transaction' : 'New transaction')
   const suggestionInputKey =
     type !== 'transfer' && suggestionAmount != null && trimmedDescription.length >= 2
       ? JSON.stringify([type, suggestionAmount, trimmedDescription])
@@ -1345,6 +1393,28 @@ export function AccountTransactionCreateForm({
   const destinationInvalid =
     type === 'transfer' && (!destinationAccountId || destinationAccountId === sourceAccountId)
   const hasNoAccounts = !accountsLoading && !accountsError && sourceAccounts.length === 0
+  const formStatus = submitError
+    ? {
+        role: 'alert' as const,
+        message: submitError,
+        showRetry: false,
+        showAccountsLink: false,
+      }
+    : accountsError
+      ? {
+          role: 'alert' as const,
+          message: 'Accounts could not be loaded.',
+          showRetry: true,
+          showAccountsLink: false,
+        }
+      : hasNoAccounts
+        ? {
+            role: 'status' as const,
+            message: 'Add an account before creating a transaction.',
+            showRetry: false,
+            showAccountsLink: true,
+          }
+        : null
   const suggestion =
     suggestionsReady && !suggestionsQuery.isError ? suggestionsQuery.data : undefined
   const suggestedAccount =
@@ -1366,6 +1436,16 @@ export function AccountTransactionCreateForm({
       ? (suggestion.suggested_tags
           .map((tag) => longBusinessTagLabel(tag.trim()))
           .find((tag) => tagOptions.includes(tag)) ?? '')
+      : ''
+  const rawSuggestedTitle = suggestion?.suggested_title?.trim() ?? ''
+  const suggestedTitle =
+    !isPanel &&
+    suggestion &&
+    titleSuggestionDismissedKey !== suggestionInputKey &&
+    rawSuggestedTitle.length >= 2 &&
+    rawSuggestedTitle.toLocaleLowerCase() !== trimmedDescription.toLocaleLowerCase() &&
+    isActionableConfidence(suggestion.title_confidence ?? 'none')
+      ? rawSuggestedTitle
       : ''
 
   function selectType(nextType: TransactionType) {
@@ -1618,11 +1698,59 @@ export function AccountTransactionCreateForm({
     </div>
   )
 
+  const statusPill = formStatus ? (
+    <output
+      role={formStatus.role}
+      data-testid="transaction-form-status"
+      className={cn(
+        'flex min-w-0 items-center gap-2 rounded-full bg-zinc-100/95 px-3.5 py-2.5 text-[12px] leading-snug text-zinc-600 shadow-[0_8px_24px_-18px_rgba(0,0,0,0.45)] backdrop-blur-[2px]',
+        // Dialog: absolutely positioned against DialogContent (fixed), below the card.
+        // Stays inside the Radix content subtree so the modal focus trap and
+        // body pointer-events lock do not swallow clicks.
+        isPanel ? 'mt-3 w-full' : 'absolute inset-x-0 top-full mt-3'
+      )}
+    >
+      <HugeiconsIcon
+        icon={Alert02Icon}
+        size={14}
+        strokeWidth={1.8}
+        className="shrink-0 text-zinc-500"
+        aria-hidden
+      />
+      <span className="min-w-0 flex-1 truncate">{formStatus.message}</span>
+      {formStatus.showRetry ? (
+        <button
+          type="button"
+          onClick={() => void accountsQuery.refetch()}
+          className="shrink-0 font-medium text-zinc-800 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35"
+        >
+          Retry
+        </button>
+      ) : null}
+      {formStatus.showAccountsLink ? (
+        <Link
+          to="/accounts"
+          aria-label="Go to accounts"
+          onClick={onCancel}
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35"
+        >
+          <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} aria-hidden />
+        </Link>
+      ) : null}
+    </output>
+  ) : null
+
   return (
+    <>
     <form
       onSubmit={(event) => void handleSubmit(event)}
       noValidate
-      className="flex min-h-0 flex-1 flex-col text-[16px] font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]"
+      className={cn(
+        'flex min-h-0 flex-1 flex-col text-[16px] font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]',
+        // Dialog host is overflow-visible (so the status pill can sit below the
+        // card); the form itself re-clips content to the card radius.
+        !isPanel && 'overflow-hidden rounded-[18px]'
+      )}
       data-testid={isEdit ? 'transaction-edit-form' : 'transaction-create-form'}
       data-mode={isEdit ? 'edit' : 'create'}
       data-transaction-type={type}
@@ -1637,9 +1765,7 @@ export function AccountTransactionCreateForm({
           {isPanel ? (
             <>
               <h2 className="truncate text-[15px] font-medium leading-none tracking-[-0.015em] text-zinc-900">
-                {isEdit
-                  ? transaction?.description?.trim() || 'Edit transaction'
-                  : 'New transaction'}
+                {headerTitle}
               </h2>
               <p className="sr-only">
                 {isEdit
@@ -1650,7 +1776,7 @@ export function AccountTransactionCreateForm({
           ) : (
             <>
               <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]">
-                <HugeiconsIcon icon={InvoiceIcon} size={14} strokeWidth={1.7} aria-hidden />
+                <HugeiconsIcon icon={TransactionIcon} size={14} strokeWidth={1.7} aria-hidden />
                 Transactions
               </span>
               <HugeiconsIcon
@@ -1660,9 +1786,25 @@ export function AccountTransactionCreateForm({
                 className="shrink-0 text-zinc-300"
                 aria-hidden
               />
-              <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
-                {isEdit ? 'Edit transaction' : 'New transaction'}
-              </DialogTitle>
+              {suggestedTitle ? (
+                <>
+                  <DialogTitle className="sr-only">{headerTitle}</DialogTitle>
+                  <TitleSuggestionPill
+                    title={suggestedTitle}
+                    disabled={transactionPending}
+                    onAccept={() => {
+                      setDescription(suggestedTitle)
+                      setTitleSuggestionDismissedKey(suggestionInputKey)
+                      setSubmitError(null)
+                    }}
+                    onDismiss={() => setTitleSuggestionDismissedKey(suggestionInputKey)}
+                  />
+                </>
+              ) : (
+                <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
+                  {headerTitle}
+                </DialogTitle>
+              )}
               <DialogDescription className="sr-only">
                 {isEdit
                   ? 'Update this expense, income entry, or transfer.'
@@ -1831,7 +1973,7 @@ export function AccountTransactionCreateForm({
                 }}
                 disabled={transactionPending}
               >
-                <HugeiconsIcon icon={Layers02Icon} size={14} strokeWidth={1.7} aria-hidden />
+                <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} aria-hidden />
                 <span className="truncate">
                   {suggestedCategory.full_path || suggestedCategory.name}
                 </span>
@@ -1846,35 +1988,16 @@ export function AccountTransactionCreateForm({
                 }}
                 disabled={transactionPending}
               >
-                <HugeiconsIcon icon={Tag01Icon} size={14} strokeWidth={1.7} aria-hidden />
+                <HugeiconsIcon icon={HashtagIcon} size={14} strokeWidth={1.7} aria-hidden />
                 <span className="truncate">{suggestedTag}</span>
               </SuggestionCandidate>
             ) : null}
           </div>
-          {submitError ? (
-            <p role="alert" className="mb-2 min-w-0 truncate text-[12px] text-red-600">
-              {submitError}
-            </p>
-          ) : null}
           {chipRow}
-          {accountsError ? (
-            <div className="mt-3 flex items-center gap-2 text-[12px] text-red-600" role="alert">
-              <span>Accounts could not be loaded.</span>
-              <button
-                type="button"
-                onClick={() => void accountsQuery.refetch()}
-                className="font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
-              >
-                Retry
-              </button>
-            </div>
-          ) : hasNoAccounts ? (
-            <output className="mt-3 block text-[12px] text-zinc-500">
-              Add an account before creating a transaction.
-            </output>
-          ) : null}
         </div>
       </div>
     </form>
+    {statusPill}
+    </>
   )
 }

@@ -232,7 +232,7 @@ function renderForm(props: Partial<ComponentProps<typeof AccountTransactionCreat
   const onCreated = vi.fn()
   render(
     <Dialog open>
-      <DialogContent className="flex p-0">
+      <DialogContent className="flex h-[min(480px,calc(100vh-2rem))] flex-col gap-0 overflow-hidden p-0">
         <AccountTransactionCreateForm
           categories={CATEGORIES}
           fxRates={[{ symbol: 'HKD=X', label: 'USD/HKD', price: 7.8 }]}
@@ -322,6 +322,7 @@ describe('AccountTransactionCreateForm', () => {
     const transactionForm = screen.getByTestId('transaction-create-form')
     expect(transactionForm.querySelector('header')).toHaveClass('px-5')
     expect(transactionForm.querySelector('header + div')).toHaveClass('px-5')
+    expect(screen.getByRole('heading', { name: 'New transaction' })).toBeInTheDocument()
     const typePill = screen.getByRole('button', { name: 'Type: Expense' })
     expect(typePill).toHaveClass('h-[26px]', 'border-0')
     expect(typePill.querySelectorAll('svg')).toHaveLength(1)
@@ -389,13 +390,28 @@ describe('AccountTransactionCreateForm', () => {
     })
   })
 
+  it('mirrors the description field into the composer breadcrumb title', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    expect(screen.getByRole('heading', { name: 'New transaction' })).toBeInTheDocument()
+
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Lunch with friends')
+
+    expect(screen.getByRole('heading', { name: 'Lunch with friends' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'New transaction' })).not.toBeInTheDocument()
+
+    await user.clear(screen.getByRole('textbox', { name: 'Description' }))
+    expect(screen.getByRole('heading', { name: 'New transaction' })).toBeInTheDocument()
+  })
+
   it('reuses the add form for editing and updates the prefilled transaction in place', async () => {
     const user = userEvent.setup()
     const { onCreated } = renderForm({ transaction: EDIT_TRANSACTION })
 
     const form = screen.getByTestId('transaction-edit-form')
     expect(form).toHaveAttribute('data-mode', 'edit')
-    expect(screen.getByText('Edit transaction')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Client coffee' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('86.51')
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Client coffee')
     expect(screen.getByRole('button', { name: 'Type: Expense' })).toBeInTheDocument()
@@ -479,18 +495,17 @@ describe('AccountTransactionCreateForm', () => {
     expect(screen.getByRole('button', { name: 'Category: Choose category' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Category: Choose category' }))
 
-    const workParent = screen.getByRole('option', { name: 'Work' })
-    expect(screen.getByRole('option', { name: 'Dining' })).toHaveAttribute(
-      'aria-haspopup',
-      'listbox'
-    )
-    expect(screen.queryByRole('option', { name: 'Work / Coffee' })).not.toBeInTheDocument()
+    const workParent = screen.getByRole('button', { name: /^Work/ })
+    expect(workParent).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: 'Work / Coffee' })).not.toBeInTheDocument()
 
     await user.hover(workParent)
 
-    expect(workParent).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() => {
+      expect(workParent).toHaveAttribute('aria-expanded', 'true')
+    })
     const submenu = screen.getByLabelText('Choose Work subcategory')
-    await user.click(within(submenu).getByRole('option', { name: 'Work / Coffee' }))
+    await user.click(within(submenu).getByRole('button', { name: 'Work / Coffee' }))
 
     expect(screen.getByRole('button', { name: 'Category: Work / Coffee' })).toBeInTheDocument()
   })
@@ -502,11 +517,11 @@ describe('AccountTransactionCreateForm', () => {
     await user.click(screen.getByRole('button', { name: 'Category: Choose category' }))
     await user.type(screen.getByPlaceholderText('Search categories…'), 'coffee')
 
-    expect(screen.getByRole('option', { name: 'Dining / Coffee' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'Work / Coffee' })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: 'Dining' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dining / Coffee' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Work / Coffee' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Dining$/ })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('option', { name: 'Dining / Coffee' }))
+    await user.click(screen.getByRole('button', { name: 'Dining / Coffee' }))
 
     expect(screen.getByRole('button', { name: 'Category: Dining / Coffee' })).toBeInTheDocument()
   })
@@ -710,6 +725,73 @@ describe('AccountTransactionCreateForm', () => {
       },
       { timeout: 1_500 }
     )
+  })
+
+  it('offers a suggested title pill in the header and applies it on accept', async () => {
+    const user = userEvent.setup()
+    transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      data: {
+        confidence: 'high',
+        top_account_confidence: 'none',
+        top_category_confidence: 'none',
+        tag_confidence: 'none',
+        title_confidence: 'medium',
+        match_count: 2,
+        match_basis: 'text_similarity',
+        top_account: null,
+        top_category: null,
+        suggested_tags: [],
+        suggested_title: 'Morning coffee',
+      },
+      isFetching: false,
+      isError: false,
+    })
+    renderForm()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '48')
+    await user.type(
+      screen.getByRole('textbox', { name: 'Description' }),
+      'today morning coffee 48'
+    )
+
+    const pill = await screen.findByTestId('transaction-title-suggestion', {}, { timeout: 1_500 })
+    expect(pill).toHaveTextContent('Morning coffee')
+
+    await user.click(screen.getByRole('button', { name: 'Use suggested title: Morning coffee' }))
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Morning coffee')
+    expect(screen.queryByTestId('transaction-title-suggestion')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Morning coffee' })).toBeInTheDocument()
+  })
+
+  it('dismisses a suggested title pill without changing the description', async () => {
+    const user = userEvent.setup()
+    transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      data: {
+        confidence: 'medium',
+        top_account_confidence: 'none',
+        top_category_confidence: 'none',
+        tag_confidence: 'none',
+        title_confidence: 'medium',
+        match_count: 1,
+        match_basis: 'text_similarity',
+        top_account: null,
+        top_category: null,
+        suggested_tags: [],
+        suggested_title: 'Lunch with friends',
+      },
+      isFetching: false,
+      isError: false,
+    })
+    renderForm()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '120')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'lunch 120 friends')
+
+    await screen.findByTestId('transaction-title-suggestion', {}, { timeout: 1_500 })
+    await user.click(screen.getByRole('button', { name: 'Dismiss suggested title' }))
+
+    expect(screen.queryByTestId('transaction-title-suggestion')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('lunch 120 friends')
   })
 
   it('previews suggestions as candidates and writes them only after explicit selection', async () => {

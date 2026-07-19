@@ -1,56 +1,30 @@
-import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command'
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+  VestrySelectionMenuCascade,
+  VestrySelectionMenuContent,
+  VestrySelectionMenuLabel,
+  VestrySelectionMenuNavRow,
+  VestrySelectionMenuOption,
+} from '@/components/ui/vestry-selection-menu'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import type { CategoryRecord } from '@/features/categories/types'
 import { cn } from '@/lib/utils'
-import { Layers02Icon, Tick02Icon } from '@hugeicons/core-free-icons'
-import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
+import { Layers01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   cloneElement,
   forwardRef,
   isValidElement,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
-  type ComponentProps,
+  type ChangeEvent,
   type ReactElement,
 } from 'react'
-
-const POPOVER_CLASS =
-  'z-[60] w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-[16px] border border-zinc-100 bg-white p-0 shadow-[0_24px_65px_-34px_rgba(24,24,27,0.48)]'
-
-type TransactionPickerPopoverContentProps = ComponentProps<typeof PopoverContent>
-
-function TransactionPickerPopoverContent({
-  className,
-  onTouchMoveCapture,
-  onWheelCapture,
-  ...props
-}: TransactionPickerPopoverContentProps) {
-  return (
-    <PopoverContent
-      {...props}
-      className={cn(POPOVER_CLASS, className)}
-      onWheelCapture={(event) => {
-        event.stopPropagation()
-        onWheelCapture?.(event)
-      }}
-      onTouchMoveCapture={(event) => {
-        event.stopPropagation()
-        onTouchMoveCapture?.(event)
-      }}
-    />
-  )
-}
 
 type CategoryCascadeGroup = { parent: CategoryRecord; items: CategoryRecord[] }
 
@@ -59,6 +33,8 @@ type CategoryPickerModel = {
   rootLeaves: CategoryRecord[]
   leaves: CategoryRecord[]
 }
+
+const ROW_CLASS = 'mx-0 w-full'
 
 function compareCategories(a: CategoryRecord, b: CategoryRecord): number {
   const sortOrder =
@@ -98,122 +74,9 @@ function buildCategoryPickerModel(categories: CategoryRecord[]): CategoryPickerM
   }
 }
 
-function CategoryLeafPickerItem({
-  category,
-  selectedId,
-  showFullPath,
-  onSelect,
-}: {
-  category: CategoryRecord
-  selectedId: string
-  showFullPath: boolean
-  onSelect: (categoryId: string) => void
-}) {
-  const path = category.full_path || category.name
-
-  return (
-    <CommandItem
-      value={`${path} ${category.name}`}
-      aria-label={path}
-      onSelect={() => onSelect(category.id)}
-      className="min-h-10 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
-    >
-      <CategoryTreeMarker color={category.color || '#A1A1AA'} group={false} />
-      <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-800">
-        {showFullPath ? path : category.name}
-      </span>
-      {category.id === selectedId ? (
-        <HugeiconsIcon
-          icon={Tick02Icon}
-          size={14}
-          strokeWidth={2}
-          className="shrink-0 text-zinc-700"
-          aria-label="Selected"
-        />
-      ) : null}
-    </CommandItem>
-  )
-}
-
-function CategoryCascadeItem({
-  group,
-  selectedId,
-  open,
-  onOpenChange,
-  onSelect,
-}: {
-  group: CategoryCascadeGroup
-  selectedId: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  onSelect: (categoryId: string) => void
-}) {
-  const submenuRef = useRef<HTMLDivElement>(null)
-  const parentLabel = group.parent.full_path || group.parent.name
-
-  const openAndFocusSubmenu = () => {
-    onOpenChange(true)
-    window.setTimeout(() => submenuRef.current?.focus(), 0)
-  }
-
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverAnchor asChild>
-        <CommandItem
-          value={`${parentLabel} ${group.parent.name}`}
-          aria-label={group.parent.name}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          onFocus={() => onOpenChange(true)}
-          onMouseEnter={() => onOpenChange(true)}
-          onSelect={openAndFocusSubmenu}
-          className="min-h-10 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
-        >
-          <CategoryTreeMarker color={group.parent.color || '#A1A1AA'} group />
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-zinc-800">
-            {group.parent.name}
-          </span>
-          <HugeiconsIcon
-            icon={ArrowRight01Icon}
-            size={13}
-            strokeWidth={1.8}
-            className="shrink-0 text-zinc-400"
-            aria-hidden
-          />
-        </CommandItem>
-      </PopoverAnchor>
-      <TransactionPickerPopoverContent
-        align="start"
-        side="right"
-        sideOffset={8}
-        collisionPadding={16}
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        className="w-[min(20rem,calc(100vw-2rem))]"
-      >
-        <Command
-          ref={submenuRef}
-          loop
-          tabIndex={0}
-          aria-label={`Choose ${group.parent.name} subcategory`}
-        >
-          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1.5">
-            <CommandGroup className="p-0">
-              {group.items.map((category) => (
-                <CategoryLeafPickerItem
-                  key={category.id}
-                  category={category}
-                  selectedId={selectedId}
-                  showFullPath={false}
-                  onSelect={onSelect}
-                />
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </TransactionPickerPopoverContent>
-    </Popover>
-  )
+function categoryLabel(category: CategoryRecord, fullPath = false): string {
+  if (fullPath) return category.full_path || category.name
+  return category.name || category.full_path
 }
 
 const DefaultCategoryTrigger = forwardRef<
@@ -240,11 +103,109 @@ const DefaultCategoryTrigger = forwardRef<
       className
     )}
   >
-    <HugeiconsIcon icon={Layers02Icon} size={14} strokeWidth={1.7} className="shrink-0" aria-hidden />
+    <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} className="shrink-0" aria-hidden />
     <span className={cn('truncate', value && 'font-medium text-zinc-800')}>{value || label}</span>
   </button>
 ))
 DefaultCategoryTrigger.displayName = 'DefaultCategoryTrigger'
+
+/** Stable row — skips re-render when only another group's cascade is active. */
+const CategoryLeafOption = memo(function CategoryLeafOption({
+  id,
+  label,
+  selected,
+  onSelectId,
+  onHoverLeaf,
+  className,
+}: {
+  id: string
+  label: string
+  selected: boolean
+  onSelectId: (id: string) => void
+  onHoverLeaf: () => void
+  /** Root list uses ROW_CLASS; cascade omits so Option keeps default bleed. */
+  className?: string
+}) {
+  const onSelect = useCallback(() => onSelectId(id), [id, onSelectId])
+  return (
+    <VestrySelectionMenuOption
+      className={className}
+      label={label}
+      selected={selected}
+      onMouseEnter={onHoverLeaf}
+      onSelect={onSelect}
+    />
+  )
+})
+
+const CategoryGroupNavRow = memo(function CategoryGroupNavRow({
+  groupId,
+  label,
+  value,
+  active,
+  onSelectGroup,
+  onHoverGroup,
+}: {
+  groupId: string
+  label: string
+  value: string
+  active: boolean
+  onSelectGroup: (groupId: string) => void
+  onHoverGroup: (groupId: string) => void
+}) {
+  const onSelect = useCallback(() => onSelectGroup(groupId), [groupId, onSelectGroup])
+  const onHover = useCallback(() => onHoverGroup(groupId), [groupId, onHoverGroup])
+  return (
+    <VestrySelectionMenuNavRow
+      data-category-group={groupId}
+      className={ROW_CLASS}
+      label={label}
+      value={value}
+      active={active}
+      onSelect={onSelect}
+      onHover={onHover}
+    />
+  )
+})
+
+const CategoryCascadePanel = memo(function CategoryCascadePanel({
+  group,
+  selectedId,
+  topPx,
+  onSelectId,
+  onMouseEnter,
+  onMouseLeave,
+}: {
+  group: CategoryCascadeGroup
+  selectedId: string
+  topPx: number
+  onSelectId: (id: string) => void
+  onMouseEnter: () => void
+  onMouseLeave: () => void
+}) {
+  const title = group.parent.name || group.parent.full_path
+  return (
+    <VestrySelectionMenuCascade
+      side="right"
+      style={{ top: topPx }}
+      aria-label={`Choose ${title} subcategory`}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+    >
+      <VestrySelectionMenuLabel>{title}</VestrySelectionMenuLabel>
+      {group.items.map((category) => (
+        <CategoryLeafOption
+          key={category.id}
+          id={category.id}
+          label={categoryLabel(category, true)}
+          selected={category.id === selectedId}
+          onSelectId={onSelectId}
+          onHoverLeaf={onMouseEnter}
+        />
+      ))}
+    </VestrySelectionMenuCascade>
+  )
+})
 
 export function CategoryPicker({
   value,
@@ -266,35 +227,145 @@ export function CategoryPicker({
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null)
-  const selected = categories.find((category) => category.is_leaf && category.id === value)
-  const model = useMemo(() => buildCategoryPickerModel(categories), [categories])
-  const normalizedSearch = search.trim().toLocaleLowerCase()
-  const searchResults = normalizedSearch
-    ? model.leaves.filter((category) =>
-        `${category.full_path || category.name} ${category.name}`
-          .toLocaleLowerCase()
-          .includes(normalizedSearch)
-      )
-    : []
+  const [cascadeTopPx, setCascadeTopPx] = useState(0)
+  const shellRef = useRef<HTMLDivElement>(null)
+  const cascadeLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const onValueChangeRef = useRef(onValueChange)
+  onValueChangeRef.current = onValueChange
 
-  const closePicker = () => {
+  const model = useMemo(() => buildCategoryPickerModel(categories), [categories])
+
+  const selectedLabel = useMemo(() => {
+    const selected = categories.find((category) => category.is_leaf && category.id === value)
+    return selected?.full_path || selected?.name
+  }, [categories, value])
+
+  const normalizedSearch = search.trim().toLocaleLowerCase()
+
+  const searchResults = useMemo(() => {
+    if (!normalizedSearch) return null
+    return model.leaves.filter((category) =>
+      `${category.full_path || category.name} ${category.name}`
+        .toLocaleLowerCase()
+        .includes(normalizedSearch)
+    )
+  }, [model, normalizedSearch])
+
+  const activeGroup = useMemo(() => {
+    if (activeGroupId == null) return null
+    return model.groups.find((group) => group.parent.id === activeGroupId) ?? null
+  }, [model, activeGroupId])
+
+  /** O(1) selected-child labels for group NavRows. */
+  const selectedChildLabelByGroupId = useMemo(() => {
+    if (!value) return null
+    const map = new Map<string, string>()
+    for (const group of model.groups) {
+      const child = group.items.find((item) => item.id === value)
+      if (child) map.set(group.parent.id, categoryLabel(child))
+    }
+    return map
+  }, [model, value])
+
+  // Open is hover-intent (delay); close is immediate. An invisible bridge spans
+  // the L1→L2 gap so the pointer never "leaves" the shell while crossing it.
+  const cancelCascadeTimer = useCallback(() => {
+    if (cascadeLeaveTimerRef.current != null) {
+      clearTimeout(cascadeLeaveTimerRef.current)
+      cascadeLeaveTimerRef.current = null
+    }
+  }, [])
+
+  const cancelCascadeLeave = cancelCascadeTimer
+
+  const commitCascade = useCallback((groupId: string | null) => {
+    setActiveGroupId((current) => (current === groupId ? current : groupId))
+  }, [])
+
+  const clearCascade = useCallback(() => {
+    cancelCascadeTimer()
+    commitCascade(null)
+  }, [cancelCascadeTimer, commitCascade])
+
+  const showCascade = useCallback(
+    (groupId: string) => {
+      cancelCascadeTimer()
+      // Fast vertical scrubbing re-schedules; only a paused hover mounts the flyout.
+      cascadeLeaveTimerRef.current = setTimeout(() => {
+        cascadeLeaveTimerRef.current = null
+        commitCascade(groupId)
+      }, 90)
+    },
+    [cancelCascadeTimer, commitCascade]
+  )
+
+  useEffect(() => () => cancelCascadeTimer(), [cancelCascadeTimer])
+
+  const closePicker = useCallback(() => {
     setOpen(false)
     setSearch('')
+    cancelCascadeLeave()
     setActiveGroupId(null)
-  }
+  }, [cancelCascadeLeave])
 
-  const selectLeaf = (categoryId: string) => {
-    onValueChange(categoryId)
+  const selectLeaf = useCallback(
+    (categoryId: string) => {
+      onValueChangeRef.current(categoryId)
+      closePicker()
+    },
+    [closePicker]
+  )
+
+  const clearCategory = useCallback(() => {
+    onValueChangeRef.current('')
     closePicker()
-  }
+  }, [closePicker])
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen)
-    if (!nextOpen) {
-      setSearch('')
-      setActiveGroupId(null)
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setOpen(nextOpen)
+      if (!nextOpen) {
+        setSearch('')
+        cancelCascadeLeave()
+        setActiveGroupId(null)
+      }
+    },
+    [cancelCascadeLeave]
+  )
+
+  const openGroup = useCallback(
+    (groupId: string) => {
+      cancelCascadeLeave()
+      setActiveGroupId((current) => (current === groupId ? null : groupId))
+    },
+    [cancelCascadeLeave]
+  )
+
+  const handleSearchChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      setSearch(event.target.value)
+      clearCascade()
+    },
+    [clearCascade]
+  )
+
+  // Align the flyout to the visible NavRow; skip setState when top is unchanged.
+  useLayoutEffect(() => {
+    if (!open || !activeGroupId || !shellRef.current) {
+      setCascadeTopPx((prev) => (prev === 0 ? prev : 0))
+      return
     }
-  }
+    const shell = shellRef.current
+    const row = shell.querySelector<HTMLElement>(`[data-category-group="${activeGroupId}"]`)
+    if (!row) {
+      setCascadeTopPx((prev) => (prev === 0 ? prev : 0))
+      return
+    }
+    const next = Math.round(
+      row.getBoundingClientRect().top - shell.getBoundingClientRect().top
+    )
+    setCascadeTopPx((prev) => (prev === next ? prev : next))
+  }, [activeGroupId, open])
 
   const triggerNode =
     trigger && isValidElement(trigger) ? (
@@ -304,7 +375,7 @@ export function CategoryPicker({
     ) : (
       <DefaultCategoryTrigger
         label="Category"
-        value={selected?.full_path || selected?.name}
+        value={selectedLabel}
         open={open}
         disabled={disabled}
       />
@@ -313,81 +384,109 @@ export function CategoryPicker({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{triggerNode}</PopoverTrigger>
-      <TransactionPickerPopoverContent align="start" sideOffset={8}>
-        <Command shouldFilter={false}>
-          <CommandInput
+      <VestrySelectionMenuContent
+        align="start"
+        side="bottom"
+        sideOffset={8}
+        avoidCollisions
+        collisionPadding={12}
+        className="z-[60] w-[210px] overflow-visible pt-1 pb-1"
+        onWheelCapture={(event) => event.stopPropagation()}
+        onTouchMoveCapture={(event) => event.stopPropagation()}
+      >
+          <div
+            ref={shellRef}
+            className="relative flex max-h-[min(20rem,var(--radix-popover-content-available-height,20rem))] flex-col [contain:layout]"
+            onMouseLeave={clearCascade}
+          >
+          <input
             value={search}
-            onValueChange={(nextSearch) => {
-              setSearch(nextSearch)
-              setActiveGroupId(null)
-            }}
+            onChange={handleSearchChange}
+            onMouseEnter={clearCascade}
             placeholder="Search categories…"
-            className="h-11 text-[13px]"
+            aria-label="Search categories"
+            className="h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-zinc-900 outline-none placeholder:text-zinc-400 focus-visible:outline-none"
           />
-          <CommandList className="max-h-80 touch-pan-y overscroll-contain p-1.5">
-            <CommandEmpty className="py-8 text-[12px] text-zinc-400">
-              No leaf categories found.
-            </CommandEmpty>
-            {normalizedSearch ? (
-              <CommandGroup className="p-0">
-                {searchResults.map((category) => (
-                  <CategoryLeafPickerItem
+          <div className="mb-1 h-px shrink-0 bg-zinc-200/80" aria-hidden />
+
+          {/*
+            Scrollport bleeds to the shell edges (-mx-3) then re-pads (px-1).
+            Options drop their default -mx-2 bleed so overflow-y cannot clip the
+            hover wash against the card sides.
+          */}
+          <div
+            className="-mx-3 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 scrollbar-hide"
+            onScroll={clearCascade}
+          >
+            {searchResults ? (
+              searchResults.length === 0 ? (
+                <p className="px-0.5 py-3 text-[12px] text-zinc-400">No leaf categories found.</p>
+              ) : (
+                searchResults.map((category) => (
+                  <CategoryLeafOption
                     key={category.id}
-                    category={category}
-                    selectedId={value}
-                    showFullPath
-                    onSelect={selectLeaf}
+                    id={category.id}
+                    label={categoryLabel(category, true)}
+                    selected={category.id === value}
+                    onSelectId={selectLeaf}
+                    onHoverLeaf={clearCascade}
+                    className={ROW_CLASS}
                   />
-                ))}
-              </CommandGroup>
+                ))
+              )
             ) : (
-              <CommandGroup className="p-0">
+              <>
                 {allowClear ? (
-                  <CommandItem
-                    value="No category"
-                    onSelect={() => {
-                      onValueChange('')
-                      closePicker()
-                    }}
-                    className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-50"
-                  >
-                    <span className="size-2 shrink-0 rounded-full border border-zinc-300" />
-                    <span className="text-[13px] text-zinc-600">No category</span>
-                    {!value ? (
-                      <HugeiconsIcon
-                        icon={Tick02Icon}
-                        size={14}
-                        strokeWidth={2}
-                        className="ml-auto text-zinc-700"
-                        aria-label="Selected"
-                      />
-                    ) : null}
-                  </CommandItem>
+                  <VestrySelectionMenuOption
+                    className={ROW_CLASS}
+                    label="No category"
+                    selected={!value}
+                    onMouseEnter={clearCascade}
+                    onSelect={clearCategory}
+                  />
                 ) : null}
                 {model.rootLeaves.map((category) => (
-                  <CategoryLeafPickerItem
+                  <CategoryLeafOption
                     key={category.id}
-                    category={category}
-                    selectedId={value}
-                    showFullPath
-                    onSelect={selectLeaf}
+                    id={category.id}
+                    label={categoryLabel(category, true)}
+                    selected={category.id === value}
+                    onSelectId={selectLeaf}
+                    onHoverLeaf={clearCascade}
+                    className={ROW_CLASS}
                   />
                 ))}
                 {model.groups.map((group) => (
-                  <CategoryCascadeItem
+                  <CategoryGroupNavRow
                     key={group.parent.id}
-                    group={group}
-                    selectedId={value}
-                    open={activeGroupId === group.parent.id}
-                    onOpenChange={(nextOpen) => setActiveGroupId(nextOpen ? group.parent.id : null)}
-                    onSelect={selectLeaf}
+                    groupId={group.parent.id}
+                    label={group.parent.name || group.parent.full_path}
+                    value={selectedChildLabelByGroupId?.get(group.parent.id) ?? ''}
+                    active={activeGroupId === group.parent.id}
+                    onSelectGroup={openGroup}
+                    onHoverGroup={showCascade}
                   />
                 ))}
-              </CommandGroup>
+              </>
             )}
-          </CommandList>
-        </Command>
-      </TransactionPickerPopoverContent>
+          </div>
+
+          {activeGroup && !normalizedSearch ? (
+            <>
+              {/* Hits the ml-4 gap so shell mouseleave does not fire mid-crossing. */}
+              <div className="absolute inset-y-0 left-full w-4" aria-hidden />
+              <CategoryCascadePanel
+                group={activeGroup}
+                selectedId={value}
+                topPx={cascadeTopPx}
+                onSelectId={selectLeaf}
+                onMouseEnter={cancelCascadeLeave}
+                onMouseLeave={clearCascade}
+              />
+            </>
+          ) : null}
+        </div>
+      </VestrySelectionMenuContent>
     </Popover>
   )
 }
