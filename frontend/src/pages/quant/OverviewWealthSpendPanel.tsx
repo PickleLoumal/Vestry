@@ -502,28 +502,12 @@ function deriveDailyFlowSnapshots(
     }))
 }
 
-/** Human label for a snapshot key: ISO days become "Jul 3 '26"; month labels pass through. */
-function snapshotDisplayLabel(month: string): string {
-  if (!ISO_DAY_PATTERN.test(month)) return month
-  const date = new Date(`${month}T00:00:00Z`)
-  if (Number.isNaN(date.getTime())) return month
-  const monthName = date.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })
-  const yy = String(date.getUTCFullYear() % 100).padStart(2, '0')
-  return `${monthName} ${date.getUTCDate()} '${yy}`
-}
-
-function snapshotRangeLabel(stats: NetWorthPeriodStats): string {
-  return `${snapshotDisplayLabel(stats.startMonth)} - ${snapshotDisplayLabel(stats.currentMonth)}`
-}
-
 function CategoryBreakdown({
   categories,
   baseCurrency,
-  period,
 }: {
   categories: SpendOverviewCategory[]
   baseCurrency: string
-  period: string
 }) {
   const [highlightedKey, setHighlightedKey] = useState<string | null>(null)
   const segments = categories.map((row) => ({
@@ -535,10 +519,7 @@ function CategoryBreakdown({
 
   return (
     <div className="mt-5 min-w-0">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[11px] font-medium text-foreground">Top categories</span>
-        <span className="text-[11px] leading-snug text-muted-foreground">{period}</span>
-      </div>
+      <span className="text-[11px] font-medium text-foreground">Top categories</span>
 
       {segments.length > 0 ? (
         <>
@@ -739,16 +720,11 @@ function WealthTrendHeader({
   stats,
   baseCurrency,
   metric = 'net_worth',
-  startDate,
-  endDate,
   showPeriodChange = true,
 }: {
   stats: NetWorthPeriodStats | null
   baseCurrency: string
   metric?: WealthTrendMetric
-  /** Page PeriodSelector bounds — label must match the chrome, not data extent. */
-  startDate?: string
-  endDate?: string
   /** Stock metrics show start→end delta; flow metrics hide it (hero is a sum). */
   showPeriodChange?: boolean
 }) {
@@ -756,59 +732,50 @@ function WealthTrendHeader({
   // Rising expenses read as negative; rising net worth / income as positive.
   const changeIsGood = metric === 'expense' ? !changeIsUp : changeIsUp
   const hasChange = showPeriodChange && stats != null && Math.abs(stats.change) > 1e-9
-  const rangeLabel =
-    startDate && endDate
-      ? formatPeriodRangeLabel(startDate, endDate)
-      : stats
-        ? snapshotRangeLabel(stats)
-        : null
 
   return (
-    <div>
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-        <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
-          {stats ? (
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+      <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
+        {stats ? (
+          <MoneyParts
+            amount={stats.current}
+            currency={baseCurrency}
+            options={MONEY_OPTIONS}
+            animated
+          />
+        ) : (
+          '—'
+        )}
+      </p>
+      {showPeriodChange ? (
+        hasChange ? (
+          <span
+            className={cn(
+              'inline-flex items-baseline gap-x-1 text-sm tabular-nums',
+              changeIsGood ? 'text-emerald-600' : 'text-rose-600'
+            )}
+          >
             <MoneyParts
-              amount={stats.current}
+              amount={stats!.change}
               currency={baseCurrency}
               options={MONEY_OPTIONS}
+              sign={changeIsUp ? '+' : '-'}
               animated
             />
-          ) : (
-            '—'
-          )}
-        </p>
-        {showPeriodChange ? (
-          hasChange ? (
-            <span
-              className={cn(
-                'inline-flex items-baseline gap-x-1 text-sm tabular-nums',
-                changeIsGood ? 'text-emerald-600' : 'text-rose-600'
-              )}
-            >
-              <MoneyParts
-                amount={stats!.change}
-                currency={baseCurrency}
-                options={MONEY_OPTIONS}
-                sign={changeIsUp ? '+' : '-'}
-                animated
+            <span aria-hidden>{changeIsUp ? '↗' : '↘'}</span>
+            {stats?.changePct != null ? (
+              <NumberFlow
+                value={Math.abs(stats.changePct) / 100}
+                locales={SPEND_DELTA_LOCALES}
+                format={SPEND_DELTA_PERCENT_FORMAT}
+                className="tabular-nums"
               />
-              <span aria-hidden>{changeIsUp ? '↗' : '↘'}</span>
-              {stats?.changePct != null ? (
-                <NumberFlow
-                  value={Math.abs(stats.changePct) / 100}
-                  locales={SPEND_DELTA_LOCALES}
-                  format={SPEND_DELTA_PERCENT_FORMAT}
-                  className="tabular-nums"
-                />
-              ) : null}
-            </span>
-          ) : (
-            <span className="text-sm text-muted-foreground">No change in this range</span>
-          )
-        ) : null}
-      </div>
-      {rangeLabel ? <p className="mt-2 text-[12px] text-muted-foreground">{rangeLabel}</p> : null}
+            ) : null}
+          </span>
+        ) : (
+          <span className="text-sm text-muted-foreground">No change in this range</span>
+        )
+      ) : null}
     </div>
   )
 }
@@ -957,8 +924,6 @@ function WealthTrendCard({
           stats={stats}
           baseCurrency={baseCurrency}
           metric={metric}
-          startDate={startDate}
-          endDate={endDate}
           showPeriodChange={isNetWorth}
         />
 
@@ -1059,7 +1024,6 @@ function SpendingOverviewCard({
       <CategoryBreakdown
         categories={spend.categories}
         baseCurrency={baseCurrency}
-        period={currentPeriod}
       />
     </MetricCard>
   )

@@ -170,7 +170,15 @@ function KpiMomRow({
   const longSuffix = compareSuffixProp ?? ' MoM'
   const suffix = compact ? ' MoM' : longSuffix
   if (mom.mode === 'dash') {
-    return <span className="text-muted-foreground">{compact ? '— MoM' : `—${longSuffix}`}</span>
+    return (
+      <Skeleton
+        className={cn(
+          'rounded-md bg-zinc-200/80',
+          compact ? 'h-2.5 w-14' : 'h-3 w-16'
+        )}
+        aria-label="Comparison unavailable"
+      />
+    )
   }
   if (mom.mode === 'flat') {
     const flatRatio = Number.parseFloat(mom.pct) / 100
