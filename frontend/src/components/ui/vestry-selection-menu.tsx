@@ -10,6 +10,10 @@ import {
 } from 'react'
 import { PopoverContent } from './popover'
 
+/** Shared surface for Popover content and caret-anchored shells (e.g. @-mentions). */
+export const vestrySelectionMenuShellClassName =
+  'rounded-[14px] border border-zinc-200/90 bg-white px-3 pt-2 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]'
+
 const CASCADE_VIEWPORT_MARGIN = 3
 /** Must match `w-[210px]` on the cascade shell. */
 const CASCADE_PANEL_WIDTH_PX = 210
@@ -40,6 +44,14 @@ function cascadeStackInsetPx(stackIndex: number): number {
 
 type VestrySelectionMenuContentProps = ComponentProps<typeof PopoverContent>
 
+/** Non-Popover shell for menus positioned outside Radix (caret-anchored mentions). */
+export function VestrySelectionMenuShell({
+  className,
+  ...props
+}: ComponentProps<'div'>) {
+  return <div className={cn(vestrySelectionMenuShellClassName, className)} {...props} />
+}
+
 export function VestrySelectionMenuContent({
   className,
   align = 'end',
@@ -57,7 +69,8 @@ export function VestrySelectionMenuContent({
         // Labeled menus need pt-2 above the section label; keep pb-1 so the last
         // option does not sit on an empty cushion (pt-2/pb-2 looked bottom-heavy).
         // Label-less roots (ChatModelEffortPicker) override to pt-1 pb-1.
-        'w-[174px] rounded-[14px] border-zinc-200/90 bg-white p-0 px-3 pt-2 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]',
+        'w-[174px] border-zinc-200/90 p-0',
+        vestrySelectionMenuShellClassName,
         className
       )}
       {...props}
@@ -91,23 +104,59 @@ function VestrySelectionMenuCheckmark() {
 export function VestrySelectionMenuOption({
   label,
   selected,
+  active = false,
+  icon,
+  value,
+  showCheck = true,
   onSelect,
+  onMouseEnter,
+  className,
+  ...buttonProps
 }: {
   label: ReactNode
   selected: boolean
+  /** Keyboard / hover highlight without implying a committed checkmark. */
+  active?: boolean
+  /** Leading mark (e.g. account network / wallet). Omit for text-only rows. */
+  icon?: ReactNode
+  /** Optional trailing meta (e.g. masked card last4). */
+  value?: ReactNode
+  /** Mentions omit the checkmark column. */
+  showCheck?: boolean
   onSelect: () => void
-}) {
+  onMouseEnter?: () => void
+  className?: string
+} & Omit<ComponentProps<'button'>, 'type' | 'onClick' | 'children' | 'onMouseEnter'>) {
   return (
     <button
       type="button"
       aria-pressed={selected}
-      className="-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors hover:bg-zinc-100/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+      className={cn(
+        '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+        icon != null && 'h-8',
+        active ? 'bg-zinc-100/90' : 'hover:bg-zinc-100/90',
+        className
+      )}
       onClick={onSelect}
+      onMouseEnter={onMouseEnter}
+      {...buttonProps}
     >
+      {icon != null ? (
+        <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+          {icon}
+        </span>
+      ) : null}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      <span className="flex w-3.5 shrink-0 items-center justify-end text-zinc-900" aria-hidden>
-        {selected ? <VestrySelectionMenuCheckmark /> : null}
-      </span>
+      {value != null && value !== '' ? (
+        <span className="min-w-0 shrink-0 truncate text-right text-[11px] tracking-[-0.01em] text-zinc-400 tabular-nums">
+          {value}
+        </span>
+      ) : null}
+      {showCheck ? (
+        <span className="flex w-3.5 shrink-0 items-center justify-end text-zinc-900" aria-hidden>
+          {selected ? <VestrySelectionMenuCheckmark /> : null}
+        </span>
+      ) : null}
     </button>
   )
 }
@@ -123,23 +172,28 @@ export function VestrySelectionMenuNavRow({
   active = false,
   onSelect,
   onHover,
+  className,
+  ...buttonProps
 }: {
   label: string
   value: string
   active?: boolean
   onSelect: () => void
   onHover?: () => void
-}) {
+  className?: string
+} & Omit<ComponentProps<'button'>, 'type' | 'onClick' | 'children' | 'onMouseEnter'>) {
   return (
     <button
       type="button"
       aria-expanded={active}
       className={cn(
         '-mx-2 flex h-8 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
-        active ? 'bg-zinc-100/90' : 'hover:bg-zinc-100/90'
+        active ? 'bg-zinc-100/90' : 'hover:bg-zinc-100/90',
+        className
       )}
       onClick={onSelect}
       onMouseEnter={onHover}
+      {...buttonProps}
     >
       <span className="shrink-0 text-zinc-900">{label}</span>
       <span className="min-w-0 flex-1 truncate text-right text-zinc-400">{value}</span>
@@ -162,6 +216,8 @@ export function VestrySelectionMenuCascade({
    * Keep L2/L3 in sync when a deeper column is open so they flip together.
    */
   reserveColumns,
+  'aria-label': ariaLabel,
+  ...divProps
 }: {
   className?: string
   children: ReactNode
@@ -172,7 +228,8 @@ export function VestrySelectionMenuCascade({
   viewportMargin?: number
   stackIndex?: number
   reserveColumns?: number
-}) {
+  'aria-label'?: string
+} & Omit<ComponentProps<'div'>, 'className' | 'children' | 'style'>) {
   const ref = useRef<HTMLDivElement>(null)
   const preferredTop = readPreferredTop(style)
   const resolvedStackIndex = Math.max(0, Math.floor(stackIndex))
@@ -224,17 +281,22 @@ export function VestrySelectionMenuCascade({
       }
       el.style.top = `${viewportTop - parentRect.top}px`
 
-      setResolvedSide(nextSide)
+      setResolvedSide((prev) => (prev === nextSide ? prev : nextSide))
     }
 
     reposition()
+    const resizeObserver = new ResizeObserver(reposition)
+    resizeObserver.observe(el)
     window.addEventListener('resize', reposition)
     window.addEventListener('scroll', reposition, true)
     return () => {
+      resizeObserver.disconnect()
       window.removeEventListener('resize', reposition)
       window.removeEventListener('scroll', reposition, true)
     }
-  }, [children, flipReachPx, preferredTop, side, viewportMargin])
+    // Prefer ResizeObserver over `children` so parent re-renders (new element
+    // identities) do not rebind listeners or force side-state updates.
+  }, [flipReachPx, preferredTop, side, viewportMargin])
 
   const { top: _styleTop, maxHeight: _styleMaxHeight, ...restStyle } = style ?? {}
   void _styleTop
@@ -252,6 +314,7 @@ export function VestrySelectionMenuCascade({
     <div
       ref={ref}
       style={{ ...restStyle, ...stackedStyle }}
+      aria-label={ariaLabel}
       className={cn(
         // Labeled flyouts: keep top air for the section label; use pb-1 so the
         // last option does not sit on an empty cushion (same as Content shell).
@@ -261,6 +324,7 @@ export function VestrySelectionMenuCascade({
         resolvedStackIndex > 0 && 'z-[60]',
         className
       )}
+      {...divProps}
     >
       {children}
     </div>
