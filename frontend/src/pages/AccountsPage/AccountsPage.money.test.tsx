@@ -216,6 +216,4 @@ describe('AccountsPage currency display', () => {
     expect(screen.getByText('4')).toBeInTheDocument()
     expect(screen.getByText('3 assets · 1 liability')).toBeInTheDocument()
   })
-
-
 })

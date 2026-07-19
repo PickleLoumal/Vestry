@@ -941,7 +941,10 @@ export function GoalsPage() {
               <GoalDetail goal={selectedGoal} quantReport={quantReport} />
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-4 py-20 text-center">
+            <div
+              className="flex flex-col items-center justify-center gap-4 py-24 text-center"
+              role="status"
+            >
               <HugeiconsIcon
                 icon={Target02Icon}
                 size={20}
@@ -949,16 +952,26 @@ export function GoalsPage() {
                 className="text-zinc-500"
                 aria-hidden
               />
-              <div className="space-y-1.5">
-                <p className="text-sm font-medium text-zinc-900">No goals yet</p>
-                <p className="max-w-sm text-[13px] text-zinc-500">
+              <div className="flex max-w-sm flex-col gap-1.5">
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No goals yet</p>
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
                   Create a savings goal here, or use Vestry to define a quantified target.
                 </p>
               </div>
-              <Button type="button" variant="outline" onClick={() => setCreateOpen(true)}>
-                <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+              >
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  size={14}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-500"
+                  aria-hidden
+                />
                 Create savings goal
-              </Button>
+              </button>
             </div>
           )}
 

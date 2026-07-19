@@ -11,14 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { DialogClose } from '@/components/ui/dialog'
 import {
   Field,
   FieldContent,
@@ -30,12 +23,26 @@ import {
 } from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
+import {
+  WorkspaceFormDialog,
+  workspaceFormControlClassName,
+  workspaceFormHelperClassName,
+  workspaceFormLabelClassName,
+} from '@/components/ui/workspace-form-dialog'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import currencyCodes from '@/shared/currency-codes.json'
-import { Link2, Loader2 } from 'lucide-react'
+import { Link01Icon, Loading03Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import { useCreateSubscription, useUpdateSubscription } from './api'
+
+function todayISO(timeZone: string): string {
+  return getLocalDateKey(new Date(), timeZone)
+}
 
 const FREQUENCIES = [
   { value: 'weekly', label: 'Weekly' },
@@ -53,11 +60,6 @@ type FieldErrors = {
   amount?: string
   account?: string
   billingAnchorDate?: string
-}
-
-function getTodayISO(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
 function normalizeFrequency(value: string | undefined): SubscriptionFrequency {
@@ -94,6 +96,7 @@ interface SubscriptionFormProps {
 
 export function SubscriptionForm({ open, editing, onClose, onSuccess }: SubscriptionFormProps) {
   const isEdit = Boolean(editing)
+  const timezone = useProfileTimezone()
 
   const [name, setName] = useState(editing?.name ?? '')
   const [sourceUrl, setSourceUrl] = useState(editing?.source_url ?? '')
@@ -103,7 +106,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     normalizeFrequency(editing?.frequency)
   )
   const [billingAnchorDate, setBillingAnchorDate] = useState(
-    editing?.billing_anchor_date ?? getTodayISO()
+    editing?.billing_anchor_date ?? todayISO(timezone)
   )
   const [accountId, setAccountId] = useState(editing?.account_id ?? '')
   const [autoPost, setAutoPost] = useState(editing?.auto_post ?? true)
@@ -139,7 +142,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       setAmount(editing?.amount ? String(editing.amount) : '')
       setCurrency(editing?.currency ?? 'HKD')
       setFrequency(normalizeFrequency(editing?.frequency))
-      setBillingAnchorDate(editing?.billing_anchor_date ?? getTodayISO())
+      setBillingAnchorDate(editing?.billing_anchor_date ?? todayISO(timezone))
       setAccountId(editing?.account_id ?? '')
       setAutoPost(editing?.auto_post ?? true)
       setActive(editing?.active ?? true)
@@ -218,270 +221,300 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
   }
 
   return (
-    <Dialog
+    <WorkspaceFormDialog
       open={open}
       onOpenChange={(isOpen) => {
         if (!isOpen) onClose()
       }}
-    >
-      <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto border-0 shadow-xl sm:max-w-3xl">
-        <DialogHeader className="flex flex-col gap-1.5 text-left">
-          <DialogTitle>{isEdit ? 'Edit subscription' : 'Create subscription'}</DialogTitle>
-          <DialogDescription>
-            Configure the service identity, billing cadence, and optional automatic posting.
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-          <FieldGroup>
-            {serverError ? (
-              <Alert variant="destructive">
-                <AlertTitle>Unable to save</AlertTitle>
-                <AlertDescription>{serverError}</AlertDescription>
-              </Alert>
-            ) : null}
-
-            <div className="rounded-lg border border-zinc-200/70 bg-zinc-50/70 p-3">
-              <div className="grid gap-4 md:grid-cols-[72px_minmax(0,1fr)]">
-                <div className="flex items-start justify-center md:pt-6">
-                  <SubscriptionBrandMark
-                    name={name || 'Subscription'}
-                    sourceUrl={sourceUrl}
-                    iconKey={previewUsesStoredIcon ? editing.icon_key : undefined}
-                    iconUrl={previewUsesStoredIcon ? editing.icon_url : undefined}
-                    size="lg"
-                  />
-                </div>
-                <div className="grid gap-4">
-                  <Field data-invalid={fieldErrors.name ? 'true' : undefined}>
-                    <FieldLabel htmlFor="subscription-name">
-                      Name <span className="text-destructive">*</span>
-                    </FieldLabel>
-                    <FieldContent>
-                      <Input
-                        id="subscription-name"
-                        value={name}
-                        onChange={(event) => {
-                          setName(event.target.value)
-                          clearFieldError('name')
-                        }}
-                        name="subscriptionName"
-                        autoComplete="off"
-                        placeholder="Netflix, Figma, AWS…"
-                        required
-                        aria-required={true}
-                        aria-invalid={fieldErrors.name ? true : undefined}
-                        autoFocus
-                      />
-                      <FieldError>{fieldErrors.name}</FieldError>
-                    </FieldContent>
-                  </Field>
-
-                  <Field data-invalid={fieldErrors.sourceUrl ? 'true' : undefined}>
-                    <FieldLabel htmlFor="subscription-source-url">Link</FieldLabel>
-                    <FieldContent>
-                      <div className="relative">
-                        <Link2
-                          aria-hidden="true"
-                          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                        />
-                        <Input
-                          id="subscription-source-url"
-                          value={sourceUrl}
-                          onChange={(event) => {
-                            setSourceUrl(event.target.value)
-                            clearFieldError('sourceUrl')
-                          }}
-                          name="sourceUrl"
-                          autoComplete="url"
-                          placeholder="https://example.com or https://apps.apple.com/…"
-                          aria-invalid={fieldErrors.sourceUrl ? true : undefined}
-                          className="pl-9"
-                        />
-                      </div>
-                      <div className="min-h-4 text-[11px] text-muted-foreground">
-                        {sourceUrl.trim()
-                          ? (getUrlHost(sourceUrl) ?? 'URL will be validated before saving.')
-                          : 'Known services use curated app icons; service links fill in unknown brands.'}
-                      </div>
-                      <FieldError>{fieldErrors.sourceUrl}</FieldError>
-                    </FieldContent>
-                  </Field>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,140px)_1fr]">
-              <Field>
-                <FieldLabel htmlFor="subscription-currency">Currency</FieldLabel>
-                <FieldContent>
-                  <Select value={currency} onValueChange={setCurrency}>
-                    <SelectTrigger id="subscription-currency" className="w-full">
-                      <SelectValue placeholder="Currency" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {CURRENCIES.map((item) => (
-                          <SelectItem key={item} value={item}>
-                            {item}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </FieldContent>
-              </Field>
-
-              <Field data-invalid={fieldErrors.amount ? 'true' : undefined}>
-                <FieldLabel htmlFor="subscription-amount">
-                  Amount <span className="text-destructive">*</span>
-                </FieldLabel>
-                <FieldContent>
-                  <Input
-                    id="subscription-amount"
-                    type="text"
-                    inputMode="decimal"
-                    name="amount"
-                    autoComplete="off"
-                    value={amount}
-                    onChange={(event) => {
-                      setAmount(event.target.value.replace(/[^0-9.]/g, ''))
-                      clearFieldError('amount')
-                    }}
-                    placeholder="0.00"
-                    required
-                    aria-required={true}
-                    aria-invalid={fieldErrors.amount ? true : undefined}
-                    className="tabular-nums"
-                  />
-                  <FieldError>{fieldErrors.amount}</FieldError>
-                </FieldContent>
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="subscription-frequency">Frequency</FieldLabel>
-                <FieldContent>
-                  <Select
-                    value={frequency}
-                    onValueChange={(value) => setFrequency(normalizeFrequency(value))}
-                  >
-                    <SelectTrigger id="subscription-frequency" className="w-full">
-                      <SelectValue placeholder="Select frequency" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {FREQUENCIES.map((item) => (
-                          <SelectItem key={item.value} value={item.value}>
-                            {item.label}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </FieldContent>
-              </Field>
-
-              <Field data-invalid={fieldErrors.billingAnchorDate ? 'true' : undefined}>
-                <FieldLabel htmlFor="subscription-billing-anchor-date">
-                  Billing anchor date <span className="text-destructive">*</span>
-                </FieldLabel>
-                <FieldContent>
-                  <Input
-                    id="subscription-billing-anchor-date"
-                    type="date"
-                    name="billingAnchorDate"
-                    value={billingAnchorDate}
-                    onChange={(event) => {
-                      setBillingAnchorDate(event.target.value)
-                      clearFieldError('billingAnchorDate')
-                    }}
-                    required
-                    aria-required={true}
-                    aria-invalid={fieldErrors.billingAnchorDate ? true : undefined}
-                    className="tabular-nums"
-                  />
-                  <FieldError>{fieldErrors.billingAnchorDate}</FieldError>
-                </FieldContent>
-              </Field>
-            </div>
-
-            <Field data-invalid={fieldErrors.account ? 'true' : undefined}>
-              <FieldLabel htmlFor="subscription-account">
-                Account <span className="text-destructive">*</span>
-              </FieldLabel>
-              <FieldContent>
-                <Combobox
-                  id="subscription-account"
-                  value={effectiveAccountId || undefined}
-                  onValueChange={(value) => {
-                    setAccountId(value)
-                    clearFieldError('account')
-                  }}
-                  options={accountOptions}
-                  disabled={accountOptions.length === 0}
-                  placeholder="Select account"
-                  searchPlaceholder="Search accounts"
-                  emptyText="No account found"
-                  triggerClassName={fieldErrors.account ? 'border-destructive' : undefined}
-                />
-                <FieldError>{fieldErrors.account}</FieldError>
-              </FieldContent>
-            </Field>
-
-            <Separator />
-
-            <FieldSet>
-              <FieldLegend variant="label">Behavior</FieldLegend>
-              <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:gap-8">
-                <Field orientation="horizontal" className="w-fit">
-                  <Switch
-                    id="subscription-auto-post"
-                    checked={autoPost}
-                    onCheckedChange={setAutoPost}
-                  />
-                  <FieldLabel
-                    htmlFor="subscription-auto-post"
-                    className="cursor-pointer font-normal"
-                  >
-                    Auto post
-                  </FieldLabel>
-                </Field>
-                {isEdit ? (
-                  <Field orientation="horizontal" className="w-fit">
-                    <Switch id="subscription-active" checked={active} onCheckedChange={setActive} />
-                    <FieldLabel
-                      htmlFor="subscription-active"
-                      className="cursor-pointer font-normal"
-                    >
-                      Active
-                    </FieldLabel>
-                  </Field>
-                ) : null}
-              </div>
-            </FieldSet>
-          </FieldGroup>
-
-          <DialogFooter className="flex w-full flex-row justify-end gap-3 sm:space-x-0">
-            <Button type="button" variant="ghost" onClick={onClose}>
+      title={isEdit ? 'Edit subscription' : 'Create subscription'}
+      description="Configure the service identity, billing cadence, and optional automatic posting."
+      maxWidthClassName="max-w-[640px]"
+      onSubmit={handleSubmit}
+      dismissDisabled={isPending}
+      footer={
+        <>
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" disabled={isPending}>
               Cancel
             </Button>
-            <Button type="submit" disabled={isPending} aria-busy={isPending}>
-              {isPending ? (
-                <>
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                  Saving…
-                </>
-              ) : isEdit ? (
-                'Save changes'
-              ) : (
-                'Create subscription'
+          </DialogClose>
+          <Button type="submit" disabled={isPending} aria-busy={isPending}>
+            {isPending ? (
+              <>
+                <HugeiconsIcon
+                  icon={Loading03Icon}
+                  size={14}
+                  strokeWidth={1.7}
+                  className="animate-spin"
+                  aria-hidden
+                />
+                Saving…
+              </>
+            ) : isEdit ? (
+              'Save changes'
+            ) : (
+              'Create subscription'
+            )}
+          </Button>
+        </>
+      }
+    >
+      <FieldGroup className="gap-5">
+        {serverError ? (
+          <Alert variant="destructive">
+            <AlertTitle>Unable to save</AlertTitle>
+            <AlertDescription>{serverError}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        <div className="rounded-xl bg-zinc-50/80 p-4 ring-1 ring-zinc-200/70">
+          <div className="grid gap-4 md:grid-cols-[56px_minmax(0,1fr)]">
+            <div className="flex items-start justify-center md:pt-6">
+              <SubscriptionBrandMark
+                name={name || 'Subscription'}
+                sourceUrl={sourceUrl}
+                iconKey={previewUsesStoredIcon ? editing.icon_key : undefined}
+                iconUrl={previewUsesStoredIcon ? editing.icon_url : undefined}
+                size="lg"
+              />
+            </div>
+            <div className="grid gap-4">
+              <Field data-invalid={fieldErrors.name ? 'true' : undefined}>
+                <FieldLabel htmlFor="subscription-name" className={workspaceFormLabelClassName}>
+                  Name <span className="text-red-500">*</span>
+                </FieldLabel>
+                <FieldContent>
+                  <Input
+                    id="subscription-name"
+                    value={name}
+                    onChange={(event) => {
+                      setName(event.target.value)
+                      clearFieldError('name')
+                    }}
+                    name="subscriptionName"
+                    autoComplete="off"
+                    placeholder="Netflix, Figma, AWS…"
+                    required
+                    aria-required={true}
+                    aria-invalid={fieldErrors.name ? true : undefined}
+                    autoFocus
+                    className={workspaceFormControlClassName}
+                  />
+                  <FieldError>{fieldErrors.name}</FieldError>
+                </FieldContent>
+              </Field>
+
+              <Field data-invalid={fieldErrors.sourceUrl ? 'true' : undefined}>
+                <FieldLabel
+                  htmlFor="subscription-source-url"
+                  className={workspaceFormLabelClassName}
+                >
+                  Link
+                </FieldLabel>
+                <FieldContent>
+                  <div className="relative">
+                    <HugeiconsIcon
+                      icon={Link01Icon}
+                      size={14}
+                      strokeWidth={1.7}
+                      aria-hidden
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+                    />
+                    <Input
+                      id="subscription-source-url"
+                      value={sourceUrl}
+                      onChange={(event) => {
+                        setSourceUrl(event.target.value)
+                        clearFieldError('sourceUrl')
+                      }}
+                      name="sourceUrl"
+                      autoComplete="url"
+                      placeholder="https://example.com or https://apps.apple.com/…"
+                      aria-invalid={fieldErrors.sourceUrl ? true : undefined}
+                      className={cn(workspaceFormControlClassName, 'pl-9')}
+                    />
+                  </div>
+                  <div className={cn('min-h-4', workspaceFormHelperClassName)}>
+                    {sourceUrl.trim()
+                      ? (getUrlHost(sourceUrl) ?? 'URL will be validated before saving.')
+                      : 'Known services use curated app icons; service links fill in unknown brands.'}
+                  </div>
+                  <FieldError>{fieldErrors.sourceUrl}</FieldError>
+                </FieldContent>
+              </Field>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,140px)_1fr]">
+          <Field>
+            <FieldLabel htmlFor="subscription-currency" className={workspaceFormLabelClassName}>
+              Currency
+            </FieldLabel>
+            <FieldContent>
+              <Select value={currency} onValueChange={setCurrency}>
+                <SelectTrigger
+                  id="subscription-currency"
+                  className={cn('w-full', workspaceFormControlClassName)}
+                >
+                  <SelectValue placeholder="Currency" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {CURRENCIES.map((item) => (
+                      <SelectItem key={item} value={item}>
+                        {item}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </FieldContent>
+          </Field>
+
+          <Field data-invalid={fieldErrors.amount ? 'true' : undefined}>
+            <FieldLabel htmlFor="subscription-amount" className={workspaceFormLabelClassName}>
+              Amount <span className="text-red-500">*</span>
+            </FieldLabel>
+            <FieldContent>
+              <Input
+                id="subscription-amount"
+                type="text"
+                inputMode="decimal"
+                name="amount"
+                autoComplete="off"
+                value={amount}
+                onChange={(event) => {
+                  setAmount(event.target.value.replace(/[^0-9.]/g, ''))
+                  clearFieldError('amount')
+                }}
+                placeholder="0.00"
+                required
+                aria-required={true}
+                aria-invalid={fieldErrors.amount ? true : undefined}
+                className={cn(workspaceFormControlClassName, 'tabular-nums')}
+              />
+              <FieldError>{fieldErrors.amount}</FieldError>
+            </FieldContent>
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="subscription-frequency" className={workspaceFormLabelClassName}>
+              Frequency
+            </FieldLabel>
+            <FieldContent>
+              <Select
+                value={frequency}
+                onValueChange={(value) => setFrequency(normalizeFrequency(value))}
+              >
+                <SelectTrigger
+                  id="subscription-frequency"
+                  className={cn('w-full', workspaceFormControlClassName)}
+                >
+                  <SelectValue placeholder="Select frequency" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {FREQUENCIES.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </FieldContent>
+          </Field>
+
+          <Field data-invalid={fieldErrors.billingAnchorDate ? 'true' : undefined}>
+            <FieldLabel
+              htmlFor="subscription-billing-anchor-date"
+              className={workspaceFormLabelClassName}
+            >
+              Billing anchor date <span className="text-red-500">*</span>
+            </FieldLabel>
+            <FieldContent>
+              <Input
+                id="subscription-billing-anchor-date"
+                type="date"
+                name="billingAnchorDate"
+                value={billingAnchorDate}
+                onChange={(event) => {
+                  setBillingAnchorDate(event.target.value)
+                  clearFieldError('billingAnchorDate')
+                }}
+                required
+                aria-required={true}
+                aria-invalid={fieldErrors.billingAnchorDate ? true : undefined}
+                className={cn(workspaceFormControlClassName, 'tabular-nums')}
+              />
+              <FieldError>{fieldErrors.billingAnchorDate}</FieldError>
+            </FieldContent>
+          </Field>
+        </div>
+
+        <Field data-invalid={fieldErrors.account ? 'true' : undefined}>
+          <FieldLabel htmlFor="subscription-account" className={workspaceFormLabelClassName}>
+            Account <span className="text-red-500">*</span>
+          </FieldLabel>
+          <FieldContent>
+            <Combobox
+              id="subscription-account"
+              value={effectiveAccountId || undefined}
+              onValueChange={(value) => {
+                setAccountId(value)
+                clearFieldError('account')
+              }}
+              options={accountOptions}
+              disabled={accountOptions.length === 0}
+              placeholder="Select account"
+              searchPlaceholder="Search accounts"
+              emptyText="No account found"
+              triggerClassName={cn(
+                workspaceFormControlClassName,
+                fieldErrors.account ? 'border-destructive' : undefined
               )}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            />
+            <FieldError>{fieldErrors.account}</FieldError>
+          </FieldContent>
+        </Field>
+
+        <Separator className="bg-zinc-100" />
+
+        <FieldSet>
+          <FieldLegend variant="label" className={workspaceFormLabelClassName}>
+            Behavior
+          </FieldLegend>
+          <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:gap-8">
+            <Field orientation="horizontal" className="w-fit">
+              <Switch
+                id="subscription-auto-post"
+                checked={autoPost}
+                onCheckedChange={setAutoPost}
+              />
+              <FieldLabel
+                htmlFor="subscription-auto-post"
+                className={cn(workspaceFormLabelClassName, 'cursor-pointer')}
+              >
+                Auto post
+              </FieldLabel>
+            </Field>
+            {isEdit ? (
+              <Field orientation="horizontal" className="w-fit">
+                <Switch id="subscription-active" checked={active} onCheckedChange={setActive} />
+                <FieldLabel
+                  htmlFor="subscription-active"
+                  className={cn(workspaceFormLabelClassName, 'cursor-pointer')}
+                >
+                  Active
+                </FieldLabel>
+              </Field>
+            ) : null}
+          </div>
+        </FieldSet>
+      </FieldGroup>
+    </WorkspaceFormDialog>
   )
 }

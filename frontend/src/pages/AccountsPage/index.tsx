@@ -20,6 +20,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -29,6 +30,11 @@ import {
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  WORKSPACE_FORM_OVERLAY_CLASS,
+  workspaceFormControlClassName,
+  workspaceFormLabelClassName,
+} from '@/components/ui/workspace-form-dialog'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import {
   useCreateAccountAccountsPost,
@@ -50,6 +56,7 @@ import {
   currencyMinorUnits,
   formatCurrencyAmountForWire,
 } from '@/shared/currencyMoney'
+import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { Database01Icon, PlusSignIcon, WalletCardsIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -383,14 +390,31 @@ export function AccountsPage() {
           if (!open) setAccountModal(null)
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl sm:rounded-[18px] rounded-[18px]">
-          <DialogHeader>
-            <DialogTitle>{accountModal === 'create' ? 'New account' : 'Edit account'}</DialogTitle>
-            <DialogDescription>
+        <DialogContent
+          showClose={false}
+          className="flex max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[640px] flex-col gap-0 overflow-hidden p-0"
+          overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
+        >
+          <DialogHeader className="shrink-0 space-y-1.5 border-b border-zinc-100 px-5 py-4 pr-14 text-left sm:px-6">
+            <DialogTitle className="text-base font-medium leading-none tracking-normal text-zinc-950">
+              {accountModal === 'create' ? 'New account' : 'Edit account'}
+            </DialogTitle>
+            <DialogDescription className="text-[13px] leading-5 text-zinc-500">
               {accountModal === 'create'
                 ? 'Add an account to your ledger. Values apply on save.'
                 : 'Update account metadata. Balance is not changed here.'}
             </DialogDescription>
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close"
+                className="absolute right-4 top-3.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
+              </Button>
+            </DialogClose>
           </DialogHeader>
           {accountModal && canonicalLedger ? (
             <AccountForm
@@ -552,9 +576,7 @@ export function AccountForm({
   const subtypeOptions = ACCOUNT_SUBTYPE_OPTIONS[accountType] ?? []
   const isCreditCard = subtype === 'credit_card'
   const showCardBrandSelector = accountType === 'asset' || accountType === 'liability'
-  const fundingAccounts = accounts.filter(
-    (candidate) => candidate.type === 'asset' && candidate.currency_code === currencyCode
-  )
+  const fundingAccounts = accounts.filter((candidate) => candidate.type === 'asset')
   const normalizedCardLast4 = cardLast4.trim() || null
   const moneyStep = currencyInputStep(currencyCode)
   const moneyPlaceholder = formatCurrencyAmountForWire(0, currencyCode)
@@ -669,92 +691,48 @@ export function AccountForm({
           seedStatement: seedStatementPayload,
         })
       }}
-      className="flex flex-col gap-6"
+      className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-2 sm:col-span-2">
-          <Label htmlFor={nameInputId}>Account name</Label>
-          <Input
-            id={nameInputId}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Chase Checking"
-            required
-            autoComplete="off"
-          />
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="account-type-select">Type</Label>
-          <Select
-            value={accountType}
-            onValueChange={(nextType) => {
-              setAccountType(nextType)
-              const allowedSubtypes = ACCOUNT_SUBTYPE_OPTIONS[nextType] ?? []
-              if (!allowedSubtypes.some((option) => option.value === subtype)) {
-                setSubtype('none')
-              }
-            }}
-          >
-            <SelectTrigger id="account-type-select" className="w-full">
-              <SelectValue placeholder="Select type" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {ACCOUNT_TYPE_OPTIONS.map(({ value, label }) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="currency-select">Currency</Label>
-          <Select
-            value={currencyCode}
-            onValueChange={(nextCurrency) => {
-              setCurrencyCode(nextCurrency)
-              setMoneyError(null)
-              const selectedFundingAccount = accounts.find(
-                (candidate) => candidate.id === defaultFundingAccountId
-              )
-              if (selectedFundingAccount && selectedFundingAccount.currency_code !== nextCurrency) {
-                setDefaultFundingAccountId('none')
-              }
-            }}
-          >
-            <SelectTrigger id="currency-select" className="w-full">
-              <SelectValue placeholder="Select currency" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {CURRENCIES.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </div>
-
-        {subtypeOptions.length > 0 ? (
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2 sm:col-span-2">
-            <Label htmlFor="account-subtype-select">Subtype</Label>
+            <Label htmlFor={nameInputId} className={workspaceFormLabelClassName}>
+              Account name
+            </Label>
+            <Input
+              id={nameInputId}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Chase Checking"
+              required
+              autoComplete="off"
+              className={workspaceFormControlClassName}
+            />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="account-type-select" className={workspaceFormLabelClassName}>
+              Type
+            </Label>
             <Select
-              value={subtype}
-              onValueChange={(value) => setSubtype(value as AccountSubtype | 'none')}
+              value={accountType}
+              onValueChange={(nextType) => {
+                setAccountType(nextType)
+                const allowedSubtypes = ACCOUNT_SUBTYPE_OPTIONS[nextType] ?? []
+                if (!allowedSubtypes.some((option) => option.value === subtype)) {
+                  setSubtype('none')
+                }
+              }}
             >
-              <SelectTrigger id="account-subtype-select" className="w-full">
-                <SelectValue placeholder="Select subtype" />
+              <SelectTrigger
+                id="account-type-select"
+                className={`w-full ${workspaceFormControlClassName}`}
+              >
+                <SelectValue placeholder="Select type" />
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectItem value="none">None</SelectItem>
-                  {subtypeOptions.map(({ value, label }) => (
+                  {ACCOUNT_TYPE_OPTIONS.map(({ value, label }) => (
                     <SelectItem key={value} value={value}>
                       {label}
                     </SelectItem>
@@ -763,22 +741,45 @@ export function AccountForm({
               </SelectContent>
             </Select>
           </div>
-        ) : null}
 
-        {showCardBrandSelector ? (
-          <>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="card-network-select">Card brand</Label>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="currency-select">Currency</Label>
+            <Select
+              value={currencyCode}
+              onValueChange={(nextCurrency) => {
+                setCurrencyCode(nextCurrency)
+                setMoneyError(null)
+              }}
+            >
+              <SelectTrigger id="currency-select" className="w-full">
+                <SelectValue placeholder="Select currency" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {CURRENCIES.map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {c}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {subtypeOptions.length > 0 ? (
+            <div className="flex flex-col gap-2 sm:col-span-2">
+              <Label htmlFor="account-subtype-select">Subtype</Label>
               <Select
-                value={cardNetwork}
-                onValueChange={(v) => setCardNetwork(v as CardNetworkOption)}
+                value={subtype}
+                onValueChange={(value) => setSubtype(value as AccountSubtype | 'none')}
               >
-                <SelectTrigger id="card-network-select" className="w-full">
-                  <SelectValue placeholder="Card network" />
+                <SelectTrigger id="account-subtype-select" className="w-full">
+                  <SelectValue placeholder="Select subtype" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    {CARD_NETWORK_OPTIONS.map(({ value, label }) => (
+                    <SelectItem value="none">None</SelectItem>
+                    {subtypeOptions.map(({ value, label }) => (
                       <SelectItem key={value} value={value}>
                         {label}
                       </SelectItem>
@@ -787,332 +788,357 @@ export function AccountForm({
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="card-last4-input">Last 4 digits</Label>
-              <Input
-                id="card-last4-input"
-                value={cardLast4}
-                onChange={(event) =>
-                  setCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))
-                }
-                placeholder="1234"
-                inputMode="numeric"
-                maxLength={4}
-                autoComplete="off"
-              />
+          ) : null}
+
+          {showCardBrandSelector ? (
+            <>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="card-network-select">Card brand</Label>
+                <Select
+                  value={cardNetwork}
+                  onValueChange={(v) => setCardNetwork(v as CardNetworkOption)}
+                >
+                  <SelectTrigger id="card-network-select" className="w-full">
+                    <SelectValue placeholder="Card network" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {CARD_NETWORK_OPTIONS.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="card-last4-input">Last 4 digits</Label>
+                <Input
+                  id="card-last4-input"
+                  value={cardLast4}
+                  onChange={(event) =>
+                    setCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))
+                  }
+                  placeholder="1234"
+                  inputMode="numeric"
+                  maxLength={4}
+                  autoComplete="off"
+                />
+              </div>
+            </>
+          ) : null}
+        </div>
+
+        {isCreditCard ? (
+          <div className="flex flex-col gap-5">
+            <Separator className="bg-zinc-100" />
+
+            <div>
+              <h3 className="text-sm font-medium text-zinc-950">Credit card profile</h3>
             </div>
-          </>
-        ) : null}
-      </div>
 
-      {isCreditCard ? (
-        <div className="flex flex-col gap-5">
-          <Separator className="bg-zinc-100" />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="credit-card-issuer">Issuer</Label>
+                <Input
+                  id="credit-card-issuer"
+                  value={issuer}
+                  onChange={(e) => setIssuer(e.target.value)}
+                  placeholder="e.g. HSBC"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="credit-card-limit">Credit limit</Label>
+                <Input
+                  id="credit-card-limit"
+                  value={creditLimit}
+                  onChange={(e) => {
+                    setCreditLimit(e.target.value)
+                    setMoneyError(null)
+                  }}
+                  onInvalid={() => handleMoneyInvalid('Credit limit', creditLimit)}
+                  placeholder="e.g. 50000"
+                  type="number"
+                  min="0"
+                  step={moneyStep}
+                  inputMode="decimal"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="credit-card-statement-day">Statement day</Label>
+                <Input
+                  id="credit-card-statement-day"
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={statementDay}
+                  onChange={(e) => setStatementDay(e.target.value)}
+                  placeholder="1-31"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="credit-card-payment-due-day">Payment due day</Label>
+                <Input
+                  id="credit-card-payment-due-day"
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={paymentDueDay}
+                  onChange={(e) => setPaymentDueDay(e.target.value)}
+                  placeholder="1-31"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="credit-card-grace-days">Grace period (days)</Label>
+                <Input
+                  id="credit-card-grace-days"
+                  value={gracePeriodDays}
+                  onChange={(e) => setGracePeriodDays(e.target.value)}
+                  placeholder="e.g. 25"
+                  inputMode="numeric"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="credit-card-autopay-mode">Autopay</Label>
+                <Select
+                  value={autopayMode}
+                  onValueChange={(value) =>
+                    setAutopayMode(
+                      value as 'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
+                    )
+                  }
+                >
+                  <SelectTrigger id="credit-card-autopay-mode" className="w-full">
+                    <SelectValue placeholder="Autopay mode" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {AUTOPAY_MODE_OPTIONS.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-2 sm:col-span-2">
+                <Label htmlFor="credit-card-minimum-payment-rule">Minimum payment rule</Label>
+                <Select
+                  value={minimumPaymentRule}
+                  onValueChange={(value) => setMinimumPaymentRule(value as MinimumPaymentRule)}
+                >
+                  <SelectTrigger id="credit-card-minimum-payment-rule" className="w-full">
+                    <SelectValue placeholder="Minimum payment rule" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {MINIMUM_PAYMENT_RULE_OPTIONS.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+              {minimumPaymentRule === 'fixed_amount' ? (
+                <div className="flex flex-col gap-2 sm:col-span-2">
+                  <Label htmlFor="credit-card-minimum-payment-fixed-amount">
+                    Fixed minimum payment amount
+                  </Label>
+                  <Input
+                    id="credit-card-minimum-payment-fixed-amount"
+                    value={minimumPaymentFixedAmount}
+                    onChange={(e) => {
+                      setMinimumPaymentFixedAmount(e.target.value)
+                      setMoneyError(null)
+                    }}
+                    onInvalid={() =>
+                      handleMoneyInvalid('Fixed minimum payment amount', minimumPaymentFixedAmount)
+                    }
+                    placeholder="e.g. 500"
+                    type="number"
+                    min={moneyStep}
+                    step={moneyStep}
+                    inputMode="decimal"
+                    required={minimumPaymentRule === 'fixed_amount'}
+                    autoComplete="off"
+                  />
+                </div>
+              ) : null}
+              <div className="flex flex-col gap-2 sm:col-span-2">
+                <Label htmlFor="credit-card-default-funding">Default funding account</Label>
+                <Select value={defaultFundingAccountId} onValueChange={setDefaultFundingAccountId}>
+                  <SelectTrigger id="credit-card-default-funding" className="w-full">
+                    <SelectValue placeholder="Select funding account" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="none">No default</SelectItem>
+                      {fundingAccounts.map((candidate) => (
+                        <SelectItem key={candidate.id} value={candidate.id}>
+                          {candidate.name} · {candidate.currency_code}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
 
-          <div>
-            <h3 className="text-sm font-medium text-zinc-950">Credit card profile</h3>
+              {!account ? (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:col-span-2">
+                  <div className="sm:col-span-2">
+                    <Separator className="bg-zinc-100 my-2" />
+                    <h4 className="mt-2 text-sm font-medium text-zinc-950">Previous statement</h4>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="credit-card-seed-balance">Statement balance</Label>
+                    <Input
+                      id="credit-card-seed-balance"
+                      value={seedStatementBalance}
+                      onChange={(event) => {
+                        setSeedStatementBalance(event.target.value)
+                        setMoneyError(null)
+                      }}
+                      onInvalid={() =>
+                        handleMoneyInvalid('Statement balance', seedStatementBalance)
+                      }
+                      type="number"
+                      min="0"
+                      step={moneyStep}
+                      inputMode="decimal"
+                      placeholder="e.g. 2000"
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="credit-card-seed-minimum">Minimum due</Label>
+                    <Input
+                      id="credit-card-seed-minimum"
+                      value={seedMinimumDue}
+                      onChange={(event) => {
+                        setSeedMinimumDue(event.target.value)
+                        setMoneyError(null)
+                      }}
+                      onInvalid={() => handleMoneyInvalid('Minimum due', seedMinimumDue)}
+                      type="number"
+                      min="0"
+                      step={moneyStep}
+                      inputMode="decimal"
+                      placeholder="e.g. 500"
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="credit-card-seed-closing">Closing date</Label>
+                    <Input
+                      id="credit-card-seed-closing"
+                      type="date"
+                      value={seedClosingDate}
+                      onChange={(event) => setSeedClosingDate(event.target.value)}
+                      placeholder="YYYY-MM-DD"
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="credit-card-seed-due">Due date</Label>
+                    <Input
+                      id="credit-card-seed-due"
+                      type="date"
+                      value={seedDueDate}
+                      onChange={(event) => setSeedDueDate(event.target.value)}
+                      min={seedClosingDate || undefined}
+                      autoComplete="off"
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </div>
+        ) : null}
 
+        <Separator className="bg-zinc-100" />
+
+        {!account && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
-              <Label htmlFor="credit-card-issuer">Issuer</Label>
+              <Label htmlFor={openingBalanceInputId}>
+                {accountType === 'liability' ? 'Current amount owed' : 'Opening balance'}
+              </Label>
               <Input
-                id="credit-card-issuer"
-                value={issuer}
-                onChange={(e) => setIssuer(e.target.value)}
-                placeholder="e.g. HSBC"
-                autoComplete="off"
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="credit-card-limit">Credit limit</Label>
-              <Input
-                id="credit-card-limit"
-                value={creditLimit}
+                id={openingBalanceInputId}
+                value={openingBalance}
                 onChange={(e) => {
-                  setCreditLimit(e.target.value)
+                  setOpeningBalance(e.target.value)
                   setMoneyError(null)
                 }}
-                onInvalid={() => handleMoneyInvalid('Credit limit', creditLimit)}
-                placeholder="e.g. 50000"
+                onInvalid={() => handleMoneyInvalid('Opening balance', openingBalance)}
+                placeholder={moneyPlaceholder}
                 type="number"
-                min="0"
                 step={moneyStep}
+                className="font-mono tabular-nums"
                 inputMode="decimal"
                 autoComplete="off"
               />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="credit-card-statement-day">Statement day</Label>
+              <Label htmlFor={openingBalanceAsOfInputId}>Balance as of</Label>
               <Input
-                id="credit-card-statement-day"
-                type="number"
-                min={1}
-                max={31}
-                value={statementDay}
-                onChange={(e) => setStatementDay(e.target.value)}
-                placeholder="1-31"
-                autoComplete="off"
+                id={openingBalanceAsOfInputId}
+                type="date"
+                value={openingBalanceAsOf}
+                max={getLocalDateKey()}
+                onChange={(event) => setOpeningBalanceAsOf(event.target.value)}
+                required
               />
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="credit-card-payment-due-day">Payment due day</Label>
-              <Input
-                id="credit-card-payment-due-day"
-                type="number"
-                min={1}
-                max={31}
-                value={paymentDueDay}
-                onChange={(e) => setPaymentDueDay(e.target.value)}
-                placeholder="1-31"
-                autoComplete="off"
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="credit-card-grace-days">Grace period (days)</Label>
-              <Input
-                id="credit-card-grace-days"
-                value={gracePeriodDays}
-                onChange={(e) => setGracePeriodDays(e.target.value)}
-                placeholder="e.g. 25"
-                inputMode="numeric"
-                autoComplete="off"
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="credit-card-autopay-mode">Autopay</Label>
-              <Select
-                value={autopayMode}
-                onValueChange={(value) =>
-                  setAutopayMode(
-                    value as 'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
-                  )
-                }
-              >
-                <SelectTrigger id="credit-card-autopay-mode" className="w-full">
-                  <SelectValue placeholder="Autopay mode" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {AUTOPAY_MODE_OPTIONS.map(({ value, label }) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex flex-col gap-2 sm:col-span-2">
-              <Label htmlFor="credit-card-minimum-payment-rule">Minimum payment rule</Label>
-              <Select
-                value={minimumPaymentRule}
-                onValueChange={(value) => setMinimumPaymentRule(value as MinimumPaymentRule)}
-              >
-                <SelectTrigger id="credit-card-minimum-payment-rule" className="w-full">
-                  <SelectValue placeholder="Minimum payment rule" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {MINIMUM_PAYMENT_RULE_OPTIONS.map(({ value, label }) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-            {minimumPaymentRule === 'fixed_amount' ? (
-              <div className="flex flex-col gap-2 sm:col-span-2">
-                <Label htmlFor="credit-card-minimum-payment-fixed-amount">
-                  Fixed minimum payment amount
-                </Label>
-                <Input
-                  id="credit-card-minimum-payment-fixed-amount"
-                  value={minimumPaymentFixedAmount}
-                  onChange={(e) => {
-                    setMinimumPaymentFixedAmount(e.target.value)
-                    setMoneyError(null)
-                  }}
-                  onInvalid={() =>
-                    handleMoneyInvalid('Fixed minimum payment amount', minimumPaymentFixedAmount)
-                  }
-                  placeholder="e.g. 500"
-                  type="number"
-                  min={moneyStep}
-                  step={moneyStep}
-                  inputMode="decimal"
-                  required={minimumPaymentRule === 'fixed_amount'}
-                  autoComplete="off"
-                />
-              </div>
-            ) : null}
-            <div className="flex flex-col gap-2 sm:col-span-2">
-              <Label htmlFor="credit-card-default-funding">Default funding account</Label>
-              <Select value={defaultFundingAccountId} onValueChange={setDefaultFundingAccountId}>
-                <SelectTrigger id="credit-card-default-funding" className="w-full">
-                  <SelectValue placeholder="Select funding account" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="none">No default</SelectItem>
-                    {fundingAccounts.map((candidate) => (
-                      <SelectItem key={candidate.id} value={candidate.id}>
-                        {candidate.name} · {candidate.currency_code}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {!account ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:col-span-2">
-                <div className="sm:col-span-2">
-                  <Separator className="bg-zinc-100 my-2" />
-                  <h4 className="mt-2 text-sm font-medium text-zinc-950">Previous statement</h4>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="credit-card-seed-balance">Statement balance</Label>
-                  <Input
-                    id="credit-card-seed-balance"
-                    value={seedStatementBalance}
-                    onChange={(event) => {
-                      setSeedStatementBalance(event.target.value)
-                      setMoneyError(null)
-                    }}
-                    onInvalid={() => handleMoneyInvalid('Statement balance', seedStatementBalance)}
-                    type="number"
-                    min="0"
-                    step={moneyStep}
-                    inputMode="decimal"
-                    placeholder="e.g. 2000"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="credit-card-seed-minimum">Minimum due</Label>
-                  <Input
-                    id="credit-card-seed-minimum"
-                    value={seedMinimumDue}
-                    onChange={(event) => {
-                      setSeedMinimumDue(event.target.value)
-                      setMoneyError(null)
-                    }}
-                    onInvalid={() => handleMoneyInvalid('Minimum due', seedMinimumDue)}
-                    type="number"
-                    min="0"
-                    step={moneyStep}
-                    inputMode="decimal"
-                    placeholder="e.g. 500"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="credit-card-seed-closing">Closing date</Label>
-                  <Input
-                    id="credit-card-seed-closing"
-                    type="date"
-                    value={seedClosingDate}
-                    onChange={(event) => setSeedClosingDate(event.target.value)}
-                    placeholder="YYYY-MM-DD"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="credit-card-seed-due">Due date</Label>
-                  <Input
-                    id="credit-card-seed-due"
-                    type="date"
-                    value={seedDueDate}
-                    onChange={(event) => setSeedDueDate(event.target.value)}
-                    min={seedClosingDate || undefined}
-                    autoComplete="off"
-                  />
-                </div>
-              </div>
-            ) : null}
           </div>
+        )}
+
+        {moneyError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {moneyError}
+          </p>
+        ) : null}
+
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id={includeNetWorthId}
+            checked={includeNetWorth}
+            onCheckedChange={(v) => setIncludeNetWorth(v === true)}
+          />
+          <Label
+            htmlFor={includeNetWorthId}
+            className="cursor-pointer font-normal text-sm text-zinc-600"
+          >
+            Include in net worth calculation
+          </Label>
         </div>
-      ) : null}
 
-      <Separator className="bg-zinc-100" />
-
-      {!account && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={openingBalanceInputId}>
-              {accountType === 'liability' ? 'Current amount owed' : 'Opening balance'}
-            </Label>
-            <Input
-              id={openingBalanceInputId}
-              value={openingBalance}
-              onChange={(e) => {
-                setOpeningBalance(e.target.value)
-                setMoneyError(null)
-              }}
-              onInvalid={() => handleMoneyInvalid('Opening balance', openingBalance)}
-              placeholder={moneyPlaceholder}
-              type="number"
-              step={moneyStep}
-              className="font-mono tabular-nums"
-              inputMode="decimal"
-              autoComplete="off"
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={openingBalanceAsOfInputId}>Balance as of</Label>
-            <Input
-              id={openingBalanceAsOfInputId}
-              type="date"
-              value={openingBalanceAsOf}
-              max={getLocalDateKey()}
-              onChange={(event) => setOpeningBalanceAsOf(event.target.value)}
-              required
-            />
-          </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={notesInputId}>
+            Notes <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          <Textarea
+            id={notesInputId}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Account details, numbers, or purpose..."
+            rows={2}
+            className="resize-none"
+          />
         </div>
-      )}
-
-      {moneyError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {moneyError}
-        </p>
-      ) : null}
-
-      <div className="flex items-center gap-2">
-        <Checkbox
-          id={includeNetWorthId}
-          checked={includeNetWorth}
-          onCheckedChange={(v) => setIncludeNetWorth(v === true)}
-        />
-        <Label
-          htmlFor={includeNetWorthId}
-          className="cursor-pointer font-normal text-sm text-zinc-600"
-        >
-          Include in net worth calculation
-        </Label>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={notesInputId}>
-          Notes <span className="font-normal text-muted-foreground">(optional)</span>
-        </Label>
-        <Textarea
-          id={notesInputId}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Account details, numbers, or purpose..."
-          rows={2}
-          className="resize-none"
-        />
-      </div>
-
-      <Separator className="bg-zinc-100" />
-
-      <DialogFooter className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
-        <Button type="button" variant="outline" onClick={onCancel}>
+      <DialogFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-zinc-100 px-5 py-4 sm:space-x-0 sm:px-6">
+        <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit">Save account</Button>
