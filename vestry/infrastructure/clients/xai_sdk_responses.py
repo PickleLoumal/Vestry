@@ -23,6 +23,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseToolCall,
 )
 from vestry.logging import get_logger
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 logger = get_logger(__name__)
 
@@ -297,14 +298,21 @@ class XAISDKResponsesClient:
         timeout: int = 300,
         sdk_client: Any | None = None,
     ) -> None:
-        self._api_key = api_key or settings.xai_api_key or settings.grok_api_key
+        self._explicit_api_key = api_key
         self._timeout = timeout
         self._client = sdk_client
         self._conversations: dict[str, Any] = {}
 
     @property
     def enabled(self) -> bool:
-        return bool(self._api_key or self._client is not None)
+        return bool(self._resolved_api_key() or self._client is not None)
+
+    def _resolved_api_key(self) -> str | None:
+        return resolve_provider_api_key(
+            "xai",
+            explicit=self._explicit_api_key,
+            deployment_fallback=settings.xai_api_key or settings.grok_api_key,
+        )
 
     def _require_enabled(self) -> None:
         if not self.enabled:
@@ -314,12 +322,12 @@ class XAISDKResponsesClient:
             )
 
     def _get_client(self) -> Any:
-        if self._client is None:
-            from xai_sdk import Client
+        if self._client is not None:
+            return self._client
+        from xai_sdk import Client
 
-            self._client = Client(api_key=self._api_key, timeout=self._timeout)
-            logger.info("xai_sdk_responses_client_initialized")
-        return self._client
+        logger.info("xai_sdk_responses_client_initialized")
+        return Client(api_key=self._resolved_api_key(), timeout=self._timeout)
 
     @staticmethod
     def _sdk_messages_from_input(

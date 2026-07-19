@@ -38,7 +38,7 @@ INTERACTION_FEEDBACK_UPVOTE_BOOST = 0.08
 INTERACTION_FEEDBACK_DOWNVOTE_PENALTY = 0.20
 _AUTOMATION_TITLE_SUFFIX_PATTERN = (
     r"([[:space:]]*·[[:space:]]*[0-9]{4}-[0-9]{2}-[0-9]{2}"
-    r"[[:space:]]+[0-9]{2}:[0-9]{2}[[:space:]]+HKT)?"
+    r"[[:space:]]+[0-9]{2}:[0-9]{2}[[:space:]]+[A-Za-z0-9_/+-]+)?"
     r"[[:space:]]*·[[:space:]]*Attempt[[:space:]]+[0-9]+[[:space:]]*$"
 )
 
@@ -211,11 +211,10 @@ class MemoryService:
         self._default_user_id = default_user_id
         self._schema_bootstrap_enabled = settings.memory_schema_bootstrap_enabled
 
-        if use_voyage_embeddings and settings.voyage_api_key:
+        if use_voyage_embeddings:
             self._embedder = VoyageEmbeddingFunction()
         else:
             self._embedder = None
-            logger.warning("memory_service_no_embedder", reason="voyage_api_key_not_configured")
 
         self._pool: asyncpg.Pool | None = None
         self._table_ensured: bool = False

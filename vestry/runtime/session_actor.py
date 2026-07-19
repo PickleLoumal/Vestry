@@ -25,6 +25,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from vestry.ledger.business_date import actor_timezone_scope
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.runtime.chat_run_events import (
@@ -394,11 +395,18 @@ class SessionActor:
         turn_seq = 0
         turn_events: list[RuntimeStreamEvent] = []
         from vestry.agents.ledger import proposal_runtime_context
+        from vestry.application.services.profiles import ProfileService
 
+        actor_tz = await ProfileService().get_timezone(
+            op.user_id or self.owner_user_id
+        )
         try:
-            with proposal_runtime_context(
-                session_id=self.session_id,
-                actor=op.actor,
+            with (
+                actor_timezone_scope(actor_tz),
+                proposal_runtime_context(
+                    session_id=self.session_id,
+                    actor=op.actor,
+                ),
             ):
                 async for event in self._open_turn_stream(op):
                     run_id = event.run_id
@@ -684,10 +692,14 @@ class SessionActor:
         sequence_initialized = False
         turn_events: list[RuntimeStreamEvent] = []
         from vestry.agents.ledger import proposal_runtime_context
+        from vestry.application.services.profiles import ProfileService
 
+        owner_id = op.user_id or self.owner_user_id
+        actor_tz = await ProfileService().get_timezone(owner_id)
         try:
             with (
-                ledger_owner_scope(op.user_id or self.owner_user_id),
+                ledger_owner_scope(owner_id),
+                actor_timezone_scope(actor_tz),
                 proposal_runtime_context(
                     session_id=self.session_id,
                     actor=op.actor,

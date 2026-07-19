@@ -26,6 +26,11 @@ from vestry.ledger import (
     health_check_ledger_db,
     initialize_ledger_engine,
 )
+from vestry.application.services.profiles import ProfileService
+from vestry.ledger.business_date import (
+    DEFAULT_LEDGER_TIMEZONE,
+    actor_timezone_scope,
+)
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import configure_logging, get_logger
@@ -54,6 +59,7 @@ from vestry.presentation.routers import (
     market,
     memory,
     onboarding,
+    provider_credentials,
     quant,
     subscriptions,
     transactions,
@@ -117,6 +123,7 @@ USER_DATA_WRITE_PREFIXES = (
     "/ledgers",
     "/memory",
     "/onboarding",
+    "/provider-credentials",
     "/quant",
     "/subscriptions",
     "/transactions",
@@ -134,7 +141,8 @@ async def _run_subscription_auto_post_once() -> dict[str, object]:
         return {"posted_count": 0, "owners_processed": 0, "owners": []}
 
     if not owner_user_ids:
-        result = await LedgerSubscriptionRepository().run_auto_post()
+        with actor_timezone_scope(DEFAULT_LEDGER_TIMEZONE):
+            result = await LedgerSubscriptionRepository().run_auto_post()
         return {
             "posted_count": int(result.get("posted_count", 0) or 0),
             "owners_processed": 1,
@@ -143,9 +151,11 @@ async def _run_subscription_auto_post_once() -> dict[str, object]:
 
     posted_count = 0
     owner_results: list[dict[str, object]] = []
+    profile_service = ProfileService()
     for owner_user_id in owner_user_ids:
         try:
-            with ledger_owner_scope(owner_user_id):
+            owner_tz = await profile_service.get_timezone(owner_user_id)
+            with ledger_owner_scope(owner_user_id), actor_timezone_scope(owner_tz):
                 result = await LedgerSubscriptionRepository(
                     owner_user_id=owner_user_id,
                 ).run_auto_post()
@@ -260,6 +270,7 @@ def create_app() -> FastAPI:
     app.include_router(market.router, tags=["Market Data"])
     app.include_router(context.router, prefix="/context", tags=["Context"])
     app.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
+    app.include_router(provider_credentials.router)
     app.include_router(csv_imports.router)
     app.include_router(landing.router, tags=["Landing"])
     app.include_router(landing.admin_router, tags=["Admin"])

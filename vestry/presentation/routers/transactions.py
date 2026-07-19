@@ -57,6 +57,10 @@ from vestry.runtime.model_routing import (
     load_user_model_preferences,
     preferences_scope,
 )
+from vestry.runtime.provider_credentials import (
+    load_actor_provider_credentials,
+    provider_credentials_scope,
+)
 
 router = APIRouter()
 
@@ -450,8 +454,9 @@ async def parse_transaction(
     prefs = await load_user_model_preferences(
         memory_service, actor=current_user.actor
     )
+    credentials = await load_actor_provider_credentials(current_user.actor)
     try:
-        with preferences_scope(prefs):
+        with preferences_scope(prefs), provider_credentials_scope(credentials):
             service = TransactionParseService()
             result = await service.parse(text=request.text)
         return TransactionParseResponse(**result)
@@ -482,8 +487,9 @@ async def suggest_transaction_defaults(
     prefs = await load_user_model_preferences(
         memory_service, actor=current_user.actor
     )
+    credentials = await load_actor_provider_credentials(current_user.actor)
     try:
-        with preferences_scope(prefs):
+        with preferences_scope(prefs), provider_credentials_scope(credentials):
             result = await _get_defaults_service().suggest(
                 query=request.query,
                 amount=request.amount,

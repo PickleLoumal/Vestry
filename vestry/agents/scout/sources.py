@@ -20,6 +20,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseTextDelta,
 )
 from vestry.logging import get_logger
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 # Fallback search
 try:
@@ -92,7 +93,9 @@ class XAISearchClient:
         Returns:
             List of SearchResult objects.
         """
-        if not settings.xai_api_key:
+        if not resolve_provider_api_key(
+            "xai", deployment_fallback=settings.xai_api_key or settings.grok_api_key
+        ):
             logger.warning(
                 "xai_search_no_key",
                 msg="XAI_API_KEY not configured, returning empty results",
@@ -187,7 +190,9 @@ class XAISearchClient:
         Returns:
             List of SearchResult objects from both sources.
         """
-        if not settings.xai_api_key:
+        if not resolve_provider_api_key(
+            "xai", deployment_fallback=settings.xai_api_key or settings.grok_api_key
+        ):
             return []
 
         combined_query = (
@@ -315,7 +320,9 @@ class GeminiSearchClient:
         queries: list[str],
         depth: Literal["basic", "advanced"] = "basic",
     ) -> list[SearchResult]:
-        if self._client is None and not settings.gemini_api_key:
+        if self._client is None and not resolve_provider_api_key(
+            "gemini", deployment_fallback=settings.gemini_api_key
+        ):
             logger.warning(
                 "gemini_search_no_key",
                 msg="GEMINI_API_KEY not configured, returning empty results",

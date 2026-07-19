@@ -166,6 +166,7 @@ class CurrentUser:
     display_name: str | None
     avatar_url: str | None
     is_admin: bool
+    timezone: str = "Asia/Hong_Kong"
     via: Literal["bearer", "session", "supabase"] = "session"
 
     @property
@@ -306,6 +307,7 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
             detail="Supabase token subject is not a UUID",
         ) from exc
 
+    from vestry.ledger.business_date import set_actor_timezone
     from vestry.ledger.tenancy import set_ledger_owner_user_id
 
     set_ledger_owner_user_id(str(auth_user_id))
@@ -316,6 +318,7 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
         )
     except LocalWorkspaceUserConflictError as exc:
         set_ledger_owner_user_id(None)
+        set_actor_timezone(None)
         logger.warning(
             "supabase_auth_409",
             reason="local_workspace_user_conflict",
@@ -325,6 +328,7 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if profile is None or not profile.is_active:
         set_ledger_owner_user_id(None)
+        set_actor_timezone(None)
         logger.warning(
             "supabase_auth_401",
             reason="profile_inactive_or_missing",
@@ -339,6 +343,7 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
     from vestry.ledger.repositories.ledger import LedgerRepository
 
     await LedgerRepository(owner_user_id=str(auth_user_id)).ensure_primary_ledger()
+    set_actor_timezone(profile.timezone)
 
     return CurrentUser(
         id=profile.auth_user_id,
@@ -346,6 +351,7 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
         display_name=profile.display_name,
         avatar_url=profile.avatar_url,
         is_admin=profile.is_admin,
+        timezone=profile.timezone,
         via="supabase",
     )
 
@@ -370,6 +376,10 @@ async def get_current_user(
 ) -> CurrentUser:
     user_id = _verify_user_session_cookie(session_cookie)
     if user_id is not None:
+        from vestry.ledger.business_date import (
+            DEFAULT_LEDGER_TIMEZONE,
+            set_actor_timezone,
+        )
         from vestry.ledger.tenancy import set_ledger_owner_user_id
 
         set_ledger_owner_user_id(str(user_id))
@@ -377,16 +387,19 @@ async def get_current_user(
             profile = await ProfileService().get_by_auth_user_id(user_id)
             if profile is None or not profile.is_active:
                 set_ledger_owner_user_id(None)
+                set_actor_timezone(None)
                 raise HTTPException(
                     status_code=401,
                     detail="User session is no longer active",
                 )
+            set_actor_timezone(profile.timezone)
             return CurrentUser(
                 id=profile.auth_user_id,
                 username=profile.username,
                 display_name=profile.display_name,
                 avatar_url=profile.avatar_url,
                 is_admin=profile.is_admin,
+                timezone=profile.timezone,
                 via="session",
             )
 
@@ -402,12 +415,14 @@ async def get_current_user(
                 status_code=401,
                 detail="User session is no longer active",
             )
+        set_actor_timezone(DEFAULT_LEDGER_TIMEZONE)
         return CurrentUser(
             id=user.id,
             username=user.username,
             display_name=user.display_name,
             avatar_url=user.avatar_url,
             is_admin=user.is_admin,
+            timezone=DEFAULT_LEDGER_TIMEZONE,
             via="session",
         )
 
@@ -416,15 +431,21 @@ async def get_current_user(
 
     if authorization is not None:
         token = await verify_bearer_token(authorization=authorization)
+        from vestry.ledger.business_date import (
+            DEFAULT_LEDGER_TIMEZONE,
+            set_actor_timezone,
+        )
         from vestry.ledger.tenancy import set_ledger_owner_user_id
 
         set_ledger_owner_user_id(token)
+        set_actor_timezone(DEFAULT_LEDGER_TIMEZONE)
         return CurrentUser(
             id=token,  # type: ignore[arg-type]
             username=token,
             display_name=None,
             avatar_url=None,
             is_admin=False,
+            timezone=DEFAULT_LEDGER_TIMEZONE,
             via="bearer",
         )
 

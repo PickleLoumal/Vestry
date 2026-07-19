@@ -36,6 +36,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseToolCall,
 )
 from vestry.logging import get_logger
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 logger = get_logger(__name__)
 _GLM_MAX_TOKENS = 100_000
@@ -339,7 +340,7 @@ class GLMResponsesClient:
         base_url: str | None = None,
         timeout: int = 300,
     ) -> None:
-        self._api_key = api_key or settings.glm_api_key
+        self._explicit_api_key = api_key
         self._base_url = _normalize_base_url(base_url or settings.glm_base_url)
         self._timeout = timeout
         self._http: httpx.AsyncClient | None = None
@@ -347,7 +348,14 @@ class GLMResponsesClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._api_key)
+        return bool(self._api_key())
+
+    def _api_key(self) -> str | None:
+        return resolve_provider_api_key(
+            "glm",
+            explicit=self._explicit_api_key,
+            deployment_fallback=settings.glm_api_key,
+        )
 
     def _require_enabled(self) -> None:
         if not self.enabled:
@@ -368,7 +376,7 @@ class GLMResponsesClient:
 
     def _headers(self) -> dict[str, str]:
         return {
-            "Authorization": f"Bearer {self._api_key or ''}",
+            "Authorization": f"Bearer {self._api_key() or ''}",
             "Content-Type": "application/json",
         }
 

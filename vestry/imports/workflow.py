@@ -33,8 +33,7 @@ from vestry.imports.recurring import (
     recurring_candidate_row_numbers,
 )
 from vestry.imports.review_resolver import (
-    GLM_REVIEW_RESOLVER_MODEL,
-    ConfiguredGlmReviewResolutionLLM,
+    ConfiguredCsvReviewResolutionLLM,
     resolve_selected_review_rows,
 )
 from vestry.imports.store import CsvImportStore, PostgresCsvImportStore
@@ -43,13 +42,21 @@ from vestry.runtime.model_routing import (
     load_actor_model_preferences,
     preferences_scope,
 )
+from vestry.runtime.provider_credentials import (
+    load_actor_provider_credentials,
+    provider_credentials_scope,
+)
 
 logger = structlog.get_logger(__name__)
-_local_glm_review_resolver_capacity = asyncio.Semaphore(1)
+_local_csv_review_resolver_capacity = asyncio.Semaphore(1)
 
 
 @asynccontextmanager
-async def _glm_review_resolver_capacity() -> AsyncIterator[None]:
+async def _csv_review_resolver_capacity(
+    *,
+    provider: str,
+    model: str,
+) -> AsyncIterator[None]:
     """Serialize resolver calls across workers, with a local-runtime fallback."""
 
     from vestry.config import settings
@@ -65,8 +72,8 @@ async def _glm_review_resolver_capacity() -> AsyncIterator[None]:
             socket_timeout=2,
         )
         redis_lock = redis_client.lock(
-            "vestry:csv-review-resolver:glm-4.7",
-            # One user run can contain five bounded GLM calls for 500 rows.
+            f"vestry:csv-review-resolver:{provider}:{model}",
+            # One user run can contain five bounded calls for 500 rows.
             # Keep the distributed lease alive for the full sequential run.
             timeout=3600,
             blocking_timeout=3600,
@@ -83,7 +90,7 @@ async def _glm_review_resolver_capacity() -> AsyncIterator[None]:
             error=str(exc),
         )
         redis_lock = None
-        async with _local_glm_review_resolver_capacity:
+        async with _local_csv_review_resolver_capacity:
             yield
         if redis_client is not None:
             await redis_client.aclose()
@@ -210,8 +217,13 @@ async def run_csv_import_analysis(
     # The csv_import model slot must honor the owner's settings-page choice
     # in every runtime (in-process task or Celery worker).
     model_preferences = await load_actor_model_preferences(owner_user_id)
+    provider_credentials = await load_actor_provider_credentials(owner_user_id)
     try:
-        with preferences_scope(model_preferences), ledger_owner_scope(owner_user_id):
+        with (
+            preferences_scope(model_preferences),
+            provider_credentials_scope(provider_credentials),
+            ledger_owner_scope(owner_user_id),
+        ):
             session = await CsvImportAnalysisService(
                 store=store,
                 context_provider=load_csv_import_analysis_context,
@@ -257,8 +269,14 @@ async def run_csv_review_resolution(
     store = PostgresCsvImportStore()
     parsed_run_id = UUID(run_id)
     parsed_session_id = UUID(session_id)
+    model_preferences = await load_actor_model_preferences(owner_user_id)
+    provider_credentials = await load_actor_provider_credentials(owner_user_id)
     try:
-        with ledger_owner_scope(owner_user_id):
+        with (
+            preferences_scope(model_preferences),
+            provider_credentials_scope(provider_credentials),
+            ledger_owner_scope(owner_user_id),
+        ):
             run = await store.mark_review_resolution_working(
                 run_id=parsed_run_id,
                 owner_user_id=owner_user_id,
@@ -282,13 +300,17 @@ async def run_csv_review_resolution(
                 owner_user_id,
                 session.ledger_id,
             )
-            async with _glm_review_resolver_capacity():
+            resolver = ConfiguredCsvReviewResolutionLLM()
+            async with _csv_review_resolver_capacity(
+                provider=resolver.provider,
+                model=resolver.model,
+            ):
                 items, row_statuses = await resolve_selected_review_rows(
                     run_id=parsed_run_id,
                     session_id=parsed_session_id,
                     rows=rows,
                     context=context,
-                    llm=ConfiguredGlmReviewResolutionLLM(),
+                    llm=resolver,
                     account_matches=session.account_matches,
                     category_matches=session.category_matches,
                     mapping=session.mapping,
@@ -298,8 +320,8 @@ async def run_csv_review_resolution(
                 owner_user_id=owner_user_id,
                 items=items,
                 row_statuses=row_statuses,
-                provider="glm",
-                model=GLM_REVIEW_RESOLVER_MODEL,
+                provider=resolver.provider,
+                model=resolver.model,
                 token_usage={},
             )
     except Exception as exc:

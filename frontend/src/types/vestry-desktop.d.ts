@@ -46,9 +46,6 @@ export interface VestryDesktopApi {
   getBackendStatus(): Promise<DesktopBackendStatus | null>
   restartBackend(): Promise<DesktopBackendStatus | null>
   onBackendEvent(callback: (status: DesktopBackendStatus) => void): () => void
-  getSecretsStatus(): Promise<Record<string, boolean>>
-  setSecret(name: string, value: string): Promise<Record<string, boolean>>
-  clearSecret(name: string): Promise<Record<string, boolean>>
   getLicenseStatus(): Promise<DesktopLicenseStatus>
   validateLicense(accessToken: string | null): Promise<DesktopLicenseStatus>
   showSessionContextMenu(options: {

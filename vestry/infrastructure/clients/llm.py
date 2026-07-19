@@ -15,7 +15,6 @@ import json
 import time
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Any, Literal
 
 from vestry.config import settings
@@ -31,6 +30,7 @@ from vestry.infrastructure.clients.xai_responses import (
     extract_response_text,
 )
 from vestry.logging import get_logger
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 logger = get_logger(__name__)
 
@@ -59,11 +59,12 @@ class _ToolCallBuffer:
     last_emitted_arguments: str = ""
 
 
-@lru_cache(maxsize=1)
 def _get_xai_client():
     from xai_sdk import Client
 
-    api_key = settings.xai_api_key or settings.grok_api_key
+    api_key = resolve_provider_api_key(
+        "xai", deployment_fallback=settings.xai_api_key or settings.grok_api_key
+    )
     client = Client(api_key=api_key)
     logger.info(
         "xai_client_initialized",
@@ -83,21 +84,16 @@ class AsyncLLMClient:
 
         if self._provider == "xai":
             self._model = settings.xai_model
-            self._api_key = settings.xai_api_key or settings.grok_api_key
             self._responses = XAIResponsesClient(
-                api_key=self._api_key,
                 base_url=_PROVIDER_BASE_URLS["xai"],
                 timeout=timeout,
             )
         elif self._provider == "gemini":
             self._model = settings.gemini_model
-            self._api_key = settings.gemini_api_key
             self._responses = None
         elif self._provider == "glm":
             self._model = settings.glm_model
-            self._api_key = settings.glm_api_key
             self._responses = GLMResponsesClient(
-                api_key=self._api_key,
                 base_url=settings.glm_base_url,
                 timeout=timeout,
             )
@@ -111,7 +107,7 @@ class AsyncLLMClient:
         else:
             self._base_url = _PROVIDER_BASE_URLS[self._provider]
 
-        if self._api_key:
+        if self.enabled:
             logger.info(
                 "llm_client_initialized",
                 provider=self._provider,
@@ -125,23 +121,32 @@ class AsyncLLMClient:
             )
 
     async def close(self):
-        _get_xai_client.cache_clear()
         if self._responses is not None:
             await self._responses.close()
 
     @property
     def enabled(self) -> bool:
         if self._provider == "xai":
-            return bool(settings.xai_api_key or settings.grok_api_key)
+            return bool(self._api_key())
         if self._provider == "gemini":
-            return bool(settings.gemini_api_key)
+            return bool(self._api_key())
         if self._provider == "glm":
-            return bool(settings.glm_api_key)
+            return bool(self._api_key())
         return False
 
     @property
     def provider(self) -> str:
         return self._provider
+
+    def _api_key(self) -> str | None:
+        fallbacks = {
+            "xai": settings.xai_api_key or settings.grok_api_key,
+            "gemini": settings.gemini_api_key,
+            "glm": settings.glm_api_key,
+        }
+        return resolve_provider_api_key(
+            self._provider, deployment_fallback=fallbacks[self._provider]
+        )
 
     def _require_enabled(self) -> None:
         if not self.enabled:
@@ -154,7 +159,7 @@ class AsyncLLMClient:
         import openai
 
         return openai.AsyncOpenAI(
-            api_key=self._api_key,
+            api_key=self._api_key(),
             base_url=self._base_url,
         )
 
@@ -523,7 +528,7 @@ class AsyncLLMClient:
         import openai
 
         client = openai.AsyncOpenAI(
-            api_key=self._api_key,
+            api_key=self._api_key(),
             base_url=self._base_url,
         )
 

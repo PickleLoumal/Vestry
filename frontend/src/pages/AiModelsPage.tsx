@@ -88,10 +88,10 @@ async function saveModelPreferences(slots: DraftSlot[]): Promise<ModelPreference
 }
 
 function toDraft(slots: ModelSlotApi[]): DraftSlot[] {
-  // Chat turn model is owned by ChatInput — never surface chat_default here,
-  // even if an older API build still returns the legacy slot.
+  // Chat turns and the admin-only AI critic are not user settings. Keep the
+  // client fail-closed if it is temporarily paired with an older API build.
   return slots
-    .filter((slot) => slot.slot !== 'chat_default')
+    .filter((slot) => slot.slot !== 'chat_default' && slot.slot !== 'ai_critic')
     .map((slot) => {
       const modeId = modeIdForSlot(slot)
       const selection = getModelById(modeId)

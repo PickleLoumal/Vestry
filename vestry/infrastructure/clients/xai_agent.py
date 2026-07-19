@@ -23,6 +23,7 @@ from typing import Any
 from vestry.config import settings
 from vestry.infrastructure.ai_usage import record_ai_usage
 from vestry.logging import get_logger
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 logger = get_logger(__name__)
 
@@ -120,7 +121,7 @@ class XAIAgentClient:
             api_key: x.ai API key. Falls back to XAI_API_KEY env var.
             model: Model to use. Falls back to settings.xai_model.
         """
-        self.api_key = api_key or os.getenv("XAI_API_KEY") or settings.xai_api_key
+        self._explicit_api_key = api_key
         self.model = model or settings.xai_model
         self._client = None
 
@@ -129,6 +130,14 @@ class XAIAgentClient:
                 "xai_client_init_no_key",
                 msg="XAI_API_KEY not configured. x.ai Agent Tools will be unavailable.",
             )
+
+    @property
+    def api_key(self) -> str | None:
+        return resolve_provider_api_key(
+            "xai",
+            explicit=self._explicit_api_key,
+            deployment_fallback=os.getenv("XAI_API_KEY") or settings.xai_api_key,
+        )
 
     @property
     def client(self):

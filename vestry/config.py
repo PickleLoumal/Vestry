@@ -79,6 +79,18 @@ class Settings(BaseSettings):
     # LLM Provider Configuration
     # =====================================================
 
+    provider_credential_encryption_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "provider_credential_encryption_key",
+            "VESTRY_PROVIDER_CREDENTIAL_KEY",
+        ),
+        description=(
+            "Base64-encoded 32-byte AES key used to encrypt per-user provider "
+            "credentials at rest. Required by the credential management API."
+        ),
+    )
+
     llm_provider: Literal["xai", "gemini", "glm"] = Field(
         default="xai",
         validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),

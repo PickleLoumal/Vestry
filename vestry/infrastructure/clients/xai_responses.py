@@ -23,6 +23,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseToolCall,
 )
 from vestry.logging import get_logger
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 logger = get_logger(__name__)
 
@@ -235,7 +236,7 @@ class XAIResponsesClient:
         base_url: str | None = None,
         timeout: int = 300,
     ) -> None:
-        self._api_key = api_key or settings.xai_api_key or settings.grok_api_key
+        self._explicit_api_key = api_key
         self._base_url = (base_url or _XAI_RESPONSES_BASE_URL).rstrip("/")
         self._timeout = timeout
         self._http: httpx.AsyncClient | None = None
@@ -243,7 +244,14 @@ class XAIResponsesClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._api_key)
+        return bool(self._api_key())
+
+    def _api_key(self) -> str | None:
+        return resolve_provider_api_key(
+            "xai",
+            explicit=self._explicit_api_key,
+            deployment_fallback=settings.xai_api_key or settings.grok_api_key,
+        )
 
     def _require_enabled(self) -> None:
         if not self.enabled:
@@ -257,7 +265,6 @@ class XAIResponsesClient:
             self._http = httpx.AsyncClient(
                 base_url=self._base_url,
                 headers={
-                    "Authorization": f"Bearer {self._api_key}",
                     "Content-Type": "application/json",
                 },
                 timeout=httpx.Timeout(self._timeout, connect=30),
@@ -377,7 +384,11 @@ class XAIResponsesClient:
         started_at = time.perf_counter()
 
         if not stream:
-            resp = await client.post("/responses", content=json.dumps(body))
+            resp = await client.post(
+                "/responses",
+                content=json.dumps(body),
+                headers={"Authorization": f"Bearer {self._api_key()}"},
+            )
             if resp.status_code >= 400:
                 raise RuntimeError(
                     f"xAI API error {resp.status_code}: {resp.text[:1000]}"
@@ -420,6 +431,7 @@ class XAIResponsesClient:
             "POST",
             "/responses",
             content=json.dumps(body),
+            headers={"Authorization": f"Bearer {self._api_key()}"},
         ) as resp:
             if resp.status_code >= 400:
                 error_body = await resp.aread()

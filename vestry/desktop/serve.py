@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import base64
 import os
 import secrets
 import sys
@@ -317,6 +318,19 @@ def _ensure_session_secret(home: Path) -> str:
     return secret
 
 
+def _ensure_provider_credential_key(home: Path) -> str:
+    """Stable installation key for encrypting user-owned provider credentials."""
+    key_file = home / "provider_credential_key"
+    if key_file.exists():
+        value = key_file.read_text(encoding="utf-8").strip()
+        if value:
+            return value
+    value = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
+    key_file.write_text(value + "\n", encoding="utf-8")
+    key_file.chmod(0o600)
+    return value
+
+
 def _export_environment(
     home: Path,
     ledger_dsn: str | None,
@@ -329,6 +343,10 @@ def _export_environment(
     if rag_dsn:
         env["RAG_DB_LOCAL_DSN"] = rag_dsn
     env.setdefault("VESTRY_SESSION_SECRET", _ensure_session_secret(home))
+    env.setdefault(
+        "VESTRY_PROVIDER_CREDENTIAL_KEY",
+        _ensure_provider_credential_key(home),
+    )
     env.setdefault("VESTRY_USER_UPLOAD_ROOT", str(home / "uploads"))
     env.setdefault("VESTRY_AUTOMATION_ROOT", str(home / "automations"))
     # Desktop runs without Jaeger; silence the OTLP exporter by default.

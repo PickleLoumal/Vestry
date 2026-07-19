@@ -5,6 +5,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from vestry.ledger.business_date import (
+    DEFAULT_LEDGER_TIMEZONE,
+    actor_timezone_scope,
+)
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.orchestrator.langgraph.types import (
     GraphRunRequest,
@@ -134,6 +138,7 @@ class RuntimeTurnContext:
     session_id: str | None = None
     actor: str | None = None
     user_id: str | None = None
+    timezone: str | None = None
     surface: str | None = None
     current_route: str | None = None
     active_ledger_id: str | None = None
@@ -163,6 +168,7 @@ class RuntimeTurnContext:
         actor: str,
         provider_options: Mapping[str, Any] | None = None,
         user_id: str | None = None,
+        timezone: str | None = None,
         current_route: str | None = None,
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
@@ -184,6 +190,7 @@ class RuntimeTurnContext:
             session_id=session_id,
             actor=actor,
             user_id=user_id or actor,
+            timezone=_normalize_optional_str(timezone),
             surface=surface,
             current_route=_normalize_optional_str(current_route),
             active_ledger_id=_normalize_optional_str(active_ledger_id),
@@ -209,6 +216,7 @@ class RuntimeTurnContext:
         provider_model: str | None,
         actor: str,
         user_id: str | None = None,
+        timezone: str | None = None,
         surface: str = "agents.ws.tool_permission",
         tool_runtime_state: Mapping[str, Any] | None = None,
         tool_permission_resume: Mapping[str, Any] | None = None,
@@ -237,6 +245,7 @@ class RuntimeTurnContext:
             session_id=session_id,
             actor=actor,
             user_id=user_id or actor,
+            timezone=_normalize_optional_str(timezone) or restored.timezone,
             surface=restored.surface or surface,
             tool_runtime_state=(
                 _coerce_json_object(tool_runtime_state)
@@ -497,8 +506,10 @@ class RuntimeTurnContext:
         memory_service: MemoryService | None,
         include_proposal_context: bool = False,
         model_preferences: Any | None = None,
+        provider_credentials: Mapping[str, str] | None = None,
     ) -> Iterator[None]:
         from vestry.runtime.model_routing import preferences_scope
+        from vestry.runtime.provider_credentials import provider_credentials_scope
 
         with (
             set_runtime_identity(
@@ -525,7 +536,9 @@ class RuntimeTurnContext:
                 else None,
             ),
             preferences_scope(model_preferences),
+            provider_credentials_scope(provider_credentials or {}),
             ledger_owner_scope(self.user_id),
+            actor_timezone_scope(self.timezone or DEFAULT_LEDGER_TIMEZONE),
         ):
             if include_proposal_context:
                 from vestry.agents.ledger import proposal_runtime_context

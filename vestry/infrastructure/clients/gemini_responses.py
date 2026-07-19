@@ -39,6 +39,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseToolCall,
 )
 from vestry.logging import get_logger
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 logger = get_logger(__name__)
 
@@ -284,7 +285,7 @@ class GeminiResponsesClient:
         base_url: str | None = None,
         timeout: int = 300,
     ) -> None:
-        self._api_key = api_key or settings.gemini_api_key
+        self._explicit_api_key = api_key
         resolved_base = base_url or settings.gemini_base_url or _GOOGLE_AI_BASE
         self._base_url = resolved_base.rstrip("/")
         self._use_vertex = "aiplatform.googleapis.com" in self._base_url
@@ -294,7 +295,14 @@ class GeminiResponsesClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._api_key)
+        return bool(self._api_key())
+
+    def _api_key(self) -> str | None:
+        return resolve_provider_api_key(
+            "gemini",
+            explicit=self._explicit_api_key,
+            deployment_fallback=settings.gemini_api_key,
+        )
 
     def _require_enabled(self) -> None:
         if not self.enabled:
@@ -609,7 +617,7 @@ class GeminiResponsesClient:
         url = f"{self._base_url}/{model_path}:generateContent"
         headers: dict[str, str] = {
             "Content-Type": "application/json",
-            "x-goog-api-key": self._api_key or "",
+            "x-goog-api-key": self._api_key() or "",
         }
 
         client = self._get_http()
@@ -699,7 +707,7 @@ class GeminiResponsesClient:
         url = f"{self._base_url}/{model_path}:streamGenerateContent?alt=sse"
         headers: dict[str, str] = {
             "Content-Type": "application/json",
-            "x-goog-api-key": self._api_key or "",
+            "x-goog-api-key": self._api_key() or "",
         }
 
         logger.info(

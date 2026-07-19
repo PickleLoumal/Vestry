@@ -26,6 +26,7 @@ from langfuse import observe
 
 from vestry.config import settings
 from vestry.logging import get_logger
+from vestry.runtime.provider_credentials import resolve_provider_api_key
 from vestry.orchestrator.models import ScoutDirectives
 from vestry.utils.tracing import get_tracer, trace_span
 
@@ -121,7 +122,9 @@ class ScoutAgent:
         if self._search_client is not None:
             return self._search_client
 
-        if settings.llm_provider == "gemini" and settings.gemini_api_key:
+        if settings.llm_provider == "gemini" and resolve_provider_api_key(
+            "gemini", deployment_fallback=settings.gemini_api_key
+        ):
             if self._gemini_client is None:
                 self._gemini_client = GeminiSearchClient()
                 logger.info("ScoutAgent: Using Gemini Google Search grounding")
@@ -130,7 +133,9 @@ class ScoutAgent:
         if (
             settings.llm_provider == "xai"
             and settings.xai_search_enabled
-            and settings.xai_api_key
+            and resolve_provider_api_key(
+                "xai", deployment_fallback=settings.xai_api_key or settings.grok_api_key
+            )
         ):
             if self._xai_client is None:
                 self._xai_client = XAISearchClient()
@@ -228,7 +233,10 @@ class ScoutAgent:
             if (
                 use_agentic_mode
                 and settings.llm_provider == "xai"
-                and settings.xai_api_key
+                and resolve_provider_api_key(
+                    "xai",
+                    deployment_fallback=settings.xai_api_key or settings.grok_api_key,
+                )
             ):
                 logger.info(
                     "scout_execute_delegate_to_agentic",
@@ -260,7 +268,14 @@ class ScoutAgent:
             # 1. Web Search (conditional) - now with X search support
             if directives.should_search and directives.search_topic:
                 # Determine if we should use combined web+X search
-                if use_x_search and settings.xai_x_search_enabled and settings.xai_api_key:
+                if (
+                    use_x_search
+                    and settings.xai_x_search_enabled
+                    and resolve_provider_api_key(
+                        "xai",
+                        deployment_fallback=settings.xai_api_key or settings.grok_api_key,
+                    )
+                ):
                     logger.debug(
                         "scout_execute_search_mode",
                         mode="web_x_combined",
@@ -1090,7 +1105,9 @@ class ScoutAgent:
         )
 
         # Validate prerequisites
-        if not settings.xai_api_key:
+        if not resolve_provider_api_key(
+            "xai", deployment_fallback=settings.xai_api_key or settings.grok_api_key
+        ):
             logger.warning("scout_execute_agentic_no_key", reason="XAI_API_KEY_not_configured")
             return self._create_empty_payload(directives)
 

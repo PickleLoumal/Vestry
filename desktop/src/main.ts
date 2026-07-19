@@ -10,13 +10,6 @@ import {
 import * as Sentry from '@sentry/electron/main'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import {
-  clearSecret,
-  decryptSecretsForEnv,
-  getSecretsStatus,
-  isAllowedSecretKey,
-  setSecret,
-} from './keystore'
 import { buildDesktopCsp } from './csp'
 import { currentStatus, validateOnline } from './license'
 import { loadAppConfig, resolveRuntimePaths } from './paths'
@@ -301,25 +294,6 @@ function registerIpc(): void {
     return sidecar.getStatus()
   })
 
-  ipcMain.handle('secrets:status', () => getSecretsStatus())
-  ipcMain.handle('secrets:set', (_event, name: unknown, value: unknown) => {
-    if (typeof name !== 'string' || !isAllowedSecretKey(name)) {
-      throw new Error(`Unknown secret: ${String(name)}`)
-    }
-    if (typeof value !== 'string' || value.trim().length === 0) {
-      throw new Error('Secret value must be a non-empty string')
-    }
-    setSecret(name, value.trim())
-    return getSecretsStatus()
-  })
-  ipcMain.handle('secrets:clear', (_event, name: unknown) => {
-    if (typeof name !== 'string' || !isAllowedSecretKey(name)) {
-      throw new Error(`Unknown secret: ${String(name)}`)
-    }
-    clearSecret(name)
-    return getSecretsStatus()
-  })
-
   ipcMain.handle('license:status', () => currentStatus(appConfig))
   ipcMain.handle('license:validate', (_event, accessToken: unknown) =>
     validateOnline(appConfig, typeof accessToken === 'string' ? accessToken : null)
@@ -410,7 +384,6 @@ function registerIpc(): void {
 
 function sidecarEnvironment(): Record<string, string | undefined> {
   return {
-    ...decryptSecretsForEnv(),
     VESTRY_DESKTOP_BUILD_ID: app.isPackaged ? app.getVersion() : 'dev',
     VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : '1',
     SENTRY_DSN:
