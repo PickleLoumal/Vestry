@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { BUSINESS_TAG_FALLBACK, longBusinessTagLabel, resolveBusinessTagOptions } from './businessTags'
+import {
+  BUSINESS_TAG_FALLBACK,
+  longBusinessTagLabel,
+  resolveBusinessTagOptions,
+  shortBusinessTagLabel,
+} from './businessTags'
 
 describe('business tag labels', () => {
   it('uses English labels as the frontend defaults', () => {
@@ -18,6 +23,14 @@ describe('business tag labels', () => {
     expect(longBusinessTagLabel('固定支出')).toBe('Fixed Expenses')
     expect(longBusinessTagLabel('日常开支')).toBe('Daily Expenses')
     expect(longBusinessTagLabel('意外支出')).toBe('Unexpected Expenses')
+  })
+
+  it('renders compact chip labels without the Expenses suffix', () => {
+    expect(shortBusinessTagLabel('Fixed Expenses')).toBe('Fixed')
+    expect(shortBusinessTagLabel('Daily Expenses')).toBe('Daily')
+    expect(shortBusinessTagLabel('Unexpected Expenses')).toBe('Unexpected')
+    expect(shortBusinessTagLabel('固定支出')).toBe('Fixed')
+    expect(shortBusinessTagLabel('custom-tag')).toBe('custom-tag')
   })
 
   it('merges API aliases into the English default set', () => {

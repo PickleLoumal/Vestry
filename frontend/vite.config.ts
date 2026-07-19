@@ -4,7 +4,7 @@ import { sentryVitePlugin } from '@sentry/vite-plugin'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import openApiContract from './src/shared/api/openapi.json'
-import { collectOpenApiProxyPrefixes } from './vite.api-proxy'
+import { collectDevProxyPrefixes } from './vite.api-proxy'
 
 const apiProxyTarget = process.env.VESTRY_ADMIN_PROXY_TARGET || 'http://127.0.0.1:8000'
 const apiProxy = {
@@ -20,7 +20,7 @@ const apiProxy = {
 }
 
 const apiProxyRules = Object.fromEntries(
-  collectOpenApiProxyPrefixes(Object.keys(openApiContract.paths)).map((prefix) => [
+  collectDevProxyPrefixes(Object.keys(openApiContract.paths)).map((prefix) => [
     prefix,
     apiProxy,
   ])

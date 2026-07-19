@@ -10,3 +10,15 @@ export function collectOpenApiProxyPrefixes(paths: Iterable<string>): string[] {
 
   return [...prefixes].sort()
 }
+
+/**
+ * Static mounts that FastAPI serves but OpenAPI never lists (e.g. avatar
+ * StaticFiles at `/uploads`). Without these, Vite SPA falls through and
+ * profile `<img src="/uploads/avatars/...">` loads HTML → onError → initials.
+ */
+export const EXTRA_DEV_PROXY_PREFIXES = ['/uploads'] as const
+
+/** OpenAPI-derived API roots plus static mounts needed for local SPA + API. */
+export function collectDevProxyPrefixes(paths: Iterable<string>): string[] {
+  return [...new Set([...collectOpenApiProxyPrefixes(paths), ...EXTRA_DEV_PROXY_PREFIXES])].sort()
+}

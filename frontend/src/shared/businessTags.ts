@@ -45,6 +45,21 @@ export function longBusinessTagLabel(tag: string): string {
   return SHORT_TO_LONG[tag] ?? tag
 }
 
+/** Compact UI label — strip the trailing "Expenses" for the three system tags. */
+export function shortBusinessTagLabel(tag: string): string {
+  const long = longBusinessTagLabel(tag)
+  switch (long) {
+    case 'Fixed Expenses':
+      return 'Fixed'
+    case 'Daily Expenses':
+      return 'Daily'
+    case 'Unexpected Expenses':
+      return 'Unexpected'
+    default:
+      return tag
+  }
+}
+
 /** 与某业务标签等价的所有可能写入值（短/长），用于预算 scope 与 map 查找. */
 export function businessTagKeysForLookup(label: string): string[] {
   const long = longBusinessTagLabel(label)
