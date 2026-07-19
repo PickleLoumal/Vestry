@@ -13,10 +13,15 @@ export type ListCsvImportRowsImportsSessionIdRowsGetParams = {
   page?: number
   /**
    * @minimum 1
-   * @maximum 250
+   * @maximum 500
    */
   page_size?: number
-  decision?: 'pending' | 'include' | 'exclude' | null
+  decision?: 'include' | 'exclude' | null
+  attention?: 'incomplete' | null
+  resolution_status?: 'unprocessed' | 'resolved' | 'applied' | 'needs_user' | 'failed' | null
+  pending_only?: boolean
+  recurring_only?: boolean
+  transaction_type?: 'expense' | 'income' | 'transfer' | null
   confidence?: 'high' | 'medium' | 'low' | null
   account_id?: string | null
   category_id?: string | null

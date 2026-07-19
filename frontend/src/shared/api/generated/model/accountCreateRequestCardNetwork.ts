@@ -7,7 +7,7 @@
  */
 
 /**
- * Payment card brand for UI (visa, mastercard, unionpay, generic)
+ * Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)
  */
 export type AccountCreateRequestCardNetwork =
   (typeof AccountCreateRequestCardNetwork)[keyof typeof AccountCreateRequestCardNetwork]
@@ -17,5 +17,7 @@ export const AccountCreateRequestCardNetwork = {
   generic: 'generic',
   visa: 'visa',
   mastercard: 'mastercard',
+  amex: 'amex',
   unionpay: 'unionpay',
+  jcb: 'jcb',
 } as const

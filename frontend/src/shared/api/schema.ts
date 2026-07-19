@@ -2489,6 +2489,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/provider-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Provider Credential Status */
+        get: operations["get_provider_credential_status_provider_credentials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/provider-credentials/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Provider Credential */
+        put: operations["put_provider_credential_provider_credentials__provider__put"];
+        post?: never;
+        /** Delete Provider Credential */
+        delete: operations["delete_provider_credential_provider_credentials__provider__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/csv": {
         parameters: {
             query?: never;
@@ -4701,6 +4736,13 @@ export interface components {
         CreateCuratedResponse: {
             memory: components["schemas"]["CuratedMemoryItem"];
         };
+        /** CredentialStatusResponse */
+        CredentialStatusResponse: {
+            /** Configured */
+            configured: {
+                [key: string]: boolean;
+            };
+        };
         /** CreditCardProfileInput */
         CreditCardProfileInput: {
             /** Issuer */
@@ -5239,6 +5281,10 @@ export interface components {
             details: {
                 [key: string]: unknown;
             };
+            /** Confirmed Fields */
+            confirmed_fields: string[];
+            /** Required Fields */
+            required_fields: string[];
         };
         /** CsvImportRecurringReviewRequest */
         CsvImportRecurringReviewRequest: {
@@ -5253,6 +5299,8 @@ export interface components {
             details?: {
                 [key: string]: unknown;
             };
+            /** Confirmed Fields */
+            confirmed_fields?: string[] | null;
         };
         /** CsvImportRowCurrencyUpdateRequest */
         CsvImportRowCurrencyUpdateRequest: {
@@ -5639,7 +5687,7 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "currency" | "transaction_type" | "category" | "counter_account" | "settlement_confirmation";
+            field: "currency" | "transaction_type" | "category" | "counter_account" | "settlement_confirmation" | "recurring_review";
             /** Proposed Value */
             proposed_value: {
                 [key: string]: unknown;
@@ -8754,6 +8802,11 @@ export interface components {
              */
             markdown: string;
         };
+        /** StoreCredentialRequest */
+        StoreCredentialRequest: {
+            /** Apikey */
+            apiKey: string;
+        };
         /**
          * SubscriptionAppStoreLookupResponse
          * @description Resolved App Store metadata for a subscription source URL.
@@ -9410,6 +9463,14 @@ export interface components {
             top_categories?: components["schemas"]["TransactionDefaultsCategorySuggestion"][];
             /** Suggested Tags */
             suggested_tags?: string[];
+            /** Suggested Title */
+            suggested_title?: string | null;
+            /**
+             * Title Confidence
+             * @default none
+             * @enum {string}
+             */
+            title_confidence: "none" | "low" | "medium" | "high";
             /** Recent Matches */
             recent_matches?: components["schemas"]["TransactionDefaultsRecentMatch"][];
             /** Description Signal */
@@ -9676,7 +9737,7 @@ export interface components {
             triggers?: components["schemas"]["AutomationTriggerExpression"] | null;
             /**
              * Timezone
-             * @default UTC
+             * @default Asia/Hong_Kong
              */
             timezone: string;
         };
@@ -9707,6 +9768,11 @@ export interface components {
             avatar_url?: string | null;
             /** Is Admin */
             is_admin: boolean;
+            /**
+             * Timezone
+             * @default Asia/Hong_Kong
+             */
+            timezone: string;
             /** Expires In Seconds */
             expires_in_seconds?: number | null;
         };
@@ -9718,6 +9784,8 @@ export interface components {
             display_name?: string | null;
             /** Avatar Url */
             avatar_url?: string | null;
+            /** Timezone */
+            timezone?: string | null;
         };
         /** UserSkillPreferencesResponse */
         UserSkillPreferencesResponse: {
@@ -12206,9 +12274,13 @@ export interface operations {
                 /** @description Filter by end date */
                 end_date?: string | null;
                 /** @description Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses. */
-                tag?: string | null;
+                tag?: string[] | null;
                 /** @description Filter by category id (Accounts matrix drill-down) */
-                category_id?: string | null;
+                category_id?: string[] | null;
+                /** @description Include or exclude the selected tag values. */
+                tag_operator?: "any" | "not";
+                /** @description Include or exclude the selected category subtrees. */
+                category_operator?: "any" | "not";
                 /** @description When category_id is set, include all descendant categories. */
                 include_descendants?: boolean;
             };
@@ -12250,9 +12322,13 @@ export interface operations {
                 /** @description Filter by end date */
                 end_date?: string | null;
                 /** @description Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses. */
-                tag?: string | null;
+                tag?: string[] | null;
                 /** @description Filter summary by category id (includes descendants by default) */
-                category_id?: string | null;
+                category_id?: string[] | null;
+                /** @description Include or exclude the selected tag values. */
+                tag_operator?: "any" | "not";
+                /** @description Include or exclude the selected category subtrees. */
+                category_operator?: "any" | "not";
                 /** @description When category_id is set, include all descendant categories. */
                 include_descendants?: boolean;
             };
@@ -16888,6 +16964,111 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OnboardingConfirmResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_provider_credential_status_provider_credentials_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CredentialStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_provider_credential_provider_credentials__provider__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                provider: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CredentialStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_provider_credential_provider_credentials__provider__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                provider: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -7,6 +7,6 @@
  */
 
 /**
- * ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. Defaults to today when omitted.
+ * ISO YYYY-MM-DD end date for 1M overview daily windows. Defaults to today when omitted.
  */
 export type QuantDeepScanRequestOverviewAnchorDate = string | null

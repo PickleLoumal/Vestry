@@ -7,7 +7,7 @@
  */
 
 /**
- * Tag/date-filtered transaction summary for the journal header.
+ * Tag/date/category-filtered transaction summary for the journal header.
  */
 export interface TransactionSummaryResponse {
   income: number

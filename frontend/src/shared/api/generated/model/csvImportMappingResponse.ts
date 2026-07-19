@@ -21,4 +21,5 @@ export interface CsvImportMappingResponse {
   default_currency?: CsvImportMappingResponseDefaultCurrency
   default_account_id?: CsvImportMappingResponseDefaultAccountId
   answers?: CsvImportMappingResponseAnswers
+  requires_historical_fx_input?: boolean
 }

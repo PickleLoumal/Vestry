@@ -28,6 +28,8 @@ import type {
   HTTPValidationError,
   InteractionFeedbackRequest,
   InteractionFeedbackResponse,
+  ModelPreferencesResponse,
+  ModelPreferencesUpdate,
   PatchSessionAgentsSessionsSessionIdPatch200,
   ProposalApproveAllRequest,
   ProposalApproveItemRequest,
@@ -3033,6 +3035,288 @@ export const usePutSkillsPreferencesAgentsSkillsPreferencesPut = <
   TContext
 > => {
   const mutationOptions = getPutSkillsPreferencesAgentsSkillsPreferencesPutMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Get Model Preferences
+ */
+export type getModelPreferencesAgentsModelPreferencesGetResponse200 = {
+  data: ModelPreferencesResponse
+  status: 200
+}
+
+export type getModelPreferencesAgentsModelPreferencesGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getModelPreferencesAgentsModelPreferencesGetResponseSuccess =
+  getModelPreferencesAgentsModelPreferencesGetResponse200 & {
+    headers: Headers
+  }
+export type getModelPreferencesAgentsModelPreferencesGetResponseError =
+  getModelPreferencesAgentsModelPreferencesGetResponse422 & {
+    headers: Headers
+  }
+
+export type getModelPreferencesAgentsModelPreferencesGetResponse =
+  | getModelPreferencesAgentsModelPreferencesGetResponseSuccess
+  | getModelPreferencesAgentsModelPreferencesGetResponseError
+
+export const getGetModelPreferencesAgentsModelPreferencesGetUrl = () => {
+  return `/agents/model-preferences`
+}
+
+export const getModelPreferencesAgentsModelPreferencesGet = async (
+  options?: RequestInit
+): Promise<getModelPreferencesAgentsModelPreferencesGetResponse> => {
+  return customFetch<getModelPreferencesAgentsModelPreferencesGetResponse>(
+    getGetModelPreferencesAgentsModelPreferencesGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetModelPreferencesAgentsModelPreferencesGetQueryKey = () => {
+  return [`/agents/model-preferences`] as const
+}
+
+export const getGetModelPreferencesAgentsModelPreferencesGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetModelPreferencesAgentsModelPreferencesGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>
+  > = ({ signal }) => getModelPreferencesAgentsModelPreferencesGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetModelPreferencesAgentsModelPreferencesGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>
+>
+export type GetModelPreferencesAgentsModelPreferencesGetQueryError = HTTPValidationError
+
+export function useGetModelPreferencesAgentsModelPreferencesGet<
+  TData = Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+          TError,
+          Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetModelPreferencesAgentsModelPreferencesGet<
+  TData = Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+          TError,
+          Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetModelPreferencesAgentsModelPreferencesGet<
+  TData = Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Model Preferences
+ */
+
+export function useGetModelPreferencesAgentsModelPreferencesGet<
+  TData = Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetModelPreferencesAgentsModelPreferencesGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Put Model Preferences
+ */
+export type putModelPreferencesAgentsModelPreferencesPutResponse200 = {
+  data: ModelPreferencesResponse
+  status: 200
+}
+
+export type putModelPreferencesAgentsModelPreferencesPutResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type putModelPreferencesAgentsModelPreferencesPutResponseSuccess =
+  putModelPreferencesAgentsModelPreferencesPutResponse200 & {
+    headers: Headers
+  }
+export type putModelPreferencesAgentsModelPreferencesPutResponseError =
+  putModelPreferencesAgentsModelPreferencesPutResponse422 & {
+    headers: Headers
+  }
+
+export type putModelPreferencesAgentsModelPreferencesPutResponse =
+  | putModelPreferencesAgentsModelPreferencesPutResponseSuccess
+  | putModelPreferencesAgentsModelPreferencesPutResponseError
+
+export const getPutModelPreferencesAgentsModelPreferencesPutUrl = () => {
+  return `/agents/model-preferences`
+}
+
+export const putModelPreferencesAgentsModelPreferencesPut = async (
+  modelPreferencesUpdate: ModelPreferencesUpdate,
+  options?: RequestInit
+): Promise<putModelPreferencesAgentsModelPreferencesPutResponse> => {
+  return customFetch<putModelPreferencesAgentsModelPreferencesPutResponse>(
+    getPutModelPreferencesAgentsModelPreferencesPutUrl(),
+    {
+      ...options,
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(modelPreferencesUpdate),
+    }
+  )
+}
+
+export const getPutModelPreferencesAgentsModelPreferencesPutMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putModelPreferencesAgentsModelPreferencesPut>>,
+    TError,
+    { data: ModelPreferencesUpdate },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putModelPreferencesAgentsModelPreferencesPut>>,
+  TError,
+  { data: ModelPreferencesUpdate },
+  TContext
+> => {
+  const mutationKey = ['putModelPreferencesAgentsModelPreferencesPut']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putModelPreferencesAgentsModelPreferencesPut>>,
+    { data: ModelPreferencesUpdate }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return putModelPreferencesAgentsModelPreferencesPut(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PutModelPreferencesAgentsModelPreferencesPutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof putModelPreferencesAgentsModelPreferencesPut>>
+>
+export type PutModelPreferencesAgentsModelPreferencesPutMutationBody = ModelPreferencesUpdate
+export type PutModelPreferencesAgentsModelPreferencesPutMutationError = HTTPValidationError
+
+/**
+ * @summary Put Model Preferences
+ */
+export const usePutModelPreferencesAgentsModelPreferencesPut = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof putModelPreferencesAgentsModelPreferencesPut>>,
+      TError,
+      { data: ModelPreferencesUpdate },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof putModelPreferencesAgentsModelPreferencesPut>>,
+  TError,
+  { data: ModelPreferencesUpdate },
+  TContext
+> => {
+  const mutationOptions = getPutModelPreferencesAgentsModelPreferencesPutMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

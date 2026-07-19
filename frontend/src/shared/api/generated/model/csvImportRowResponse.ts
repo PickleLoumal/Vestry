@@ -16,8 +16,15 @@ import type { CsvImportRowResponseCounterAccount } from './csvImportRowResponseC
 import type { CsvImportRowResponseCategory } from './csvImportRowResponseCategory'
 import type { CsvImportRowResponseTransactionType } from './csvImportRowResponseTransactionType'
 import type { CsvImportRowResponseSemantic } from './csvImportRowResponseSemantic'
+import type { CsvImportRowResponseRecurring } from './csvImportRowResponseRecurring'
 import type { CsvImportRowResponseDecision } from './csvImportRowResponseDecision'
 import type { CsvImportRowResponseDuplicateStatus } from './csvImportRowResponseDuplicateStatus'
+import type { CsvImportRowResponseDuplicateDecision } from './csvImportRowResponseDuplicateDecision'
+import type { CsvImportRowDuplicateMatchResponse } from './csvImportRowDuplicateMatchResponse'
+import type { CsvImportRowIssueResponse } from './csvImportRowIssueResponse'
+import type { CsvImportRowReadinessResponse } from './csvImportRowReadinessResponse'
+import type { CsvImportRowResponseAiResolutionStatus } from './csvImportRowResponseAiResolutionStatus'
+import type { CsvReviewResolutionItemResponse } from './csvReviewResolutionItemResponse'
 import type { CsvImportRowResponseRaw } from './csvImportRowResponseRaw'
 
 export interface CsvImportRowResponse {
@@ -34,9 +41,16 @@ export interface CsvImportRowResponse {
   category: CsvImportRowResponseCategory
   transaction_type: CsvImportRowResponseTransactionType
   semantic: CsvImportRowResponseSemantic
+  recurring?: CsvImportRowResponseRecurring
   decision: CsvImportRowResponseDecision
   duplicate_status: CsvImportRowResponseDuplicateStatus
+  duplicate_decision?: CsvImportRowResponseDuplicateDecision
+  duplicate_matches?: CsvImportRowDuplicateMatchResponse[]
   confidence: number
   issues: string[]
+  issue_details?: CsvImportRowIssueResponse[]
+  readiness: CsvImportRowReadinessResponse
+  ai_resolution_status?: CsvImportRowResponseAiResolutionStatus
+  suggestions?: CsvReviewResolutionItemResponse[]
   raw: CsvImportRowResponseRaw
 }

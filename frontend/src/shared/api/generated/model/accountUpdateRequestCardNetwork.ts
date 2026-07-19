@@ -7,6 +7,13 @@
  */
 
 /**
- * Payment card brand for UI (visa, mastercard, unionpay, generic)
+ * Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)
  */
-export type AccountUpdateRequestCardNetwork = 'generic' | 'visa' | 'mastercard' | 'unionpay' | null
+export type AccountUpdateRequestCardNetwork =
+  | 'generic'
+  | 'visa'
+  | 'mastercard'
+  | 'amex'
+  | 'unionpay'
+  | 'jcb'
+  | null

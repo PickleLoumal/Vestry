@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { TransactionSummaryTransactionsSummaryGetTagOperator } from './transactionSummaryTransactionsSummaryGetTagOperator'
+import type { TransactionSummaryTransactionsSummaryGetCategoryOperator } from './transactionSummaryTransactionsSummaryGetCategoryOperator'
 
 export type TransactionSummaryTransactionsSummaryGetParams = {
   /**
@@ -18,5 +20,21 @@ export type TransactionSummaryTransactionsSummaryGetParams = {
   /**
    * Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.
    */
-  tag?: string | null
+  tag?: string[] | null
+  /**
+   * Filter summary by category id (includes descendants by default)
+   */
+  category_id?: string[] | null
+  /**
+   * Include or exclude the selected tag values.
+   */
+  tag_operator?: TransactionSummaryTransactionsSummaryGetTagOperator
+  /**
+   * Include or exclude the selected category subtrees.
+   */
+  category_operator?: TransactionSummaryTransactionsSummaryGetCategoryOperator
+  /**
+   * When category_id is set, include all descendant categories.
+   */
+  include_descendants?: boolean
 }

@@ -12,10 +12,13 @@ import type { CsvImportCountsResponse } from './csvImportCountsResponse'
 import type { CsvImportProgressResponse } from './csvImportProgressResponse'
 import type { CsvImportSessionResponseMapping } from './csvImportSessionResponseMapping'
 import type { CsvImportEntityMatchResponse } from './csvImportEntityMatchResponse'
+import type { CsvImportEntitySetupResponse } from './csvImportEntitySetupResponse'
 import type { CsvImportQuestionResponse } from './csvImportQuestionResponse'
+import type { CsvImportRecurringCandidateResponse } from './csvImportRecurringCandidateResponse'
 import type { CsvImportProposalGroupReferenceResponse } from './csvImportProposalGroupReferenceResponse'
 import type { CsvImportReconciliationAccountResponse } from './csvImportReconciliationAccountResponse'
 import type { CsvImportSessionResponseError } from './csvImportSessionResponseError'
+import type { CsvImportSessionResponseFailedOperation } from './csvImportSessionResponseFailedOperation'
 import type { CsvImportSessionResponseContentType } from './csvImportSessionResponseContentType'
 import type { CsvImportSessionResponseSchemaFingerprint } from './csvImportSessionResponseSchemaFingerprint'
 import type { CsvImportSessionResponseEncoding } from './csvImportSessionResponseEncoding'
@@ -39,12 +42,15 @@ export interface CsvImportSessionResponse {
   mapping: CsvImportSessionResponseMapping
   account_matches: CsvImportEntityMatchResponse[]
   category_matches: CsvImportEntityMatchResponse[]
+  entity_setup: CsvImportEntitySetupResponse
   questions: CsvImportQuestionResponse[]
+  recurring_candidates: CsvImportRecurringCandidateResponse[]
   proposal_groups: CsvImportProposalGroupReferenceResponse[]
   proposal_warnings: string[]
   reconciliation_accounts: CsvImportReconciliationAccountResponse[]
   allowed_actions: string[]
   error: CsvImportSessionResponseError
+  failed_operation?: CsvImportSessionResponseFailedOperation
   created_at: string
   updated_at: string
   content_type: CsvImportSessionResponseContentType

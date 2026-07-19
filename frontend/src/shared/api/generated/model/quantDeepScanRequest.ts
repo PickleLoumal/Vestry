@@ -9,6 +9,7 @@ import type { QuantDeepScanRequestFxRates } from './quantDeepScanRequestFxRates'
 import type { QuantDeepScanRequestAccountId } from './quantDeepScanRequestAccountId'
 import type { QuantDeepScanRequestTag } from './quantDeepScanRequestTag'
 import type { QuantDeepScanRequestOverviewAnchorDate } from './quantDeepScanRequestOverviewAnchorDate'
+import type { QuantDeepScanRequestOverviewRangeStart } from './quantDeepScanRequestOverviewRangeStart'
 
 /**
  * Request parameters for Quant deep scan.
@@ -58,10 +59,6 @@ export interface QuantDeepScanRequest {
   tag?: QuantDeepScanRequestTag
   /** ISO YYYY-MM-DD end date for 1M overview daily windows. Defaults to today when omitted. */
   overview_anchor_date?: QuantDeepScanRequestOverviewAnchorDate
-  /**
-   * ISO YYYY-MM-DD start date for overview daily windows. When set with
-   * overview_anchor_date, days span that inclusive range instead of the
-   * anchor's full calendar month.
-   */
-  overview_range_start?: string | null
+  /** ISO YYYY-MM-DD start date for overview daily windows. When set with overview_anchor_date, days span [overview_range_start, overview_anchor_date] instead of the anchor's full calendar month (powers Overview 30d / custom ranges). */
+  overview_range_start?: QuantDeepScanRequestOverviewRangeStart
 }

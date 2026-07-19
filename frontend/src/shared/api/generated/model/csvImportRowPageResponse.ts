@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { CsvImportRowResponse } from './csvImportRowResponse'
+import type { CsvImportRowPageResponseTransactionTypeCounts } from './csvImportRowPageResponseTransactionTypeCounts'
+import type { CsvImportRowPageResponseResolutionStatusCounts } from './csvImportRowPageResponseResolutionStatusCounts'
 
 export interface CsvImportRowPageResponse {
   items: CsvImportRowResponse[]
@@ -13,4 +15,7 @@ export interface CsvImportRowPageResponse {
   page_size: number
   total: number
   pages: number
+  transaction_type_counts: CsvImportRowPageResponseTransactionTypeCounts
+  recurring_count: number
+  resolution_status_counts: CsvImportRowPageResponseResolutionStatusCounts
 }

@@ -2517,7 +2517,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 },
                 {
                   "type": "null"
@@ -2535,7 +2538,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 },
                 {
                   "type": "null"
@@ -2545,6 +2551,38 @@
               "title": "Category Id"
             },
             "description": "Filter by category id (Accounts matrix drill-down)"
+          },
+          {
+            "name": "tag_operator",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "any",
+                "not"
+              ],
+              "type": "string",
+              "description": "Include or exclude the selected tag values.",
+              "default": "any",
+              "title": "Tag Operator"
+            },
+            "description": "Include or exclude the selected tag values."
+          },
+          {
+            "name": "category_operator",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "any",
+                "not"
+              ],
+              "type": "string",
+              "description": "Include or exclude the selected category subtrees.",
+              "default": "any",
+              "title": "Category Operator"
+            },
+            "description": "Include or exclude the selected category subtrees."
           },
           {
             "name": "include_descendants",
@@ -2669,7 +2707,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 },
                 {
                   "type": "null"
@@ -2687,7 +2728,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 },
                 {
                   "type": "null"
@@ -2697,6 +2741,38 @@
               "title": "Category Id"
             },
             "description": "Filter summary by category id (includes descendants by default)"
+          },
+          {
+            "name": "tag_operator",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "any",
+                "not"
+              ],
+              "type": "string",
+              "description": "Include or exclude the selected tag values.",
+              "default": "any",
+              "title": "Tag Operator"
+            },
+            "description": "Include or exclude the selected tag values."
+          },
+          {
+            "name": "category_operator",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "any",
+                "not"
+              ],
+              "type": "string",
+              "description": "Include or exclude the selected category subtrees.",
+              "default": "any",
+              "title": "Category Operator"
+            },
+            "description": "Include or exclude the selected category subtrees."
           },
           {
             "name": "include_descendants",
@@ -12709,6 +12785,220 @@
         }
       }
     },
+    "/provider-credentials": {
+      "get": {
+        "tags": [
+          "Provider Credentials"
+        ],
+        "summary": "Get Provider Credential Status",
+        "operationId": "get_provider_credential_status_provider_credentials_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/provider-credentials/{provider}": {
+      "put": {
+        "tags": [
+          "Provider Credentials"
+        ],
+        "summary": "Put Provider Credential",
+        "operationId": "put_provider_credential_provider_credentials__provider__put",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreCredentialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Provider Credentials"
+        ],
+        "summary": "Delete Provider Credential",
+        "operationId": "delete_provider_credential_provider_credentials__provider__delete",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Provider"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports/csv": {
       "post": {
         "tags": [
@@ -13094,6 +13384,7 @@
                   "enum": [
                     "unprocessed",
                     "resolved",
+                    "applied",
                     "needs_user",
                     "failed"
                   ],
@@ -19238,6 +19529,22 @@
         "title": "CreateCuratedResponse",
         "description": "Response for ``POST /admin/memory/curated``."
       },
+      "CredentialStatusResponse": {
+        "properties": {
+          "configured": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Configured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured"
+        ],
+        "title": "CredentialStatusResponse"
+      },
       "CreditCardProfileInput": {
         "properties": {
           "issuer": {
@@ -21058,6 +21365,20 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Details"
+          },
+          "confirmed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Confirmed Fields"
+          },
+          "required_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Required Fields"
           }
         },
         "type": "object",
@@ -21071,7 +21392,9 @@
           "confidence",
           "occurrences",
           "row_numbers",
-          "details"
+          "details",
+          "confirmed_fields",
+          "required_fields"
         ],
         "title": "CsvImportRecurringCandidateResponse"
       },
@@ -21095,6 +21418,20 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Details"
+          },
+          "confirmed_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Fields"
           }
         },
         "type": "object",
@@ -22323,7 +22660,8 @@
               "transaction_type",
               "category",
               "counter_account",
-              "settlement_confirmation"
+              "settlement_confirmation",
+              "recurring_review"
             ],
             "title": "Field"
           },
@@ -30110,6 +30448,21 @@
         ],
         "title": "SkillSourceFileResponse"
       },
+      "StoreCredentialRequest": {
+        "properties": {
+          "apiKey": {
+            "type": "string",
+            "maxLength": 16384,
+            "minLength": 1,
+            "title": "Apikey"
+          }
+        },
+        "type": "object",
+        "required": [
+          "apiKey"
+        ],
+        "title": "StoreCredentialRequest"
+      },
       "SubscriptionAppStoreLookupResponse": {
         "properties": {
           "app_id": {
@@ -31806,6 +32159,28 @@
             "type": "array",
             "title": "Suggested Tags"
           },
+          "suggested_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Title"
+          },
+          "title_confidence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Title Confidence",
+            "default": "none"
+          },
           "recent_matches": {
             "items": {
               "$ref": "#/components/schemas/TransactionDefaultsRecentMatch"
@@ -32781,7 +33156,7 @@
             "maxLength": 128,
             "minLength": 1,
             "title": "Timezone",
-            "default": "UTC"
+            "default": "Asia/Hong_Kong"
           }
         },
         "additionalProperties": false,
@@ -32866,6 +33241,11 @@
             "type": "boolean",
             "title": "Is Admin"
           },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "default": "Asia/Hong_Kong"
+          },
           "expires_in_seconds": {
             "anyOf": [
               {
@@ -32918,6 +33298,18 @@
               }
             ],
             "title": "Avatar Url"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           }
         },
         "type": "object",

@@ -28,6 +28,8 @@ export const userLoginAuthLoginPostBody = zod.object({
   password: zod.string().min(userLoginAuthLoginPostBodyPasswordMin),
 })
 
+export const userLoginAuthLoginPostResponseTimezoneDefault = 'Asia/Hong_Kong'
+
 export const userLoginAuthLoginPostResponse = zod.object({
   authenticated: zod.boolean(),
   id: zod.string(),
@@ -35,6 +37,7 @@ export const userLoginAuthLoginPostResponse = zod.object({
   display_name: zod.union([zod.string(), zod.null()]).optional(),
   avatar_url: zod.union([zod.string(), zod.null()]).optional(),
   is_admin: zod.boolean(),
+  timezone: zod.string().default(userLoginAuthLoginPostResponseTimezoneDefault),
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
 })
 
@@ -46,6 +49,8 @@ export const syncUserSessionAuthSessionPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const syncUserSessionAuthSessionPostResponseTimezoneDefault = 'Asia/Hong_Kong'
+
 export const syncUserSessionAuthSessionPostResponse = zod.object({
   authenticated: zod.boolean(),
   id: zod.string(),
@@ -53,6 +58,7 @@ export const syncUserSessionAuthSessionPostResponse = zod.object({
   display_name: zod.union([zod.string(), zod.null()]).optional(),
   avatar_url: zod.union([zod.string(), zod.null()]).optional(),
   is_admin: zod.boolean(),
+  timezone: zod.string().default(syncUserSessionAuthSessionPostResponseTimezoneDefault),
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
 })
 
@@ -64,6 +70,8 @@ export const userMeAuthMeGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const userMeAuthMeGetResponseTimezoneDefault = 'Asia/Hong_Kong'
+
 export const userMeAuthMeGetResponse = zod.object({
   authenticated: zod.boolean(),
   id: zod.string(),
@@ -71,6 +79,7 @@ export const userMeAuthMeGetResponse = zod.object({
   display_name: zod.union([zod.string(), zod.null()]).optional(),
   avatar_url: zod.union([zod.string(), zod.null()]).optional(),
   is_admin: zod.boolean(),
+  timezone: zod.string().default(userMeAuthMeGetResponseTimezoneDefault),
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
 })
 
@@ -88,6 +97,8 @@ export const updateUserMeAuthMePatchBodyDisplayNameMaxOne = 120
 
 export const updateUserMeAuthMePatchBodyAvatarUrlMaxOne = 1000
 
+export const updateUserMeAuthMePatchBodyTimezoneMaxOne = 64
+
 export const updateUserMeAuthMePatchBody = zod.object({
   username: zod.string().min(1).max(updateUserMeAuthMePatchBodyUsernameMax),
   display_name: zod
@@ -96,7 +107,12 @@ export const updateUserMeAuthMePatchBody = zod.object({
   avatar_url: zod
     .union([zod.string().max(updateUserMeAuthMePatchBodyAvatarUrlMaxOne), zod.null()])
     .optional(),
+  timezone: zod
+    .union([zod.string().max(updateUserMeAuthMePatchBodyTimezoneMaxOne), zod.null()])
+    .optional(),
 })
+
+export const updateUserMeAuthMePatchResponseTimezoneDefault = 'Asia/Hong_Kong'
 
 export const updateUserMeAuthMePatchResponse = zod.object({
   authenticated: zod.boolean(),
@@ -105,6 +121,7 @@ export const updateUserMeAuthMePatchResponse = zod.object({
   display_name: zod.union([zod.string(), zod.null()]).optional(),
   avatar_url: zod.union([zod.string(), zod.null()]).optional(),
   is_admin: zod.boolean(),
+  timezone: zod.string().default(updateUserMeAuthMePatchResponseTimezoneDefault),
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
 })
 
@@ -120,6 +137,8 @@ export const uploadUserAvatarAuthMeAvatarPostBody = zod.object({
   file: zod.instanceof(File),
 })
 
+export const uploadUserAvatarAuthMeAvatarPostResponseTimezoneDefault = 'Asia/Hong_Kong'
+
 export const uploadUserAvatarAuthMeAvatarPostResponse = zod.object({
   authenticated: zod.boolean(),
   id: zod.string(),
@@ -127,7 +146,184 @@ export const uploadUserAvatarAuthMeAvatarPostResponse = zod.object({
   display_name: zod.union([zod.string(), zod.null()]).optional(),
   avatar_url: zod.union([zod.string(), zod.null()]).optional(),
   is_admin: zod.boolean(),
+  timezone: zod.string().default(uploadUserAvatarAuthMeAvatarPostResponseTimezoneDefault),
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+})
+
+/**
+ * @summary Get Ai Usage
+ */
+export const getAiUsageAiUsageGetQueryPageDefault = 1
+
+export const getAiUsageAiUsageGetQueryPageSizeDefault = 100
+
+export const getAiUsageAiUsageGetQueryParams = zod.object({
+  range: zod.union([zod.enum(['7d', '30d', '90d', 'all']), zod.null()]).optional(),
+  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  page: zod.number().min(1).default(getAiUsageAiUsageGetQueryPageDefault),
+  page_size: zod.number().default(getAiUsageAiUsageGetQueryPageSizeDefault),
+})
+
+export const getAiUsageAiUsageGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getAiUsageAiUsageGetResponseTotalsRequestsDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsRequestsMin = 0
+
+export const getAiUsageAiUsageGetResponseTotalsInputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsInputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseTotalsCachedInputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsCachedInputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseTotalsOutputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsOutputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseTotalsReasoningTokensDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsReasoningTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseTotalsTotalTokensDefault = 0
+export const getAiUsageAiUsageGetResponseTotalsTotalTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemRequestsDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemRequestsMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemInputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemInputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemCachedInputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemCachedInputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemOutputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemOutputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemReasoningTokensDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemReasoningTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseDailyItemTotalTokensDefault = 0
+export const getAiUsageAiUsageGetResponseDailyItemTotalTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemInputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseRecentItemInputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemCachedInputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseRecentItemCachedInputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemOutputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseRecentItemOutputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemReasoningTokensDefault = 0
+export const getAiUsageAiUsageGetResponseRecentItemReasoningTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemTotalTokensDefault = 0
+export const getAiUsageAiUsageGetResponseRecentItemTotalTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemCostUsdTicksMinOne = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemDurationMsMinOne = 0
+
+export const getAiUsageAiUsageGetResponseRecentTotalDefault = 0
+export const getAiUsageAiUsageGetResponseRecentTotalMin = 0
+
+export const getAiUsageAiUsageGetResponsePageDefault = 1
+
+export const getAiUsageAiUsageGetResponsePageSizeDefault = 100
+
+export const getAiUsageAiUsageGetResponse = zod.object({
+  range: zod.union([zod.enum(['7d', '30d', '90d', 'all']), zod.null()]).optional(),
+  start_date: zod.union([zod.string(), zod.null()]).optional(),
+  end_date: zod.union([zod.string(), zod.null()]).optional(),
+  totals: zod.object({
+    requests: zod.number().min(getAiUsageAiUsageGetResponseTotalsRequestsMin).optional(),
+    input_tokens: zod.number().min(getAiUsageAiUsageGetResponseTotalsInputTokensMin).optional(),
+    cached_input_tokens: zod
+      .number()
+      .min(getAiUsageAiUsageGetResponseTotalsCachedInputTokensMin)
+      .optional(),
+    output_tokens: zod.number().min(getAiUsageAiUsageGetResponseTotalsOutputTokensMin).optional(),
+    reasoning_tokens: zod
+      .number()
+      .min(getAiUsageAiUsageGetResponseTotalsReasoningTokensMin)
+      .optional(),
+    total_tokens: zod.number().min(getAiUsageAiUsageGetResponseTotalsTotalTokensMin).optional(),
+  }),
+  daily: zod.array(
+    zod.object({
+      requests: zod.number().min(getAiUsageAiUsageGetResponseDailyItemRequestsMin).optional(),
+      input_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseDailyItemInputTokensMin)
+        .optional(),
+      cached_input_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseDailyItemCachedInputTokensMin)
+        .optional(),
+      output_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseDailyItemOutputTokensMin)
+        .optional(),
+      reasoning_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseDailyItemReasoningTokensMin)
+        .optional(),
+      total_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseDailyItemTotalTokensMin)
+        .optional(),
+      date: zod.string(),
+    })
+  ),
+  recent: zod.array(
+    zod.object({
+      id: zod.string().uuid(),
+      created_at: zod.string(),
+      scenario: zod.string(),
+      provider: zod.string(),
+      model: zod.string(),
+      model_label: zod.string(),
+      reasoning_effort: zod.union([zod.string(), zod.null()]).optional(),
+      input_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseRecentItemInputTokensMin)
+        .optional(),
+      cached_input_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseRecentItemCachedInputTokensMin)
+        .optional(),
+      output_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseRecentItemOutputTokensMin)
+        .optional(),
+      reasoning_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseRecentItemReasoningTokensMin)
+        .optional(),
+      total_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseRecentItemTotalTokensMin)
+        .optional(),
+      cost_usd_ticks: zod
+        .union([
+          zod.number().min(getAiUsageAiUsageGetResponseRecentItemCostUsdTicksMinOne),
+          zod.null(),
+        ])
+        .optional(),
+      cost_source: zod.union([zod.enum(['actual', 'estimated']), zod.null()]).optional(),
+      duration_ms: zod
+        .union([
+          zod.number().min(getAiUsageAiUsageGetResponseRecentItemDurationMsMinOne),
+          zod.null(),
+        ])
+        .optional(),
+    })
+  ),
+  recent_total: zod.number().min(getAiUsageAiUsageGetResponseRecentTotalMin).optional(),
+  page: zod.number().min(1).default(getAiUsageAiUsageGetResponsePageDefault),
+  page_size: zod
+    .union([zod.literal(25), zod.literal(50), zod.literal(100), zod.literal(200)])
+    .default(getAiUsageAiUsageGetResponsePageSizeDefault),
 })
 
 /**
@@ -1030,6 +1226,8 @@ export const listTransactionsTransactionsListGetQueryPageDefault = 1
 export const listTransactionsTransactionsListGetQueryLimitDefault = 50
 export const listTransactionsTransactionsListGetQueryLimitMax = 500
 
+export const listTransactionsTransactionsListGetQueryTagOperatorDefault = 'any'
+export const listTransactionsTransactionsListGetQueryCategoryOperatorDefault = 'any'
 export const listTransactionsTransactionsListGetQueryIncludeDescendantsDefault = true
 
 export const listTransactionsTransactionsListGetQueryParams = zod.object({
@@ -1050,15 +1248,23 @@ export const listTransactionsTransactionsListGetQueryParams = zod.object({
     .describe('Filter by start date'),
   end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
   tag: zod
-    .union([zod.string(), zod.null()])
+    .union([zod.array(zod.string()), zod.null()])
     .optional()
     .describe(
       'Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.'
     ),
   category_id: zod
-    .union([zod.string(), zod.null()])
+    .union([zod.array(zod.string()), zod.null()])
     .optional()
     .describe('Filter by category id (Accounts matrix drill-down)'),
+  tag_operator: zod
+    .enum(['any', 'not'])
+    .default(listTransactionsTransactionsListGetQueryTagOperatorDefault)
+    .describe('Include or exclude the selected tag values.'),
+  category_operator: zod
+    .enum(['any', 'not'])
+    .default(listTransactionsTransactionsListGetQueryCategoryOperatorDefault)
+    .describe('Include or exclude the selected category subtrees.'),
   include_descendants: zod
     .boolean()
     .default(listTransactionsTransactionsListGetQueryIncludeDescendantsDefault)
@@ -1135,9 +1341,13 @@ export const listTransactionsTransactionsListGetResponse = zod
   .describe('Response schema for transaction list.')
 
 /**
- * Get tag/date-filtered transaction summary for the journal header.
+ * Get tag/date/category-filtered transaction summary for the journal header.
  * @summary Transaction Summary
  */
+export const transactionSummaryTransactionsSummaryGetQueryTagOperatorDefault = 'any'
+export const transactionSummaryTransactionsSummaryGetQueryCategoryOperatorDefault = 'any'
+export const transactionSummaryTransactionsSummaryGetQueryIncludeDescendantsDefault = true
+
 export const transactionSummaryTransactionsSummaryGetQueryParams = zod.object({
   start_date: zod
     .union([zod.string().date(), zod.null()])
@@ -1145,11 +1355,27 @@ export const transactionSummaryTransactionsSummaryGetQueryParams = zod.object({
     .describe('Filter by start date'),
   end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
   tag: zod
-    .union([zod.string(), zod.null()])
+    .union([zod.array(zod.string()), zod.null()])
     .optional()
     .describe(
       'Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.'
     ),
+  category_id: zod
+    .union([zod.array(zod.string()), zod.null()])
+    .optional()
+    .describe('Filter summary by category id (includes descendants by default)'),
+  tag_operator: zod
+    .enum(['any', 'not'])
+    .default(transactionSummaryTransactionsSummaryGetQueryTagOperatorDefault)
+    .describe('Include or exclude the selected tag values.'),
+  category_operator: zod
+    .enum(['any', 'not'])
+    .default(transactionSummaryTransactionsSummaryGetQueryCategoryOperatorDefault)
+    .describe('Include or exclude the selected category subtrees.'),
+  include_descendants: zod
+    .boolean()
+    .default(transactionSummaryTransactionsSummaryGetQueryIncludeDescendantsDefault)
+    .describe('When category_id is set, include all descendant categories.'),
 })
 
 export const transactionSummaryTransactionsSummaryGetHeader = zod.object({
@@ -1166,7 +1392,7 @@ export const transactionSummaryTransactionsSummaryGetResponse = zod
     entries: zod.number(),
     currency: zod.string().default(transactionSummaryTransactionsSummaryGetResponseCurrencyDefault),
   })
-  .describe('Tag/date-filtered transaction summary for the journal header.')
+  .describe('Tag/date/category-filtered transaction summary for the journal header.')
 
 /**
  * Get expense totals grouped by category for the selected tag/date range.
@@ -1259,7 +1485,7 @@ export const parseTransactionTransactionsParsePostResponse = zod
   .describe('Parsed transaction, ready for the create API.')
 
 /**
- * Suggest validated defaults with GLM 5.2 and thinking disabled.
+ * Suggest validated defaults through the transaction_defaults model slot.
  * @summary Suggest Transaction Defaults
  */
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostHeader = zod.object({
@@ -1312,6 +1538,8 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTo
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMinOne = 0
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMaxOne = 1
 
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTitleConfidenceDefault =
+  'none'
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMinOne = 0
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMaxOne = 1
 
@@ -1459,6 +1687,12 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
       )
       .optional(),
     suggested_tags: zod.array(zod.string()).optional(),
+    suggested_title: zod.union([zod.string(), zod.null()]).optional(),
+    title_confidence: zod
+      .enum(['none', 'low', 'medium', 'high'])
+      .default(
+        suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTitleConfidenceDefault
+      ),
     recent_matches: zod
       .array(
         zod
@@ -2381,8 +2615,8 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .describe('System workflow that owns this account, when applicable'),
         notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
         card_network: zod
-          .enum(['generic', 'visa', 'mastercard', 'unionpay'])
-          .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
+          .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
+          .describe('Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'),
         card_last4: zod
           .union([zod.string(), zod.null()])
           .optional()
@@ -2784,6 +3018,10 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
     ])
     .optional(),
   funding_account_id: zod.string(),
+  funding_amount: zod
+    .union([zod.number(), zod.null()])
+    .optional()
+    .describe('Amount debited from the funding account in its own currency'),
   over_under_decision: zod
     .union([zod.enum(['carry', 'overpay', 'reconcile']), zod.null()])
     .optional(),
@@ -3152,8 +3390,8 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .describe('System workflow that owns this account, when applicable'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
     card_network: zod
-      .enum(['generic', 'visa', 'mastercard', 'unionpay'])
-      .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
+      .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
+      .describe('Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'),
     card_last4: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -3333,9 +3571,9 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .describe('Whether to include this account in net worth calculation'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
     card_network: zod
-      .union([zod.enum(['generic', 'visa', 'mastercard', 'unionpay']), zod.null()])
+      .union([zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']), zod.null()])
       .optional()
-      .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
+      .describe('Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'),
     card_last4: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -3508,8 +3746,10 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .describe('System workflow that owns this account, when applicable'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
             card_network: zod
-              .enum(['generic', 'visa', 'mastercard', 'unionpay'])
-              .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
+              .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
+              .describe(
+                'Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'
+              ),
             card_last4: zod
               .union([zod.string(), zod.null()])
               .optional()
@@ -3777,9 +4017,9 @@ export const createAccountAccountsPostBody = zod
     notes: zod.union([zod.string(), zod.null()]).optional(),
     display_order: zod.number().min(createAccountAccountsPostBodyDisplayOrderMin).optional(),
     card_network: zod
-      .enum(['generic', 'visa', 'mastercard', 'unionpay'])
+      .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
       .default(createAccountAccountsPostBodyCardNetworkDefault)
-      .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
+      .describe('Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'),
     card_last4: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -3943,8 +4183,10 @@ export const createAccountAccountsPostResponse = zod
               .describe('System workflow that owns this account, when applicable'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
             card_network: zod
-              .enum(['generic', 'visa', 'mastercard', 'unionpay'])
-              .describe('Payment card brand for UI (visa, mastercard, unionpay, generic)'),
+              .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
+              .describe(
+                'Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'
+              ),
             card_last4: zod
               .union([zod.string(), zod.null()])
               .optional()
@@ -6811,7 +7053,13 @@ export const evaluateGoalsGoalsEvaluatePostBody = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe(
-        'ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. Defaults to today when omitted.'
+        'ISO YYYY-MM-DD end date for 1M overview daily windows. Defaults to today when omitted.'
+      ),
+    overview_range_start: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        "ISO YYYY-MM-DD start date for overview daily windows. When set with overview_anchor_date, days span [overview_range_start, overview_anchor_date] instead of the anchor's full calendar month (powers Overview 30d / custom ranges)."
       ),
   })
   .describe('Request parameters for Quant deep scan.')
@@ -7878,7 +8126,13 @@ export const quantDeepscanQuantDeepscanPostBody = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe(
-        'ISO YYYY-MM-DD anchor date for 1M overview current/prior windows. Defaults to today when omitted.'
+        'ISO YYYY-MM-DD end date for 1M overview daily windows. Defaults to today when omitted.'
+      ),
+    overview_range_start: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        "ISO YYYY-MM-DD start date for overview daily windows. When set with overview_anchor_date, days span [overview_range_start, overview_anchor_date] instead of the anchor's full calendar month (powers Overview 30d / custom ranges)."
       ),
   })
   .describe('Request parameters for Quant deep scan.')
@@ -9270,6 +9524,102 @@ export const putSkillsPreferencesAgentsSkillsPreferencesPutResponse = zod.object
 })
 
 /**
+ * @summary Get Model Preferences
+ */
+export const getModelPreferencesAgentsModelPreferencesGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getModelPreferencesAgentsModelPreferencesGetResponseVersionDefault = 1
+
+export const getModelPreferencesAgentsModelPreferencesGetResponse = zod.object({
+  version: zod.number().default(getModelPreferencesAgentsModelPreferencesGetResponseVersionDefault),
+  options: zod
+    .array(
+      zod.object({
+        provider: zod.enum(['xai', 'gemini', 'glm']),
+        model: zod.string(),
+        label: zod.string(),
+        key: zod.string(),
+      })
+    )
+    .optional(),
+  slots: zod
+    .array(
+      zod.object({
+        slot: zod.string(),
+        group: zod.string(),
+        title: zod.string(),
+        description: zod.string(),
+        provider: zod.enum(['xai', 'gemini', 'glm']),
+        model: zod.string(),
+        label: zod.string(),
+        enabled: zod.boolean(),
+        has_enable_flag: zod.boolean(),
+        allowed_keys: zod.array(zod.string()).optional(),
+        source: zod.string(),
+        mode: zod.union([zod.string(), zod.null()]).optional(),
+      })
+    )
+    .optional(),
+})
+
+/**
+ * @summary Put Model Preferences
+ */
+export const putModelPreferencesAgentsModelPreferencesPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const putModelPreferencesAgentsModelPreferencesPutBody = zod.object({
+  slots: zod
+    .array(
+      zod.object({
+        slot: zod.string(),
+        provider: zod.enum(['xai', 'gemini', 'glm']),
+        model: zod.string(),
+        enabled: zod.union([zod.boolean(), zod.null()]).optional(),
+        mode: zod.union([zod.string(), zod.null()]).optional(),
+      })
+    )
+    .optional(),
+})
+
+export const putModelPreferencesAgentsModelPreferencesPutResponseVersionDefault = 1
+
+export const putModelPreferencesAgentsModelPreferencesPutResponse = zod.object({
+  version: zod.number().default(putModelPreferencesAgentsModelPreferencesPutResponseVersionDefault),
+  options: zod
+    .array(
+      zod.object({
+        provider: zod.enum(['xai', 'gemini', 'glm']),
+        model: zod.string(),
+        label: zod.string(),
+        key: zod.string(),
+      })
+    )
+    .optional(),
+  slots: zod
+    .array(
+      zod.object({
+        slot: zod.string(),
+        group: zod.string(),
+        title: zod.string(),
+        description: zod.string(),
+        provider: zod.enum(['xai', 'gemini', 'glm']),
+        model: zod.string(),
+        label: zod.string(),
+        enabled: zod.boolean(),
+        has_enable_flag: zod.boolean(),
+        allowed_keys: zod.array(zod.string()).optional(),
+        source: zod.string(),
+        mode: zod.union([zod.string(), zod.null()]).optional(),
+      })
+    )
+    .optional(),
+})
+
+/**
  * @summary Compile Automation Trigger
  */
 export const compileAutomationTriggerAutomationsTriggersCompilePostHeader = zod.object({
@@ -9279,7 +9629,8 @@ export const compileAutomationTriggerAutomationsTriggersCompilePostHeader = zod.
 export const compileAutomationTriggerAutomationsTriggersCompilePostBodyDescriptionMaxOne = 2000
 
 export const compileAutomationTriggerAutomationsTriggersCompilePostBodyTriggersVersionDefault = 1
-export const compileAutomationTriggerAutomationsTriggersCompilePostBodyTimezoneDefault = 'UTC'
+export const compileAutomationTriggerAutomationsTriggersCompilePostBodyTimezoneDefault =
+  'Asia/Hong_Kong'
 export const compileAutomationTriggerAutomationsTriggersCompilePostBodyTimezoneMax = 128
 
 export const compileAutomationTriggerAutomationsTriggersCompilePostBody = zod.object({
@@ -11137,6 +11488,49 @@ export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponse = zod
 })
 
 /**
+ * @summary Get Provider Credential Status
+ */
+export const getProviderCredentialStatusProviderCredentialsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getProviderCredentialStatusProviderCredentialsGetResponse = zod.object({
+  configured: zod.record(zod.string(), zod.boolean()),
+})
+
+/**
+ * @summary Put Provider Credential
+ */
+export const putProviderCredentialProviderCredentialsProviderPutParams = zod.object({
+  provider: zod.string(),
+})
+
+export const putProviderCredentialProviderCredentialsProviderPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const putProviderCredentialProviderCredentialsProviderPutBodyApiKeyMax = 16384
+
+export const putProviderCredentialProviderCredentialsProviderPutBody = zod.object({
+  apiKey: zod.string().min(1).max(putProviderCredentialProviderCredentialsProviderPutBodyApiKeyMax),
+})
+
+export const putProviderCredentialProviderCredentialsProviderPutResponse = zod.object({
+  configured: zod.record(zod.string(), zod.boolean()),
+})
+
+/**
+ * @summary Delete Provider Credential
+ */
+export const deleteProviderCredentialProviderCredentialsProviderDeleteParams = zod.object({
+  provider: zod.string(),
+})
+
+export const deleteProviderCredentialProviderCredentialsProviderDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+/**
  * @summary Upload Csv
  */
 export const uploadCsvImportsCsvPostHeader = zod.object({
@@ -11171,6 +11565,10 @@ export const listCsvImportsImportsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const listCsvImportsImportsGetResponseCountsToReviewDefault = 0
+export const listCsvImportsImportsGetResponseCountsPendingDefault = 0
+export const listCsvImportsImportsGetResponseMappingRequiresHistoricalFxInputDefault = false
+
 export const listCsvImportsImportsGetResponseItem = zod.object({
   id: zod.string().uuid(),
   status: zod.enum([
@@ -11199,6 +11597,8 @@ export const listCsvImportsImportsGetResponseItem = zod.object({
     excluded: zod.number(),
     duplicates: zod.number(),
     exceptions: zod.number(),
+    to_review: zod.number().optional(),
+    pending: zod.number().optional(),
     committed: zod.union([zod.number(), zod.null()]).optional(),
   }),
   progress: zod.object({
@@ -11233,6 +11633,7 @@ export const listCsvImportsImportsGetResponseItem = zod.object({
       default_currency: zod.union([zod.string(), zod.null()]).optional(),
       default_account_id: zod.union([zod.string(), zod.null()]).optional(),
       answers: zod.record(zod.string(), zod.string()).optional(),
+      requires_historical_fx_input: zod.boolean().optional(),
     }),
     zod.null(),
   ]),
@@ -11244,6 +11645,10 @@ export const listCsvImportsImportsGetResponseItem = zod.object({
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
       resolution: zod.enum(['reuse', 'create', 'unresolved']),
       confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
     })
   ),
   category_matches: zod.array(
@@ -11254,13 +11659,44 @@ export const listCsvImportsImportsGetResponseItem = zod.object({
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
       resolution: zod.enum(['reuse', 'create', 'unresolved']),
       confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
     })
   ),
+  entity_setup: zod.object({
+    accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+    strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+  }),
   questions: zod.array(
     zod.object({
       id: zod.string(),
       prompt: zod.string(),
       options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+    })
+  ),
+  recurring_candidates: zod.array(
+    zod.object({
+      id: zod.string(),
+      detected_kind: zod.enum(['subscription', 'installment']),
+      review_status: zod.enum(['pending', 'confirmed']),
+      classification: zod.union([
+        zod.enum(['subscription', 'installment', 'not_recurring']),
+        zod.null(),
+      ]),
+      merchant: zod.string(),
+      cadence: zod.string(),
+      amount: zod.union([zod.number(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      confidence: zod.number(),
+      occurrences: zod.number(),
+      row_numbers: zod.array(zod.number()),
+      details: zod.record(zod.string(), zod.unknown()),
+      confirmed_fields: zod.array(zod.string()),
+      required_fields: zod.array(zod.string()),
     })
   ),
   proposal_groups: zod.array(
@@ -11281,6 +11717,7 @@ export const listCsvImportsImportsGetResponseItem = zod.object({
   ),
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
+  failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
   created_at: zod.string().datetime({}),
   updated_at: zod.string().datetime({}),
   content_type: zod.union([zod.string(), zod.null()]),
@@ -11304,6 +11741,10 @@ export const getCsvImportImportsSessionIdGetParams = zod.object({
 export const getCsvImportImportsSessionIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
+
+export const getCsvImportImportsSessionIdGetResponseCountsToReviewDefault = 0
+export const getCsvImportImportsSessionIdGetResponseCountsPendingDefault = 0
+export const getCsvImportImportsSessionIdGetResponseMappingRequiresHistoricalFxInputDefault = false
 
 export const getCsvImportImportsSessionIdGetResponse = zod.object({
   id: zod.string().uuid(),
@@ -11333,6 +11774,8 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
     excluded: zod.number(),
     duplicates: zod.number(),
     exceptions: zod.number(),
+    to_review: zod.number().optional(),
+    pending: zod.number().optional(),
     committed: zod.union([zod.number(), zod.null()]).optional(),
   }),
   progress: zod.object({
@@ -11367,6 +11810,7 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
       default_currency: zod.union([zod.string(), zod.null()]).optional(),
       default_account_id: zod.union([zod.string(), zod.null()]).optional(),
       answers: zod.record(zod.string(), zod.string()).optional(),
+      requires_historical_fx_input: zod.boolean().optional(),
     }),
     zod.null(),
   ]),
@@ -11378,6 +11822,10 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
       resolution: zod.enum(['reuse', 'create', 'unresolved']),
       confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
     })
   ),
   category_matches: zod.array(
@@ -11388,13 +11836,44 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
       resolution: zod.enum(['reuse', 'create', 'unresolved']),
       confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
     })
   ),
+  entity_setup: zod.object({
+    accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+    strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+  }),
   questions: zod.array(
     zod.object({
       id: zod.string(),
       prompt: zod.string(),
       options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+    })
+  ),
+  recurring_candidates: zod.array(
+    zod.object({
+      id: zod.string(),
+      detected_kind: zod.enum(['subscription', 'installment']),
+      review_status: zod.enum(['pending', 'confirmed']),
+      classification: zod.union([
+        zod.enum(['subscription', 'installment', 'not_recurring']),
+        zod.null(),
+      ]),
+      merchant: zod.string(),
+      cadence: zod.string(),
+      amount: zod.union([zod.number(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      confidence: zod.number(),
+      occurrences: zod.number(),
+      row_numbers: zod.array(zod.number()),
+      details: zod.record(zod.string(), zod.unknown()),
+      confirmed_fields: zod.array(zod.string()),
+      required_fields: zod.array(zod.string()),
     })
   ),
   proposal_groups: zod.array(
@@ -11415,6 +11894,7 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
   ),
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
+  failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
   created_at: zod.string().datetime({}),
   updated_at: zod.string().datetime({}),
   content_type: zod.union([zod.string(), zod.null()]),
@@ -11428,6 +11908,17 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
 })
 
 /**
+ * @summary Delete Csv Import
+ */
+export const deleteCsvImportImportsSessionIdDeleteParams = zod.object({
+  session_id: zod.string().uuid(),
+})
+
+export const deleteCsvImportImportsSessionIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+/**
  * @summary List Csv Import Rows
  */
 export const listCsvImportRowsImportsSessionIdRowsGetParams = zod.object({
@@ -11437,7 +11928,10 @@ export const listCsvImportRowsImportsSessionIdRowsGetParams = zod.object({
 export const listCsvImportRowsImportsSessionIdRowsGetQueryPageDefault = 1
 
 export const listCsvImportRowsImportsSessionIdRowsGetQueryPageSizeDefault = 50
-export const listCsvImportRowsImportsSessionIdRowsGetQueryPageSizeMax = 250
+export const listCsvImportRowsImportsSessionIdRowsGetQueryPageSizeMax = 500
+
+export const listCsvImportRowsImportsSessionIdRowsGetQueryPendingOnlyDefault = false
+export const listCsvImportRowsImportsSessionIdRowsGetQueryRecurringOnlyDefault = false
 
 export const listCsvImportRowsImportsSessionIdRowsGetQueryParams = zod.object({
   page: zod.number().min(1).default(listCsvImportRowsImportsSessionIdRowsGetQueryPageDefault),
@@ -11446,7 +11940,14 @@ export const listCsvImportRowsImportsSessionIdRowsGetQueryParams = zod.object({
     .min(1)
     .max(listCsvImportRowsImportsSessionIdRowsGetQueryPageSizeMax)
     .default(listCsvImportRowsImportsSessionIdRowsGetQueryPageSizeDefault),
-  decision: zod.union([zod.enum(['pending', 'include', 'exclude']), zod.null()]).optional(),
+  decision: zod.union([zod.enum(['include', 'exclude']), zod.null()]).optional(),
+  attention: zod.union([zod.literal('incomplete'), zod.null()]).optional(),
+  resolution_status: zod
+    .union([zod.enum(['unprocessed', 'resolved', 'applied', 'needs_user', 'failed']), zod.null()])
+    .optional(),
+  pending_only: zod.boolean().optional(),
+  recurring_only: zod.boolean().optional(),
+  transaction_type: zod.union([zod.enum(['expense', 'income', 'transfer']), zod.null()]).optional(),
   confidence: zod.union([zod.enum(['high', 'medium', 'low']), zod.null()]).optional(),
   account_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
   category_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
@@ -11455,6 +11956,11 @@ export const listCsvImportRowsImportsSessionIdRowsGetQueryParams = zod.object({
 export const listCsvImportRowsImportsSessionIdRowsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemDuplicateDecisionDefault =
+  'none'
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemDuplicateMatchesItemDecisionDefault =
+  'none'
 
 export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
   items: zod.array(
@@ -11472,6 +11978,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
           name: zod.string(),
           path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+          type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
         }),
         zod.null(),
       ]),
@@ -11480,6 +11987,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
           name: zod.string(),
           path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+          type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
         }),
         zod.null(),
       ]),
@@ -11488,6 +11996,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           id: zod.union([zod.string(), zod.null()]).optional(),
           name: zod.string(),
           path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+          type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
         }),
         zod.null(),
       ]),
@@ -11505,10 +12014,119 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
         }),
         zod.null(),
       ]),
-      decision: zod.enum(['pending', 'include', 'exclude']),
+      recurring: zod
+        .union([
+          zod.object({
+            id: zod.string(),
+            detected_kind: zod.enum(['subscription', 'installment']),
+            review_status: zod.enum(['pending', 'confirmed']),
+            classification: zod.union([
+              zod.enum(['subscription', 'installment', 'not_recurring']),
+              zod.null(),
+            ]),
+            merchant: zod.string(),
+            cadence: zod.string(),
+            amount: zod.union([zod.number(), zod.null()]).optional(),
+            currency: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.number(),
+            occurrences: zod.number(),
+            row_numbers: zod.array(zod.number()),
+            details: zod.record(zod.string(), zod.unknown()),
+            confirmed_fields: zod.array(zod.string()),
+            required_fields: zod.array(zod.string()),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+      decision: zod.enum(['include', 'exclude']),
       duplicate_status: zod.enum(['none', 'exact', 'possible']),
+      duplicate_decision: zod
+        .enum(['none', 'not_duplicate', 'confirmed_duplicate'])
+        .default(listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemDuplicateDecisionDefault),
+      duplicate_matches: zod
+        .array(
+          zod.object({
+            transaction_id: zod.string(),
+            kind: zod.string(),
+            confidence: zod.number(),
+            description: zod.union([zod.string(), zod.null()]).optional(),
+            date: zod.union([zod.string(), zod.null()]).optional(),
+            amount: zod.union([zod.number(), zod.null()]).optional(),
+            currency: zod.union([zod.string(), zod.null()]).optional(),
+            decision: zod
+              .enum(['none', 'not_duplicate', 'confirmed_duplicate'])
+              .default(
+                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemDuplicateMatchesItemDecisionDefault
+              ),
+          })
+        )
+        .optional(),
       confidence: zod.number(),
       issues: zod.array(zod.string()),
+      issue_details: zod
+        .array(
+          zod
+            .object({
+              code: zod.string(),
+              message: zod.string(),
+              field: zod.union([zod.string(), zod.null()]).optional(),
+            })
+            .describe('Structured row issue: ``code`` drives behaviour, ``field`` anchors UI.')
+        )
+        .optional(),
+      readiness: zod
+        .object({
+          complete: zod.boolean(),
+          blockers: zod
+            .array(
+              zod.object({
+                code: zod.string(),
+                label: zod.string(),
+              })
+            )
+            .optional(),
+          checklist: zod
+            .array(
+              zod.object({
+                id: zod.string(),
+                label: zod.string(),
+                done: zod.boolean(),
+              })
+            )
+            .optional(),
+        })
+        .describe('Server-computed Status checklist and Include gate for one row.'),
+      ai_resolution_status: zod
+        .union([
+          zod.enum(['queued', 'working', 'ready', 'needs_user', 'accepted', 'stale', 'failed']),
+          zod.null(),
+        ])
+        .optional(),
+      suggestions: zod
+        .array(
+          zod.object({
+            id: zod.string().uuid(),
+            run_id: zod.string().uuid(),
+            row_id: zod.string().uuid(),
+            checklist_id: zod.string(),
+            field: zod.enum([
+              'currency',
+              'transaction_type',
+              'category',
+              'counter_account',
+              'settlement_confirmation',
+              'recurring_review',
+            ]),
+            proposed_value: zod.record(zod.string(), zod.unknown()),
+            source: zod.enum(['deterministic', 'ai']),
+            provider: zod.union([zod.string(), zod.null()]).optional(),
+            model: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.union([zod.number(), zod.null()]),
+            evidence: zod.union([zod.string(), zod.null()]),
+            status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
+          })
+        )
+        .optional(),
       raw: zod.record(zod.string(), zod.union([zod.string(), zod.null()])),
     })
   ),
@@ -11516,7 +12134,919 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
   page_size: zod.number(),
   total: zod.number(),
   pages: zod.number(),
+  transaction_type_counts: zod.record(zod.string(), zod.number()),
+  recurring_count: zod.number(),
+  resolution_status_counts: zod.record(zod.string(), zod.number()),
 })
+
+/**
+ * @summary Get Csv Import Row
+ */
+export const getCsvImportRowImportsSessionIdRowsRowIdGetParams = zod.object({
+  session_id: zod.string().uuid(),
+  row_id: zod.string().uuid(),
+})
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseDuplicateDecisionDefault = 'none'
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseDuplicateMatchesItemDecisionDefault =
+  'none'
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
+  id: zod.string().uuid(),
+  row_number: zod.number(),
+  date: zod.union([zod.string(), zod.null()]),
+  description: zod.union([zod.string(), zod.null()]),
+  amount: zod.union([zod.number(), zod.null()]),
+  currency: zod.union([zod.string(), zod.null()]),
+  settled_amount: zod.union([zod.number(), zod.null()]),
+  settled_currency: zod.union([zod.string(), zod.null()]),
+  account: zod.union([
+    zod.object({
+      id: zod.union([zod.string(), zod.null()]).optional(),
+      name: zod.string(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+    }),
+    zod.null(),
+  ]),
+  counter_account: zod.union([
+    zod.object({
+      id: zod.union([zod.string(), zod.null()]).optional(),
+      name: zod.string(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+    }),
+    zod.null(),
+  ]),
+  category: zod.union([
+    zod.object({
+      id: zod.union([zod.string(), zod.null()]).optional(),
+      name: zod.string(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+    }),
+    zod.null(),
+  ]),
+  transaction_type: zod.union([zod.string(), zod.null()]),
+  semantic: zod.union([
+    zod.object({
+      layer: zod.number(),
+      status: zod.string(),
+      classification: zod.string(),
+      confidence: zod.number(),
+      reason: zod.string(),
+      related_row_numbers: zod.array(zod.number()),
+      source_account: zod.union([zod.string(), zod.null()]).optional(),
+      destination_account: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    zod.null(),
+  ]),
+  recurring: zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        classification: zod.union([
+          zod.enum(['subscription', 'installment', 'not_recurring']),
+          zod.null(),
+        ]),
+        merchant: zod.string(),
+        cadence: zod.string(),
+        amount: zod.union([zod.number(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        details: zod.record(zod.string(), zod.unknown()),
+        confirmed_fields: zod.array(zod.string()),
+        required_fields: zod.array(zod.string()),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  decision: zod.enum(['include', 'exclude']),
+  duplicate_status: zod.enum(['none', 'exact', 'possible']),
+  duplicate_decision: zod
+    .enum(['none', 'not_duplicate', 'confirmed_duplicate'])
+    .default(getCsvImportRowImportsSessionIdRowsRowIdGetResponseDuplicateDecisionDefault),
+  duplicate_matches: zod
+    .array(
+      zod.object({
+        transaction_id: zod.string(),
+        kind: zod.string(),
+        confidence: zod.number(),
+        description: zod.union([zod.string(), zod.null()]).optional(),
+        date: zod.union([zod.string(), zod.null()]).optional(),
+        amount: zod.union([zod.number(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        decision: zod
+          .enum(['none', 'not_duplicate', 'confirmed_duplicate'])
+          .default(
+            getCsvImportRowImportsSessionIdRowsRowIdGetResponseDuplicateMatchesItemDecisionDefault
+          ),
+      })
+    )
+    .optional(),
+  confidence: zod.number(),
+  issues: zod.array(zod.string()),
+  issue_details: zod
+    .array(
+      zod
+        .object({
+          code: zod.string(),
+          message: zod.string(),
+          field: zod.union([zod.string(), zod.null()]).optional(),
+        })
+        .describe('Structured row issue: ``code`` drives behaviour, ``field`` anchors UI.')
+    )
+    .optional(),
+  readiness: zod
+    .object({
+      complete: zod.boolean(),
+      blockers: zod
+        .array(
+          zod.object({
+            code: zod.string(),
+            label: zod.string(),
+          })
+        )
+        .optional(),
+      checklist: zod
+        .array(
+          zod.object({
+            id: zod.string(),
+            label: zod.string(),
+            done: zod.boolean(),
+          })
+        )
+        .optional(),
+    })
+    .describe('Server-computed Status checklist and Include gate for one row.'),
+  ai_resolution_status: zod
+    .union([
+      zod.enum(['queued', 'working', 'ready', 'needs_user', 'accepted', 'stale', 'failed']),
+      zod.null(),
+    ])
+    .optional(),
+  suggestions: zod
+    .array(
+      zod.object({
+        id: zod.string().uuid(),
+        run_id: zod.string().uuid(),
+        row_id: zod.string().uuid(),
+        checklist_id: zod.string(),
+        field: zod.enum([
+          'currency',
+          'transaction_type',
+          'category',
+          'counter_account',
+          'settlement_confirmation',
+          'recurring_review',
+        ]),
+        proposed_value: zod.record(zod.string(), zod.unknown()),
+        source: zod.enum(['deterministic', 'ai']),
+        provider: zod.union([zod.string(), zod.null()]).optional(),
+        model: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.union([zod.number(), zod.null()]),
+        evidence: zod.union([zod.string(), zod.null()]),
+        status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
+      })
+    )
+    .optional(),
+  raw: zod.record(zod.string(), zod.union([zod.string(), zod.null()])),
+})
+
+/**
+ * @summary Update Csv Import Row
+ */
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchParams = zod.object({
+  session_id: zod.string().uuid(),
+  row_id: zod.string().uuid(),
+})
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchBodyDescriptionMaxOne = 500
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchBody = zod
+  .object({
+    version: zod.number().min(1),
+    description: zod
+      .union([
+        zod
+          .string()
+          .min(1)
+          .max(updateCsvImportRowImportsSessionIdRowsRowIdPatchBodyDescriptionMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    transaction_type: zod
+      .union([zod.enum(['expense', 'income', 'transfer']), zod.null()])
+      .optional(),
+  })
+  .describe(
+    'Row PATCH: edit the description and/or decide the transaction type.\n\n``transaction_type`` covers all three direction issues\n(``neutral_transaction`` / ``unknown_transaction_direction`` /\n``excluded_source_direction``) — including ``transfer``, which Chinese\npayment exports (WeChat/Alipay) need for credit-card repayments and\nwallet withdrawals.'
+  )
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseCountsToReviewDefault = 0
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseCountsPendingDefault = 0
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseMappingRequiresHistoricalFxInputDefault = false
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.object({
+  id: zod.string().uuid(),
+  status: zod.enum([
+    'uploaded',
+    'queued',
+    'parsing',
+    'analyzing',
+    'needs_input',
+    'ready',
+    'committing',
+    'committed',
+    'failed',
+  ]),
+  version: zod.number(),
+  ai_enabled: zod.boolean(),
+  ai_used: zod.boolean(),
+  filename: zod.string(),
+  file_size: zod.number(),
+  row_count: zod.union([zod.number(), zod.null()]),
+  date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+  currencies: zod.array(zod.string()),
+  counts: zod.object({
+    total: zod.number(),
+    importable: zod.number(),
+    included: zod.number(),
+    excluded: zod.number(),
+    duplicates: zod.number(),
+    exceptions: zod.number(),
+    to_review: zod.number().optional(),
+    pending: zod.number().optional(),
+    committed: zod.union([zod.number(), zod.null()]).optional(),
+  }),
+  progress: zod.object({
+    stage: zod.enum([
+      'upload',
+      'parse',
+      'profile',
+      'analyze',
+      'resolve',
+      'validate',
+      'commit',
+      'complete',
+    ]),
+    completed: zod.number(),
+    total: zod.number(),
+    percent: zod.number(),
+    message: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  mapping: zod.union([
+    zod.object({
+      fields: zod.array(
+        zod.object({
+          canonical_field: zod.string(),
+          source_columns: zod.array(zod.string()),
+          transformation: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      date_format: zod.union([zod.string(), zod.null()]).optional(),
+      decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+      amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+      default_currency: zod.union([zod.string(), zod.null()]).optional(),
+      default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+      answers: zod.record(zod.string(), zod.string()).optional(),
+      requires_historical_fx_input: zod.boolean().optional(),
+    }),
+    zod.null(),
+  ]),
+  account_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  category_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  entity_setup: zod.object({
+    accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+    strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  questions: zod.array(
+    zod.object({
+      id: zod.string(),
+      prompt: zod.string(),
+      options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+    })
+  ),
+  recurring_candidates: zod.array(
+    zod.object({
+      id: zod.string(),
+      detected_kind: zod.enum(['subscription', 'installment']),
+      review_status: zod.enum(['pending', 'confirmed']),
+      classification: zod.union([
+        zod.enum(['subscription', 'installment', 'not_recurring']),
+        zod.null(),
+      ]),
+      merchant: zod.string(),
+      cadence: zod.string(),
+      amount: zod.union([zod.number(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      confidence: zod.number(),
+      occurrences: zod.number(),
+      row_numbers: zod.array(zod.number()),
+      details: zod.record(zod.string(), zod.unknown()),
+      confirmed_fields: zod.array(zod.string()),
+      required_fields: zod.array(zod.string()),
+    })
+  ),
+  proposal_groups: zod.array(
+    zod.object({
+      group_id: zod.string(),
+      kind: zod.string(),
+      title: zod.string(),
+      status: zod.string(),
+      item_count: zod.number(),
+    })
+  ),
+  proposal_warnings: zod.array(zod.string()),
+  reconciliation_accounts: zod.array(
+    zod.object({
+      account_id: zod.string(),
+      name: zod.string(),
+    })
+  ),
+  allowed_actions: zod.array(zod.string()),
+  error: zod.union([zod.string(), zod.null()]),
+  failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+  created_at: zod.string().datetime({}),
+  updated_at: zod.string().datetime({}),
+  content_type: zod.union([zod.string(), zod.null()]),
+  file_sha256: zod.string(),
+  schema_fingerprint: zod.union([zod.string(), zod.null()]),
+  encoding: zod.union([zod.string(), zod.null()]),
+  delimiter: zod.union([zod.string(), zod.null()]),
+  header_row: zod.union([zod.number(), zod.null()]),
+  task_id: zod.union([zod.string(), zod.null()]),
+  raw_expires_at: zod.string().datetime({}),
+})
+
+/**
+ * @summary Start Csv Review Resolution
+ */
+export const startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostParams = zod.object({
+  session_id: zod.string().uuid(),
+})
+
+export const startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostBodyRowIdsMax = 500
+
+export const startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostBody = zod.object({
+  version: zod.number().min(1),
+  row_ids: zod
+    .array(zod.string().uuid())
+    .min(1)
+    .max(startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostBodyRowIdsMax),
+})
+
+/**
+ * @summary Get Csv Review Resolution
+ */
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetParams = zod.object({
+  session_id: zod.string().uuid(),
+  run_id: zod.string().uuid(),
+})
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse =
+  zod.object({
+    id: zod.string().uuid(),
+    session_id: zod.string().uuid(),
+    base_session_version: zod.number(),
+    selected_row_ids: zod.array(zod.string().uuid()),
+    status: zod.enum(['queued', 'working', 'ready', 'failed']),
+    provider: zod.union([zod.string(), zod.null()]),
+    model: zod.union([zod.string(), zod.null()]),
+    row_statuses: zod.record(zod.string(), zod.string()),
+    token_usage: zod.record(zod.string(), zod.number()),
+    error: zod.union([zod.string(), zod.null()]),
+    items: zod.array(
+      zod.object({
+        id: zod.string().uuid(),
+        run_id: zod.string().uuid(),
+        row_id: zod.string().uuid(),
+        checklist_id: zod.string(),
+        field: zod.enum([
+          'currency',
+          'transaction_type',
+          'category',
+          'counter_account',
+          'settlement_confirmation',
+          'recurring_review',
+        ]),
+        proposed_value: zod.record(zod.string(), zod.unknown()),
+        source: zod.enum(['deterministic', 'ai']),
+        provider: zod.union([zod.string(), zod.null()]).optional(),
+        model: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.union([zod.number(), zod.null()]),
+        evidence: zod.union([zod.string(), zod.null()]),
+        status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
+      })
+    ),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+  })
+
+/**
+ * @summary Accept Csv Review Resolution
+ */
+export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostParams =
+  zod.object({
+    session_id: zod.string().uuid(),
+    run_id: zod.string().uuid(),
+  })
+
+export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostBody =
+  zod.object({
+    version: zod.number().min(1),
+  })
+
+export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponseSessionCountsToReviewDefault = 0
+export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponseSessionCountsPendingDefault = 0
+export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponseSessionMappingRequiresHistoricalFxInputDefault = false
+
+export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponse =
+  zod.object({
+    session: zod.object({
+      id: zod.string().uuid(),
+      status: zod.enum([
+        'uploaded',
+        'queued',
+        'parsing',
+        'analyzing',
+        'needs_input',
+        'ready',
+        'committing',
+        'committed',
+        'failed',
+      ]),
+      version: zod.number(),
+      ai_enabled: zod.boolean(),
+      ai_used: zod.boolean(),
+      filename: zod.string(),
+      file_size: zod.number(),
+      row_count: zod.union([zod.number(), zod.null()]),
+      date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+      currencies: zod.array(zod.string()),
+      counts: zod.object({
+        total: zod.number(),
+        importable: zod.number(),
+        included: zod.number(),
+        excluded: zod.number(),
+        duplicates: zod.number(),
+        exceptions: zod.number(),
+        to_review: zod.number().optional(),
+        pending: zod.number().optional(),
+        committed: zod.union([zod.number(), zod.null()]).optional(),
+      }),
+      progress: zod.object({
+        stage: zod.enum([
+          'upload',
+          'parse',
+          'profile',
+          'analyze',
+          'resolve',
+          'validate',
+          'commit',
+          'complete',
+        ]),
+        completed: zod.number(),
+        total: zod.number(),
+        percent: zod.number(),
+        message: zod.union([zod.string(), zod.null()]).optional(),
+      }),
+      mapping: zod.union([
+        zod.object({
+          fields: zod.array(
+            zod.object({
+              canonical_field: zod.string(),
+              source_columns: zod.array(zod.string()),
+              transformation: zod.union([zod.string(), zod.null()]).optional(),
+              confidence: zod.union([zod.number(), zod.null()]).optional(),
+            })
+          ),
+          date_format: zod.union([zod.string(), zod.null()]).optional(),
+          decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+          amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+          default_currency: zod.union([zod.string(), zod.null()]).optional(),
+          default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+          answers: zod.record(zod.string(), zod.string()).optional(),
+          requires_historical_fx_input: zod.boolean().optional(),
+        }),
+        zod.null(),
+      ]),
+      account_matches: zod.array(
+        zod.object({
+          source_value: zod.string(),
+          entity_id: zod.union([zod.string(), zod.null()]).optional(),
+          entity_name: zod.union([zod.string(), zod.null()]).optional(),
+          path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+          resolution: zod.enum(['reuse', 'create', 'unresolved']),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+          proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+          entity_type: zod.union([zod.string(), zod.null()]).optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      category_matches: zod.array(
+        zod.object({
+          source_value: zod.string(),
+          entity_id: zod.union([zod.string(), zod.null()]).optional(),
+          entity_name: zod.union([zod.string(), zod.null()]).optional(),
+          path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+          resolution: zod.enum(['reuse', 'create', 'unresolved']),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+          proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+          entity_type: zod.union([zod.string(), zod.null()]).optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      entity_setup: zod.object({
+        accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+        categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+        category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+        strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+      }),
+      questions: zod.array(
+        zod.object({
+          id: zod.string(),
+          prompt: zod.string(),
+          options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+        })
+      ),
+      recurring_candidates: zod.array(
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          classification: zod.union([
+            zod.enum(['subscription', 'installment', 'not_recurring']),
+            zod.null(),
+          ]),
+          merchant: zod.string(),
+          cadence: zod.string(),
+          amount: zod.union([zod.number(), zod.null()]).optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          details: zod.record(zod.string(), zod.unknown()),
+          confirmed_fields: zod.array(zod.string()),
+          required_fields: zod.array(zod.string()),
+        })
+      ),
+      proposal_groups: zod.array(
+        zod.object({
+          group_id: zod.string(),
+          kind: zod.string(),
+          title: zod.string(),
+          status: zod.string(),
+          item_count: zod.number(),
+        })
+      ),
+      proposal_warnings: zod.array(zod.string()),
+      reconciliation_accounts: zod.array(
+        zod.object({
+          account_id: zod.string(),
+          name: zod.string(),
+        })
+      ),
+      allowed_actions: zod.array(zod.string()),
+      error: zod.union([zod.string(), zod.null()]),
+      failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+      created_at: zod.string().datetime({}),
+      updated_at: zod.string().datetime({}),
+      content_type: zod.union([zod.string(), zod.null()]),
+      file_sha256: zod.string(),
+      schema_fingerprint: zod.union([zod.string(), zod.null()]),
+      encoding: zod.union([zod.string(), zod.null()]),
+      delimiter: zod.union([zod.string(), zod.null()]),
+      header_row: zod.union([zod.number(), zod.null()]),
+      task_id: zod.union([zod.string(), zod.null()]),
+      raw_expires_at: zod.string().datetime({}),
+    }),
+    run: zod.object({
+      id: zod.string().uuid(),
+      session_id: zod.string().uuid(),
+      base_session_version: zod.number(),
+      selected_row_ids: zod.array(zod.string().uuid()),
+      status: zod.enum(['queued', 'working', 'ready', 'failed']),
+      provider: zod.union([zod.string(), zod.null()]),
+      model: zod.union([zod.string(), zod.null()]),
+      row_statuses: zod.record(zod.string(), zod.string()),
+      token_usage: zod.record(zod.string(), zod.number()),
+      error: zod.union([zod.string(), zod.null()]),
+      items: zod.array(
+        zod.object({
+          id: zod.string().uuid(),
+          run_id: zod.string().uuid(),
+          row_id: zod.string().uuid(),
+          checklist_id: zod.string(),
+          field: zod.enum([
+            'currency',
+            'transaction_type',
+            'category',
+            'counter_account',
+            'settlement_confirmation',
+            'recurring_review',
+          ]),
+          proposed_value: zod.record(zod.string(), zod.unknown()),
+          source: zod.enum(['deterministic', 'ai']),
+          provider: zod.union([zod.string(), zod.null()]).optional(),
+          model: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.union([zod.number(), zod.null()]),
+          evidence: zod.union([zod.string(), zod.null()]),
+          status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
+        })
+      ),
+      created_at: zod.string().datetime({}),
+      updated_at: zod.string().datetime({}),
+    }),
+  })
+
+/**
+ * @summary Accept Csv Review Resolution Rows
+ */
+export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostParams =
+  zod.object({
+    session_id: zod.string().uuid(),
+  })
+
+export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostBodyRowIdsMax = 500
+
+export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostBody =
+  zod.object({
+    version: zod.number().min(1),
+    row_ids: zod
+      .array(zod.string().uuid())
+      .min(1)
+      .max(
+        acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostBodyRowIdsMax
+      ),
+  })
+
+export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponseSessionCountsToReviewDefault = 0
+export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponseSessionCountsPendingDefault = 0
+export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponseSessionMappingRequiresHistoricalFxInputDefault = false
+
+export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponse =
+  zod.object({
+    session: zod.object({
+      id: zod.string().uuid(),
+      status: zod.enum([
+        'uploaded',
+        'queued',
+        'parsing',
+        'analyzing',
+        'needs_input',
+        'ready',
+        'committing',
+        'committed',
+        'failed',
+      ]),
+      version: zod.number(),
+      ai_enabled: zod.boolean(),
+      ai_used: zod.boolean(),
+      filename: zod.string(),
+      file_size: zod.number(),
+      row_count: zod.union([zod.number(), zod.null()]),
+      date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+      currencies: zod.array(zod.string()),
+      counts: zod.object({
+        total: zod.number(),
+        importable: zod.number(),
+        included: zod.number(),
+        excluded: zod.number(),
+        duplicates: zod.number(),
+        exceptions: zod.number(),
+        to_review: zod.number().optional(),
+        pending: zod.number().optional(),
+        committed: zod.union([zod.number(), zod.null()]).optional(),
+      }),
+      progress: zod.object({
+        stage: zod.enum([
+          'upload',
+          'parse',
+          'profile',
+          'analyze',
+          'resolve',
+          'validate',
+          'commit',
+          'complete',
+        ]),
+        completed: zod.number(),
+        total: zod.number(),
+        percent: zod.number(),
+        message: zod.union([zod.string(), zod.null()]).optional(),
+      }),
+      mapping: zod.union([
+        zod.object({
+          fields: zod.array(
+            zod.object({
+              canonical_field: zod.string(),
+              source_columns: zod.array(zod.string()),
+              transformation: zod.union([zod.string(), zod.null()]).optional(),
+              confidence: zod.union([zod.number(), zod.null()]).optional(),
+            })
+          ),
+          date_format: zod.union([zod.string(), zod.null()]).optional(),
+          decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+          amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+          default_currency: zod.union([zod.string(), zod.null()]).optional(),
+          default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+          answers: zod.record(zod.string(), zod.string()).optional(),
+          requires_historical_fx_input: zod.boolean().optional(),
+        }),
+        zod.null(),
+      ]),
+      account_matches: zod.array(
+        zod.object({
+          source_value: zod.string(),
+          entity_id: zod.union([zod.string(), zod.null()]).optional(),
+          entity_name: zod.union([zod.string(), zod.null()]).optional(),
+          path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+          resolution: zod.enum(['reuse', 'create', 'unresolved']),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+          proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+          entity_type: zod.union([zod.string(), zod.null()]).optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      category_matches: zod.array(
+        zod.object({
+          source_value: zod.string(),
+          entity_id: zod.union([zod.string(), zod.null()]).optional(),
+          entity_name: zod.union([zod.string(), zod.null()]).optional(),
+          path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+          resolution: zod.enum(['reuse', 'create', 'unresolved']),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+          proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+          entity_type: zod.union([zod.string(), zod.null()]).optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      entity_setup: zod.object({
+        accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+        categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+        category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+        strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+      }),
+      questions: zod.array(
+        zod.object({
+          id: zod.string(),
+          prompt: zod.string(),
+          options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+        })
+      ),
+      recurring_candidates: zod.array(
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          classification: zod.union([
+            zod.enum(['subscription', 'installment', 'not_recurring']),
+            zod.null(),
+          ]),
+          merchant: zod.string(),
+          cadence: zod.string(),
+          amount: zod.union([zod.number(), zod.null()]).optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          details: zod.record(zod.string(), zod.unknown()),
+          confirmed_fields: zod.array(zod.string()),
+          required_fields: zod.array(zod.string()),
+        })
+      ),
+      proposal_groups: zod.array(
+        zod.object({
+          group_id: zod.string(),
+          kind: zod.string(),
+          title: zod.string(),
+          status: zod.string(),
+          item_count: zod.number(),
+        })
+      ),
+      proposal_warnings: zod.array(zod.string()),
+      reconciliation_accounts: zod.array(
+        zod.object({
+          account_id: zod.string(),
+          name: zod.string(),
+        })
+      ),
+      allowed_actions: zod.array(zod.string()),
+      error: zod.union([zod.string(), zod.null()]),
+      failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+      created_at: zod.string().datetime({}),
+      updated_at: zod.string().datetime({}),
+      content_type: zod.union([zod.string(), zod.null()]),
+      file_sha256: zod.string(),
+      schema_fingerprint: zod.union([zod.string(), zod.null()]),
+      encoding: zod.union([zod.string(), zod.null()]),
+      delimiter: zod.union([zod.string(), zod.null()]),
+      header_row: zod.union([zod.number(), zod.null()]),
+      task_id: zod.union([zod.string(), zod.null()]),
+      raw_expires_at: zod.string().datetime({}),
+    }),
+    accepted_item_count: zod.number(),
+  })
+
+/**
+ * @summary Reject Csv Review Resolution Item
+ */
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostParams =
+  zod.object({
+    session_id: zod.string().uuid(),
+    item_id: zod.string().uuid(),
+  })
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponse =
+  zod.object({
+    id: zod.string().uuid(),
+    run_id: zod.string().uuid(),
+    row_id: zod.string().uuid(),
+    checklist_id: zod.string(),
+    field: zod.enum([
+      'currency',
+      'transaction_type',
+      'category',
+      'counter_account',
+      'settlement_confirmation',
+      'recurring_review',
+    ]),
+    proposed_value: zod.record(zod.string(), zod.unknown()),
+    source: zod.enum(['deterministic', 'ai']),
+    provider: zod.union([zod.string(), zod.null()]).optional(),
+    model: zod.union([zod.string(), zod.null()]).optional(),
+    confidence: zod.union([zod.number(), zod.null()]),
+    evidence: zod.union([zod.string(), zod.null()]),
+    status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
+  })
 
 /**
  * @summary Update Csv Import Row Decisions
@@ -11543,6 +13073,10 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchBody =
     .min(1)
     .max(updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchBodyDecisionsMax),
 })
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseCountsToReviewDefault = 0
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseCountsPendingDefault = 0
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseMappingRequiresHistoricalFxInputDefault = false
 
 export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponse = zod.object({
   id: zod.string().uuid(),
@@ -11572,6 +13106,8 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
     excluded: zod.number(),
     duplicates: zod.number(),
     exceptions: zod.number(),
+    to_review: zod.number().optional(),
+    pending: zod.number().optional(),
     committed: zod.union([zod.number(), zod.null()]).optional(),
   }),
   progress: zod.object({
@@ -11606,6 +13142,7 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
       default_currency: zod.union([zod.string(), zod.null()]).optional(),
       default_account_id: zod.union([zod.string(), zod.null()]).optional(),
       answers: zod.record(zod.string(), zod.string()).optional(),
+      requires_historical_fx_input: zod.boolean().optional(),
     }),
     zod.null(),
   ]),
@@ -11617,6 +13154,10 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
       resolution: zod.enum(['reuse', 'create', 'unresolved']),
       confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
     })
   ),
   category_matches: zod.array(
@@ -11627,13 +13168,44 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
       resolution: zod.enum(['reuse', 'create', 'unresolved']),
       confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
     })
   ),
+  entity_setup: zod.object({
+    accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+    strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+  }),
   questions: zod.array(
     zod.object({
       id: zod.string(),
       prompt: zod.string(),
       options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+    })
+  ),
+  recurring_candidates: zod.array(
+    zod.object({
+      id: zod.string(),
+      detected_kind: zod.enum(['subscription', 'installment']),
+      review_status: zod.enum(['pending', 'confirmed']),
+      classification: zod.union([
+        zod.enum(['subscription', 'installment', 'not_recurring']),
+        zod.null(),
+      ]),
+      merchant: zod.string(),
+      cadence: zod.string(),
+      amount: zod.union([zod.number(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      confidence: zod.number(),
+      occurrences: zod.number(),
+      row_numbers: zod.array(zod.number()),
+      details: zod.record(zod.string(), zod.unknown()),
+      confirmed_fields: zod.array(zod.string()),
+      required_fields: zod.array(zod.string()),
     })
   ),
   proposal_groups: zod.array(
@@ -11654,6 +13226,1356 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
   ),
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
+  failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+  created_at: zod.string().datetime({}),
+  updated_at: zod.string().datetime({}),
+  content_type: zod.union([zod.string(), zod.null()]),
+  file_sha256: zod.string(),
+  schema_fingerprint: zod.union([zod.string(), zod.null()]),
+  encoding: zod.union([zod.string(), zod.null()]),
+  delimiter: zod.union([zod.string(), zod.null()]),
+  header_row: zod.union([zod.number(), zod.null()]),
+  task_id: zod.union([zod.string(), zod.null()]),
+  raw_expires_at: zod.string().datetime({}),
+})
+
+/**
+ * @summary Update Csv Import Duplicate Decisions
+ */
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchParams =
+  zod.object({
+    session_id: zod.string().uuid(),
+  })
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchBodyRowIdsMax = 1000
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchBody = zod
+  .object({
+    version: zod.number().min(1),
+    row_ids: zod
+      .array(zod.string().uuid())
+      .min(1)
+      .max(updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchBodyRowIdsMax),
+    decision: zod.enum(['not_duplicate', 'confirmed_duplicate']),
+    match_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe(
+    'Duplicate decision for one or many rows.\n\nWhen ``match_transaction_id`` is set, only that Related match is decided;\notherwise the decision applies to every match on each selected row (bulk).'
+  )
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseCountsToReviewDefault = 0
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseCountsPendingDefault = 0
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseMappingRequiresHistoricalFxInputDefault = false
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponse =
+  zod.object({
+    id: zod.string().uuid(),
+    status: zod.enum([
+      'uploaded',
+      'queued',
+      'parsing',
+      'analyzing',
+      'needs_input',
+      'ready',
+      'committing',
+      'committed',
+      'failed',
+    ]),
+    version: zod.number(),
+    ai_enabled: zod.boolean(),
+    ai_used: zod.boolean(),
+    filename: zod.string(),
+    file_size: zod.number(),
+    row_count: zod.union([zod.number(), zod.null()]),
+    date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+    currencies: zod.array(zod.string()),
+    counts: zod.object({
+      total: zod.number(),
+      importable: zod.number(),
+      included: zod.number(),
+      excluded: zod.number(),
+      duplicates: zod.number(),
+      exceptions: zod.number(),
+      to_review: zod.number().optional(),
+      pending: zod.number().optional(),
+      committed: zod.union([zod.number(), zod.null()]).optional(),
+    }),
+    progress: zod.object({
+      stage: zod.enum([
+        'upload',
+        'parse',
+        'profile',
+        'analyze',
+        'resolve',
+        'validate',
+        'commit',
+        'complete',
+      ]),
+      completed: zod.number(),
+      total: zod.number(),
+      percent: zod.number(),
+      message: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    mapping: zod.union([
+      zod.object({
+        fields: zod.array(
+          zod.object({
+            canonical_field: zod.string(),
+            source_columns: zod.array(zod.string()),
+            transformation: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.union([zod.number(), zod.null()]).optional(),
+          })
+        ),
+        date_format: zod.union([zod.string(), zod.null()]).optional(),
+        decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+        amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+        default_currency: zod.union([zod.string(), zod.null()]).optional(),
+        default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+        answers: zod.record(zod.string(), zod.string()).optional(),
+        requires_historical_fx_input: zod.boolean().optional(),
+      }),
+      zod.null(),
+    ]),
+    account_matches: zod.array(
+      zod.object({
+        source_value: zod.string(),
+        entity_id: zod.union([zod.string(), zod.null()]).optional(),
+        entity_name: zod.union([zod.string(), zod.null()]).optional(),
+        path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+        resolution: zod.enum(['reuse', 'create', 'unresolved']),
+        confidence: zod.union([zod.number(), zod.null()]).optional(),
+        proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+        entity_type: zod.union([zod.string(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+      })
+    ),
+    category_matches: zod.array(
+      zod.object({
+        source_value: zod.string(),
+        entity_id: zod.union([zod.string(), zod.null()]).optional(),
+        entity_name: zod.union([zod.string(), zod.null()]).optional(),
+        path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+        resolution: zod.enum(['reuse', 'create', 'unresolved']),
+        confidence: zod.union([zod.number(), zod.null()]).optional(),
+        proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+        entity_type: zod.union([zod.string(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+      })
+    ),
+    entity_setup: zod.object({
+      accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+      categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+      category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+      strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    questions: zod.array(
+      zod.object({
+        id: zod.string(),
+        prompt: zod.string(),
+        options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+      })
+    ),
+    recurring_candidates: zod.array(
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        classification: zod.union([
+          zod.enum(['subscription', 'installment', 'not_recurring']),
+          zod.null(),
+        ]),
+        merchant: zod.string(),
+        cadence: zod.string(),
+        amount: zod.union([zod.number(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        details: zod.record(zod.string(), zod.unknown()),
+        confirmed_fields: zod.array(zod.string()),
+        required_fields: zod.array(zod.string()),
+      })
+    ),
+    proposal_groups: zod.array(
+      zod.object({
+        group_id: zod.string(),
+        kind: zod.string(),
+        title: zod.string(),
+        status: zod.string(),
+        item_count: zod.number(),
+      })
+    ),
+    proposal_warnings: zod.array(zod.string()),
+    reconciliation_accounts: zod.array(
+      zod.object({
+        account_id: zod.string(),
+        name: zod.string(),
+      })
+    ),
+    allowed_actions: zod.array(zod.string()),
+    error: zod.union([zod.string(), zod.null()]),
+    failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+    content_type: zod.union([zod.string(), zod.null()]),
+    file_sha256: zod.string(),
+    schema_fingerprint: zod.union([zod.string(), zod.null()]),
+    encoding: zod.union([zod.string(), zod.null()]),
+    delimiter: zod.union([zod.string(), zod.null()]),
+    header_row: zod.union([zod.number(), zod.null()]),
+    task_id: zod.union([zod.string(), zod.null()]),
+    raw_expires_at: zod.string().datetime({}),
+  })
+
+/**
+ * @summary Assign Csv Import Rows
+ */
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchParams = zod.object({
+  session_id: zod.string().uuid(),
+})
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchBodyRowIdsMax = 1000
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchBodyProposalKeyMaxOne = 128
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchBody = zod.object({
+  version: zod.number().min(1),
+  row_ids: zod
+    .array(zod.string().uuid())
+    .min(1)
+    .max(assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchBodyRowIdsMax),
+  field: zod.enum(['account', 'counter_account', 'category']),
+  entity_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  proposal_key: zod
+    .union([
+      zod
+        .string()
+        .min(1)
+        .max(assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchBodyProposalKeyMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+})
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseCountsToReviewDefault = 0
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseCountsPendingDefault = 0
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseMappingRequiresHistoricalFxInputDefault = false
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = zod.object({
+  id: zod.string().uuid(),
+  status: zod.enum([
+    'uploaded',
+    'queued',
+    'parsing',
+    'analyzing',
+    'needs_input',
+    'ready',
+    'committing',
+    'committed',
+    'failed',
+  ]),
+  version: zod.number(),
+  ai_enabled: zod.boolean(),
+  ai_used: zod.boolean(),
+  filename: zod.string(),
+  file_size: zod.number(),
+  row_count: zod.union([zod.number(), zod.null()]),
+  date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+  currencies: zod.array(zod.string()),
+  counts: zod.object({
+    total: zod.number(),
+    importable: zod.number(),
+    included: zod.number(),
+    excluded: zod.number(),
+    duplicates: zod.number(),
+    exceptions: zod.number(),
+    to_review: zod.number().optional(),
+    pending: zod.number().optional(),
+    committed: zod.union([zod.number(), zod.null()]).optional(),
+  }),
+  progress: zod.object({
+    stage: zod.enum([
+      'upload',
+      'parse',
+      'profile',
+      'analyze',
+      'resolve',
+      'validate',
+      'commit',
+      'complete',
+    ]),
+    completed: zod.number(),
+    total: zod.number(),
+    percent: zod.number(),
+    message: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  mapping: zod.union([
+    zod.object({
+      fields: zod.array(
+        zod.object({
+          canonical_field: zod.string(),
+          source_columns: zod.array(zod.string()),
+          transformation: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      date_format: zod.union([zod.string(), zod.null()]).optional(),
+      decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+      amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+      default_currency: zod.union([zod.string(), zod.null()]).optional(),
+      default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+      answers: zod.record(zod.string(), zod.string()).optional(),
+      requires_historical_fx_input: zod.boolean().optional(),
+    }),
+    zod.null(),
+  ]),
+  account_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  category_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  entity_setup: zod.object({
+    accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+    strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  questions: zod.array(
+    zod.object({
+      id: zod.string(),
+      prompt: zod.string(),
+      options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+    })
+  ),
+  recurring_candidates: zod.array(
+    zod.object({
+      id: zod.string(),
+      detected_kind: zod.enum(['subscription', 'installment']),
+      review_status: zod.enum(['pending', 'confirmed']),
+      classification: zod.union([
+        zod.enum(['subscription', 'installment', 'not_recurring']),
+        zod.null(),
+      ]),
+      merchant: zod.string(),
+      cadence: zod.string(),
+      amount: zod.union([zod.number(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      confidence: zod.number(),
+      occurrences: zod.number(),
+      row_numbers: zod.array(zod.number()),
+      details: zod.record(zod.string(), zod.unknown()),
+      confirmed_fields: zod.array(zod.string()),
+      required_fields: zod.array(zod.string()),
+    })
+  ),
+  proposal_groups: zod.array(
+    zod.object({
+      group_id: zod.string(),
+      kind: zod.string(),
+      title: zod.string(),
+      status: zod.string(),
+      item_count: zod.number(),
+    })
+  ),
+  proposal_warnings: zod.array(zod.string()),
+  reconciliation_accounts: zod.array(
+    zod.object({
+      account_id: zod.string(),
+      name: zod.string(),
+    })
+  ),
+  allowed_actions: zod.array(zod.string()),
+  error: zod.union([zod.string(), zod.null()]),
+  failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+  created_at: zod.string().datetime({}),
+  updated_at: zod.string().datetime({}),
+  content_type: zod.union([zod.string(), zod.null()]),
+  file_sha256: zod.string(),
+  schema_fingerprint: zod.union([zod.string(), zod.null()]),
+  encoding: zod.union([zod.string(), zod.null()]),
+  delimiter: zod.union([zod.string(), zod.null()]),
+  header_row: zod.union([zod.number(), zod.null()]),
+  task_id: zod.union([zod.string(), zod.null()]),
+  raw_expires_at: zod.string().datetime({}),
+})
+
+/**
+ * @summary Update Csv Import Row Settlement
+ */
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchParams =
+  zod.object({
+    session_id: zod.string().uuid(),
+    row_id: zod.string().uuid(),
+  })
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchBodySettledAmountRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchBodySettledCurrencyMin = 3
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchBodySettledCurrencyMax = 3
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchBodySettledCurrencyRegExp =
+  new RegExp('^[A-Z]{3}$')
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchBody = zod.object({
+  version: zod.number().min(1),
+  settled_amount: zod.union([
+    zod.number(),
+    zod
+      .string()
+      .regex(
+        updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchBodySettledAmountRegExpTwo
+      ),
+  ]),
+  settled_currency: zod
+    .string()
+    .min(updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchBodySettledCurrencyMin)
+    .max(updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchBodySettledCurrencyMax)
+    .regex(
+      updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchBodySettledCurrencyRegExp
+    ),
+})
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseCountsToReviewDefault = 0
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseCountsPendingDefault = 0
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseMappingRequiresHistoricalFxInputDefault = false
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponse =
+  zod.object({
+    id: zod.string().uuid(),
+    status: zod.enum([
+      'uploaded',
+      'queued',
+      'parsing',
+      'analyzing',
+      'needs_input',
+      'ready',
+      'committing',
+      'committed',
+      'failed',
+    ]),
+    version: zod.number(),
+    ai_enabled: zod.boolean(),
+    ai_used: zod.boolean(),
+    filename: zod.string(),
+    file_size: zod.number(),
+    row_count: zod.union([zod.number(), zod.null()]),
+    date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+    currencies: zod.array(zod.string()),
+    counts: zod.object({
+      total: zod.number(),
+      importable: zod.number(),
+      included: zod.number(),
+      excluded: zod.number(),
+      duplicates: zod.number(),
+      exceptions: zod.number(),
+      to_review: zod.number().optional(),
+      pending: zod.number().optional(),
+      committed: zod.union([zod.number(), zod.null()]).optional(),
+    }),
+    progress: zod.object({
+      stage: zod.enum([
+        'upload',
+        'parse',
+        'profile',
+        'analyze',
+        'resolve',
+        'validate',
+        'commit',
+        'complete',
+      ]),
+      completed: zod.number(),
+      total: zod.number(),
+      percent: zod.number(),
+      message: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    mapping: zod.union([
+      zod.object({
+        fields: zod.array(
+          zod.object({
+            canonical_field: zod.string(),
+            source_columns: zod.array(zod.string()),
+            transformation: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.union([zod.number(), zod.null()]).optional(),
+          })
+        ),
+        date_format: zod.union([zod.string(), zod.null()]).optional(),
+        decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+        amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+        default_currency: zod.union([zod.string(), zod.null()]).optional(),
+        default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+        answers: zod.record(zod.string(), zod.string()).optional(),
+        requires_historical_fx_input: zod.boolean().optional(),
+      }),
+      zod.null(),
+    ]),
+    account_matches: zod.array(
+      zod.object({
+        source_value: zod.string(),
+        entity_id: zod.union([zod.string(), zod.null()]).optional(),
+        entity_name: zod.union([zod.string(), zod.null()]).optional(),
+        path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+        resolution: zod.enum(['reuse', 'create', 'unresolved']),
+        confidence: zod.union([zod.number(), zod.null()]).optional(),
+        proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+        entity_type: zod.union([zod.string(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+      })
+    ),
+    category_matches: zod.array(
+      zod.object({
+        source_value: zod.string(),
+        entity_id: zod.union([zod.string(), zod.null()]).optional(),
+        entity_name: zod.union([zod.string(), zod.null()]).optional(),
+        path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+        resolution: zod.enum(['reuse', 'create', 'unresolved']),
+        confidence: zod.union([zod.number(), zod.null()]).optional(),
+        proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+        entity_type: zod.union([zod.string(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+      })
+    ),
+    entity_setup: zod.object({
+      accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+      categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+      category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+      strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    questions: zod.array(
+      zod.object({
+        id: zod.string(),
+        prompt: zod.string(),
+        options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+      })
+    ),
+    recurring_candidates: zod.array(
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        classification: zod.union([
+          zod.enum(['subscription', 'installment', 'not_recurring']),
+          zod.null(),
+        ]),
+        merchant: zod.string(),
+        cadence: zod.string(),
+        amount: zod.union([zod.number(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        details: zod.record(zod.string(), zod.unknown()),
+        confirmed_fields: zod.array(zod.string()),
+        required_fields: zod.array(zod.string()),
+      })
+    ),
+    proposal_groups: zod.array(
+      zod.object({
+        group_id: zod.string(),
+        kind: zod.string(),
+        title: zod.string(),
+        status: zod.string(),
+        item_count: zod.number(),
+      })
+    ),
+    proposal_warnings: zod.array(zod.string()),
+    reconciliation_accounts: zod.array(
+      zod.object({
+        account_id: zod.string(),
+        name: zod.string(),
+      })
+    ),
+    allowed_actions: zod.array(zod.string()),
+    error: zod.union([zod.string(), zod.null()]),
+    failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+    content_type: zod.union([zod.string(), zod.null()]),
+    file_sha256: zod.string(),
+    schema_fingerprint: zod.union([zod.string(), zod.null()]),
+    encoding: zod.union([zod.string(), zod.null()]),
+    delimiter: zod.union([zod.string(), zod.null()]),
+    header_row: zod.union([zod.number(), zod.null()]),
+    task_id: zod.union([zod.string(), zod.null()]),
+    raw_expires_at: zod.string().datetime({}),
+  })
+
+/**
+ * @summary Update Csv Import Row Currency
+ */
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchParams = zod.object({
+  session_id: zod.string().uuid(),
+  row_id: zod.string().uuid(),
+})
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchBodyCurrencyMin = 3
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchBodyCurrencyMax = 3
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchBodyCurrencyRegExp =
+  new RegExp('^[A-Z]{3}$')
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchBody = zod.object({
+  version: zod.number().min(1),
+  currency: zod
+    .string()
+    .min(updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchBodyCurrencyMin)
+    .max(updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchBodyCurrencyMax)
+    .regex(updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchBodyCurrencyRegExp),
+})
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseCountsToReviewDefault = 0
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseCountsPendingDefault = 0
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseMappingRequiresHistoricalFxInputDefault = false
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponse = zod.object({
+  id: zod.string().uuid(),
+  status: zod.enum([
+    'uploaded',
+    'queued',
+    'parsing',
+    'analyzing',
+    'needs_input',
+    'ready',
+    'committing',
+    'committed',
+    'failed',
+  ]),
+  version: zod.number(),
+  ai_enabled: zod.boolean(),
+  ai_used: zod.boolean(),
+  filename: zod.string(),
+  file_size: zod.number(),
+  row_count: zod.union([zod.number(), zod.null()]),
+  date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+  currencies: zod.array(zod.string()),
+  counts: zod.object({
+    total: zod.number(),
+    importable: zod.number(),
+    included: zod.number(),
+    excluded: zod.number(),
+    duplicates: zod.number(),
+    exceptions: zod.number(),
+    to_review: zod.number().optional(),
+    pending: zod.number().optional(),
+    committed: zod.union([zod.number(), zod.null()]).optional(),
+  }),
+  progress: zod.object({
+    stage: zod.enum([
+      'upload',
+      'parse',
+      'profile',
+      'analyze',
+      'resolve',
+      'validate',
+      'commit',
+      'complete',
+    ]),
+    completed: zod.number(),
+    total: zod.number(),
+    percent: zod.number(),
+    message: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  mapping: zod.union([
+    zod.object({
+      fields: zod.array(
+        zod.object({
+          canonical_field: zod.string(),
+          source_columns: zod.array(zod.string()),
+          transformation: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      date_format: zod.union([zod.string(), zod.null()]).optional(),
+      decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+      amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+      default_currency: zod.union([zod.string(), zod.null()]).optional(),
+      default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+      answers: zod.record(zod.string(), zod.string()).optional(),
+      requires_historical_fx_input: zod.boolean().optional(),
+    }),
+    zod.null(),
+  ]),
+  account_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  category_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  entity_setup: zod.object({
+    accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+    strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  questions: zod.array(
+    zod.object({
+      id: zod.string(),
+      prompt: zod.string(),
+      options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+    })
+  ),
+  recurring_candidates: zod.array(
+    zod.object({
+      id: zod.string(),
+      detected_kind: zod.enum(['subscription', 'installment']),
+      review_status: zod.enum(['pending', 'confirmed']),
+      classification: zod.union([
+        zod.enum(['subscription', 'installment', 'not_recurring']),
+        zod.null(),
+      ]),
+      merchant: zod.string(),
+      cadence: zod.string(),
+      amount: zod.union([zod.number(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      confidence: zod.number(),
+      occurrences: zod.number(),
+      row_numbers: zod.array(zod.number()),
+      details: zod.record(zod.string(), zod.unknown()),
+      confirmed_fields: zod.array(zod.string()),
+      required_fields: zod.array(zod.string()),
+    })
+  ),
+  proposal_groups: zod.array(
+    zod.object({
+      group_id: zod.string(),
+      kind: zod.string(),
+      title: zod.string(),
+      status: zod.string(),
+      item_count: zod.number(),
+    })
+  ),
+  proposal_warnings: zod.array(zod.string()),
+  reconciliation_accounts: zod.array(
+    zod.object({
+      account_id: zod.string(),
+      name: zod.string(),
+    })
+  ),
+  allowed_actions: zod.array(zod.string()),
+  error: zod.union([zod.string(), zod.null()]),
+  failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+  created_at: zod.string().datetime({}),
+  updated_at: zod.string().datetime({}),
+  content_type: zod.union([zod.string(), zod.null()]),
+  file_sha256: zod.string(),
+  schema_fingerprint: zod.union([zod.string(), zod.null()]),
+  encoding: zod.union([zod.string(), zod.null()]),
+  delimiter: zod.union([zod.string(), zod.null()]),
+  header_row: zod.union([zod.number(), zod.null()]),
+  task_id: zod.union([zod.string(), zod.null()]),
+  raw_expires_at: zod.string().datetime({}),
+})
+
+/**
+ * @summary List Csv Import Category Strategies
+ */
+export const listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetParams =
+  zod.object({
+    session_id: zod.string().uuid(),
+  })
+
+export const listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponseItem =
+  zod.object({
+    id: zod.string(),
+    name: zod.string(),
+    description: zod.string(),
+    tree: zod.array(
+      zod.object({
+        name: zod.string(),
+        category_type: zod.enum(['expense', 'income']),
+        children: zod.array(zod.unknown()).optional(),
+      })
+    ),
+  })
+export const listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponse =
+  zod.array(listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponseItem)
+
+/**
+ * @summary Confirm Csv Import Accounts
+ */
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostParams = zod.object({
+  session_id: zod.string().uuid(),
+})
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemSourceValueMax = 255
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemProposalKeyMaxOne = 128
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemNameMaxOne = 255
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemCurrencyMinOne = 3
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemCurrencyMaxOne = 3
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemCardLast4RegExpOne =
+  new RegExp('^\\d{4}$')
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemStatementDayMaxOne = 31
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemPaymentDueDayMaxOne = 31
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsMax = 200
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBody = zod.object({
+  version: zod.number().min(1),
+  accounts: zod
+    .array(
+      zod.object({
+        source_value: zod
+          .string()
+          .min(1)
+          .max(
+            confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemSourceValueMax
+          ),
+        proposal_key: zod
+          .union([
+            zod
+              .string()
+              .min(1)
+              .max(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemProposalKeyMaxOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        entity_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        name: zod
+          .union([
+            zod
+              .string()
+              .min(1)
+              .max(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemNameMaxOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        account_type: zod.union([zod.enum(['asset', 'liability']), zod.null()]).optional(),
+        subtype: zod
+          .union([
+            zod.enum([
+              'checking',
+              'savings',
+              'cash',
+              'e_wallet',
+              'credit_card',
+              'loan',
+              'line_of_credit',
+            ]),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod
+          .union([
+            zod
+              .string()
+              .min(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemCurrencyMinOne
+              )
+              .max(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemCurrencyMaxOne
+              )
+              .regex(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemCurrencyRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        card_network: zod
+          .union([
+            zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+            zod.null(),
+          ])
+          .optional(),
+        card_last4: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemCardLast4RegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        statement_day: zod
+          .union([
+            zod
+              .number()
+              .min(1)
+              .max(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemStatementDayMaxOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        payment_due_day: zod
+          .union([
+            zod
+              .number()
+              .min(1)
+              .max(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsItemPaymentDueDayMaxOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+      })
+    )
+    .max(confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBodyAccountsMax),
+})
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseCountsToReviewDefault = 0
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseCountsPendingDefault = 0
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseMappingRequiresHistoricalFxInputDefault = false
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse = zod.object({
+  id: zod.string().uuid(),
+  status: zod.enum([
+    'uploaded',
+    'queued',
+    'parsing',
+    'analyzing',
+    'needs_input',
+    'ready',
+    'committing',
+    'committed',
+    'failed',
+  ]),
+  version: zod.number(),
+  ai_enabled: zod.boolean(),
+  ai_used: zod.boolean(),
+  filename: zod.string(),
+  file_size: zod.number(),
+  row_count: zod.union([zod.number(), zod.null()]),
+  date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+  currencies: zod.array(zod.string()),
+  counts: zod.object({
+    total: zod.number(),
+    importable: zod.number(),
+    included: zod.number(),
+    excluded: zod.number(),
+    duplicates: zod.number(),
+    exceptions: zod.number(),
+    to_review: zod.number().optional(),
+    pending: zod.number().optional(),
+    committed: zod.union([zod.number(), zod.null()]).optional(),
+  }),
+  progress: zod.object({
+    stage: zod.enum([
+      'upload',
+      'parse',
+      'profile',
+      'analyze',
+      'resolve',
+      'validate',
+      'commit',
+      'complete',
+    ]),
+    completed: zod.number(),
+    total: zod.number(),
+    percent: zod.number(),
+    message: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  mapping: zod.union([
+    zod.object({
+      fields: zod.array(
+        zod.object({
+          canonical_field: zod.string(),
+          source_columns: zod.array(zod.string()),
+          transformation: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      date_format: zod.union([zod.string(), zod.null()]).optional(),
+      decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+      amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+      default_currency: zod.union([zod.string(), zod.null()]).optional(),
+      default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+      answers: zod.record(zod.string(), zod.string()).optional(),
+      requires_historical_fx_input: zod.boolean().optional(),
+    }),
+    zod.null(),
+  ]),
+  account_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  category_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  entity_setup: zod.object({
+    accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+    strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  questions: zod.array(
+    zod.object({
+      id: zod.string(),
+      prompt: zod.string(),
+      options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+    })
+  ),
+  recurring_candidates: zod.array(
+    zod.object({
+      id: zod.string(),
+      detected_kind: zod.enum(['subscription', 'installment']),
+      review_status: zod.enum(['pending', 'confirmed']),
+      classification: zod.union([
+        zod.enum(['subscription', 'installment', 'not_recurring']),
+        zod.null(),
+      ]),
+      merchant: zod.string(),
+      cadence: zod.string(),
+      amount: zod.union([zod.number(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      confidence: zod.number(),
+      occurrences: zod.number(),
+      row_numbers: zod.array(zod.number()),
+      details: zod.record(zod.string(), zod.unknown()),
+      confirmed_fields: zod.array(zod.string()),
+      required_fields: zod.array(zod.string()),
+    })
+  ),
+  proposal_groups: zod.array(
+    zod.object({
+      group_id: zod.string(),
+      kind: zod.string(),
+      title: zod.string(),
+      status: zod.string(),
+      item_count: zod.number(),
+    })
+  ),
+  proposal_warnings: zod.array(zod.string()),
+  reconciliation_accounts: zod.array(
+    zod.object({
+      account_id: zod.string(),
+      name: zod.string(),
+    })
+  ),
+  allowed_actions: zod.array(zod.string()),
+  error: zod.union([zod.string(), zod.null()]),
+  failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+  created_at: zod.string().datetime({}),
+  updated_at: zod.string().datetime({}),
+  content_type: zod.union([zod.string(), zod.null()]),
+  file_sha256: zod.string(),
+  schema_fingerprint: zod.union([zod.string(), zod.null()]),
+  encoding: zod.union([zod.string(), zod.null()]),
+  delimiter: zod.union([zod.string(), zod.null()]),
+  header_row: zod.union([zod.number(), zod.null()]),
+  task_id: zod.union([zod.string(), zod.null()]),
+  raw_expires_at: zod.string().datetime({}),
+})
+
+/**
+ * @summary Confirm Csv Import Categories
+ */
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostParams = zod.object({
+  session_id: zod.string().uuid(),
+})
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyStrategyIdMaxOne = 64
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyTreeItemNameMax = 255
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyTreeItemSourceValuesMax = 500
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyTreeItemChildrenMax = 200
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyTreeMax = 200
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBody = zod.object({
+  version: zod.number().min(1),
+  source: zod.enum(['csv', 'strategy']),
+  strategy_id: zod
+    .union([
+      zod
+        .string()
+        .min(1)
+        .max(confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyStrategyIdMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  tree: zod
+    .array(
+      zod.object({
+        name: zod
+          .string()
+          .min(1)
+          .max(confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyTreeItemNameMax),
+        category_type: zod.enum(['expense', 'income']),
+        entity_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        source_values: zod
+          .array(zod.string())
+          .max(
+            confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyTreeItemSourceValuesMax
+          )
+          .optional(),
+        children: zod
+          .array(zod.unknown())
+          .max(
+            confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyTreeItemChildrenMax
+          )
+          .optional(),
+      })
+    )
+    .max(confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyTreeMax),
+})
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseCountsToReviewDefault = 0
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseCountsPendingDefault = 0
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseMappingRequiresHistoricalFxInputDefault = false
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponse = zod.object({
+  id: zod.string().uuid(),
+  status: zod.enum([
+    'uploaded',
+    'queued',
+    'parsing',
+    'analyzing',
+    'needs_input',
+    'ready',
+    'committing',
+    'committed',
+    'failed',
+  ]),
+  version: zod.number(),
+  ai_enabled: zod.boolean(),
+  ai_used: zod.boolean(),
+  filename: zod.string(),
+  file_size: zod.number(),
+  row_count: zod.union([zod.number(), zod.null()]),
+  date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+  currencies: zod.array(zod.string()),
+  counts: zod.object({
+    total: zod.number(),
+    importable: zod.number(),
+    included: zod.number(),
+    excluded: zod.number(),
+    duplicates: zod.number(),
+    exceptions: zod.number(),
+    to_review: zod.number().optional(),
+    pending: zod.number().optional(),
+    committed: zod.union([zod.number(), zod.null()]).optional(),
+  }),
+  progress: zod.object({
+    stage: zod.enum([
+      'upload',
+      'parse',
+      'profile',
+      'analyze',
+      'resolve',
+      'validate',
+      'commit',
+      'complete',
+    ]),
+    completed: zod.number(),
+    total: zod.number(),
+    percent: zod.number(),
+    message: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  mapping: zod.union([
+    zod.object({
+      fields: zod.array(
+        zod.object({
+          canonical_field: zod.string(),
+          source_columns: zod.array(zod.string()),
+          transformation: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      date_format: zod.union([zod.string(), zod.null()]).optional(),
+      decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+      amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+      default_currency: zod.union([zod.string(), zod.null()]).optional(),
+      default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+      answers: zod.record(zod.string(), zod.string()).optional(),
+      requires_historical_fx_input: zod.boolean().optional(),
+    }),
+    zod.null(),
+  ]),
+  account_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  category_matches: zod.array(
+    zod.object({
+      source_value: zod.string(),
+      entity_id: zod.union([zod.string(), zod.null()]).optional(),
+      entity_name: zod.union([zod.string(), zod.null()]).optional(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      resolution: zod.enum(['reuse', 'create', 'unresolved']),
+      confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  entity_setup: zod.object({
+    accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+    strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+  }),
+  questions: zod.array(
+    zod.object({
+      id: zod.string(),
+      prompt: zod.string(),
+      options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+    })
+  ),
+  recurring_candidates: zod.array(
+    zod.object({
+      id: zod.string(),
+      detected_kind: zod.enum(['subscription', 'installment']),
+      review_status: zod.enum(['pending', 'confirmed']),
+      classification: zod.union([
+        zod.enum(['subscription', 'installment', 'not_recurring']),
+        zod.null(),
+      ]),
+      merchant: zod.string(),
+      cadence: zod.string(),
+      amount: zod.union([zod.number(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      confidence: zod.number(),
+      occurrences: zod.number(),
+      row_numbers: zod.array(zod.number()),
+      details: zod.record(zod.string(), zod.unknown()),
+      confirmed_fields: zod.array(zod.string()),
+      required_fields: zod.array(zod.string()),
+    })
+  ),
+  proposal_groups: zod.array(
+    zod.object({
+      group_id: zod.string(),
+      kind: zod.string(),
+      title: zod.string(),
+      status: zod.string(),
+      item_count: zod.number(),
+    })
+  ),
+  proposal_warnings: zod.array(zod.string()),
+  reconciliation_accounts: zod.array(
+    zod.object({
+      account_id: zod.string(),
+      name: zod.string(),
+    })
+  ),
+  allowed_actions: zod.array(zod.string()),
+  error: zod.union([zod.string(), zod.null()]),
+  failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
   created_at: zod.string().datetime({}),
   updated_at: zod.string().datetime({}),
   content_type: zod.union([zod.string(), zod.null()]),
@@ -11681,6 +14603,10 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchBody = zod.object
   version: zod.number().min(1),
   mapping: zod.record(zod.string(), zod.unknown()),
 })
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseCountsToReviewDefault = 0
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseCountsPendingDefault = 0
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseMappingRequiresHistoricalFxInputDefault = false
 
 export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.object({
   id: zod.string().uuid(),
@@ -11710,6 +14636,8 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
     excluded: zod.number(),
     duplicates: zod.number(),
     exceptions: zod.number(),
+    to_review: zod.number().optional(),
+    pending: zod.number().optional(),
     committed: zod.union([zod.number(), zod.null()]).optional(),
   }),
   progress: zod.object({
@@ -11744,6 +14672,7 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
       default_currency: zod.union([zod.string(), zod.null()]).optional(),
       default_account_id: zod.union([zod.string(), zod.null()]).optional(),
       answers: zod.record(zod.string(), zod.string()).optional(),
+      requires_historical_fx_input: zod.boolean().optional(),
     }),
     zod.null(),
   ]),
@@ -11755,6 +14684,10 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
       resolution: zod.enum(['reuse', 'create', 'unresolved']),
       confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
     })
   ),
   category_matches: zod.array(
@@ -11765,13 +14698,44 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
       path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
       resolution: zod.enum(['reuse', 'create', 'unresolved']),
       confidence: zod.union([zod.number(), zod.null()]).optional(),
+      proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+      entity_type: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      transaction_count: zod.union([zod.number(), zod.null()]).optional(),
     })
   ),
+  entity_setup: zod.object({
+    accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+    category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+    strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+  }),
   questions: zod.array(
     zod.object({
       id: zod.string(),
       prompt: zod.string(),
       options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+    })
+  ),
+  recurring_candidates: zod.array(
+    zod.object({
+      id: zod.string(),
+      detected_kind: zod.enum(['subscription', 'installment']),
+      review_status: zod.enum(['pending', 'confirmed']),
+      classification: zod.union([
+        zod.enum(['subscription', 'installment', 'not_recurring']),
+        zod.null(),
+      ]),
+      merchant: zod.string(),
+      cadence: zod.string(),
+      amount: zod.union([zod.number(), zod.null()]).optional(),
+      currency: zod.union([zod.string(), zod.null()]).optional(),
+      confidence: zod.number(),
+      occurrences: zod.number(),
+      row_numbers: zod.array(zod.number()),
+      details: zod.record(zod.string(), zod.unknown()),
+      confirmed_fields: zod.array(zod.string()),
+      required_fields: zod.array(zod.string()),
     })
   ),
   proposal_groups: zod.array(
@@ -11792,6 +14756,7 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
   ),
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
+  failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
   created_at: zod.string().datetime({}),
   updated_at: zod.string().datetime({}),
   content_type: zod.union([zod.string(), zod.null()]),
@@ -11803,6 +14768,194 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
   task_id: zod.union([zod.string(), zod.null()]),
   raw_expires_at: zod.string().datetime({}),
 })
+
+/**
+ * @summary Review Csv Import Recurring Candidate
+ */
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchParams =
+  zod.object({
+    session_id: zod.string().uuid(),
+    candidate_id: zod.string(),
+  })
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody =
+  zod.object({
+    version: zod.number().min(1),
+    classification: zod.enum(['subscription', 'installment', 'not_recurring']),
+    details: zod.record(zod.string(), zod.unknown()).optional(),
+    confirmed_fields: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+  })
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseCountsToReviewDefault = 0
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseCountsPendingDefault = 0
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseMappingRequiresHistoricalFxInputDefault = false
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse =
+  zod.object({
+    id: zod.string().uuid(),
+    status: zod.enum([
+      'uploaded',
+      'queued',
+      'parsing',
+      'analyzing',
+      'needs_input',
+      'ready',
+      'committing',
+      'committed',
+      'failed',
+    ]),
+    version: zod.number(),
+    ai_enabled: zod.boolean(),
+    ai_used: zod.boolean(),
+    filename: zod.string(),
+    file_size: zod.number(),
+    row_count: zod.union([zod.number(), zod.null()]),
+    date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+    currencies: zod.array(zod.string()),
+    counts: zod.object({
+      total: zod.number(),
+      importable: zod.number(),
+      included: zod.number(),
+      excluded: zod.number(),
+      duplicates: zod.number(),
+      exceptions: zod.number(),
+      to_review: zod.number().optional(),
+      pending: zod.number().optional(),
+      committed: zod.union([zod.number(), zod.null()]).optional(),
+    }),
+    progress: zod.object({
+      stage: zod.enum([
+        'upload',
+        'parse',
+        'profile',
+        'analyze',
+        'resolve',
+        'validate',
+        'commit',
+        'complete',
+      ]),
+      completed: zod.number(),
+      total: zod.number(),
+      percent: zod.number(),
+      message: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    mapping: zod.union([
+      zod.object({
+        fields: zod.array(
+          zod.object({
+            canonical_field: zod.string(),
+            source_columns: zod.array(zod.string()),
+            transformation: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.union([zod.number(), zod.null()]).optional(),
+          })
+        ),
+        date_format: zod.union([zod.string(), zod.null()]).optional(),
+        decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+        amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+        default_currency: zod.union([zod.string(), zod.null()]).optional(),
+        default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+        answers: zod.record(zod.string(), zod.string()).optional(),
+        requires_historical_fx_input: zod.boolean().optional(),
+      }),
+      zod.null(),
+    ]),
+    account_matches: zod.array(
+      zod.object({
+        source_value: zod.string(),
+        entity_id: zod.union([zod.string(), zod.null()]).optional(),
+        entity_name: zod.union([zod.string(), zod.null()]).optional(),
+        path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+        resolution: zod.enum(['reuse', 'create', 'unresolved']),
+        confidence: zod.union([zod.number(), zod.null()]).optional(),
+        proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+        entity_type: zod.union([zod.string(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+      })
+    ),
+    category_matches: zod.array(
+      zod.object({
+        source_value: zod.string(),
+        entity_id: zod.union([zod.string(), zod.null()]).optional(),
+        entity_name: zod.union([zod.string(), zod.null()]).optional(),
+        path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+        resolution: zod.enum(['reuse', 'create', 'unresolved']),
+        confidence: zod.union([zod.number(), zod.null()]).optional(),
+        proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+        entity_type: zod.union([zod.string(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+      })
+    ),
+    entity_setup: zod.object({
+      accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+      categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+      category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+      strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    questions: zod.array(
+      zod.object({
+        id: zod.string(),
+        prompt: zod.string(),
+        options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+      })
+    ),
+    recurring_candidates: zod.array(
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        classification: zod.union([
+          zod.enum(['subscription', 'installment', 'not_recurring']),
+          zod.null(),
+        ]),
+        merchant: zod.string(),
+        cadence: zod.string(),
+        amount: zod.union([zod.number(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        details: zod.record(zod.string(), zod.unknown()),
+        confirmed_fields: zod.array(zod.string()),
+        required_fields: zod.array(zod.string()),
+      })
+    ),
+    proposal_groups: zod.array(
+      zod.object({
+        group_id: zod.string(),
+        kind: zod.string(),
+        title: zod.string(),
+        status: zod.string(),
+        item_count: zod.number(),
+      })
+    ),
+    proposal_warnings: zod.array(zod.string()),
+    reconciliation_accounts: zod.array(
+      zod.object({
+        account_id: zod.string(),
+        name: zod.string(),
+      })
+    ),
+    allowed_actions: zod.array(zod.string()),
+    error: zod.union([zod.string(), zod.null()]),
+    failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+    content_type: zod.union([zod.string(), zod.null()]),
+    file_sha256: zod.string(),
+    schema_fingerprint: zod.union([zod.string(), zod.null()]),
+    encoding: zod.union([zod.string(), zod.null()]),
+    delimiter: zod.union([zod.string(), zod.null()]),
+    header_row: zod.union([zod.number(), zod.null()]),
+    task_id: zod.union([zod.string(), zod.null()]),
+    raw_expires_at: zod.string().datetime({}),
+  })
 
 /**
  * @summary Reanalyze Csv Import

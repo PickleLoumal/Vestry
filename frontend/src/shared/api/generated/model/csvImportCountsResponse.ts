@@ -14,5 +14,7 @@ export interface CsvImportCountsResponse {
   excluded: number
   duplicates: number
   exceptions: number
+  to_review?: number
+  pending?: number
   committed?: CsvImportCountsResponseCommitted
 }
