@@ -30,6 +30,21 @@ def test_catalog_covers_every_product_slot() -> None:
     assert len(MODEL_OPTIONS) >= 5
 
 
+def test_ai_critic_is_internal_and_not_user_configurable() -> None:
+    definition = next(
+        item for item in SLOT_DEFINITIONS if item.slot is ModelSlot.AI_CRITIC
+    )
+    assert definition.default_enabled is False
+    assert definition.user_configurable is False
+
+
+def test_model_preferences_response_omits_ai_critic() -> None:
+    from vestry.presentation.routers.agents import _model_preferences_response
+
+    response = _model_preferences_response(UserModelPreferences())
+    assert ModelSlot.AI_CRITIC.value not in {slot.slot for slot in response.slots}
+
+
 def test_resolve_falls_back_to_settings_defaults() -> None:
     binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=UserModelPreferences())
     assert binding.provider == "glm"
@@ -135,6 +150,26 @@ def test_legacy_chat_default_prefs_are_ignored() -> None:
         }
     )
     assert restored.override_for(ModelSlot.CHAT_DEFAULT) is None
+    assert restored.override_for(ModelSlot.SESSION_TITLE) is not None
+
+
+def test_persisted_ai_critic_override_is_ignored() -> None:
+    restored = UserModelPreferences.from_payload(
+        {
+            "slots": {
+                "ai_critic": {
+                    "provider": "glm",
+                    "model": "glm-5.2",
+                    "enabled": True,
+                },
+                "session_title": {
+                    "provider": "glm",
+                    "model": "glm-5.2",
+                },
+            }
+        }
+    )
+    assert restored.override_for(ModelSlot.AI_CRITIC) is None
     assert restored.override_for(ModelSlot.SESSION_TITLE) is not None
 
 

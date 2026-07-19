@@ -2290,6 +2290,14 @@ class AiCriticNodeService:
     def max_revisions(self) -> int:
         return self._max_revisions
 
+    @staticmethod
+    def enabled_for_current_actor() -> bool:
+        """Expose the runtime preference at the graph routing seam."""
+
+        from vestry.runtime.model_routing import ModelSlot, resolve
+
+        return bool(resolve(ModelSlot.AI_CRITIC).enabled)
+
     async def __call__(self, context: GraphNodeContext) -> GraphNodeResult:
         from vestry.orchestrator.prompts.ai_critic import (
             AI_CRITIC_JSON_SCHEMA,

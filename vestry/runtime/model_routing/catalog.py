@@ -65,6 +65,9 @@ class SlotDefinition:
     default_enabled: bool = True
     """Only meaningful when ``has_enable_flag`` is True."""
 
+    user_configurable: bool = True
+    """Whether this internal slot is exposed through user model preferences."""
+
 
 # Curated product options. Keep this list intentional — not every upstream
 # model id belongs in the settings UI.
@@ -144,6 +147,7 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=False,
+            user_configurable=False,
         ),
         SlotDefinition(
             slot=ModelSlot.MEMORY_EXTRACTOR,

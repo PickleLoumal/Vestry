@@ -74,6 +74,8 @@ class UserModelPreferences:
                 definition = get_slot_definition(slot)
             except KeyError:
                 continue
+            if not definition.user_configurable:
+                continue
             if option_key(provider, model) not in definition.allowed_keys:
                 continue
             if get_option(provider, model) is None:

@@ -31,7 +31,7 @@ def _critic_prefs(*, enabled: bool) -> UserModelPreferences:
 
 @pytest.fixture(autouse=True)
 def _enable_ai_critic_slot():
-    """Enablement comes from the ai_critic model slot (settings page)."""
+    """Enable the internal ai_critic model slot for service-level tests."""
     with preferences_scope(_critic_prefs(enabled=True)):
         yield
 

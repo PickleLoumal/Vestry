@@ -138,7 +138,7 @@ class LangGraphApp:
         if ai_critic_enabled:
             graph.add_conditional_edges(
                 GraphPhase.VERIFICATION.value,
-                self._route_after_phase(GraphPhase.AI_CRITIC.value),
+                self._route_after_verification(),
             )
             graph.add_conditional_edges(
                 GraphPhase.AI_CRITIC.value,
@@ -780,6 +780,20 @@ class LangGraphApp:
             if state["status"] == GraphRunStatus.FAILED:
                 return "finalize_failure"
             return next_node
+
+        return _route
+
+    def _route_after_verification(self):
+        """Skip the critic module entirely when it is disabled for this actor."""
+
+        def _route(state: RuntimeGraphState) -> str:
+            if state["status"] == GraphRunStatus.FAILED:
+                return "finalize_failure"
+            critic = self._node_services.ai_critic
+            enabled_for_actor = getattr(critic, "enabled_for_current_actor", None)
+            if callable(enabled_for_actor) and not enabled_for_actor():
+                return "finalize"
+            return GraphPhase.AI_CRITIC.value
 
         return _route
 

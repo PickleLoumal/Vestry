@@ -1239,6 +1239,8 @@ def _model_preferences_response(
     allowed: set[str] = set()
     for binding in resolve_all(prefs=prefs):
         definition = get_slot_definition(binding.slot)
+        if not definition.user_configurable:
+            continue
         allowed.update(definition.allowed_keys)
         override = prefs.override_for(binding.slot) if prefs else None
         slots.append(
@@ -1320,6 +1322,8 @@ async def put_model_preferences(
             raise HTTPException(
                 status_code=400, detail=f"Unknown model slot: {entry.slot}"
             ) from exc
+        if not definition.user_configurable:
+            continue
         key = f"{entry.provider}:{entry.model}"
         if key not in definition.allowed_keys:
             raise HTTPException(
