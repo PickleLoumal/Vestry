@@ -22,10 +22,10 @@ import type {
 import {
   Archive03Icon,
   Folder01Icon,
-  FolderOpenIcon,
+  Folder02Icon,
   PinIcon,
   PinOffIcon,
-  Tag01Icon,
+  HashtagIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -239,7 +239,7 @@ function CollapsibleSessionGroup({
         )}
       >
         <HugeiconsIcon
-          icon={collapsed ? Folder01Icon : FolderOpenIcon}
+          icon={collapsed ? Folder01Icon : Folder02Icon}
           size={16}
           strokeWidth={1.5}
           data-folder-state={collapsed ? 'closed' : 'open'}
@@ -391,7 +391,7 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
           {tagLabels.length > 0 ? (
             <div className="flex min-w-0 items-start gap-2.5">
               <HugeiconsIcon
-                icon={Tag01Icon}
+                icon={HashtagIcon}
                 size={16}
                 strokeWidth={1.5}
                 className="mt-0.5 shrink-0 text-zinc-400"

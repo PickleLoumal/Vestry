@@ -193,4 +193,5 @@ describe('ChatInput', () => {
     expect(onAddFiles).toHaveBeenCalledOnce()
     expect(onAddFiles.mock.calls[0][0][0]).toBe(file)
   })
+
 })

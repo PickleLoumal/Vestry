@@ -10,36 +10,25 @@ export type SuggestedTaskGroup = readonly [SuggestedTask, SuggestedTask, Suggest
 /** How many suggestion chips to show at once in chat empty state. */
 export const SUGGESTED_TASK_PICK_COUNT = 5
 
-const ANALYST_PROMPT_PREFIX =
-  'Look at my actual Vestry data (accounts, transactions, budgets, subscriptions, portfolio). Give me a direct, realistic analysis of this. Keep it concise: start with a clear verdict and the key numbers, break down what is driving it, point out any risks or things that look off, and give me 2 or 3 specific next steps. If any data is missing, just let me know but give me the best analysis you can with what is there.'
-
-const buildPrompt = (body: string): string => `${ANALYST_PROMPT_PREFIX}\n\n${body}`
-
 export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
   [
     {
       id: 'tokyo-trip-liquidity',
       title: 'Tokyo trip affordability',
       nodes: 3,
-      prompt: buildPrompt(
-        'Let\'s see if I can realistically spend HK$30,000 on a Tokyo trip next month. Check my cash, credit card balances, and recent spending. How would this affect my cash flow, liquid runway, and buffers? Let me know if it\'s safe, what I\'d need to cut back on to make it work, and what happens if the month after is tight.'
-      ),
+      prompt: 'Can I realistically spend HK$30,000 on a Tokyo trip next month? Check my cash, card balances, and recent spending pace, then show what the trip does to my monthly cash flow and liquid runway. If it only works with cutbacks, name the categories and amounts, and show what happens if the month after runs tight.',
     },
     {
       id: 'account-health-review',
       title: 'Account health check',
       nodes: 2,
-      prompt: buildPrompt(
-        'Take a look at all of my active accounts. Check their balances, recent inflows and outflows, and any idle cash. Tell me if any are overfunded, underfunded, or not being used the way they should be, and give me 2 or 3 quick moves to clean them up.'
-      ),
+      prompt: 'Review every active account: balance, recent inflows and outflows, and idle cash. Flag any account that is overfunded, underfunded, or drifting from its purpose, and give me the cleanup moves with the largest effect.',
     },
     {
       id: 'last-month-expense-breakdown',
       title: 'Last month\'s spending',
       nodes: 2,
-      prompt: buildPrompt(
-        'I want to see a realistic breakdown of last month\'s expenses. Show me where the biggest chunks went, rank the top categories, and compare it to the month before. Help me separate the structural, everyday expenses from any one-off spikes.'
-      ),
+      prompt: 'Break down last month\'s expenses. Rank the top categories with amounts, compare each against the month before, and split structural everyday costs from one-off spikes so I can see my real monthly baseline.',
     },
   ],
   [
@@ -47,25 +36,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'burn-rate-runway-now',
       title: 'Financial runway',
       nodes: 3,
-      prompt: buildPrompt(
-        'What\'s my real burn rate and runway right now based on my cash and liquid assets? Show me my immediate cash runway versus total liquid runway, tell me what\'s driving the burn, and let me know if my situation is getting better, worse, or staying steady.'
-      ),
+      prompt: 'Calculate my current burn rate and runway from cash and liquid assets. Separate cash-only runway from total liquid runway, identify what drives the burn, and compare against the prior few months so I can see which direction this is heading.',
     },
     {
       id: 'abnormal-expenses-this-month',
       title: 'Unusual spending',
       nodes: 2,
-      prompt: buildPrompt(
-        'Scan my spending this month for anything that looks out of the ordinary. Compare recent merchants, categories, and transaction sizes against my normal habits. Let me know if anything stands out as weird, seasonal, or a potential spending leak.'
-      ),
+      prompt: 'Scan this month\'s spending for anything that breaks my usual pattern. Compare merchants, categories, and transaction sizes against my recent baseline, and for each outlier say whether it looks seasonal, one-off, or the start of a leak.',
     },
     {
       id: 'portfolio-weekly-check',
       title: 'Weekly investment performance',
       nodes: 1,
-      prompt: buildPrompt(
-        'Give me a simple, direct read on my portfolio\'s performance this week. What were the main drivers, did my asset mix change much, and is there anything I should rebalance or keep a close eye on?'
-      ),
+      prompt: 'How did my portfolio do this week? Give the return, the main drivers by position, and any drift in my asset mix. Only suggest a rebalance if the drift actually warrants one.',
     },
   ],
   [
@@ -73,25 +56,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'savings-rate-thirty',
       title: '30% savings plan',
       nodes: 3,
-      prompt: buildPrompt(
-        'Look at my current savings rate and show me what it would take to hit 30% without resorting to impossible lifestyle changes. Where are the highest-leverage spots to cut back or shift funds, and how wide is the gap right now?'
-      ),
+      prompt: 'What is my current savings rate, and what would it take to reach 30%? Quantify the gap in dollars per month, then rank the changes by impact versus effort. Skip anything that would require an unrealistic lifestyle change.',
     },
     {
       id: 'spending-trend-twelve-months',
       title: 'Annual spending trends',
       nodes: 2,
-      prompt: buildPrompt(
-        'Look at my spending over the last year. Where are the biggest shifts month to month or quarter to quarter? Tell me which categories are creeping up structurally and what trends I should be most concerned about.'
-      ),
+      prompt: 'Walk through my spending over the past twelve months. Point out the biggest month-to-month and quarter-to-quarter shifts, name the categories climbing structurally, and tell me which trend deserves attention first.',
     },
     {
       id: 'subscription-audit',
       title: 'Subscription audit',
       nodes: 2,
-      prompt: buildPrompt(
-        'Go through my recurring subscriptions and memberships. How much do they cost me per year? Group them by what\'s actually necessary versus nice-to-have, flag any overlaps, and tell me where I can cut or downgrade for the easiest savings.'
-      ),
+      prompt: 'Audit my recurring subscriptions and memberships. Total the annual cost, sort them into essential and optional, flag overlapping services, and rank the cuts or downgrades by savings per year.',
     },
   ],
   [
@@ -99,25 +76,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'apartment-upgrade-stress-test',
       title: 'Rent increase affordability',
       nodes: 3,
-      prompt: buildPrompt(
-        'What happens if my rent goes up by HK$5,000 a month? Run the numbers on how this affects my savings rate, monthly cash flow, liquid runway, and emergency safety. Give me a straight recommendation on whether this upgrade is worth the extra financial pressure.'
-      ),
+      prompt: 'Model a HK$5,000 monthly rent increase. Show the new savings rate, monthly cash flow, and liquid runway next to today\'s numbers, then give me a straight recommendation on whether the upgrade is worth the pressure.',
     },
     {
       id: 'emergency-buffer-adequacy',
       title: 'Emergency fund coverage',
       nodes: 2,
-      prompt: buildPrompt(
-        'Is my emergency fund actually solid enough for my lifestyle? Compare what I have in liquid reserves against 3, 6, and 12 months of my typical expenses. Tell me if I have any real gaps and how I should rebuild or rebalance things.'
-      ),
+      prompt: 'Is my emergency fund big enough for how I actually live? Compare my liquid reserves against 3, 6, and 12 months of typical expenses, state which threshold I clear today, and lay out how to close any gap.',
     },
     {
       id: 'fastest-rising-categories',
       title: 'Overspending hotspots',
       nodes: 2,
-      prompt: buildPrompt(
-        'Which of my spending categories are creeping up the fastest? Compare this month, last month, and my recent averages. Tell me which increases are just temporary noise and which ones look like a structural leak I need to plug.'
-      ),
+      prompt: 'Which spending categories are rising fastest? Compare this month against last month and my trailing average, with the change for each. Separate temporary noise from structural increases and tell me which leak to plug first.',
     },
   ],
   [
@@ -125,25 +96,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'big-purchase-funding-plan',
       title: 'Large purchase funding',
       nodes: 3,
-      prompt: buildPrompt(
-        'If I want to make a HK$20,000 discretionary purchase this month, what\'s the best way to fund it? Look at my accounts and tell me whether to use cash, credit cards, or pull from investments. Explain the trade-offs for my liquidity and portfolio.'
-      ),
+      prompt: 'I am considering a HK$20,000 discretionary purchase this month. Compare funding it from cash, credit, or investments, with the cost and liquidity impact of each route, and recommend one with the reasoning.',
     },
     {
       id: 'idle-cash-analysis',
       title: 'Idle cash review',
       nodes: 2,
-      prompt: buildPrompt(
-        'How much of my cash is just sitting around doing nothing? Separate my emergency fund and operating cash from actual excess cash, and suggest where I can move the extra money to make it work harder without hurting my short-term safety.'
-      ),
+      prompt: 'How much of my cash is idle? Set aside the emergency fund and normal operating float, then show what is left over and where that excess could earn more without touching my short-term safety.',
     },
     {
       id: 'fixed-vs-discretionary-split',
       title: 'Optional spending',
       nodes: 2,
-      prompt: buildPrompt(
-        'Break my typical spending down into fixed bills, semi-fixed costs, and purely discretionary items. Show me the percentage in each bucket so I can see how much flexibility I really have, and tell me where to cut first if I need to.'
-      ),
+      prompt: 'Split my typical monthly spending into fixed bills, semi-fixed costs, and pure discretionary. Show the amount and share of each bucket so I can see how much flexibility I really have, and rank where I would cut first if I had to.',
     },
   ],
   [
@@ -151,25 +116,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'budget-slippage-review',
       title: 'Budget overrun risks',
       nodes: 2,
-      prompt: buildPrompt(
-        'Compare what I\'ve spent so far this month against my active budgets. Which categories are on track to overshoot, which budgets are just unrealistic, and what quick adjustments should I make before the month ends?'
-      ),
+      prompt: 'Compare month-to-date spending against my active budgets. For each category heading for an overrun, project the end-of-month figure, say whether the problem is the spending or an unrealistic budget, and suggest what to adjust before the month closes.',
     },
     {
       id: 'merchant-spend-creep',
       title: 'Top-cost merchants',
       nodes: 2,
-      prompt: buildPrompt(
-        'Which specific merchants are driving my spending up over the last 90 days? Look for recurring small or medium purchases that add up, rank the biggest culprits, and tell me which ones I should cut off first.'
-      ),
+      prompt: 'Which merchants drove my spending over the last 90 days? Rank them by total, watch for small recurring charges that quietly add up, and tell me which ones to cut first.',
     },
     {
       id: 'cashflow-by-account',
       title: 'Cash flow between accounts',
       nodes: 2,
-      prompt: buildPrompt(
-        'Show me how cash flows in and out of each account so I can see where the money is moving. Tell me which accounts handle the heavy lifting, which ones are just creating noise, and whether my current setup is helping or hurting.'
-      ),
+      prompt: 'Map cash inflows and outflows for each account. Show which accounts do the real work, which just add noise, and whether the current setup is helping me or costing me.',
     },
   ],
   [
@@ -177,25 +136,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'annual-prepay-decision',
       title: 'Annual subscription prepayment',
       nodes: 2,
-      prompt: buildPrompt(
-        'Look at my active subscriptions and check if switching any from monthly to annual billing makes sense. Compare the savings and the payback period against the upfront cash cost, and only recommend it if the math is clearly in my favor.'
-      ),
+      prompt: 'Check whether switching any of my subscriptions from monthly to annual billing is worth it. For each candidate, weigh the annual savings and payback period against the upfront cash, and only recommend the ones where the math clearly wins.',
     },
     {
       id: 'lifestyle-creep-analysis',
       title: 'Lifestyle creep',
       nodes: 2,
-      prompt: buildPrompt(
-        'Compare how my income has grown against how my expenses have changed recently. Is lifestyle creep eating up my gains, and if so, in which categories? Let me know if my higher income is actually building my net worth.'
-      ),
+      prompt: 'Compare my income growth against my expense growth over the recent period. If lifestyle creep is absorbing the gains, show which categories and by how much, and whether the extra income is actually turning into net worth.',
     },
     {
       id: 'travel-spending-habit',
       title: 'Annual travel spending',
       nodes: 2,
-      prompt: buildPrompt(
-        'Look at my travel-related spending over the last year. Is it just a few one-off trips or is it becoming a regular habit? Let me know the total cost and whether this is a reasonable expense or a structural drag on my savings.'
-      ),
+      prompt: 'Total my travel spending over the past year. Is it a few one-off trips or a recurring habit? Give the annual cost and say whether that is reasonable for my income or a structural drag on savings.',
     },
   ],
   [
@@ -203,25 +156,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'best-rebalance-move',
       title: 'Portfolio rebalancing',
       nodes: 2,
-      prompt: buildPrompt(
-        'Check my current investment mix and tell me the single most logical rebalancing move to make right now. Focus on concentration risk, liquidity, and whether my positioning is still safe and sensible.'
-      ),
+      prompt: 'Review my investment mix and name the single most sensible rebalancing move right now. Judge it on concentration risk and liquidity, and show the before-and-after allocation so I can see what actually changes.',
     },
     {
       id: 'rmb-to-hkd-conversion',
       title: 'RMB to HKD conversion',
       nodes: 2,
-      prompt: buildPrompt(
-        'Look at my cash currency mix and tell me if converting RMB to HKD makes sense right now. Base this on my actual liquid needs, asset allocation, and concentration risk rather than just general macro trends.'
-      ),
+      prompt: 'Given my cash currency mix, does converting RMB to HKD make sense right now? Base the answer on my actual liquidity needs in each currency and my concentration risk, not on general macro calls, and say how much to convert if the answer is yes.',
     },
     {
       id: 'cash-allocation-plan',
       title: 'Cash allocation',
       nodes: 3,
-      prompt: buildPrompt(
-        'If you were me, how would you divide my cash across checking, savings, term deposits, and investment accounts? Help me optimize for liquidity, yield, and safety, and show me what my target balances should look like.'
-      ),
+      prompt: 'Propose target balances for my cash across checking, savings, term deposits, and investment accounts. Balance liquidity against yield and safety, show each target next to today\'s balance, and list the transfers that get me there.',
     },
   ],
   [
@@ -229,25 +176,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'discretionary-freeze-sixty-days',
       title: '60-day spending freeze',
       nodes: 3,
-      prompt: buildPrompt(
-        'What happens if I pause all non-essential spending (like shopping, eating out, and entertainment) for the next 60 days? Estimate how much extra cash I\'d save, the impact on my runway, and whether it\'s worth the effort.'
-      ),
+      prompt: 'Model a 60-day pause on non-essential spending such as shopping, dining out, and entertainment. Estimate the cash saved from my actual discretionary run rate and the effect on runway, then give an honest view on whether the gain justifies the effort.',
     },
     {
       id: 'current-spending-pressure-points',
       title: 'Budget risk review',
       nodes: 2,
-      prompt: buildPrompt(
-        'What are my main spending pressure points right now? Look at my recent day-to-day spending and rolling averages, and tell me which categories are most likely to blow my budget or cause regret if I don\'t pay attention.'
-      ),
+      prompt: 'Where is my spending under the most pressure right now? Use recent daily spending and rolling averages to find the categories most likely to blow their budget this month, and say what early signal to watch in each one.',
     },
     {
       id: 'income-drop-twenty-percent',
       title: '20% income drop',
       nodes: 3,
-      prompt: buildPrompt(
-        'Let\'s stress test my finances for a 20% drop in income. What breaks first, how fast does my runway shrink, and which of my expenses would become unsustainable? Give me a prioritized checklist of defensive cuts.'
-      ),
+      prompt: 'Stress test a 20% drop in my income. Show what breaks first, how fast the runway shrinks, and which expenses stop being sustainable. End with a defensive cut list ordered by savings and how easily I could live with each cut.',
     },
   ],
   [
@@ -255,25 +196,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'month-end-forecast',
       title: 'Month-end spending forecast',
       nodes: 2,
-      prompt: buildPrompt(
-        'Based on my spending pace so far, where is this month going to land for total expenses, savings, and key categories? Tell me where the biggest overshoots are likely to be and what I can still change before the month ends.'
-      ),
+      prompt: 'Project where this month lands based on my spending pace so far: total expenses, savings, and the key categories. Flag where the biggest overshoots are likely and what I can still change in the days left.',
     },
     {
       id: 'spending-clusters',
       title: 'Large expense timing',
       nodes: 2,
-      prompt: buildPrompt(
-        'Look for patterns in when my largest expenses happen. Do they bunch up around payday, weekends, trips, or specific merchants? Tell me what this pattern means for how I should pace myself.'
-      ),
+      prompt: 'Find timing patterns in my largest expenses. Do they cluster around payday, weekends, trips, or particular merchants? Say what the pattern means for how I should pace my spending.',
     },
     {
       id: 'next-forty-five-day-safety',
       title: '45-day financial outlook',
       nodes: 3,
-      prompt: buildPrompt(
-        'Check my near-term financial safety for the next month and a half. Based on upcoming bills, typical spending cadence, and current balances, let me know if my cash coverage is safe, tight, or risky, and if I need to make any preemptive adjustments.'
-      ),
+      prompt: 'Assess my cash safety for the next 45 days. Line up upcoming bills and my usual spending cadence against current balances, rate the coverage as safe, tight, or risky, and name any preemptive move worth making now.',
     },
   ],
   [
@@ -281,25 +216,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'account-anomaly-scan',
       title: 'Account anomaly scan',
       nodes: 2,
-      prompt: buildPrompt(
-        'Scan my accounts for any weird activity or balance swings. Flag any unexpected inflows or outflows, dormant accounts that are suddenly active, or accounts behaving differently than their main purpose, and explain what I should look at first.'
-      ),
+      prompt: 'Scan my accounts for unusual activity: unexpected inflows or outflows, balance swings, dormant accounts waking up, or accounts drifting from their purpose. Rank the findings by how urgently I should look at them.',
     },
     {
       id: 'avoidable-expenses-last-quarter',
       title: 'Avoidable expenses',
       nodes: 2,
-      prompt: buildPrompt(
-        'Look back at last quarter\'s transactions and point out the most avoidable expenses. Rank them by cost, separate one-off splurges from recurring habits, and highlight the easiest ways to cut back without ruining my quality of life.'
-      ),
+      prompt: 'Go through last quarter\'s transactions and pull out the most avoidable expenses. Rank them by cost, split one-off splurges from recurring habits, and point to the cuts that save the most with the least pain.',
     },
     {
       id: 'build-safety-buffer-faster',
       title: 'Emergency fund growth',
       nodes: 3,
-      prompt: buildPrompt(
-        'What\'s the quickest, most realistic way to build a thicker cash safety buffer? Show me how long it would take to add 1, 3, and 6 months of extra coverage under a few different savings scenarios, and tell me which path makes the most sense.'
-      ),
+      prompt: 'What is the fastest realistic way to build a thicker cash buffer? Model a few savings rates and show how long each takes to add 1, 3, and 6 months of extra coverage, then recommend the path that best fits my actual spending.',
     },
   ],
   [
@@ -307,25 +236,19 @@ export const SUGGESTED_TASK_GROUPS: readonly SuggestedTaskGroup[] = [
       id: 'quarterly-money-brief',
       title: 'Quarterly financial recap',
       nodes: 2,
-      prompt: buildPrompt(
-        'Give me a direct, realistic recap of how my finances did last quarter. Cover cash flow, savings rate, spending trends, account balances, and any portfolio changes. Speak to me like a business partner who needs a clear, honest overview of where we stand.'
-      ),
+      prompt: 'Write my quarterly money brief: cash flow, savings rate, spending trends, account balances, and portfolio changes versus the prior quarter. Treat me like a business partner who wants the honest picture, including what went wrong.',
     },
     {
       id: 'budget-reset-recommendations',
       title: 'Budget reset',
       nodes: 2,
-      prompt: buildPrompt(
-        'Look at my actual spending and tell me which of my budgets are completely disconnected from how I live. Which ones should be raised, lowered, or scrapped? Separate budgets that are just too tight from areas where I actually need better discipline.'
-      ),
+      prompt: 'Test my budgets against how I actually spend. Say which to raise, lower, or scrap, with the numbers behind each call, and separate budgets that were never realistic from places where I genuinely need more discipline.',
     },
     {
       id: 'highest-leverage-move-this-month',
       title: 'Highest-impact money move',
       nodes: 1,
-      prompt: buildPrompt(
-        'Looking at my accounts, spending, runway, budgets, subscriptions, and portfolio, what is the single highest-impact move I should make this month? Back it up with my actual numbers and tell me why it beats the alternatives.'
-      ),
+      prompt: 'Across my accounts, spending, runway, budgets, subscriptions, and portfolio, what single move this month has the highest impact? Quantify the payoff with my actual numbers and explain why it beats the runner-up.',
     },
   ],
 ] as const

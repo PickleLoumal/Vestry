@@ -1,12 +1,55 @@
 import { PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowUp, Mic, X } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { cn } from '@/lib/utils'
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
 import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/ChatComposer'
 import type { ChatMention } from './mentions/types'
+
+/** Matches empty-state suggestion pill layout timing. */
+const COMPOSER_LAYOUT_EASE = [0.23, 1, 0.32, 1] as const
+
+/**
+ * Smooth height for Lexical-driven composer growth (pill apply / multi-line).
+ * Framer `layout` alone misses post-paint ContentEditable resizes; observe instead.
+ * Always use border-box height — `contentRect` excludes padding and collapses pt/pb.
+ */
+function readBorderBoxHeight(node: HTMLElement, entry?: ResizeObserverEntry): number {
+  const borderBox = entry?.borderBoxSize?.[0]?.blockSize
+  if (typeof borderBox === 'number' && Number.isFinite(borderBox)) return borderBox
+  return node.offsetHeight
+}
+
+function useComposerHeightAnimation(enabled: boolean) {
+  const measureRef = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState<number | 'auto'>('auto')
+
+  useLayoutEffect(() => {
+    const node = measureRef.current
+    if (!enabled || !node) {
+      setHeight('auto')
+      return
+    }
+
+    const apply = (next: number) => {
+      setHeight((current) => (current === next ? current : next))
+    }
+
+    apply(readBorderBoxHeight(node))
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      apply(readBorderBoxHeight(node, entry))
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [enabled])
+
+  return { measureRef, height }
+}
 
 interface ChatInputProps {
   input: string
@@ -53,6 +96,9 @@ export const ChatInput = ({
   focusMode = false,
 }: ChatInputProps) => {
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const prefersReducedMotion = useReducedMotion()
+  const animateComposerHeight = !focusMode && !prefersReducedMotion
+  const { measureRef, height: composerHeight } = useComposerHeightAnimation(animateComposerHeight)
   const payloadRef = useRef<{ query: string; mentions: ChatMention[] }>({
     query: input,
     mentions,
@@ -92,38 +138,54 @@ export const ChatInput = ({
               : 'flex-col rounded-[20px] border-zinc-200/85 shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)] focus-within:border-zinc-200/85 focus-within:shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]'
           )}
         >
-          <div className={focusMode ? 'min-w-0 flex-1' : 'px-2.5 pb-1 pt-3'}>
-            {isEditingMessage ? (
-              <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[12px] leading-normal text-zinc-500">
-                <span>Editing previous message</span>
-                <button
-                  type="button"
-                  className="inline-flex size-5 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
-                  aria-label="Cancel message edit"
-                  onClick={onCancelEdit}
-                >
-                  <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-                </button>
-              </div>
-            ) : null}
-            <ChatComposer
-              input={input}
-              mentions={mentions}
-              dropUp={dropUp}
-              placeholderVariant={composerPlaceholderVariant}
-              placeholderText={composerPlaceholder}
-              disabled={false}
-              canSend={input.trim().length > 0}
-              focusKey={focusKey}
-              compact={focusMode}
-              onPayloadChange={(payload) => {
-                payloadRef.current = payload
-                updateMentions(payload.mentions)
-                setInput(payload.query)
-              }}
-              onSend={handleComposerSend}
-            />
-          </div>
+          <motion.div
+            initial={false}
+            animate={animateComposerHeight ? { height: composerHeight } : undefined}
+            transition={{
+              height: {
+                duration: prefersReducedMotion ? 0 : 0.2,
+                ease: COMPOSER_LAYOUT_EASE,
+              },
+            }}
+            // Overflow stays visible so the @ mention menu (absolute / drop-up) is not clipped.
+            className={cn(focusMode && 'min-w-0 flex-1')}
+          >
+            <div
+              ref={measureRef}
+              className={focusMode ? 'min-w-0' : 'px-2.5 pb-1 pt-3'}
+            >
+              {isEditingMessage ? (
+                <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[12px] leading-normal text-zinc-500">
+                  <span>Editing previous message</span>
+                  <button
+                    type="button"
+                    className="inline-flex size-5 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+                    aria-label="Cancel message edit"
+                    onClick={onCancelEdit}
+                  >
+                    <X className="size-3.5" strokeWidth={1.5} aria-hidden />
+                  </button>
+                </div>
+              ) : null}
+              <ChatComposer
+                input={input}
+                mentions={mentions}
+                dropUp={dropUp}
+                placeholderVariant={composerPlaceholderVariant}
+                placeholderText={composerPlaceholder}
+                disabled={false}
+                canSend={input.trim().length > 0}
+                focusKey={focusKey}
+                compact={focusMode}
+                onPayloadChange={(payload) => {
+                  payloadRef.current = payload
+                  updateMentions(payload.mentions)
+                  setInput(payload.query)
+                }}
+                onSend={handleComposerSend}
+              />
+            </div>
+          </motion.div>
 
           <div
             className={cn(
