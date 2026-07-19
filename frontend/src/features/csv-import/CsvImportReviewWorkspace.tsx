@@ -29,8 +29,16 @@ import {
 } from '@/components/transactions/review-detail'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import {
+  VestrySelectionMenuCascade,
+  VestrySelectionMenuContent,
+  VestrySelectionMenuLabel,
+  VestrySelectionMenuNavRow,
+  VestrySelectionMenuOption,
+} from '@/components/ui/vestry-selection-menu'
 import { defaultColorForName } from '@/features/categories/categoryTree'
 import { useCategories } from '@/features/categories/hooks'
 import type { CategoryRecord } from '@/features/categories/types'
@@ -49,15 +57,16 @@ import {
   Calendar03Icon,
   Cancel01Icon,
   Cash01Icon,
+  CheckmarkCircle01Icon,
   CheckmarkCircle02Icon,
   CircleIcon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
   GitPullRequestCreateArrow,
   Invoice02Icon,
+  Layers01Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
-  Layers01Icon,
   MinusSignIcon,
   PaymentSuccess01Icon,
   RepeatIcon,
@@ -72,6 +81,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { toast } from 'sonner'
 import { CsvImportAccountsConfirm } from './CsvImportAccountsConfirm'
 import { CsvImportCategoriesConfirm } from './CsvImportCategoriesConfirm'
+import { CsvImportConfirmPill, csvImportCountLabel } from './CsvImportConfirmPill'
 import { CsvImportJourney } from './CsvImportJourney'
 import { CsvImportReviewBulkBar } from './CsvImportReviewBulkBar'
 import { CsvImportReviewQueue } from './CsvImportReviewQueue'
@@ -116,8 +126,8 @@ import type {
   CsvImportLedgerAccount,
   CsvImportMapping,
   CsvImportQuestion,
-  CsvImportRecurringClassification,
   CsvImportRecurringCandidate,
+  CsvImportRecurringClassification,
   CsvImportRecurringDetails,
   CsvImportRecurringReviewField,
   CsvImportResolutionFilter,
@@ -153,6 +163,7 @@ const FIELD_LABELS: Record<CsvImportCanonicalField, string> = {
   executed_fx_rate: 'Executed FX rate',
   debit: 'Debit',
   credit: 'Credit',
+  direction: 'Transaction type',
   currency: 'Currency',
   account: 'Account',
   category: 'Category',
@@ -160,6 +171,58 @@ const FIELD_LABELS: Record<CsvImportCanonicalField, string> = {
   transaction_id: 'Transaction ID',
   balance: 'Balance',
 }
+type CsvImportMappingRole = CsvImportCanonicalField | 'category_parent' | 'category_child'
+
+const MAPPING_ROLE_LABELS: Record<CsvImportMappingRole, string> = {
+  ...FIELD_LABELS,
+  account: 'Account name',
+  category: 'Single category',
+  category_parent: 'Parent category',
+  category_child: 'Leaf',
+}
+/** L1 label for the category mapping branch (opens Multi / Single L2). */
+const CATEGORY_TYPE_GROUP_LABEL = 'Category type'
+const MAPPING_CASCADE_ROW_PX = 32
+const CATEGORY_MULTI_ROLES = ['category_parent', 'category_child'] as const satisfies readonly CsvImportMappingRole[]
+/**
+ * L1 groups for the column-mapping cascade. Ordered by how bank CSVs are read:
+ * what happened → money columns → FX settlement → ledger account → category.
+ * Avoid L1 labels that collide with a child field name (e.g. never "Amount").
+ * Category type uses a nested L2/L3 (Single vs Multiple → Parent / Leaf).
+ */
+const MAPPING_ROLE_GROUPS: Array<{
+  label: string
+  roles: CsvImportMappingRole[]
+}> = [
+  {
+    label: 'Details',
+    roles: ['date', 'description', 'merchant', 'transaction_id'],
+  },
+  {
+    label: 'Money',
+    roles: ['amount', 'debit', 'credit', 'currency', 'balance'],
+  },
+  {
+    label: 'FX',
+    roles: ['settled_amount', 'settled_currency', 'executed_fx_rate'],
+  },
+  {
+    label: 'Account',
+    roles: ['account', 'direction'],
+  },
+  {
+    label: CATEGORY_TYPE_GROUP_LABEL,
+    roles: ['category', 'category_parent', 'category_child'],
+  },
+]
+
+function mappingSelectionSummary(roles: readonly CsvImportMappingRole[]): string {
+  if (roles.length === 0) return ''
+  if (roles.length === 1) return MAPPING_ROLE_LABELS[roles[0]]
+  return `${roles.length} selected`
+}
+const MAPPING_ROLES = MAPPING_ROLE_GROUPS.flatMap((group) => group.roles)
+const DEFERRED_ACCOUNT_QUESTION_IDS = new Set(['default_account', 'default_account_currency'])
 const MAPPABLE_QUESTION_IDS = new Set<CsvImportCanonicalField>(
   Object.keys(FIELD_LABELS) as CsvImportCanonicalField[]
 )
@@ -458,50 +521,120 @@ function userFacingImportFailure(session: CsvImportSession, error?: string | nul
   return error
 }
 
-function fieldsForMappingUpdate(
+type CsvImportMappingEdits = Partial<Record<CsvImportMappingRole, string | null>>
+
+function mappingRoleSources(
   mapping: CsvImportMapping,
-  edits: Partial<Record<CsvImportCanonicalField, string>>
-): CsvImportMapping['fields'] {
-  const fields = mapping.fields.flatMap((field) => {
+  edits: CsvImportMappingEdits
+): Map<CsvImportMappingRole, string> {
+  const sources = new Map<CsvImportMappingRole, string>()
+  for (const field of mapping.fields) {
     const debitCreditAmount =
       field.canonical_field === 'amount' &&
       (field.transformation === 'debit_credit' || mapping.amount_direction === 'debit_credit') &&
       field.source_columns.length >= 2
     if (debitCreditAmount) {
-      return [
-        {
-          canonical_field: 'debit' as const,
-          source_columns: [edits.debit || field.source_columns[0]],
-          transformation: 'identity',
-          confidence: field.confidence,
-        },
-        {
-          canonical_field: 'credit' as const,
-          source_columns: [edits.credit || field.source_columns[1]],
-          transformation: 'identity',
-          confidence: field.confidence,
-        },
-      ]
+      sources.set('debit', field.source_columns[0])
+      sources.set('credit', field.source_columns[1])
+      continue
     }
-    const editedSource = edits[field.canonical_field]
-    return [
-      {
-        ...field,
-        source_columns: editedSource ? [editedSource] : [...field.source_columns],
-      },
-    ]
-  })
-  const existingFields = new Set(fields.map((field) => field.canonical_field))
-  for (const [canonicalField, sourceColumn] of Object.entries(edits) as [
-    CsvImportCanonicalField,
-    string | undefined,
+    const hierarchicalCategory =
+      field.canonical_field === 'category' &&
+      (field.transformation === 'combine' || field.source_columns.length >= 2) &&
+      field.source_columns.length >= 2
+    if (hierarchicalCategory) {
+      sources.set('category_parent', field.source_columns[0])
+      sources.set('category_child', field.source_columns[1])
+      continue
+    }
+    sources.set(field.canonical_field, field.source_columns[0])
+  }
+  for (const [role, source] of Object.entries(edits) as [
+    CsvImportMappingRole,
+    string | null | undefined,
   ][]) {
-    if (!sourceColumn || existingFields.has(canonicalField)) continue
+    if (source) sources.set(role, source)
+    else sources.delete(role)
+  }
+  return sources
+}
+
+function fieldsForMappingUpdate(
+  mapping: CsvImportMapping,
+  edits: CsvImportMappingEdits
+): CsvImportMapping['fields'] {
+  const sources = mappingRoleSources(mapping, edits)
+  const existing = new Map(mapping.fields.map((field) => [field.canonical_field, field]))
+  const fields: CsvImportMapping['fields'] = []
+
+  const debit = sources.get('debit')
+  const credit = sources.get('credit')
+  if (debit || credit) {
+    if (debit) {
+      fields.push({
+        canonical_field: 'debit',
+        source_columns: [debit],
+        transformation: 'identity',
+        confidence: 1,
+      })
+    }
+    if (credit) {
+      fields.push({
+        canonical_field: 'credit',
+        source_columns: [credit],
+        transformation: 'identity',
+        confidence: 1,
+      })
+    }
+  } else {
+    const amount = sources.get('amount')
+    if (amount) {
+      fields.push({
+        ...(existing.get('amount') ?? {}),
+        canonical_field: 'amount',
+        source_columns: [amount],
+        transformation: 'signed',
+        confidence: existing.get('amount')?.confidence ?? 1,
+      })
+    }
+  }
+
+  const category = sources.get('category')
+  const categoryParent = sources.get('category_parent')
+  const categoryChild = sources.get('category_child')
+  const categorySources = category
+    ? [category]
+    : [categoryParent, categoryChild].filter((source): source is string => Boolean(source))
+  if (categorySources.length) {
     fields.push({
-      canonical_field: canonicalField,
-      source_columns: [sourceColumn],
-      transformation: mappingTransformation(canonicalField),
-      confidence: 1,
+      ...(existing.get('category') ?? {}),
+      canonical_field: 'category',
+      source_columns: categorySources,
+      transformation: categorySources.length > 1 ? 'combine' : 'identity',
+      confidence: existing.get('category')?.confidence ?? 1,
+    })
+  }
+
+  for (const role of MAPPING_ROLES) {
+    if (
+      role === 'amount' ||
+      role === 'debit' ||
+      role === 'credit' ||
+      role === 'category' ||
+      role === 'category_parent' ||
+      role === 'category_child'
+    ) {
+      continue
+    }
+    const source = sources.get(role)
+    if (!source) continue
+    const prior = existing.get(role)
+    fields.push({
+      ...(prior ?? {}),
+      canonical_field: role,
+      source_columns: [source],
+      transformation: prior?.transformation ?? mappingTransformation(role),
+      confidence: prior?.confidence ?? 1,
     })
   }
   return fields
@@ -612,6 +745,7 @@ function TransactionTypeSelect({
   pending: boolean
   onUpdateTransactionType: (transactionType: CsvImportRowTransactionType) => void
 }) {
+  const [open, setOpen] = useState(false)
   const value =
     row.transaction_type === 'expense' ||
     row.transaction_type === 'income' ||
@@ -622,47 +756,52 @@ function TransactionTypeSelect({
   const displayLabel =
     TRANSACTION_TYPE_OPTIONS.find((option) => option.value === value)?.label ?? 'Choose type'
   return (
-    <span
-      className={cn(
-        'relative inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-white py-0 pl-2.5 pr-2 text-[12px] font-medium transition-[border-color,background-color,color] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-zinc-200',
-        filled
-          ? 'border-[0.5px] border-black/[0.08] text-zinc-700 hover:bg-zinc-50'
-          : 'border border-dashed border-zinc-300 text-zinc-500 hover:border-zinc-400',
-        pending && 'pointer-events-none opacity-40'
-      )}
-    >
-      {/* Visible label + chevron size the pill; native select stays a transparent hit target. */}
-      <span className="pointer-events-none whitespace-nowrap">{displayLabel}</span>
-      <HugeiconsIcon
-        icon={ArrowDown01Icon}
-        size={11}
-        strokeWidth={1.7}
-        className="pointer-events-none shrink-0 text-zinc-700"
-        aria-hidden
-      />
-      <select
-        value={value}
-        disabled={pending}
-        aria-label={`Transaction type for row ${row.row_number}`}
-        data-testid={`csv-row-${row.id}-transaction-type`}
-        onChange={(event) => {
-          const next = event.target.value
-          if (next === 'expense' || next === 'income' || next === 'transfer') {
-            onUpdateTransactionType(next)
-          }
-        }}
-        className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={pending}
+          aria-label={`Transaction type for row ${row.row_number}`}
+          aria-expanded={open}
+          data-testid={`csv-row-${row.id}-transaction-type`}
+          className={cn(
+            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-white py-0 pl-2.5 pr-2 text-[12px] font-medium outline-none transition-[border-color,background-color,color] focus-visible:ring-2 focus-visible:ring-zinc-200 disabled:pointer-events-none disabled:opacity-40',
+            filled
+              ? 'border-[0.5px] border-black/[0.08] text-zinc-700 hover:bg-zinc-50'
+              : 'border border-dashed border-zinc-300 text-zinc-500 hover:border-zinc-400'
+          )}
+        >
+          <span className="whitespace-nowrap">{displayLabel}</span>
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            size={11}
+            strokeWidth={1.7}
+            className="shrink-0 text-zinc-700"
+            aria-hidden
+          />
+        </button>
+      </PopoverTrigger>
+      <VestrySelectionMenuContent
+        align="start"
+        side="bottom"
+        sideOffset={8}
+        aria-label={`Choose transaction type for row ${row.row_number}`}
+        className="w-[174px]"
       >
-        <option value="" disabled>
-          Choose type
-        </option>
+        <VestrySelectionMenuLabel>Transaction type</VestrySelectionMenuLabel>
         {TRANSACTION_TYPE_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
+          <VestrySelectionMenuOption
+            key={option.value}
+            label={option.label}
+            selected={option.value === value}
+            onSelect={() => {
+              onUpdateTransactionType(option.value)
+              setOpen(false)
+            }}
+          />
         ))}
-      </select>
-    </span>
+      </VestrySelectionMenuContent>
+    </Popover>
   )
 }
 
@@ -2405,15 +2544,17 @@ function FileSetup({
   rawHeaders: string[]
   previewRows: Record<string, string | null>[]
   questionAnswers: Record<string, string>
-  mappingEdits: Partial<Record<CsvImportCanonicalField, string>>
+  mappingEdits: CsvImportMappingEdits
   pending: boolean
   required: boolean
   onQuestionChange: (id: string, value: string) => void
-  onMappingChange: (field: CsvImportCanonicalField, value: string) => void
+  onMappingChange: (edits: CsvImportMappingEdits) => void
   onCancel: () => void
   onSubmit: () => void
 }) {
-  const questions = (session.questions ?? []).filter((question) => question.id !== 'rows')
+  const questions = (session.questions ?? []).filter(
+    (question) => question.id !== 'rows' && !DEFERRED_ACCOUNT_QUESTION_IDS.has(question.id)
+  )
   const answerableQuestions = questions.filter(
     (question) => optionsForQuestion(question, rawHeaders).length > 0
   )
@@ -2423,48 +2564,40 @@ function FileSetup({
   const allQuestionsAnswered = answerableQuestions.every((question) =>
     Boolean(questionAnswers[question.id])
   )
-  const hasMappingEdits = Object.keys(mappingEdits).length > 0
-  const canSubmit =
-    Boolean(session.mapping) && allQuestionsAnswered && (questions.length > 0 || hasMappingEdits)
+  const canSubmit = Boolean(session.mapping) && allQuestionsAnswered
   const mappedCanonicalFields = new Set(
     (session.mapping?.fields ?? []).map((field) => field.canonical_field)
   )
   const optionalFxFields = FX_MAPPING_FIELDS.filter((field) => !mappedCanonicalFields.has(field))
-  const debitCreditField = (session.mapping?.fields ?? []).find(
-    (field) =>
-      field.canonical_field === 'amount' &&
-      (field.transformation === 'debit_credit' ||
-        session.mapping?.amount_direction === 'debit_credit') &&
-      field.source_columns.length >= 2
-  )
-  const assignmentByHeader = new Map<string, CsvImportCanonicalField>()
-  if (debitCreditField) {
-    assignmentByHeader.set(mappingEdits.debit || debitCreditField.source_columns[0], 'debit')
-    assignmentByHeader.set(mappingEdits.credit || debitCreditField.source_columns[1], 'credit')
-  }
-  for (const field of session.mapping?.fields ?? []) {
-    if (field === debitCreditField) continue
-    const header = mappingEdits[field.canonical_field] || field.source_columns[0]
-    if (header) assignmentByHeader.set(header, field.canonical_field)
-  }
-  for (const [canonicalField, header] of Object.entries(mappingEdits) as [
-    CsvImportCanonicalField,
-    string | undefined,
-  ][]) {
-    if (!header || mappedCanonicalFields.has(canonicalField)) continue
-    if (canonicalField === 'debit' || canonicalField === 'credit') continue
-    assignmentByHeader.set(header, canonicalField)
-  }
-  const assignableFields: CsvImportCanonicalField[] = Array.from(
-    new Set([
-      ...(debitCreditField ? (['debit', 'credit'] as const) : []),
-      ...(session.mapping?.fields ?? [])
-        .filter((field) => field !== debitCreditField)
-        .map((field) => field.canonical_field),
-      ...(session.mapping?.requires_historical_fx_input ? optionalFxFields : []),
-    ])
-  )
+  const roleSources = session.mapping
+    ? mappingRoleSources(session.mapping, mappingEdits)
+    : new Map<CsvImportMappingRole, string>()
+  const assignmentByHeader = new Map<string, CsvImportMappingRole>()
+  for (const [role, header] of roleSources) assignmentByHeader.set(header, role)
+  const occupiedRoles = new Set(roleSources.keys())
   const mappingColumns = Array.from(new Set([...rawHeaders, ...assignmentByHeader.keys()]))
+
+  const updateColumnAssignment = (header: string, nextRole: CsvImportMappingRole | '') => {
+    const next: CsvImportMappingEdits = { ...mappingEdits }
+    for (const [role, source] of roleSources) {
+      if (source === header) next[role] = null
+    }
+    if (nextRole) {
+      if (nextRole === 'category') {
+        next.category_parent = null
+        next.category_child = null
+      } else if (nextRole === 'category_parent' || nextRole === 'category_child') {
+        next.category = null
+      } else if (nextRole === 'amount') {
+        next.debit = null
+        next.credit = null
+      } else if (nextRole === 'debit' || nextRole === 'credit') {
+        next.amount = null
+      }
+      next[nextRole] = header
+    }
+    onMappingChange(next)
+  }
 
   const hasSecondarySetup =
     answerableQuestions.length > 0 ||
@@ -2476,9 +2609,11 @@ function FileSetup({
     gridTemplateColumns: `repeat(${mappingColumns.length}, ${mappingColumnWidth}px)`,
   } as const
 
+  const mappedCount = roleSources.size
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="relative min-h-0 flex-1 overflow-y-auto">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative min-h-0 flex-1 overflow-y-auto pb-24">
         <div className="flex min-h-full flex-col">
           {hasSecondarySetup ? (
             <div className="shrink-0 border-b border-zinc-100 px-6 py-4 lg:px-10">
@@ -2551,7 +2686,7 @@ function FileSetup({
                             aria-label={`Source column for ${FIELD_LABELS[field]}`}
                             value={mappingEdits[field] ?? ''}
                             disabled={pending}
-                            onChange={(event) => onMappingChange(field, event.target.value)}
+                            onChange={(event) => updateColumnAssignment(event.target.value, field)}
                             className="h-8 w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800 outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200"
                           >
                             <option value="">Not mapped</option>
@@ -2587,101 +2722,100 @@ function FileSetup({
                 </p>
               </div>
 
-              {/* overflow-x creates a scrollport that also clips Y; pad so pill borders stay visible. */}
-              <div className="w-full max-w-[min(100%,1200px)] overflow-x-auto px-1 pb-2 pt-2">
-                <div className="mx-auto w-max">
-                  <div className="grid gap-x-4" style={mappingGridStyle}>
-                    {mappingColumns.map((header) => {
-                      const assigned = assignmentByHeader.get(header)
-                      return (
-                        <div key={`field-${header}`} className="flex justify-center">
-                          <span className="relative inline-flex">
-                            <select
-                              aria-label={`Vestry field for ${header}`}
+              {/* overflow-x creates a scrollport that also clips Y; pad so pill borders stay visible.
+                  Left/right white fades soften the hard clip (same idea as the preview bottom fade). */}
+              <div className="relative w-full max-w-[min(100%,1200px)]">
+                <div className="scrollbar-hide overflow-x-auto px-1 pb-2 pt-2">
+                  <div className="mx-auto w-max">
+                    <div className="grid gap-x-4" style={mappingGridStyle}>
+                      {mappingColumns.map((header) => {
+                        const assigned = assignmentByHeader.get(header)
+                        return (
+                          <div key={`field-${header}`} className="flex justify-center">
+                            <ColumnMappingPicker
+                              header={header}
                               value={assigned ?? ''}
-                              disabled={pending}
-                              onChange={(event) => {
-                                const nextField = event.target.value as CsvImportCanonicalField | ''
-                                if (nextField) onMappingChange(nextField, header)
-                              }}
-                              className={cn(
-                                'h-7 max-w-full appearance-none truncate rounded-full bg-white pl-3 pr-8 text-xs font-medium outline-none transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-zinc-200 disabled:opacity-50',
-                                assigned
-                                  ? 'border-[0.5px] border-black/[0.12] text-zinc-800'
-                                  : 'border border-dashed border-zinc-300 text-zinc-400 hover:border-zinc-400'
-                              )}
-                              style={{ maxWidth: mappingColumnWidth - 8 }}
-                            >
-                              {!assigned ? <option value="">Not imported</option> : null}
-                              {assignableFields.map((field) => (
-                                <option key={field} value={field}>
-                                  {FIELD_LABELS[field]}
-                                </option>
-                              ))}
-                            </select>
-                            <HugeiconsIcon
-                              icon={ArrowDown01Icon}
-                              size={12}
-                              strokeWidth={1.7}
-                              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
-                              aria-hidden
+                              occupiedRoles={occupiedRoles}
+                              pending={pending}
+                              maxWidth={mappingColumnWidth - 8}
+                              onChange={(nextRole) => updateColumnAssignment(header, nextRole)}
                             />
-                          </span>
-                        </div>
-                      )
-                    })}
-                    {mappingColumns.map((header) => {
-                      const assigned = assignmentByHeader.get(header)
-                      return (
-                        <div
-                          key={`connector-${header}`}
-                          aria-hidden
-                          className="flex justify-center pb-1 pt-2"
-                        >
-                          <span
-                            className={cn('h-6 w-px', assigned ? 'bg-zinc-300' : 'bg-zinc-100')}
-                          />
-                        </div>
-                      )
-                    })}
-                  </div>
-                  <div className="relative mt-1">
-                    <div
-                      className="grid gap-x-4 border-b border-zinc-200 pb-2"
-                      style={mappingGridStyle}
-                    >
-                      {mappingColumns.map((header) => (
-                        <div
-                          key={`header-${header}`}
-                          className="truncate px-1.5 text-xs font-medium text-zinc-700"
-                          title={header}
-                        >
-                          {header}
-                        </div>
-                      ))}
-                    </div>
-                    <div className="relative grid gap-x-4" style={mappingGridStyle}>
-                      {previewRows.slice(0, 5).map((row, rowIndex) =>
-                        mappingColumns.map((header) => (
-                          <div
-                            // biome-ignore lint/suspicious/noArrayIndexKey: preview rows are positional file excerpts.
-                            key={`cell-${rowIndex}-${header}`}
-                            className="truncate px-1.5 py-2 text-xs tabular-nums text-zinc-600"
-                            title={row[header] ?? undefined}
-                          >
-                            {row[header]?.trim() ? row[header] : '—'}
                           </div>
-                        ))
-                      )}
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-white to-transparent" />
+                        )
+                      })}
+                      {mappingColumns.map((header) => {
+                        const assigned = assignmentByHeader.get(header)
+                        return (
+                          <div
+                            key={`connector-${header}`}
+                            aria-hidden
+                            className="flex justify-center pb-1 pt-2"
+                          >
+                            <span
+                              className={cn('h-6 w-px', assigned ? 'bg-zinc-300' : 'bg-zinc-100')}
+                            />
+                          </div>
+                        )
+                      })}
                     </div>
+                    <div className="relative mt-1">
+                      <div
+                        className="grid gap-x-4 border-b border-zinc-200 pb-2"
+                        style={mappingGridStyle}
+                      >
+                        {mappingColumns.map((header) => (
+                          <div
+                            key={`header-${header}`}
+                            className="truncate px-1.5 text-xs font-medium text-zinc-700"
+                            title={header}
+                          >
+                            {header}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="relative grid gap-x-4" style={mappingGridStyle}>
+                        {previewRows.slice(0, 5).map((row, rowIndex) =>
+                          mappingColumns.map((header) => (
+                            <div
+                              // biome-ignore lint/suspicious/noArrayIndexKey: preview rows are positional file excerpts.
+                              key={`cell-${rowIndex}-${header}`}
+                              className="truncate px-1.5 py-2 text-xs tabular-nums text-zinc-600"
+                              title={row[header] ?? undefined}
+                            >
+                              {row[header]?.trim() ? row[header] : '—'}
+                            </div>
+                          ))
+                        )}
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-white to-transparent" />
+                      </div>
+                    </div>
+                    {previewRows.length === 0 ? (
+                      <div className="mt-3 flex justify-center">
+                        <p
+                          role="status"
+                          className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-transparent px-2.5 py-1 text-xs text-zinc-500"
+                        >
+                          <HugeiconsIcon
+                            icon={AlertCircleIcon}
+                            size={13}
+                            strokeWidth={1.8}
+                            className="shrink-0 text-amber-500"
+                            aria-hidden
+                          />
+                          File preview is unavailable until the first analysis finishes.
+                        </p>
+                      </div>
+                    ) : null}
                   </div>
-                  {previewRows.length === 0 ? (
-                    <p className="mt-3 text-center text-xs text-zinc-400">
-                      File preview is unavailable until the first analysis finishes.
-                    </p>
-                  ) : null}
                 </div>
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-white to-transparent"
+                />
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-white to-transparent"
+                />
               </div>
             </section>
           ) : (
@@ -2694,17 +2828,194 @@ function FileSetup({
         </div>
       </div>
 
-      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-zinc-100 px-6 py-3 lg:px-8">
-        {!required ? (
-          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onCancel}>
-            Back to row review
-          </Button>
-        ) : null}
-        <Button type="button" size="sm" disabled={!canSubmit || pending} onClick={onSubmit}>
-          {pending ? 'Reanalyzing…' : 'Save mapping and reanalyze'}
-        </Button>
-      </footer>
+      <CsvImportConfirmPill
+        countIcon={CheckmarkCircle01Icon}
+        countLabel={csvImportCountLabel(mappedCount, 'map', 'maps')}
+        actionLabel={pending ? 'Saving…' : 'Save mapping'}
+        disabled={!canSubmit || pending}
+        onAction={onSubmit}
+        secondaryAction={
+          required
+            ? undefined
+            : {
+                label: 'Back to row review',
+                disabled: pending,
+                onClick: onCancel,
+              }
+        }
+      />
     </div>
+  )
+}
+
+function ColumnMappingPicker({
+  header,
+  value,
+  occupiedRoles,
+  pending,
+  maxWidth,
+  onChange,
+}: {
+  header: string
+  value: CsvImportMappingRole | ''
+  occupiedRoles: ReadonlySet<CsvImportMappingRole>
+  pending: boolean
+  maxWidth: number
+  onChange: (value: CsvImportMappingRole | '') => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [cascade, setCascade] = useState<string | null>(null)
+  /** L3 under Category type → Multiple category. */
+  const [categoryMultiOpen, setCategoryMultiOpen] = useState(false)
+  const assigned = Boolean(value)
+  const activeGroupIndex = cascade
+    ? MAPPING_ROLE_GROUPS.findIndex((group) => group.label === cascade)
+    : -1
+  const activeGroup = activeGroupIndex >= 0 ? MAPPING_ROLE_GROUPS[activeGroupIndex] : null
+  const isCategoryTypeGroup = activeGroup?.label === CATEGORY_TYPE_GROUP_LABEL
+  const selectedMultiRoles = CATEGORY_MULTI_ROLES.filter((role) => occupiedRoles.has(role))
+
+  const pickRole = (role: CsvImportMappingRole) => {
+    const isCurrent = role === value
+    const occupied = occupiedRoles.has(role) && !isCurrent
+    if (occupied) return
+    // Re-clicking the active role clears the mapping (unchecked = not imported).
+    // Keep the menu open so the user can map several fields; only outside click dismisses.
+    onChange(isCurrent ? '' : role)
+  }
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next)
+    if (!next) {
+      setCascade(null)
+      setCategoryMultiOpen(false)
+    }
+  }
+
+  const renderRoleOption = (role: CsvImportMappingRole) => {
+    const isCurrent = role === value
+    const occupied = occupiedRoles.has(role) && !isCurrent
+    return (
+      <VestrySelectionMenuOption
+        key={role}
+        label={MAPPING_ROLE_LABELS[role]}
+        selected={isCurrent || occupied}
+        disabled={occupied}
+        className={
+          occupied
+            ? 'cursor-not-allowed text-zinc-400 [&>span:last-child]:text-zinc-300'
+            : undefined
+        }
+        onSelect={() => pickRole(role)}
+      />
+    )
+  }
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          value={value}
+          aria-label={`Vestry field for ${header}`}
+          aria-expanded={open}
+          disabled={pending}
+          className={cn(
+            'inline-flex h-6 max-w-full items-center gap-2 truncate rounded-full bg-white pl-3 pr-2.5 text-xs font-medium outline-none transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-zinc-200 disabled:opacity-50',
+            assigned
+              ? 'border-[0.5px] border-black/[0.12] text-zinc-800'
+              : 'border border-dashed border-zinc-300 text-zinc-400 hover:border-zinc-400',
+            open && 'bg-zinc-100'
+          )}
+          style={{ maxWidth }}
+        >
+          <span className="truncate">{value ? MAPPING_ROLE_LABELS[value] : 'Not imported'}</span>
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            size={12}
+            strokeWidth={1.7}
+            className="shrink-0 text-zinc-400"
+            aria-hidden
+          />
+        </button>
+      </PopoverTrigger>
+      <VestrySelectionMenuContent
+        align="center"
+        side="bottom"
+        sideOffset={8}
+        aria-label={`Choose Vestry field for ${header}`}
+        className="w-[200px] overflow-visible pt-1 pb-1"
+      >
+        <div className="relative flex flex-col">
+          {MAPPING_ROLE_GROUPS.map((group) => {
+            const selectedInGroup = group.roles.filter((role) => occupiedRoles.has(role))
+            return (
+              <VestrySelectionMenuNavRow
+                key={group.label}
+                label={group.label}
+                value={mappingSelectionSummary(selectedInGroup)}
+                active={cascade === group.label}
+                onSelect={() => {
+                  setCascade((current) => {
+                    const next = current === group.label ? null : group.label
+                    if (next !== CATEGORY_TYPE_GROUP_LABEL) setCategoryMultiOpen(false)
+                    return next
+                  })
+                }}
+              />
+            )
+          })}
+
+          {activeGroup && !isCategoryTypeGroup ? (
+            <VestrySelectionMenuCascade
+              side="right"
+              style={{ top: activeGroupIndex * MAPPING_CASCADE_ROW_PX }}
+              aria-label={activeGroup.label}
+              className="pt-1"
+            >
+              {activeGroup.roles.map((role) => renderRoleOption(role))}
+            </VestrySelectionMenuCascade>
+          ) : null}
+
+          {isCategoryTypeGroup ? (
+            <>
+              {/*
+                L3 must be a sibling of L2 (not nested) — same pattern as
+                transaction main-filter category cascades / stackIndex.
+              */}
+              <VestrySelectionMenuCascade
+                side="right"
+                style={{ top: activeGroupIndex * MAPPING_CASCADE_ROW_PX }}
+                aria-label={CATEGORY_TYPE_GROUP_LABEL}
+                className="pt-1"
+                reserveColumns={categoryMultiOpen ? 2 : 1}
+              >
+                <VestrySelectionMenuNavRow
+                  label="Multiple category"
+                  value={mappingSelectionSummary(selectedMultiRoles)}
+                  active={categoryMultiOpen}
+                  onSelect={() => setCategoryMultiOpen((current) => !current)}
+                />
+                {renderRoleOption('category')}
+              </VestrySelectionMenuCascade>
+
+              {categoryMultiOpen ? (
+                <VestrySelectionMenuCascade
+                  side="right"
+                  stackIndex={1}
+                  reserveColumns={2}
+                  style={{ top: activeGroupIndex * MAPPING_CASCADE_ROW_PX }}
+                  aria-label="Multiple category"
+                  className="pt-1"
+                >
+                  {CATEGORY_MULTI_ROLES.map((role) => renderRoleOption(role))}
+                </VestrySelectionMenuCascade>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      </VestrySelectionMenuContent>
+    </Popover>
   )
 }
 
@@ -2722,53 +3033,44 @@ function ReviewApprovePill({
   onContinue: () => void
 }) {
   const remainingCount = pendingTransactionCount(session)
-  return (
-    <div
-      className="absolute bottom-6 right-6 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
-      data-csv-approve-pill
-    >
-      <p className="mr-1 flex items-center gap-1.5 whitespace-nowrap px-1.5 text-[12px] font-medium tabular-nums text-zinc-700">
-        {canApprove ? (
-          <>
-            <span
-              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white"
-              aria-hidden
-            >
-              <HugeiconsIcon icon={Tick02Icon} size={11} strokeWidth={2.5} />
-            </span>
-            {remainingCount.toLocaleString()} ready to import
-          </>
-        ) : pendingCount > 0 ? (
-          <>
-            <HugeiconsIcon
-              icon={AlertCircleIcon}
-              size={13}
-              strokeWidth={1.8}
-              className="shrink-0 text-amber-500"
-              aria-hidden
-            />
-            {pendingCount.toLocaleString()} to review
-          </>
-        ) : remainingCount <= 0 ? (
-          'No rows included yet'
-        ) : (
-          <>
-            <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
-            Finish setup to import
-          </>
-        )}
-      </p>
-      <Button
-        type="button"
-        size="sm"
-        disabled={!canApprove || actionDisabled}
-        onClick={onContinue}
-        className="h-7 rounded-full px-2.5 text-[12px]"
+  const countLabel = canApprove ? (
+    <>
+      <span
+        className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white"
+        aria-hidden
       >
-        Confirm & import
-        <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
-      </Button>
-    </div>
+        <HugeiconsIcon icon={Tick02Icon} size={11} strokeWidth={2.5} />
+      </span>
+      {remainingCount.toLocaleString()} ready to import
+    </>
+  ) : pendingCount > 0 ? (
+    <>
+      <HugeiconsIcon
+        icon={AlertCircleIcon}
+        size={13}
+        strokeWidth={1.8}
+        className="shrink-0 text-amber-500"
+        aria-hidden
+      />
+      {pendingCount.toLocaleString()} to review
+    </>
+  ) : remainingCount <= 0 ? (
+    'No rows included yet'
+  ) : (
+    <>
+      <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
+      Finish setup to import
+    </>
+  )
+
+  return (
+    <CsvImportConfirmPill
+      data-csv-approve-pill
+      countLabel={countLabel}
+      actionLabel="Confirm & import"
+      disabled={!canApprove || actionDisabled}
+      onAction={onContinue}
+    />
   )
 }
 
@@ -3071,9 +3373,7 @@ export function CsvImportReviewWorkspace({
   const [questionAnswers, setQuestionAnswers] = useState<Record<string, string>>(
     () => session.mapping?.answers ?? {}
   )
-  const [mappingEdits, setMappingEdits] = useState<
-    Partial<Record<CsvImportCanonicalField, string>>
-  >({})
+  const [mappingEdits, setMappingEdits] = useState<CsvImportMappingEdits>({})
   const hasLoadedRowsRef = useRef(false)
   /** Post-mutation reconcile refetch: keep current UI painted (no dim / "Updating…"). */
   const silentRowsRefreshRef = useRef(false)
@@ -3218,7 +3518,10 @@ export function CsvImportReviewWorkspace({
   )
 
   const actionableQuestions = useMemo(
-    () => (session.questions ?? []).filter((question) => question.id !== 'rows'),
+    () =>
+      (session.questions ?? []).filter(
+        (question) => question.id !== 'rows' && !DEFERRED_ACCOUNT_QUESTION_IDS.has(question.id)
+      ),
     [session.questions]
   )
   const proposedAccountOptions = useMemo(
@@ -3230,7 +3533,10 @@ export function CsvImportReviewWorkspace({
     [session.category_matches]
   )
   const categoriesQuery = useCategories()
-  const setupRequired = session.status === 'needs_input' && actionableQuestions.length > 0
+  const mappingConfirmed = Boolean(session.entity_setup?.mapping_confirmed_at)
+  const setupRequired =
+    REVIEW_STATUSES.has(session.status) &&
+    (!mappingConfirmed || (session.status === 'needs_input' && actionableQuestions.length > 0))
   const accountsConfirmed = Boolean(session.entity_setup?.accounts_confirmed_at)
   const categoriesConfirmed = Boolean(session.entity_setup?.categories_confirmed_at)
   const selectedRow = activeRow
@@ -3355,16 +3661,19 @@ export function CsvImportReviewWorkspace({
   const resolvedSuggestionCount = selectedReadyResolutions.suggestionCount
 
   const rawHeaders = useMemo(() => {
-    const values = new Set<string>()
+    const populated = new Set<string>()
     for (const row of data?.items ?? []) {
-      for (const key of Object.keys(row.raw ?? {})) values.add(key)
+      for (const [key, value] of Object.entries(row.raw ?? {})) {
+        if (value?.trim()) populated.add(key)
+      }
     }
+    const values = new Set(populated)
+    // A mapped column remains visible even if the loaded preview page is empty,
+    // so the user can inspect or deliberately unmap the persisted contract.
     for (const field of session.mapping?.fields ?? [])
       for (const source of field.source_columns) values.add(source)
-    for (const question of session.questions ?? [])
-      for (const option of question.options ?? []) values.add(option.value)
     return Array.from(values)
-  }, [data?.items, session.mapping?.fields, session.questions])
+  }, [data?.items, session.mapping?.fields])
 
   const previewRows = useMemo(
     () => (data?.items ?? []).slice(0, 5).map((row) => row.raw ?? {}),
@@ -3398,7 +3707,7 @@ export function CsvImportReviewWorkspace({
     setCheckedRowIds(new Set())
     setResolutionRun(null)
     setResolverPending(false)
-    setShowSetup(session.status === 'needs_input' && actionableQuestions.length > 0)
+    setShowSetup(setupRequired)
     setApprovalSubmitted(false)
     setRequestError(null)
     setRequestNotice(null)
@@ -3433,8 +3742,8 @@ export function CsvImportReviewWorkspace({
       setDetailSidebarOpen(false)
       return
     }
-    setShowSetup(session.status === 'needs_input' && actionableQuestions.length > 0)
-  }, [actionableQuestions.length, session.status, setShowSetup])
+    setShowSetup(setupRequired)
+  }, [session.status, setShowSetup, setupRequired])
 
   useEffect(() => {
     setCurrentVersion(session.version)
@@ -3443,13 +3752,15 @@ export function CsvImportReviewWorkspace({
   useEffect(() => {
     setQuestionAnswers(session.mapping?.answers ?? {})
     setMappingEdits({})
-    if (session.status === 'needs_input' && actionableQuestions.length > 0) setShowSetup(true)
+    if (setupRequired) setShowSetup(true)
   }, [
     actionableQuestions.length,
+    mappingConfirmed,
     session.mapping?.answers,
     session.status,
     session.version,
     setShowSetup,
+    setupRequired,
   ])
 
   useEffect(() => {
@@ -4622,9 +4933,7 @@ export function CsvImportReviewWorkspace({
           onQuestionChange={(id, value) =>
             setQuestionAnswers((current) => ({ ...current, [id]: value }))
           }
-          onMappingChange={(field, value) =>
-            setMappingEdits((current) => ({ ...current, [field]: value }))
-          }
+          onMappingChange={setMappingEdits}
           onCancel={() => setShowSetup(false)}
           onSubmit={handleSetupSubmit}
         />

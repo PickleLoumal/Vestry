@@ -50,6 +50,7 @@ export type CsvImportCanonicalField =
   | 'executed_fx_rate'
   | 'debit'
   | 'credit'
+  | 'direction'
   | 'currency'
   | 'account'
   | 'category'
@@ -161,6 +162,7 @@ export interface CsvImportReconciliationAccount {
 }
 
 export interface CsvImportEntitySetup {
+  mapping_confirmed_at?: string | null
   accounts_confirmed_at?: string | null
   categories_confirmed_at?: string | null
   category_source?: 'csv' | 'strategy' | null
@@ -484,6 +486,8 @@ export type CsvImportCardNetwork = 'generic' | 'visa' | 'mastercard' | 'amex' | 
 export interface CsvImportAccountConfirmation {
   source_value: string
   proposal_key?: string | null
+  /** Assignments sharing a merge key resolve to one ledger account. */
+  merge_key?: string | null
   entity_id?: string | null
   name?: string | null
   account_type?: 'asset' | 'liability' | null

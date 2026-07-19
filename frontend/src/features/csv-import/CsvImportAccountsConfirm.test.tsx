@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CsvImportAccountsConfirm } from './CsvImportAccountsConfirm'
 import type { CsvImportSession } from './types'
@@ -55,7 +55,7 @@ describe('CsvImportAccountsConfirm', () => {
     expect(screen.getByTestId('csv-accounts-confirm')).toBeInTheDocument()
     const nameInput = screen.getByLabelText('Name for account HSBC Current')
     expect(nameInput).toHaveValue('HSBC Current')
-    expect(nameInput).toHaveClass('text-[22px]')
+    expect(nameInput).toHaveClass('text-[18px]')
     expect(screen.queryByText(/Detected as/)).not.toBeInTheDocument()
   })
 
@@ -76,9 +76,12 @@ describe('CsvImportAccountsConfirm', () => {
     fireEvent.change(screen.getByLabelText('Card last four digits for HSBC Current'), {
       target: { value: '9934' },
     })
-    fireEvent.change(screen.getByLabelText('Card network for HSBC Current'), {
-      target: { value: 'visa' },
-    })
+    fireEvent.click(screen.getByLabelText('Card network for HSBC Current'))
+    fireEvent.click(
+      within(screen.getByLabelText('Choose card network for HSBC Current')).getByRole('button', {
+        name: 'Visa',
+      })
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Confirm accounts' }))
 
     expect(onConfirm).toHaveBeenCalledWith([
@@ -147,4 +150,108 @@ describe('CsvImportAccountsConfirm', () => {
     expect(screen.getByText('HSBC Checking')).toBeInTheDocument()
     expect(screen.queryByLabelText('Name for account HSBC Current')).not.toBeInTheDocument()
   })
+
+  it('clears selection when clicking empty space outside cards', () => {
+    render(
+      <CsvImportAccountsConfirm
+        session={makeSession({
+          account_matches: [
+            {
+              source_value: 'HSBC Current',
+              entity_name: 'HSBC Current',
+              resolution: 'create',
+              proposal_key: 'account:hsbc-current',
+              confidence: 0.9,
+            },
+          ],
+        })}
+        pending={false}
+        error={null}
+        onConfirm={vi.fn()}
+      />
+    )
+
+    fireEvent.pointerDown(screen.getByLabelText('Select HSBC Current for merge'), { button: 0 })
+    fireEvent.pointerUp(screen.getByLabelText('Select HSBC Current for merge'))
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+
+    fireEvent.pointerDown(screen.getByTestId('csv-accounts-confirm'), { button: 0 })
+    expect(screen.queryByText('1 selected')).not.toBeInTheDocument()
+  })
+
+  it('merges selected CSV account sources into the account chosen from Vestry Selection', async () => {
+    const onConfirm = vi.fn()
+    render(
+      <CsvImportAccountsConfirm
+        session={makeSession({
+          account_matches: [
+            {
+              source_value: 'HSBC Current',
+              entity_name: 'HSBC Current',
+              resolution: 'create',
+              proposal_key: 'account:hsbc-current',
+              confidence: 0.9,
+            },
+            {
+              source_value: 'Imported duplicate',
+              entity_name: 'Imported duplicate',
+              resolution: 'create',
+              proposal_key: 'account:imported-duplicate',
+              confidence: 0.8,
+            },
+          ],
+        })}
+        pending={false}
+        error={null}
+        onConfirm={onConfirm}
+      />
+    )
+
+    fireEvent.pointerDown(screen.getByLabelText('Select HSBC Current for merge'), { button: 0 })
+    fireEvent.pointerUp(screen.getByLabelText('Select HSBC Current for merge'))
+    fireEvent.pointerDown(screen.getByLabelText('Select Imported duplicate for merge'), {
+      button: 0,
+    })
+    fireEvent.pointerUp(screen.getByLabelText('Select Imported duplicate for merge'))
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }))
+    fireEvent.click(
+      within(screen.getByLabelText('Choose the CSV account to keep')).getByRole('button', {
+        name: 'Imported duplicate',
+      })
+    )
+
+    // Hold phase keeps a ghost slot briefly; wait for reflow + selection clear.
+    expect(
+      screen.getByRole('button', { name: 'Undo merge of 2 CSV sources' })
+    ).toBeInTheDocument()
+    await waitFor(
+      () => {
+        expect(screen.queryByLabelText('Name for account HSBC Current')).not.toBeInTheDocument()
+        expect(screen.queryByText('2 selected')).not.toBeInTheDocument()
+      },
+      { timeout: 3000 }
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm accounts' }))
+
+    expect(onConfirm).toHaveBeenCalledOnce()
+    const confirmations = onConfirm.mock.calls[0][0]
+    expect(confirmations).toHaveLength(2)
+    expect(confirmations[0].merge_key).toBeTruthy()
+    expect(confirmations[0].merge_key).toBe(confirmations[1].merge_key)
+    expect(confirmations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source_value: 'HSBC Current',
+          name: 'Imported duplicate',
+        }),
+        expect.objectContaining({
+          source_value: 'Imported duplicate',
+          name: 'Imported duplicate',
+        }),
+      ])
+    )
+  })
+
 })

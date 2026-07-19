@@ -1,7 +1,6 @@
 import { CategoryTreeBranch, CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
-import { Button } from '@/components/ui/Button'
+import { ArrowDown01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
 import { CategoryBulkBar } from '@/features/categories/CategoryBulkBar'
 import { CategoryTreeTable } from '@/features/categories/CategoryTreeTable'
 import {
@@ -10,10 +9,12 @@ import {
   toggleCategoryTreeSelection,
 } from '@/features/categories/categoryTree'
 import type { CategoryRecord, CategoryType } from '@/features/categories/types'
+import { cn } from '@/lib/utils'
+import { CheckmarkCircle01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { useEffect, useMemo, useState } from 'react'
 import { listCsvImportCategoryStrategies } from './api'
+import { CsvImportConfirmPill, csvImportCountLabel } from './CsvImportConfirmPill'
 import type {
   CsvImportCategoryStrategy,
   CsvImportCategoryStrategyNode,
@@ -509,9 +510,9 @@ export function CsvImportCategoriesConfirm({
       className="relative flex min-h-0 flex-1 flex-col"
       data-testid="csv-categories-confirm"
     >
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8 lg:px-8">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8 pb-24 lg:px-8">
         <div className="mx-auto w-full max-w-4xl">
-          <p className="text-[10px] font-medium text-zinc-500">Step 2 of 2 · Categories</p>
+          <p className="text-[11px] font-normal text-zinc-500">Step 2 of 2 · Categories</p>
           {csvMode ? (
             <>
               <h2 className="mt-1 text-xl font-medium tracking-[-0.03em] text-zinc-950">
@@ -621,11 +622,17 @@ export function CsvImportCategoriesConfirm({
         onChangeGroup={handleBulkChangeGroup}
       />
 
-      <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-zinc-100 bg-white px-6 py-3 lg:px-8">
-        <Button type="button" size="sm" disabled={pending || !canConfirm} onClick={handleConfirm}>
-          {pending ? 'Confirming…' : 'Confirm categories'}
-        </Button>
-      </footer>
+      <CsvImportConfirmPill
+        countIcon={CheckmarkCircle01Icon}
+        countLabel={csvImportCountLabel(
+          expenseRecords.length + incomeRecords.length,
+          'category',
+          'categories'
+        )}
+        actionLabel={pending ? 'Confirming…' : 'Confirm categories'}
+        disabled={pending || !canConfirm}
+        onAction={handleConfirm}
+      />
     </div>
   )
 }

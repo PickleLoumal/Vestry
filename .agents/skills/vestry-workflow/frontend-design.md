@@ -49,6 +49,14 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 
 ## Page Architecture
 
+### Login page
+
+- Linear-style centered auth on `#FBFBFC`. No split brand panel, no login-background image, no gradient overlays. Methods step footer: `Don't have an account? Sign up or learn more` (`13px`, muted body + `font-medium` zinc-900 links → `/`).
+- **Mark:** `VestryLogo` `shape="rounded"` — `vestry-logo-rounded.svg`: facet inset + round stroke; duo tone with cool light `#D4D4D8` facets and mid `#71717A` on the middle `right-fold` slab (do not apply CSS `muted` filter — it flattens the duo). Logo + step stack share one viewport `absolute` top anchor (`mt-3` under the mark) so every step’s heading (`Welcome to Vestry`, `What's your email?`, password) lands on the same Y; taller steps grow downward only.
+- **Headings:** `20px` / `font-medium`. Pill + fields `h-10` / pill text `14px` / `font-medium`. Back link `13px` / `font-normal`, same `gap-3` as field→pill.
+- **Pills / inputs:** Quiet ring `0_0_0_1px rgba(0,0,0,0.04)`. Pills add a tight lift `0_1px_2px rgba(0,0,0,0.04)` (no wide spread); fields stay ring-only. Press `scale(0.96)`. Password Continue is solid zinc-950.
+- Steps: **methods** (`Welcome to Vestry` + `Continue with email` only) → **email** → **password**. Step motion matches Linear login (WAAPI-probed on linear.app/login): `AnimatePresence mode="wait"`, **no blur / no y**. Exit `opacity 1→0` + `scale(1→0.98)`; enter `opacity 0→1` + `scale(0.98→1)`; both `200ms ease-in-out`. `useReducedMotion` drops scale and shortens to ~120ms. Do not add Google/SAML/passkey until product asks.
+
 ### Settings pages
 
 - Use `#FFF` for the settings page and content background.
@@ -230,7 +238,8 @@ Accepted shell rules:
 | Menus with a muted section label (`Business tag`, `Group`, …) | Keep shared `pt-2` above the label; `pb-1` under the last option — do not mirror with `pb-2` or the bottom looks emptier than the top |
 | Connected Model · Effort root (`ChatModelEffortPicker`) | Override to `pt-1 pb-1` — no section label, so the shell must be tighter than labeled menus |
 | Transactions Filter By root (`Tag` / `Category` NavRows) | Override to `pt-1 pb-1` — label-less root (same as Model · Effort); do not use `pt-0` or the first NavRow hugs the shell |
-| Cascade flyout (`VestrySelectionMenuCascade`) | Own `px-3 pt-2.5 pb-1` — top keeps label air; bottom matches labeled Content (`pb-1`), not cancelled to `pb-0` |
+| CSV accounts confirm (merge keep-target, account type, card network) | Override to `pt-1 pb-1` — menus ship without a section title; leaving default `pt-2` reserves empty title air above the first option |
+| Cascade flyout (`VestrySelectionMenuCascade`) | Own `px-3 pt-2.5 pb-1` when a section label is present; **label-less** flyouts (e.g. CSV column-mapping field list) override to `pt-1 pb-1` so the first option is not stranded under empty title air |
 | Stacked cascade columns (`stackIndex` ≥ 1) | Sibling of prior flyout (not nested — `overflow-y-auto` clips). Visible L2→L3 gap ≈ 4px to match the padded L1→L2 look; L2/L3 share `reserveColumns` so they flip together |
 
 - Always reset with `p-0` before applying menu-owned padding. Never rely on
@@ -319,9 +328,13 @@ cards. Canonical implementations:
 | --- | --- | --- |
 | Category assignment | `CategoryPicker` | `VestrySelectionMenuContent` (Popover) |
 | Chat `@` account mention | `AccountMentionPlugin` | `VestrySelectionMenuShell` (caret-anchored `div`, no Popover) |
-| Account preview beside mention | `AccountPreviewCard` `surface="menu"` | inside `VestrySelectionMenuCascade` |
+| Account row (mention + transaction form) | `AccountVestrySelectionOption` | icon Option: `AccountNetworkMark` muted · name · last4 |
+| Account preview (`@` cascade + pill hover) | `AccountPreviewCard` body | Cascade or `VestrySelectionMenuShell` — not MetricCard |
+| Transaction Type / Date / Tag / Account | `AccountTransactionCreateForm` pickers | `VestrySelectionMenuContent` — **not** `Command` |
 
-Do not fork a second cascade or Command palette for these pickers.
+Do not fork a second cascade or Command palette for these pickers. Transaction
+account lists must render through `AccountVestrySelectionOption` (the same
+component Chat `@` uses) — do not rebuild a lookalike row.
 
 ### Category search chrome
 
@@ -342,18 +355,36 @@ Do not fork a second cascade or Command palette for these pickers.
 - **Dismiss the L2 cascade on list scroll** — absolute flyouts must not stick
   over the wrong row while the L1 list moves.
 
-### Hover wash vs `overflow-y`
+### Hover wash vs `overflow-y` — hard ban
 
-Option / NavRow default bleed (`-mx-2` / `w-[calc(100%+1rem)]`) is clipped by
-any ancestor with `overflow-y-auto` (CSS forces both axes to clip).
+**Forbidden:** wrapping `VestrySelectionMenuOption` / `VestrySelectionMenuNavRow`
+(or any consumer that keeps their default `-mx-2` / `w-[calc(100%+1rem)]` bleed)
+in an ancestor with `overflow-y-auto`, `overflow: auto`, or `overflow: hidden`
+in a way that **clips the horizontal hover / selected wash** against the card
+sides or rounded corners. That clipped look is a product defect, not an
+acceptable tradeoff for “long lists scroll.”
 
-Accepted CategoryPicker pattern:
+CSS `overflow-y-auto` forces both axes to clip. Putting the default-bleed row
+inside such a scrollport **without** the remediation below is banned — including
+transaction Account / Type / Date / Tag menus, CategoryPicker, Chat `@` mention
+shells, and any new VestrySelection consumer.
+
+**Required remediation when the option list must scroll** (canonical:
+CategoryPicker + transaction `AccountPicker`):
 
 1. Scrollport bleeds to the shell edges (`-mx-3`) then re-pads (`px-1`).
 2. List rows override to `mx-0 w-full` so the rounded hover wash sits inside the
    scrollport and is not cut flush to the card edge.
 3. Cascade leaf options keep the default Option bleed (do not force `mx-0`
    there unless that panel also scrolls with the same clip).
+4. Prefer `overflow-visible` on the outer `VestrySelectionMenuContent` /
+   `VestrySelectionMenuShell` when a cascade flyout is present; do not “fix”
+   side clipping by stuffing `overflow-hidden` on the shell while leaving
+   default-bleed rows in a clipped scroll child.
+
+**Do not** invent a third pattern (e.g. dropping shell `px-3`, painting hover
+only inside content box padding, or shrinking the wash with ad-hoc margins)
+without updating this rule.
 
 ### Cascade hover-intent (performance + UX)
 
@@ -391,14 +422,26 @@ mode when import and usage drift.
 
 - Caret-anchored: `VestrySelectionMenuShell` + shared
   `vestrySelectionMenuShellClassName` (same surface as Popover content).
-- Section label `Account`; options use the **icon** variant:
-  leading `AccountNetworkMark` (`muted`), label, trailing masked last4 via
-  Option `value`, `showCheck={false}`. Icon rows are `h-8`.
-- Side preview is a `VestrySelectionMenuCascade` with `AccountPreviewCard`
-  `surface="menu"` (no nested MetricCard chrome). Pill hover elsewhere may
-  keep `surface="card"`. Empty recent-tx body is a centered
-  `TransactionIcon` (lighter/smaller) + copy — no “Recent transactions”
-  title above it.
+- No section title (label-less `pt-1 pb-1`, same as transaction Account /
+  Type / Date). Rows are **`AccountVestrySelectionOption`**
+  (`showCheck={false}`). Do not inline a duplicate
+  `VestrySelectionMenuOption` + `AccountNetworkMark` layout in the plugin.
+- Committed `@` pills use `AccountCardPill` `variant="account"`: white +
+  border shell (not filled `bg-zinc-100`), `AccountNetworkMark` always
+  (issuer logo or wallet icon). In the composer / transcript, size to
+  `h-6` + `text-[13px] font-normal` and wrap with `align-middle` (not
+  `align-baseline` / nested `0.92em`) so the pill centers on the text line.
+- Account preview body is always `AccountPreviewCard` (menu body only — **never**
+  `MetricCard`). `@` cascade wraps it in `VestrySelectionMenuCascade`; pill
+  hover wraps the same body in `VestrySelectionMenuShell` (`w-[280px] pt-1
+  pb-1`). Do not fork a second hover chrome. Header (account name · balance)
+  and recent rows use L1 account-Option geometry: `h-8`, `text-[13px]
+  font-normal tracking-[-0.01em]` — no `font-medium` / title emphasis. Put a
+  `VestrySelectionMenuSeparator` between the header and the transaction
+  block. Balance and txn amounts use Option trailing meta (`text-[11px]
+  text-zinc-400`). Recent rows stay muted description · amount only. **No**
+  “Recent transactions” title, **no** per-row date. Empty body is a centered
+  `TransactionIcon` (lighter/smaller) + copy.
 
 ## Category Table Geometry
 
@@ -652,23 +695,51 @@ date, tag, and transaction type may have different data structures, but their
 popover surface, row density, icon treatment, scrolling, and state semantics
 must feel related.
 
+### Attribute menus = VestrySelection (not Command)
+
+`AccountTransactionCreateForm` Type / Account / Tag / Date (and Category via
+`CategoryPicker`) open **`VestrySelectionMenuContent`**. Do not reintroduce
+shadcn `Command` / `cmdk` for these attribute menus.
+
+| Menu | Section label | Row language |
+| --- | --- | --- |
+| Type | **None** — label-less `pt-1 pb-1` | Icon + short label only (no description second line) |
+| Date | **None** — label-less `pt-1 pb-1` | Shortcut rows; same date shortcut set as below |
+| Account | **None** — label-less `pt-1 pb-1` (same for Chat `@`) | **`AccountVestrySelectionOption`** only — mark · name · last4 |
+| Tag | Optional quiet label if needed | Display via `shortBusinessTagLabel` → Fixed / Daily / Unexpected (storage may stay long form) |
+| Category | Root: no “Category” title | Existing CategoryPicker cascade rules |
+
+### Details chip row (triggers)
+
+- Cap chip width when closed; truncate long labels (`flex-nowrap` on the row).
+- When a chip’s menu is open (`data-state=open` / controlled `open`), expand that
+  chip to show the full label (same idea as Chat empty-state suggestion pills).
+- Chip-row Framer `layout` must be **`position` only** — never full size morph.
+  Open expand uses CSS `max-width` / truncate on the chip itself; full `layout`
+  stretches the pill when the menu opens. Sibling slide on mount/unmount is fine.
+
 ### Popover surface and scrolling
 
 - Use one compact white popover surface, normally up to `22rem` wide and never
   wider than the viewport minus approximately `2rem`.
 - Use a restrained `16px` radius, a subtle zinc border, and one soft elevated
   shadow. Do not add a card inside the popover.
-- Search lives in a fixed top row. The options list owns vertical scrolling and
-  receives an explicit maximum height appropriate to the data set.
+- Search lives in a fixed top row when the surface needs search. The options
+  list owns vertical scrolling and receives an explicit maximum height
+  appropriate to the data set.
 - Long lists must support mouse wheel, trackpad, touch, and keyboard navigation.
-  Use `overflow-y-auto`, `touch-pan-y`, and `overscroll-contain` on the list.
+  Use `overflow-y-auto`, `touch-pan-y`, and `overscroll-contain` on the list —
+  **only with** the
+  [Hover wash vs `overflow-y` — hard ban](#hover-wash-vs-overflow-y--hard-ban)
+  remediation (`-mx-3` + `px-1` scrollport, option `mx-0 w-full`). Clipping the
+  Option `-mx-2` hover bleed is forbidden.
 - Stop wheel and touch-move propagation at the popover content boundary so a
   transaction dialog or page behind it does not steal the gesture.
 - Do not “fix” a non-scrolling picker by clipping items or increasing the whole
   dialog height. The list itself is the scroll owner.
-- Use `40-44px` option rows with compact `13px` primary text. A selected or
-  keyboard-active row may use a neutral zinc wash; semantic color is reserved
-  for committed state markers.
+- VestrySelection Option / NavRow density wins over legacy `40-44px` Command
+  rows. A selected or keyboard-active row uses the shared neutral zinc wash;
+  semantic color is reserved for committed state markers.
 
 ### Direct icon placement
 
@@ -705,17 +776,25 @@ must feel related.
 
 ### Account identity and money presentation
 
-An account row is an identity-and-balance record, not a name plus a currency
-code.
+Split two surfaces. Do not mix their row contracts.
+
+**VestrySelection account menus** (transaction Account picker, Chat `@`
+mention): identity-only rows via **`AccountVestrySelectionOption`** —
+`AccountNetworkMark` (`muted`) · account name · masked last4 as Option
+`value`. No trailing `MoneyParts` balance on these menu rows. Extracted shared
+component; do not fork a second layout.
+
+**Account tables / balance-led lists** (overview, detail ledgers, etc.): an
+account row may remain an identity-and-balance record.
 
 | Element | Accepted presentation |
 | --- | --- |
 | Recognized card network | Real Visa, Mastercard, or UnionPay brand mark |
-| Brand mark in picker row | `16px` square box with `object-contain` |
-| Brand mark in selected pill | `14px` square box with `object-contain` |
+| Brand mark in selection Option / pill | Equal square box (`object-contain`); muted mark in menus |
+| Brand mark in selected pill | Compact square with `object-contain` |
 | Unknown / unbranded account | Raw generic account or wallet Hugeicon |
-| Left identity | account name followed by masked last four |
-| Right value | current balance rendered with `MoneyParts` |
+| Selection menu identity | name + masked last four (via `AccountVestrySelectionOption`) |
+| Balance-led table right value | current balance rendered with `MoneyParts` |
 
 - Prefer canonical `card_network` metadata. Name-based inference may be a
   compatibility fallback, but a generic wallet icon is shown only when no
@@ -727,22 +806,24 @@ code.
   the row layout.
 - Force the identity column left-aligned. Keep the account name and masked last
   four together on the left, for example `小心心账户  •••• 4444`.
-- Place balance at the far right. Do not show a standalone `HKD`, `CNY`, or
-  other currency code where the balance belongs.
-- Render balance with `MoneyParts` so currency, integer, and minor units follow
-  the same financial typography used elsewhere in Vestry.
-- The selected Account pill follows the same order—network mark, name, masked
-  last four—but omits the picker-row balance to stay compact.
+- On balance-led tables, place balance at the far right. Do not show a
+  standalone `HKD`, `CNY`, or other currency code where the balance belongs.
+  Render that balance with `MoneyParts`.
+- The selected Account **pill** follows network mark, name, masked last
+  four — compact, no balance.
 
 ## Transaction Date Selection
 
-Date selection has two layers: a fast command menu for common choices and a
-focused custom-date dialog for explicit entry or calendar navigation.
+Date selection has two layers: a fast **VestrySelection** shortcut menu for
+common choices and a focused custom-date dialog for explicit entry or calendar
+navigation. Do not implement the shortcut layer with `Command`.
 
 ### Shortcut menu
 
 - Keep the menu intentionally short and ordered: `Custom…`, `Today`,
   `Yesterday`, `Tomorrow`.
+- No `VestrySelectionMenuLabel` title above the shortcuts (label-less
+  `pt-1 pb-1`).
 - Do not add speculative shortcuts such as “in one week” or “end of cycle” to
   this transaction surface.
 - Each shortcut row uses the raw calendar icon without an outer icon tile.
@@ -1049,6 +1130,18 @@ Use one shared dashed-pill language whenever a value is suggested but not yet
 committed, or when a required value is still missing. Do not invent a second
 “soft suggestion” chrome.
 
+Solid filled meta pills (CSV sidebar Properties, CurrencyPicker solid, and any
+status pill that must match them) use the shared token in
+`review-detail/metaPills.tsx`:
+
+```text
+META_PILL_FILLED = border-[0.5px] border-black/[0.08]
+```
+
+When a new surface must match that outline depth, **read and reuse this token**
+(or copy those exact classes). Do not approximate with `border-zinc-200`,
+`border-black/[0.06]`, or a full `1px` zinc border.
+
 ### Prefill pill (suggested, unconfirmed)
 
 | Property | Baseline |
@@ -1105,10 +1198,34 @@ table.
 - Guided setup order (product invariant): **Accounts confirm → Categories
   confirm → Transaction review**. Do not send the user into transaction editing
   before accounts and categories are confirmed.
+- Step eyebrow copy (`Step N of N · …`) is `text-[11px] font-normal
+  text-zinc-500` on every confirm step (Accounts and Categories). Do not keep
+  the older `text-[10px] font-medium` stack.
+- Section group titles inside Accounts confirm (`Asset` / `Credit card`) are
+  `text-xs font-normal text-zinc-500` (one step larger and one weight lighter
+  than the previous `text-[11px] font-medium`).
+- Accounts confirm selection menus (merge keep-target, account type, card
+  network) are **label-less**: override shell to `pt-1 pb-1`. Do not leave the
+  default `pt-2` title air after removing a section label.
+- Accounts confirm cards support **click-drag paint select** across the Asset /
+  Credit grids (pointerdown sets add/remove mode from the first card; drag
+  paints that mode onto entered cards). Nested controls stay exempt via the
+  interactive-target guard. While paint is active: mute card surface /
+  selected hover shadows, and set `[&>*]:pointer-events-none` so nested
+  controls never enter hover chrome. Clicking empty space outside cards, the
+  merge toolbar, and portaled menus clears the selection.
+- Account name inputs do **not** use a trailing mask/fade gradient; let long
+  names hard-clip. Do not reintroduce `mask-image` fades on that field.
+- Card hover is shadow-only (deeper elevation, no lift / no gray fill).
+  Validation issues use a compact red `InformationCircleIcon` + tooltip
+  (`side="right"`, tight padding) beside the field — not amber alert pills.
 - Categories without a CSV category column offer named strategy trees with
   expandable previews. Categories present in the CSV open a confirm/edit tree
   step. Do not revive long keyword/character-extraction auto-categorization as
   a silent path.
+- Categories confirm CTA aligns with the `CategoryTypeSection` bleed outer
+  right edge (`max-w-4xl` + `-mr-16`), matching the tree scrollport — not the
+  narrow content column alone.
 
 ### Review queue
 
@@ -1206,15 +1323,39 @@ table.
 
 ### Floating action pills
 
-Pagination, bulk actions, and approve/continue are floating pills:
+Pagination, bulk actions, and stage confirm/continue are floating pills
+(`CsvImportConfirmPill` / review approve pill) — **not** sticky footers with a
+top border. Mapping / Accounts / Categories / Review all share this chrome:
 
-- Outer shell: soft layered shadow, no heavy `border-zinc-200` frame.
-- Inner controls: thin `0.5px border-black/[0.08]` edges, not thick grey borders.
-- Bulk Actions icon stays small (`~10px`).
-- Bulk menu covers: edit category, edit account, bulk include/exclude. Empty
-  option lists should guide the user to add accounts/categories, and CSV create
-  proposals appear as selectable options (with a quiet `New` badge) when the
-  ledger is empty.
+- Outer shell: `absolute bottom-6 right-6`, soft layered shadow +
+  `bg-white/95 backdrop-blur-xl`, no heavy `border-zinc-200` frame. Shell
+  `gap-1` only between count and CTA — do not add extra `mr-*` on the count
+  `<p>`.
+- Left slot: stage count / status. Right slot: primary CTA (`h-7`
+  `rounded-full`) with sharp `ArrowRight01Icon`.
+- Count copy by step:
+  - Mapping → `N map(s)` (currently assigned roles / mapped columns)
+  - Accounts → `N account(s)` (survivor ledger accounts after merges)
+  - Categories → `N categor(y|ies)` (nodes in the confirm tree)
+  - Review → remaining / ready status copy (unchanged)
+- Count icon by step:
+  - Mapping / Accounts / Categories → green `CheckmarkCircle01Icon`
+    (`text-emerald-500`)
+  - Review → keep its own status icons inside the count label (amber alert /
+    emerald ready tick / etc.); do not double-stack `countIcon`
+- Optional secondary action (e.g. Mapping `Back to row review`) sits left of
+  the count as an outline `h-7 rounded-full` control inside the same shell.
+- Scrollports on confirm steps use bottom padding (`pb-24`) so content clears
+  the floating pill. Selection bulk bars (merge / category / review) sit
+  above the confirm pill at `bottom-20`.
+- Inner controls on bulk menus: thin `0.5px border-black/[0.08]` edges — the
+  same solid depth as CSV sidebar filled meta pills (`META_PILL_FILLED`). Do
+  not invent lighter guesses (`border-zinc-200`, `border-black/[0.06]`, or a
+  full `1px` zinc outline) when matching that language.
+- Bulk Actions icon stays small (`~10px`). Bulk menu covers: edit category,
+  edit account, bulk include/exclude. Empty option lists should guide the
+  user to add accounts/categories, and CSV create proposals appear as
+  selectable options (with a quiet `New` badge) when the ledger is empty.
 
 ### Committed receipt
 
@@ -1233,16 +1374,43 @@ Pagination, bulk actions, and approve/continue are floating pills:
 - Center of the canvas: editable Vestry field pills (one per source column).
 - Below: uploaded file preview of the first five rows, fading out toward the
   bottom.
+- When preview rows are unavailable, show a centered **status pill** under the
+  canvas — not bare muted paragraph text: left yellow `AlertCircleIcon`
+  (`text-amber-500`), transparent background, solid outline matching CSV
+  sidebar filled meta pills exactly (`border-[0.5px] border-black/[0.08]` from
+  `META_PILL_FILLED`). Do not guess a different border opacity or thickness.
 - Each source column has a quiet vertical hairline connecting preview → Vestry
   field (line only, no arrowhead).
 - The preview header underline is one continuous rule across the canvas, not a
-  per-column border segment.
-- Users remap by changing the Vestry field pill above a column. Keep required
-  questions / FX settlement controls in a quiet strip above the canvas; do not
-  bury mapping in a dense unlabeled select list only.
+  per-column border segment. Horizontal overflow uses soft **left/right white
+  fades** (not a hard clip edge), matching the preview’s bottom fade.
+- Users remap by changing the Vestry field pill above a column. The pill menu is
+  a Vestry selection **cascade** (`ColumnMappingPicker`): root is only NavRows
+  per role group — **Details · Money · FX · Account · Category type** (no
+  standalone `Not imported` row). Unchecked = not imported; the trigger label
+  still shows `Not imported` when empty. Re-clicking the active (checked) field
+  clears the mapping. Selecting a field does **not** dismiss the menu — only
+  an outside click does, so users can map several columns without reopening.
+  L1 labels must not collide with a child field name
+  (`Amount` is a Money child, not a group). Account holds ledger account +
+  transaction type. **Category type** is a three-level branch (same sibling
+  `VestrySelectionMenuCascade` + `stackIndex` pattern as transaction
+  main-filter): L2 = **Multiple category** (NavRow) + **Single category**
+  (maps `category`); L3 under Multiple = **Parent category** + **Leaf**
+  (`category_parent` / `category_child`). Other groups keep a flat L2 field
+  list with **no** section title and label-less cascade padding (`pt-1`). Roles
+  already mapped on another column stay disabled with muted label + a **faded**
+  check (`text-zinc-300`); the current column’s selection keeps the normal dark
+  check. L1 NavRows show a right-side summary like the transaction main-filter
+  category rows: blank when none mapped in that group, the field label when one,
+  otherwise `N selected`. Do not restore a tall flat scroll list of every role.
+  Keep required questions / FX settlement controls in a quiet strip above the
+  canvas.
 - Do not repeat a second in-body `Mapping` title when the breadcrumb already
   shows Mapping; the hero heading is `Column mapping`. The approve-pill entry
-  and breadcrumb label are `Mapping` (not `File setup`).
+  and breadcrumb label are `Mapping` (not `File setup`). Confirm CTA is the
+  shared floating pill (`Save mapping`, not `Save mapping and reanalyze`);
+  count shows how many columns are currently mapped.
 
 ### Assignment options
 
@@ -1311,6 +1479,16 @@ column is tall).
 | Overview / net-worth trend empty | `Chart03Icon` | axes `#3F3F46`; polyline `#D4D4D8` |
 | Installments true empty | `CreditCardIcon` | single tone `text-zinc-500` |
 | Installments filtered empty | `EmptyFilterIllustration` | same as transactions filtered |
+| Subscriptions true empty | `Calendar03Icon` | single tone `text-zinc-500` |
+| Subscriptions filtered empty | `EmptyFilterIllustration` | same as transactions filtered |
+| Subscriptions calendar day empty | `Calendar03Icon` | single tone `text-zinc-500` |
+| Goals true empty | `Target02Icon` | single tone `text-zinc-500` |
+
+- Subscriptions **true empty** (zero rows) fills the pane below the KPI strip:
+  `main` uses `min-h-full`, empty uses `flex-1` + `justify-center` +
+  `pb-[18vh]`. Skip the billing calendar and roster filter chrome until the
+  first subscription exists — otherwise the empty block sits under a tall
+  empty calendar and cannot optically center.
 
 - Hugeicons only tints paths that carry `opacity` as `secondaryColor`. Mark the
   secondary stroke(s) with `opacity: 1`, then set `primaryColor` /
@@ -1320,6 +1498,12 @@ column is tall).
   explicitly asks. Prefer the matching Hugeicons glyph.
 - Filtered empty copy stays normal weight (`font-medium` is reserved for denser
   chrome). Period empty may keep Add transaction; filtered empty must not.
+- True-empty stacks with a CTA reuse the transaction / installment grammar:
+  `size={20}` icon · title `text-[13px] tracking-[-0.01em] text-zinc-500` ·
+  optional support line `text-zinc-400` · `h-7` outline button
+  (`rounded-[8px]`, `text-[12px]`, `PlusSignIcon` at `14px`). Do not use
+  `text-sm font-medium text-foreground` titles or the shared `Button`
+  outline for these empties.
 
 ## Beta Feedback and Diagnostics Settings
 
@@ -1507,19 +1691,21 @@ on the page.
   column, hover, focus, and elevation. Consumers own only trigger context,
   option data (including icon nodes), and selection callbacks.
 - `VestrySelectionMenuOption` accepts optional `icon` (leading) and `value`
-  (trailing meta). Account rows pass `AccountNetworkMark` + last4; do not
-  rebuild a custom row layout for mentions.
+  (trailing meta). Account menu rows go through **`AccountVestrySelectionOption`**
+  (Chat `@` + transaction Account picker) — do not rebuild a custom Option +
+  `AccountNetworkMark` layout in either consumer.
 - `VestrySelectionMenuContent` must set `p-0` then its own `px` / `pt` / `pb`.
-  Consumers that omit a section label (Model · Effort) tighten with matching
-  `pt-1 pb-1`. Do not paper over Popover `p-4` with a lone `pt-*`.
+  Consumers that omit a section label (Model · Effort, transaction Type /
+  Account / Date, Chat `@`) tighten with matching `pt-1 pb-1`. Do not paper
+  over Popover `p-4` with a lone `pt-*`.
 - Caret-anchored menus (Chat `@` mention) use `VestrySelectionMenuShell` + the
   shared `vestrySelectionMenuShellClassName` — same surface tokens as Content,
   without Radix Popover. Do not invent a third card chrome for mentions.
 - Category assignment is `CategoryPicker` on VestrySelection (search +
-  separator + NavRow cascade). See
+  separator + NavRow cascade). Transaction Type / Account / Tag / Date menus
+  are also VestrySelection — not `Command`. See
   [Category picker and caret-anchored selection](#category-picker-and-caret-anchored-selection)
-  for hover-intent, scrollport bleed, and icon rules. Do not reintroduce
-  `Command` for that surface.
+  for hover-intent, the overflow hover-wash hard ban, and icon rules.
 - Connected Model · Effort belongs in `ChatModelEffortPicker`. ChatInput,
   Automations, and AI Models are consumers with different `providers` catalogs
   and optional trigger slots — not forked menus.
@@ -1644,15 +1830,17 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] The amount currency pill remains isolated from breadcrumb and metadata-pill tuning.
 - [ ] Compact metadata pills use a `26px` visible shell while preserving internal content size and an approximately `40px` hit region.
 - [ ] Selected accounts use the network-logo, account-name, and masked-last-four pill language.
-- [ ] Account picker logos use equal `16px` square boxes (`14px` in pills), identity stays left-aligned, and `MoneyParts` balance sits on the right.
-- [ ] Long transaction pickers retain wheel, trackpad, touch, and keyboard scrolling without moving the dialog behind them.
+- [ ] Transaction Account / Chat `@` menus use `AccountVestrySelectionOption` (mark · name · last4); no trailing `MoneyParts` on those menu rows. Balance-led tables may still put `MoneyParts` on the right.
+- [ ] Long transaction pickers retain wheel, trackpad, touch, and keyboard scrolling without moving the dialog behind them — and **never** clip Option `-mx-2` hover wash (scrollport `-mx-3` + `px-1`, rows `mx-0 w-full`).
 - [ ] Category parents open right-hand submenus; only leaf IDs are written, and search results show full paths.
-- [ ] `CategoryPicker` / Chat `@` mention use VestrySelection (not Command); category search is transparent + inset separator, no root “Category” title.
-- [ ] Mention account rows use Option `icon` (`AccountNetworkMark`) + trailing last4; empty preview is centered, not title + body.
+- [ ] Transaction Type / Account / Tag / Date + `CategoryPicker` / Chat `@` use VestrySelection (not Command); category search is transparent + inset separator; Type / Account / Date / category root / Chat `@` have no section title.
+- [ ] Type options are icon + short label only (no description line). Tag UI uses `shortBusinessTagLabel` (Fixed / Daily / Unexpected).
+- [ ] Details chips truncate when closed and expand to full label when open; empty mention preview is centered, not title + body.
 - [ ] Category menu prefers `side="bottom"` with collision flip; list scrolls with `scrollbar-hide`; L2 dismisses on L1 scroll.
-- [ ] Scrollport uses bleed + `mx-0 w-full` rows so Option hover wash is not clipped; cascade open is ~90ms hover-intent, close is immediate (gap bridge `w-4`).
-- [ ] Category icons are `Layers01Icon`; ledger tags are `HashtagIcon`.
-- [ ] Date shortcuts contain only Custom, Today, Yesterday, and Tomorrow.
+- [ ] Cascade open is ~90ms hover-intent, close is immediate (gap bridge `w-4`).
+- [ ] Category icons are `Layers01Icon`; ledger tags are `HashtagIcon`; account
+      chips / nav use `WalletCardsIcon` (not `Wallet01Icon`).
+- [ ] Date shortcuts contain only Custom, Today, Yesterday, and Tomorrow (VestrySelection, label-less).
 - [ ] Custom date entry validates supported year-first/day-first separator and eight-digit formats, and opens previous/current months.
 - [ ] The portaled date dialog and calendar inherit the Vestry sans font and fill their available width without a dead strip on the right.
 - [ ] Calendar cells preserve an approximately `44px` hit target while hover/today/selected highlights remain `28px` circles.
@@ -1681,7 +1869,10 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] CSV review reuses Categories selection/gutter language 1:1; queue columns stay Row → Confidence (bars) → Transaction → Account (`AccountCardPill`) → Amount → Status → Include.
 - [ ] CSV detail is a persistent right sidebar (toolbar collapse only; no floating overlay/in-panel close); Review is display-only; field pills own the fixes.
 - [ ] Transfer accounts share one Properties row with a sharp arrow; Category uses the curved tree; Related names the concrete match.
-- [ ] Floating CSV pills use soft shadow + `0.5px` inner edges; File setup uses preview-below / Vestry-fields-above mapping canvas.
+- [ ] Stage confirm CTAs are `CsvImportConfirmPill` (bottom-right floating, not sticky footers): green `CheckmarkCircle01Icon` + `N accounts|categories|maps` on Mapping/Accounts/Categories; Review keeps its status icons; CTA has sharp arrow.
+- [ ] Solid meta / status pill outlines reuse `META_PILL_FILLED` (`border-[0.5px] border-black/[0.08]`) — including Mapping “preview unavailable” warning pill (amber icon, transparent fill).
+- [ ] Accounts confirm: paint-select mutes card/inner hover; click empty clears selection; step/group titles use the lighter stack; no name-input trailing mask fade.
+- [ ] File setup uses preview-below / Vestry-fields-above mapping canvas.
 - [ ] Account/category pickers include CSV create proposals when the ledger is empty.
 - [ ] Directional arrows use `sharpArrowIcons`, not rounded Hugeicons arrows.
 - [ ] Ordinary asset tables follow the polished credit-card table language and render financial values through `MoneyParts`.

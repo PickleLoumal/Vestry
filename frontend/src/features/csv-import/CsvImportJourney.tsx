@@ -10,7 +10,15 @@ import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { CsvImportEntitySetup, CsvImportStatus } from './types'
 
-const JOURNEY_STAGES = ['Upload', 'Analyze', 'Accounts', 'Categories', 'Review', 'Import'] as const
+const JOURNEY_STAGES = [
+  'Upload',
+  'Analyze',
+  'Mapping',
+  'Accounts',
+  'Categories',
+  'Review',
+  'Import',
+] as const
 const ENTER_EASE = [0.23, 1, 0.32, 1] as const
 const EXIT_EASE = [0.4, 0, 1, 1] as const
 const ACCENT = '#504B04'
@@ -26,6 +34,7 @@ interface StatusCopy {
 }
 
 function reviewStage(entitySetup?: CsvImportEntitySetup | null): JourneyStage {
+  if (!entitySetup?.mapping_confirmed_at) return 'Mapping'
   if (!entitySetup?.accounts_confirmed_at) return 'Accounts'
   if (!entitySetup?.categories_confirmed_at) return 'Categories'
   return 'Review'
@@ -81,6 +90,14 @@ function copyForStatus(status: CsvImportStatus, stage: JourneyStage): StatusCopy
       }
     case 'needs_input':
     case 'ready': {
+      if (stage === 'Mapping') {
+        return {
+          title: 'Confirm column mapping',
+          detail: 'Check what each CSV column means before setting up accounts and categories.',
+          icon: AlertCircleIcon,
+          tone: 'attention',
+        }
+      }
       if (stage === 'Accounts') {
         return {
           title: 'Confirm accounts',

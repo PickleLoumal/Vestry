@@ -4,8 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   act,
   fireEvent,
-  render as testingRender,
   screen,
+  render as testingRender,
   waitFor,
   within,
 } from '@testing-library/react'
@@ -27,9 +27,9 @@ import {
   listCsvImportAccountOptions,
   listCsvImportCategoryOptions,
   reanalyzeCsvImport,
-  reviewCsvImportRecurringCandidate,
   rejectCsvImportProposalGroup,
   retryCsvImport,
+  reviewCsvImportRecurringCandidate,
   startCsvReviewResolution,
   updateCsvImportDuplicateDecisions,
   updateCsvImportMapping,
@@ -213,6 +213,7 @@ function makeSession(overrides: Partial<CsvImportSession> = {}): CsvImportSessio
       },
     ],
     entity_setup: {
+      mapping_confirmed_at: '2026-07-17T01:00:15Z',
       accounts_confirmed_at: '2026-07-17T01:00:30Z',
       categories_confirmed_at: '2026-07-17T01:00:45Z',
       category_source: 'csv',
@@ -1790,15 +1791,20 @@ describe('CsvImportReviewWorkspace', () => {
     render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
 
     // The issue is anchored by code; the control + alert live on Classification.
-    expect(await screen.findByRole('button', { name: 'Review row 1: Coffee' })).toBeInTheDocument()
-    expect(document.querySelector('[data-issue-code="neutral_transaction"]')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Review row 1: Coffee' }))
+    await waitFor(() =>
+      expect(document.querySelector('[data-issue-code="neutral_transaction"]')).toBeInTheDocument()
+    )
     expect(
       screen.getByLabelText('Decide whether this neutral row is income, expense or transfer.')
     ).toBeInTheDocument()
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Transaction type for row 1' }), {
-      target: { value: 'transfer' },
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Transaction type for row 1' }))
+    fireEvent.click(
+      within(screen.getByLabelText('Choose transaction type for row 1')).getByRole('button', {
+        name: 'Transfer',
+      })
+    )
 
     await waitFor(() =>
       expect(updateCsvImportRow).toHaveBeenCalledWith('import-1', 'row-1', {
@@ -2142,7 +2148,7 @@ describe('CsvImportReviewWorkspace', () => {
     ).toBeInTheDocument()
     const creditSelect = await screen.findByLabelText('Vestry field for Credit')
     expect(creditSelect).toHaveValue('credit')
-    fireEvent.click(screen.getByRole('button', { name: 'Save mapping and reanalyze' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save mapping' }))
 
     await waitFor(() => expect(updateCsvImportMapping).toHaveBeenCalledOnce())
     const mapping = vi.mocked(updateCsvImportMapping).mock.calls[0][1].mapping
@@ -2156,6 +2162,83 @@ describe('CsvImportReviewWorkspace', () => {
       expect.arrayContaining([expect.objectContaining({ canonical_field: 'amount' })])
     )
     expect(reanalyzeCsvImport).toHaveBeenCalledWith('import-1', 5)
+  })
+
+  it('maps transaction type and hides entirely empty or non-column question options', async () => {
+    const session = makeSession({
+      mapping: {
+        fields: [
+          { canonical_field: 'date', source_columns: ['Date'], transformation: 'date_parse' },
+          { canonical_field: 'amount', source_columns: ['Amount'], transformation: 'signed' },
+        ],
+      },
+      entity_setup: {
+        ...makeSession().entity_setup,
+        mapping_confirmed_at: null,
+      },
+      questions: [
+        {
+          id: 'default_currency',
+          prompt: 'Choose the file currency.',
+          options: [
+            { value: 'CNY', label: 'CNY' },
+            { value: 'AED', label: 'AED' },
+          ],
+        },
+      ],
+    })
+    vi.mocked(getCsvImportRows).mockResolvedValue(
+      page([
+        makeRow({
+          raw: { Date: '2026-07-01', Amount: '42', Direction: '收入', Empty: '' },
+        }),
+        makeRow({
+          id: 'row-2',
+          row_number: 2,
+          raw: {
+            Date: '2026-07-02',
+            Amount: '50',
+            Direction: 'Transfer',
+            Empty: '  ',
+            Later: 'present',
+          },
+        }),
+      ])
+    )
+    vi.mocked(updateCsvImportMapping).mockResolvedValue(makeSession({ ...session, version: 5 }))
+    vi.mocked(reanalyzeCsvImport).mockResolvedValue(
+      makeSession({ ...session, status: 'queued', version: 6 })
+    )
+
+    render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
+
+    expect(await screen.findByLabelText('Vestry field for Direction')).toBeInTheDocument()
+    expect(screen.getByLabelText('Vestry field for Later')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Vestry field for Empty')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Vestry field for CNY')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Vestry field for AED')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Choose the file currency.'), {
+      target: { value: 'CNY' },
+    })
+    fireEvent.click(screen.getByLabelText('Vestry field for Direction'))
+    expect(screen.getByText('Transaction')).toBeInTheDocument()
+    expect(screen.getByText('Settlement')).toBeInTheDocument()
+    expect(screen.getByText('Classification')).toBeInTheDocument()
+    expect(screen.getByText('Category')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Transaction type' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save mapping' }))
+
+    await waitFor(() => expect(updateCsvImportMapping).toHaveBeenCalledOnce())
+    expect(vi.mocked(updateCsvImportMapping).mock.calls[0][1].mapping.fields).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          canonical_field: 'direction',
+          source_columns: ['Direction'],
+          transformation: 'identity',
+        }),
+      ])
+    )
   })
 
   it('renders Review from the backend missing_category issue', async () => {
@@ -2350,7 +2433,7 @@ describe('CsvImportReviewWorkspace', () => {
 
     const settledAmount = await screen.findByLabelText('Source column for Actual settled amount')
     fireEvent.change(settledAmount, { target: { value: 'Statement settled' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save mapping and reanalyze' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save mapping' }))
 
     await waitFor(() => expect(updateCsvImportMapping).toHaveBeenCalledOnce())
     expect(vi.mocked(updateCsvImportMapping).mock.calls[0][1].mapping.fields).toEqual(
@@ -2829,6 +2912,7 @@ describe('CsvImportReviewWorkspace', () => {
   it('gates row review behind accounts then categories confirmation', async () => {
     const unconfirmed = makeSession({
       entity_setup: {
+        mapping_confirmed_at: '2026-07-17T01:00:15Z',
         accounts_confirmed_at: null,
         categories_confirmed_at: null,
       },
@@ -2836,6 +2920,7 @@ describe('CsvImportReviewWorkspace', () => {
     const accountsDone = makeSession({
       version: 5,
       entity_setup: {
+        mapping_confirmed_at: '2026-07-17T01:00:15Z',
         accounts_confirmed_at: '2026-07-17T01:00:30Z',
         categories_confirmed_at: null,
       },
@@ -2843,6 +2928,7 @@ describe('CsvImportReviewWorkspace', () => {
     const categoriesDone = makeSession({
       version: 6,
       entity_setup: {
+        mapping_confirmed_at: '2026-07-17T01:00:15Z',
         accounts_confirmed_at: '2026-07-17T01:00:30Z',
         categories_confirmed_at: '2026-07-17T01:00:45Z',
         category_source: 'csv',
