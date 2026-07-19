@@ -20,11 +20,18 @@ from vestry.imports.errors import CsvImportStateError
 from vestry.imports.matching import ExistingAccount, ExistingCategory
 from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.review_resolver import (
+    ConfiguredCsvReviewResolutionLLM,
     ReviewResolutionCapacityError,
     resolve_selected_review_rows,
     row_basis_fingerprint,
 )
 from vestry.imports.store import InMemoryCsvImportStore
+from vestry.runtime.model_routing import (
+    ModelSlot,
+    SlotOverride,
+    UserModelPreferences,
+    preferences_scope,
+)
 
 
 class RecordingResolverLlm:
@@ -35,6 +42,45 @@ class RecordingResolverLlm:
     async def complete(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.payloads.append(payload)
         return {"decisions": self.decisions}
+
+
+async def test_configured_review_resolver_honors_csv_import_model_preference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    class RecordingClient:
+        def __init__(self, *, provider: str, timeout: int) -> None:
+            calls.append({"provider": provider, "timeout": timeout})
+
+        async def chat(self, **kwargs: Any) -> str:
+            calls.append(kwargs)
+            return '{"decisions":[]}'
+
+        async def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        "vestry.runtime.model_routing.clients.AsyncLLMClient",
+        RecordingClient,
+    )
+    preferences = UserModelPreferences(
+        overrides={
+            ModelSlot.CSV_IMPORT: SlotOverride(
+                provider="glm",
+                model="glm-5.1",
+                enabled=True,
+            )
+        }
+    )
+
+    with preferences_scope(preferences):
+        llm = ConfiguredCsvReviewResolutionLLM()
+        result = await llm.complete({"rows": []})
+
+    assert result == {"decisions": []}
+    assert calls[0] == {"provider": "glm", "timeout": 600}
+    assert calls[1]["model"] == "glm-5.1"
 
 
 def _row(

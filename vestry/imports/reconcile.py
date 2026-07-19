@@ -79,7 +79,6 @@ FACTUAL_ISSUE_CODES = frozenset(
         "possible_duplicate",
         "semantic_confirmation_required",
         "semantic_analysis_unresolved",
-        "withdrawal_account_unresolved",
         "incomplete_schema_plan",
     }
 )
@@ -273,6 +272,19 @@ def _derivable_issue_satisfied(
         destination = _entity_identity(counter_account)
         return source is None or destination is None or source != destination
 
+    if code == "withdrawal_account_unresolved":
+        if transaction_type in {"expense", "income"}:
+            return True
+        if transaction_type != "transfer":
+            return False
+        source = _entity_identity(account)
+        destination = _entity_identity(counter_account)
+        return (
+            source is not None
+            and destination is not None
+            and source != destination
+        )
+
     if code == "currency_confirmation_required":
         return bool(data.get("currency_confirmed"))
 
@@ -365,6 +377,7 @@ def reconcile_row_issues(
     if suggestion is not None:
         data.update(suggestion)
 
+    withdrawal_issue_resolved = False
     kept: list[dict[str, Any] | Any] = []
     for issue in row.issues:
         if not isinstance(issue, dict):
@@ -382,6 +395,8 @@ def reconcile_row_issues(
             accounts=accounts,
         )
         if satisfied is True:
+            if code == "withdrawal_account_unresolved":
+                withdrawal_issue_resolved = True
             continue
         kept.append(issue)
 
@@ -431,10 +446,38 @@ def reconcile_row_issues(
         kept.append(issue)
 
     next_issues = tuple(kept)
+    next_relationship = row.relationship
+    if withdrawal_issue_resolved:
+        if data.get("transaction_type") != "transfer":
+            next_relationship = None
+        elif isinstance(next_relationship, dict):
+            account = data.get("account")
+            counter_account = data.get("counter_account")
+            next_relationship = {
+                **next_relationship,
+                "status": "auto_resolved",
+                "reason": "Source and destination accounts were confirmed.",
+                "source_account": (
+                    str(account.get("name") or "")
+                    if isinstance(account, dict)
+                    else None
+                ),
+                "destination_account": (
+                    str(counter_account.get("name") or "")
+                    if isinstance(counter_account, dict)
+                    else None
+                ),
+            }
     data_changed = data != dict(row.normalized_data)
-    if next_issues == row.issues and not data_changed:
+    relationship_changed = next_relationship != row.relationship
+    if next_issues == row.issues and not data_changed and not relationship_changed:
         return row
-    return replace(row, normalized_data=data, issues=next_issues)
+    return replace(
+        row,
+        normalized_data=data,
+        issues=next_issues,
+        relationship=next_relationship,
+    )
 
 
 def reconcile_rows(

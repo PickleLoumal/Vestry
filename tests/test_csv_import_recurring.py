@@ -170,6 +170,7 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
     assert calls[0][1]["action"] == "create"
     assert calls[0][1]["name"] == "Netflix Family"
     assert calls[0][1]["account_id"].endswith("444")
+    assert calls[0][1]["auto_post"] is True
     assert calls[1][1]["installments_total"] == 12
     assert calls[1][1]["installments_paid"] == 4
     assert calls[1][1]["original_amount"] == "11400"

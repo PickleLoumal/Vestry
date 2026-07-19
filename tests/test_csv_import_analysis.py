@@ -12,6 +12,7 @@ from vestry.imports.ai_mapping import CsvMappingResult
 from vestry.imports.analysis import (
     CsvImportAnalysisContext,
     CsvImportAnalysisService,
+    _infer_complete_direction_values,
     category_proposal_key,
     detect_category_hierarchy_pair,
 )
@@ -27,6 +28,7 @@ from vestry.imports.matching import (
     ExistingCategory,
     ExistingTransaction,
 )
+from vestry.imports.parser import parse_csv
 from vestry.imports.semantic_analysis import (
     CsvSemanticBatchResult,
     CsvSemanticClassification,
@@ -918,6 +920,29 @@ async def test_cookie_export_is_fully_mapped_without_ai() -> None:
     ]
     assert rows.items[0].normalized_data["description"] == "咖啡"
     assert rows.items[2].normalized_data["category"]["path"] == ["App 订阅", "影音娱乐"]
+
+
+def test_direction_alias_inference_supports_english_and_chinese_transfer() -> None:
+    profile = parse_csv(
+        (
+            "Date,Amount,Transaction type\n"
+            "2026-07-01,10,Expense\n"
+            "2026-07-02,20,收入\n"
+            "2026-07-03,30,Transfer\n"
+            "2026-07-04,40,轉賬\n"
+        ).encode(),
+        "directions.csv",
+    )
+
+    assert _infer_complete_direction_values(
+        profile,
+        {"column": "Transaction type"},
+    ) == {
+        "Expense": "expense",
+        "收入": "income",
+        "Transfer": "transfer",
+        "轉賬": "transfer",
+    }
 
 
 async def test_transaction_currency_mix_uses_most_frequent_native_currency() -> None:

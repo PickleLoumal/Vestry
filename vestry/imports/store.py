@@ -620,6 +620,23 @@ def _confirmed_entity_setup(
     return setup
 
 
+def _mapping_confirmed_entity_setup(
+    entity_setup: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Confirm the column contract and invalidate every downstream confirmation."""
+
+    setup = dict(entity_setup or {})
+    setup["mapping_confirmed_at"] = datetime.now(timezone.utc).isoformat()
+    for key in (
+        "accounts_confirmed_at",
+        "categories_confirmed_at",
+        "category_source",
+        "strategy_id",
+    ):
+        setup.pop(key, None)
+    return setup
+
+
 def _validate_confirmed_account_assignment(assignment: Mapping[str, Any]) -> None:
     if assignment.get("entity_id"):
         return
@@ -1347,14 +1364,9 @@ class InMemoryCsvImportStore:
         if session is None or session.owner_user_id != owner_user_id:
             return None
         rows = self._rows.get(session_id, [])
-        counts = _with_to_review_count(
-            session.counts,
-            rows,
-            account_matches=session.account_matches,
-            mapping=session.mapping,
-        )
-        if counts != session.counts:
-            session = replace(session, counts=counts)
+        healed = _heal_editable_review_snapshot(session, rows)
+        if healed != session:
+            session = healed
             self._sessions[session_id] = session
         return session
 
@@ -2955,17 +2967,23 @@ class InMemoryCsvImportStore:
             version=version,
         )
         resolutions: dict[str, dict[str, Any]] = {}
+        merged_resolutions: dict[str, dict[str, Any]] = {}
         for assignment in assignments:
             _validate_confirmed_account_assignment(assignment)
-            entity_id = assignment.get("entity_id")
-            name = str(
-                assignment.get("name") or assignment.get("source_value") or ""
-            ).strip()
-            resolution = {
-                "id": str(entity_id) if entity_id else str(uuid.uuid4()),
-                "name": name,
-                "currency": str(assignment.get("currency") or "HKD").upper(),
-            }
+            merge_key = str(assignment.get("merge_key") or "").strip()
+            resolution = merged_resolutions.get(merge_key) if merge_key else None
+            if resolution is None:
+                entity_id = assignment.get("entity_id")
+                name = str(
+                    assignment.get("name") or assignment.get("source_value") or ""
+                ).strip()
+                resolution = {
+                    "id": str(entity_id) if entity_id else str(uuid.uuid4()),
+                    "name": name,
+                    "currency": str(assignment.get("currency") or "HKD").upper(),
+                }
+                if merge_key:
+                    merged_resolutions[merge_key] = resolution
             for key in _resolution_keys(assignment, include_name=True):
                 resolutions[key] = resolution
         account_matches = _apply_match_resolutions(current.account_matches, resolutions)
@@ -3134,6 +3152,7 @@ class InMemoryCsvImportStore:
             status=CsvImportStatus.NEEDS_INPUT,
             version=current.version + 1,
             mapping=dict(mapping),
+            entity_setup=_mapping_confirmed_entity_setup(current.entity_setup),
             progress=replace(
                 current.progress,
                 stage=CsvImportStatus.NEEDS_INPUT.value,
@@ -3377,7 +3396,29 @@ class PostgresCsvImportStore:
                     CsvImportSessionModel.owner_user_id == owner_user_id,
                 )
             )
-            return self._to_domain(row) if row is not None else None
+            if row is None:
+                return None
+            current = self._to_domain(row)
+            if current.status not in {
+                CsvImportStatus.NEEDS_INPUT,
+                CsvImportStatus.READY,
+            }:
+                return current
+            row_models = (
+                (
+                    await db.execute(
+                        select(CsvImportRowModel).where(
+                            CsvImportRowModel.session_id == session_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return _heal_editable_review_snapshot(
+                current,
+                [_row_to_domain(item) for item in row_models],
+            )
 
     async def infer_failed_operation(
         self,
@@ -5671,13 +5712,19 @@ class PostgresCsvImportStore:
                 version=version,
             )
             resolutions: dict[str, dict[str, Any]] = {}
+            merged_accounts: dict[str, AccountModel] = {}
             for assignment in assignments:
                 _validate_confirmed_account_assignment(assignment)
-                account = await _resolve_confirmed_account(
-                    db,
-                    ledger_id=session_row.ledger_id,
-                    assignment=assignment,
-                )
+                merge_key = str(assignment.get("merge_key") or "").strip()
+                account = merged_accounts.get(merge_key) if merge_key else None
+                if account is None:
+                    account = await _resolve_confirmed_account(
+                        db,
+                        ledger_id=session_row.ledger_id,
+                        assignment=assignment,
+                    )
+                    if merge_key:
+                        merged_accounts[merge_key] = account
                 resolution = {
                     "id": str(account.id),
                     "name": account.name,
@@ -5867,6 +5914,7 @@ class PostgresCsvImportStore:
                     "CSV imports with posted rows cannot change their mapping"
                 )
             row.mapping = mapping
+            row.entity_setup = _mapping_confirmed_entity_setup(row.entity_setup)
             row.version += 1
             row.status = CsvImportStatus.NEEDS_INPUT.value
             row.progress_stage = CsvImportStatus.NEEDS_INPUT.value
@@ -5959,6 +6007,18 @@ class PostgresCsvImportStore:
                 raise CsvImportStateError("CSV import is already being committed")
             if row.version != version:
                 raise CsvImportVersionConflictError(row.version)
+            row_models = (
+                (
+                    await db.execute(
+                        select(CsvImportRowModel)
+                        .where(CsvImportRowModel.session_id == session_id)
+                        .with_for_update()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            _set_session_to_review_count(row, row_models)
             if row.status != CsvImportStatus.READY.value:
                 raise CsvImportStateError("CSV import must be ready before approval")
             pending = int(
@@ -6868,6 +6928,22 @@ def _apply_review_session_state(
         progress=next_progress,
         allowed_actions=actions,
         updated_at=datetime.now(tz=current.updated_at.tzinfo),
+    )
+
+
+def _heal_editable_review_snapshot(
+    current: CsvImportSession,
+    rows: list[CsvImportRow] | tuple[CsvImportRow, ...],
+) -> CsvImportSession:
+    """Derive review state without turning a read-time repair into an edit."""
+
+    if current.status not in {CsvImportStatus.NEEDS_INPUT, CsvImportStatus.READY}:
+        return current
+    healed = _apply_review_session_state(current, rows)
+    return replace(
+        healed,
+        version=current.version,
+        updated_at=current.updated_at,
     )
 
 

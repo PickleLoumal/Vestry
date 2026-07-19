@@ -568,6 +568,33 @@ def test_user_confirms_recurring_candidate_as_installment_before_import() -> Non
     assert reviewed["details"]["installments_total"] == 12
     assert reviewed["details"]["installments_paid"] == 3
     assert reviewed["details"]["fee_total"] == "188.72"
+    assert response.json()["counts"]["to_review"] == 0
+    assert response.json()["status"] == "ready"
+
+    no_longer_pending = client.get(
+        f"/imports/{created['id']}/rows",
+        params={"attention": "incomplete"},
+    )
+    assert no_longer_pending.status_code == 200, no_longer_pending.text
+    assert no_longer_pending.json()["total"] == 0
+
+    # Old sessions can contain a stale review snapshot even though the recurring
+    # review in the mapping is complete. Reading the session must derive the
+    # current count/status from the authoritative rows + mapping so approval is
+    # not permanently blocked by a ghost "1 to review".
+    reviewed_session = store._sessions[UUID(created["id"])]
+    store._sessions[reviewed_session.id] = replace(
+        reviewed_session,
+        status=CsvImportStatus.NEEDS_INPUT,
+        counts={**reviewed_session.counts, "to_review": 1},
+        progress=replace(reviewed_session.progress, stage="needs_input"),
+        allowed_actions=("view", "edit_mapping", "reanalyze", "delete_raw_data"),
+    )
+    healed = client.get(f"/imports/{created['id']}")
+    assert healed.status_code == 200, healed.text
+    assert healed.json()["counts"]["to_review"] == 0
+    assert healed.json()["status"] == "ready"
+    assert "approve" in healed.json()["allowed_actions"]
 
     stale = client.patch(
         f"/imports/{created['id']}/recurring/{candidate['id']}",
@@ -1145,6 +1172,44 @@ def test_split_debit_credit_fields_update_amount_without_mutating_base() -> None
     updated["custom_metadata"]["nested"].append("changed")
     assert base_mapping["amount"]["placeholders"] == ["", "-"]
     assert base_mapping["custom_metadata"] == {"nested": ["keep"]}
+
+
+def test_public_mapping_can_assign_and_remove_transaction_type() -> None:
+    base_mapping = {
+        "direction": {
+            "column": "Old type",
+            "source_columns": ["Old type"],
+            "values": {"Expense": "expense"},
+        },
+        "custom_metadata": {"keep": True},
+    }
+    assigned = CsvImportMappingUpdateRequest.model_validate(
+        {
+            "version": 3,
+            "mapping": {
+                "fields": [
+                    {
+                        "canonical_field": "direction",
+                        "source_columns": ["Transaction type"],
+                        "transformation": "identity",
+                    }
+                ]
+            },
+        }
+    ).to_domain_mapping(base_mapping=base_mapping)
+
+    assert assigned["direction"] == {
+        "column": "Transaction type",
+        "source_columns": ["Transaction type"],
+        "strategy": "identity",
+        "confidence": 1.0,
+        "confirmed": True,
+    }
+    removed = CsvImportMappingUpdateRequest.model_validate(
+        {"version": 4, "mapping": {"fields": []}}
+    ).to_domain_mapping(base_mapping=assigned)
+    assert "direction" not in removed
+    assert removed["custom_metadata"] == {"keep": True}
 
 
 def _confirm_entity_setup(client: TestClient, session_id: str) -> dict:

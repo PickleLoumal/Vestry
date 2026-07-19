@@ -17,6 +17,7 @@ from typing import Any
 class CsvTransactionDirection(str, Enum):
     EXPENSE = "expense"
     INCOME = "income"
+    TRANSFER = "transfer"
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +276,8 @@ def _mapped_direction(
         return CsvTransactionDirection.EXPENSE, None
     if mapped == CsvTransactionDirection.INCOME.value:
         return CsvTransactionDirection.INCOME, None
+    if mapped == CsvTransactionDirection.TRANSFER.value:
+        return CsvTransactionDirection.TRANSFER, None
     if mapped == "neutral":
         return None, CsvNormalizationIssue(
             "neutral_transaction",

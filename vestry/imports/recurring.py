@@ -1043,7 +1043,9 @@ async def create_csv_recurring_proposals(
                     "account_id": account_id,
                     "category_id": category_id,
                     "tags": ["Fixed Expenses"],
-                    "auto_post": False,
+                    # Confirmed imported subscriptions should start posting on their
+                    # detected cadence without requiring a second settings edit.
+                    "auto_post": True,
                     "active": True,
                 },
             )

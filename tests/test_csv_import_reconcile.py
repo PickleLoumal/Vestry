@@ -513,6 +513,111 @@ async def test_assign_counter_account_clears_destination_issue() -> None:
     assert updated.status is CsvImportStatus.READY
 
 
+async def test_assign_counter_account_clears_resolved_withdrawal_issue() -> None:
+    store = InMemoryCsvImportStore()
+    session_id = UUID(int=120)
+    owner = "reconcile-owner"
+    await store.create_session(
+        _session(session_id=session_id, owner_user_id=owner),
+        raw_bytes=b"data\n1\n",
+    )
+    row = _row(
+        decision="include",
+        normalized_data={
+            "date": "2026-02-14",
+            "amount": 6999.92,
+            "currency": "CNY",
+            "transaction_type": "transfer",
+            "account": {"id": str(uuid4()), "name": "余额"},
+        },
+        issues=(
+            {
+                "code": "withdrawal_account_unresolved",
+                "message": (
+                    "Withdrawal needs distinct source and destination accounts."
+                ),
+                "field": "relationship",
+            },
+        ),
+        relationship={
+            "layer": 1,
+            "status": "needs_confirmation",
+            "classification": "transfer",
+            "confidence": 1.0,
+            "reason": "Withdrawal needs distinct source and destination accounts.",
+            "related_row_numbers": [910],
+            "source_account": None,
+            "destination_account": None,
+        },
+    )
+    store._rows[session_id] = [row]
+
+    updated = await store.assign_rows(
+        session_id=session_id,
+        owner_user_id=owner,
+        version=1,
+        row_ids={row.id},
+        field="counter_account",
+        entity={"id": str(uuid4()), "name": "中国工商银行储蓄卡(3423)"},
+    )
+
+    reconciled = store._rows[session_id][0]
+    assert reconciled.issues == ()
+    assert reconciled.relationship == {
+        **row.relationship,
+        "status": "auto_resolved",
+        "reason": "Source and destination accounts were confirmed.",
+        "source_account": "余额",
+        "destination_account": "中国工商银行储蓄卡(3423)",
+    }
+    assert updated.counts["to_review"] == 0
+    assert updated.status is CsvImportStatus.READY
+
+
+def test_unresolved_withdrawal_issue_survives_until_type_is_decided() -> None:
+    issue = {
+        "code": "withdrawal_account_unresolved",
+        "message": "Withdrawal needs distinct source and destination accounts.",
+        "field": "relationship",
+    }
+    relationship = {
+        "layer": 1,
+        "status": "needs_confirmation",
+        "classification": "transfer",
+        "confidence": 1.0,
+        "reason": "Withdrawal needs distinct source and destination accounts.",
+        "related_row_numbers": [910],
+        "source_account": None,
+        "destination_account": None,
+    }
+    row = _row(
+        normalized_data={
+            "date": "2026-02-14",
+            "amount": 6999.92,
+            "currency": "CNY",
+            "transaction_type": "unknown",
+            "account": {"id": str(uuid4()), "name": "余额"},
+        },
+        issues=(issue,),
+        relationship=relationship,
+    )
+
+    assert issue in reconcile_row_issues(row).issues
+
+    resolved_as_income = reconcile_row_issues(
+        replace(
+            row,
+            normalized_data={
+                **row.normalized_data,
+                "transaction_type": "income",
+                "category": {"id": str(uuid4()), "name": "Other income"},
+            },
+        )
+    )
+    assert issue not in resolved_as_income.issues
+    assert resolved_as_income.relationship is None
+
+
 async def test_assign_counter_account_rejects_non_transfer_rows() -> None:
     store = InMemoryCsvImportStore()
     session_id = UUID(int=14)
@@ -724,6 +829,81 @@ async def test_confirm_accounts_clears_unresolved_account_issue() -> None:
     assert stored.normalized_data["account"]["id"]
     assert stored.issues == (POSSIBLE_DUPLICATE,)
     assert updated.counts["to_review"] == 1  # duplicate check still pending
+
+
+async def test_confirm_accounts_merge_key_maps_multiple_sources_to_one_account(
+) -> None:
+    store = InMemoryCsvImportStore()
+    session_id = UUID(int=15)
+    owner = "merge-reconcile-owner"
+    session = replace(
+        _session(session_id=session_id, owner_user_id=owner),
+        account_matches=(
+            {
+                "source_value": "花呗",
+                "entity_name": "花呗",
+                "resolution": "create",
+                "proposal_key": "acct-huabei",
+            },
+            {
+                "source_value": "花呗&碰一下立减",
+                "entity_name": "花呗&碰一下立减",
+                "resolution": "create",
+                "proposal_key": "acct-huabei-discount",
+            },
+        ),
+    )
+    await store.create_session(session, raw_bytes=b"data\n1\n2\n")
+    store._rows[session_id] = [
+        _row(
+            row_number=1,
+            normalized_data={
+                "account": {
+                    "proposal_key": "acct-huabei",
+                    "source_value": "花呗",
+                }
+            },
+        ),
+        _row(
+            row_number=2,
+            normalized_data={
+                "account": {
+                    "proposal_key": "acct-huabei-discount",
+                    "source_value": "花呗&碰一下立减",
+                }
+            },
+        ),
+    ]
+
+    updated = await store.confirm_accounts(
+        session_id=session_id,
+        owner_user_id=owner,
+        version=1,
+        assignments=[
+            {
+                "source_value": "花呗",
+                "proposal_key": "acct-huabei",
+                "merge_key": "csv-account-merge-0",
+                "name": "花呗",
+                "currency": "CNY",
+            },
+            {
+                "source_value": "花呗&碰一下立减",
+                "proposal_key": "acct-huabei-discount",
+                "merge_key": "csv-account-merge-0",
+                "name": "花呗",
+                "currency": "CNY",
+            },
+        ],
+    )
+
+    first_account = store._rows[session_id][0].normalized_data["account"]
+    second_account = store._rows[session_id][1].normalized_data["account"]
+    assert first_account["id"] == second_account["id"]
+    assert first_account["name"] == second_account["name"] == "花呗"
+    assert {
+        match["entity_id"] for match in updated.account_matches
+    } == {first_account["id"]}
 
 
 def test_same_currency_transfer_prefills_settlement_for_confirmation() -> None:

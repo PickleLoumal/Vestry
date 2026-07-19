@@ -1,9 +1,119 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager, contextmanager
 from types import SimpleNamespace
 
 from vestry.imports import workflow as workflow_module
 from vestry.imports.contracts import CsvImportStatus
+from vestry.runtime.model_routing import (
+    ModelSlot,
+    SlotOverride,
+    UserModelPreferences,
+    resolve,
+)
+
+
+async def test_review_resolution_workflow_honors_actor_csv_model_preference(
+    monkeypatch,
+) -> None:
+    completed_with: dict = {}
+    capacity_with: dict = {}
+
+    class RecordingStore:
+        async def mark_review_resolution_working(self, **_kwargs):
+            return SimpleNamespace(base_session_version=4, selected_row_ids=())
+
+        async def get_session(self, **_kwargs):
+            return SimpleNamespace(
+                version=4,
+                ledger_id="ledger-1",
+                account_matches=(),
+                category_matches=(),
+                mapping={},
+            )
+
+        async def get_rows_by_ids(self, **_kwargs):
+            return {}
+
+        async def complete_review_resolution_run(self, **kwargs):
+            completed_with.update(kwargs)
+            return SimpleNamespace(
+                status=SimpleNamespace(value="ready"),
+                items=(),
+            )
+
+    async def load_preferences(_owner_user_id: str) -> UserModelPreferences:
+        return UserModelPreferences(
+            overrides={
+                ModelSlot.CSV_IMPORT: SlotOverride(
+                    provider="glm",
+                    model="glm-5.1",
+                    enabled=True,
+                )
+            }
+        )
+
+    class RecordingResolver:
+        def __init__(self) -> None:
+            binding = resolve(ModelSlot.CSV_IMPORT)
+            self.provider = binding.provider
+            self.model = binding.model
+
+    async def resolve_rows(**kwargs):
+        assert kwargs["llm"].model == "glm-5.1"
+        return (), {}
+
+    @asynccontextmanager
+    async def capacity(**kwargs):
+        capacity_with.update(kwargs)
+        yield
+
+    @contextmanager
+    def scope(_value):
+        yield
+
+    async def load_credentials(_owner_user_id: str):
+        return None
+
+    async def load_context(_owner_user_id: str, _ledger_id):
+        return None
+
+    monkeypatch.setattr(workflow_module, "PostgresCsvImportStore", RecordingStore)
+    monkeypatch.setattr(
+        workflow_module,
+        "load_actor_model_preferences",
+        load_preferences,
+    )
+    monkeypatch.setattr(
+        workflow_module,
+        "load_actor_provider_credentials",
+        load_credentials,
+    )
+    monkeypatch.setattr(workflow_module, "provider_credentials_scope", scope)
+    monkeypatch.setattr(workflow_module, "ledger_owner_scope", scope)
+    monkeypatch.setattr(
+        workflow_module,
+        "ConfiguredCsvReviewResolutionLLM",
+        RecordingResolver,
+    )
+    monkeypatch.setattr(workflow_module, "_csv_review_resolver_capacity", capacity)
+    monkeypatch.setattr(workflow_module, "resolve_selected_review_rows", resolve_rows)
+    monkeypatch.setattr(
+        workflow_module,
+        "load_csv_import_analysis_context",
+        load_context,
+    )
+
+    result = await workflow_module.run_csv_review_resolution(
+        run_id="00000000-0000-0000-0000-000000000124",
+        session_id="00000000-0000-0000-0000-000000000123",
+        owner_user_id="owner-7",
+    )
+
+    assert result["status"] == "ready"
+    assert capacity_with == {"provider": "glm", "model": "glm-5.1"}
+    assert completed_with["provider"] == "glm"
+    assert completed_with["model"] == "glm-5.1"
 
 
 async def test_commit_workflow_constructs_writer_with_current_identity_contract(

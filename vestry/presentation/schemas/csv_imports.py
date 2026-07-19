@@ -148,6 +148,7 @@ class CsvImportReconciliationAccountResponse(BaseModel):
 class CsvImportEntitySetupResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
+    mapping_confirmed_at: str | None = None
     accounts_confirmed_at: str | None = None
     categories_confirmed_at: str | None = None
     category_source: Literal["csv", "strategy"] | None = None
@@ -772,6 +773,31 @@ class CsvImportMappingUpdateRequest(BaseModel):
             "transaction_id": "external_id",
             "merchant": "description",
         }
+        public_targets = (
+            "date",
+            "description",
+            "amount",
+            "settled_amount",
+            "settled_currency",
+            "executed_fx_rate",
+            "direction",
+            "currency",
+            "account",
+            "category",
+            "external_id",
+            "balance",
+        )
+        base_public_rules = {
+            target: deepcopy(result[target])
+            for target in public_targets
+            if isinstance(result.get(target), dict)
+        }
+        # ``fields`` is the user's complete column contract, not a partial patch.
+        # Clear every public source rule first so choosing "Not imported" really
+        # removes an AI preselection instead of silently retaining it from the
+        # base mapping. Domain-only status and relationship hints remain untouched.
+        for target in public_targets:
+            result.pop(target, None)
         debit_column: str | None = None
         credit_column: str | None = None
         debit_confidence: float | None = None
@@ -796,10 +822,25 @@ class CsvImportMappingUpdateRequest(BaseModel):
                 credit_confidence = _optional_float(raw_field.get("confidence"))
                 continue
             target = simple_target_names.get(canonical, canonical)
-            existing_rule = result.get(target)
+            existing_rule = base_public_rules.get(target)
             rule: dict[str, Any] = (
                 deepcopy(existing_rule) if isinstance(existing_rule, dict) else {}
             )
+            if target == "direction" and isinstance(existing_rule, dict):
+                previous_sources = [
+                    str(value)
+                    for value in existing_rule.get("source_columns", [])
+                ]
+                if not previous_sources and existing_rule.get("column"):
+                    previous_sources = [str(existing_rule["column"])]
+                if previous_sources != source_columns:
+                    for key in (
+                        "values",
+                        "value_aliases",
+                        "deterministic",
+                        "strategy",
+                    ):
+                        rule.pop(key, None)
             transformation = raw_field.get("transformation")
             if target == "amount":
                 amount_mode = str(
@@ -832,7 +873,7 @@ class CsvImportMappingUpdateRequest(BaseModel):
             result[target] = rule
 
         if debit_column or credit_column:
-            existing_amount = result.get("amount")
+            existing_amount = base_public_rules.get("amount")
             amount_rule = (
                 deepcopy(existing_amount) if isinstance(existing_amount, dict) else {}
             )
@@ -888,6 +929,7 @@ class CsvImportAccountConfirmation(BaseModel):
 
     source_value: str = Field(min_length=1, max_length=255)
     proposal_key: str | None = Field(default=None, min_length=1, max_length=128)
+    merge_key: str | None = Field(default=None, min_length=1, max_length=128)
     entity_id: UUID | None = None
     name: str | None = Field(default=None, min_length=1, max_length=255)
     account_type: Literal["asset", "liability"] | None = None
@@ -928,6 +970,7 @@ class CsvImportAccountConfirmation(BaseModel):
         return {
             "source_value": self.source_value,
             "proposal_key": self.proposal_key,
+            "merge_key": self.merge_key,
             "entity_id": str(self.entity_id) if self.entity_id else None,
             "name": self.name,
             "account_type": self.account_type,
@@ -1325,6 +1368,7 @@ def _public_mapping(mapping: dict[str, Any]) -> dict[str, Any] | None:
         "settled_amount",
         "settled_currency",
         "executed_fx_rate",
+        "direction",
         "currency",
         "account",
         "category",
@@ -1412,6 +1456,9 @@ def _public_entity_setup(entity_setup: dict[str, Any]) -> dict[str, Any]:
     if category_source not in {"csv", "strategy"}:
         category_source = None
     return {
+        "mapping_confirmed_at": _string_or_none(
+            entity_setup.get("mapping_confirmed_at")
+        ),
         "accounts_confirmed_at": _string_or_none(
             entity_setup.get("accounts_confirmed_at")
         ),

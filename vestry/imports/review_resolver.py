@@ -29,7 +29,6 @@ from vestry.imports.recurring import (
 )
 from vestry.imports.row_readiness import compute_row_readiness
 
-GLM_REVIEW_RESOLVER_MODEL = "glm-4.7-flash"
 MAX_REVIEW_RESOLVER_ESTIMATED_TOKENS = 160_000
 MAX_REVIEW_RESOLVER_ROWS_PER_MODEL_CALL = 100
 
@@ -65,12 +64,25 @@ class _AiResponse(_StrictModel):
         return self
 
 
-class ConfiguredGlmReviewResolutionLLM:
+class ConfiguredCsvReviewResolutionLLM:
+    """Resolve Review rows with the actor's CSV Import model-slot binding."""
+
+    def __init__(self) -> None:
+        from vestry.runtime.model_routing import ModelSlot, resolve
+
+        binding = resolve(ModelSlot.CSV_IMPORT)
+        if not binding.enabled:
+            raise RuntimeError("CSV import AI is disabled")
+        self.provider = binding.provider
+        self.model = binding.model
+
     async def complete(self, payload: dict[str, Any]) -> Mapping[str, Any]:
         from vestry.infrastructure.ai_usage import ai_usage_scope
-        from vestry.infrastructure.clients.llm import AsyncLLMClient
+        from vestry.runtime.model_routing import ModelSlot, open_llm
 
-        client = AsyncLLMClient(provider="glm", timeout=600)
+        client, binding = open_llm(ModelSlot.CSV_IMPORT, timeout=600)
+        self.provider = binding.provider
+        self.model = binding.model
         try:
             content = json.dumps(
                 {
@@ -103,8 +115,10 @@ class ConfiguredGlmReviewResolutionLLM:
                     max_tokens=65_536,
                     temperature=0.0,
                     json_mode=True,
-                    model=GLM_REVIEW_RESOLVER_MODEL,
-                    provider_options={"thinking": False},
+                    model=binding.model,
+                    provider_options=(
+                        {"thinking": False} if binding.provider == "glm" else None
+                    ),
                 )
         finally:
             await client.close()
@@ -853,7 +867,10 @@ async def resolve_selected_review_rows(
                         },
                         source="ai",
                         confidence=decision.confidence,
-                        evidence="GLM selected one existing destination account.",
+                        evidence=(
+                            "The configured model selected an existing "
+                            "destination account."
+                        ),
                     )
                 )
 
@@ -866,8 +883,7 @@ async def resolve_selected_review_rows(
 
 
 __all__ = [
-    "GLM_REVIEW_RESOLVER_MODEL",
-    "ConfiguredGlmReviewResolutionLLM",
+    "ConfiguredCsvReviewResolutionLLM",
     "ReviewResolutionCapacityError",
     "ReviewResolutionLLM",
     "resolve_selected_review_rows",
