@@ -618,6 +618,7 @@ class CsvImportService:
         candidate_id: str,
         classification: str,
         details: dict,
+        confirmed_fields: list[str] | None = None,
     ) -> CsvImportSession:
         return await self._store.review_recurring_candidate(
             session_id=session_id,
@@ -626,6 +627,7 @@ class CsvImportService:
             candidate_id=candidate_id,
             classification=classification,
             details=details,
+            confirmed_fields=confirmed_fields,
         )
 
     async def reanalyze(

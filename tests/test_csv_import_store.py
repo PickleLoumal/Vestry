@@ -24,7 +24,32 @@ from vestry.imports.store import (
     PostgresCsvImportStore,
     _resolution_status_counts,
     _resolution_status_matches,
+    _rewrite_row_entity_references,
 )
+
+
+def test_category_resolution_replaces_stale_type_with_ledger_type() -> None:
+    rewritten = _rewrite_row_entity_references(
+        {
+            "transaction_type": "income",
+            "category": {
+                "id": "old-category",
+                "name": "Transfer",
+                "type": "income",
+            },
+        },
+        account_resolutions={},
+        category_resolutions={
+            "sv:transfer": {
+                "id": "old-category",
+                "name": "Transfer",
+                "type": "expense",
+            }
+        },
+    )
+
+    assert rewritten is not None
+    assert rewritten["category"]["type"] == "expense"
 
 
 def test_resolution_status_filters_keep_failed_out_of_needs_user() -> None:
@@ -34,22 +59,27 @@ def test_resolution_status_filters_keep_failed_out_of_needs_user() -> None:
     assert _resolution_status_matches("stale", "needs_user")
     assert not _resolution_status_matches("stale", "failed")
     assert _resolution_status_matches(None, "unprocessed")
+    assert _resolution_status_matches("unprocessed", "unprocessed")
     assert _resolution_status_matches("ready", "resolved")
-    assert _resolution_status_matches("accepted", "resolved")
+    assert not _resolution_status_matches("accepted", "resolved")
+    assert _resolution_status_matches("accepted", "applied")
+    assert not _resolution_status_matches("ready", "applied")
 
-    row_ids = [UUID(int=1), UUID(int=2), UUID(int=3), UUID(int=4)]
+    row_ids = [UUID(int=1), UUID(int=2), UUID(int=3), UUID(int=4), UUID(int=5)]
     counts = _resolution_status_counts(
         row_ids,
         {
             UUID(int=1): "failed",
             UUID(int=2): "needs_user",
             UUID(int=3): "ready",
+            UUID(int=5): "accepted",
             # UUID(int=4) unprocessed
         },
     )
     assert counts == {
         "unprocessed": 1,
         "resolved": 1,
+        "applied": 1,
         "needs_user": 1,
         "failed": 1,
     }

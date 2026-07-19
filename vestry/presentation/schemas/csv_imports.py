@@ -20,7 +20,13 @@ from vestry.imports.contracts import (
     CsvReviewResolutionRun,
 )
 from vestry.imports.reconcile import reconcile_row_issues
-from vestry.imports.recurring import recurring_candidate_entries
+from vestry.imports.recurring import (
+    pending_recurring_review_count,
+    recurring_candidate_entries,
+    recurring_review_confirmed_fields,
+    recurring_review_is_complete,
+    recurring_review_required_fields,
+)
 from vestry.imports.row_readiness import compute_row_readiness, duplicate_decision
 
 
@@ -128,6 +134,8 @@ class CsvImportRecurringCandidateResponse(BaseModel):
     occurrences: int
     row_numbers: list[int]
     details: dict[str, Any]
+    confirmed_fields: list[str]
+    required_fields: list[str]
 
 
 class CsvImportReconciliationAccountResponse(BaseModel):
@@ -198,7 +206,7 @@ class CsvImportSessionResponse(BaseModel):
 
     @classmethod
     def from_domain(cls, session: CsvImportSession) -> CsvImportSessionResponse:
-        counts = _public_counts(session.counts)
+        counts = _public_counts(session.counts, mapping=session.mapping)
         return cls.model_validate(
             {
                 "id": session.id,
@@ -337,6 +345,7 @@ class CsvReviewResolutionItemResponse(BaseModel):
         "category",
         "counter_account",
         "settlement_confirmation",
+        "recurring_review",
     ]
     proposed_value: dict[str, Any]
     source: Literal["deterministic", "ai"]
@@ -558,6 +567,18 @@ class CsvImportRowPageResponse(BaseModel):
                                 "decision": match_decision,
                             }
                         )
+            recurring = recurring_by_row_number.get(row.row_number)
+            readiness = compute_row_readiness(
+                row, account_matches=account_matches
+            )
+            is_recurring_representative = bool(
+                recurring
+                and recurring.get("row_numbers", [None])[0] == row.row_number
+            )
+            recurring_issues: list[dict[str, Any]] = []
+            if is_recurring_representative and recurring:
+                readiness = _with_recurring_readiness(readiness, recurring)
+                recurring_issues = _recurring_review_issue_details(recurring)
             items.append(
                 {
                     "id": row.id,
@@ -581,7 +602,7 @@ class CsvImportRowPageResponse(BaseModel):
                     "semantic": (
                         dict(row.relationship) if row.relationship is not None else None
                     ),
-                    "recurring": recurring_by_row_number.get(row.row_number),
+                    "recurring": recurring,
                     "decision": row.decision,
                     "duplicate_status": duplicate_status,
                     "duplicate_decision": duplicate_decision(row),
@@ -589,11 +610,15 @@ class CsvImportRowPageResponse(BaseModel):
                     "confidence": row.confidence
                     if row.confidence is not None
                     else mapping_confidence,
-                    "issues": [_issue_message(issue) for issue in row.issues],
-                    "issue_details": [_issue_detail(issue) for issue in row.issues],
-                    "readiness": compute_row_readiness(
-                        row, account_matches=account_matches
-                    ),
+                    "issues": [
+                        *[_issue_message(issue) for issue in row.issues],
+                        *[issue["message"] for issue in recurring_issues],
+                    ],
+                    "issue_details": [
+                        *[_issue_detail(issue) for issue in row.issues],
+                        *recurring_issues,
+                    ],
+                    "readiness": readiness,
                     "ai_resolution_status": (resolution_statuses or {}).get(row.id),
                     "suggestions": [
                         CsvReviewResolutionItemResponse.from_domain(item)
@@ -981,6 +1006,7 @@ class CsvImportRecurringReviewRequest(BaseModel):
     version: int = Field(ge=1)
     classification: Literal["subscription", "installment", "not_recurring"]
     details: dict[str, Any] = Field(default_factory=dict)
+    confirmed_fields: list[str] | None = None
 
 
 class CsvReviewResolutionStartRequest(BaseModel):
@@ -1038,7 +1064,11 @@ class CsvImportApproveRequest(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=255)
 
 
-def _public_counts(counts: dict[str, int]) -> dict[str, int | None]:
+def _public_counts(
+    counts: dict[str, int],
+    *,
+    mapping: Mapping[str, Any] | None = None,
+) -> dict[str, int | None]:
     total = int(counts.get("total", 0))
     included = int(counts.get("included", 0))
     excluded = int(counts.get("excluded", 0))
@@ -1051,6 +1081,8 @@ def _public_counts(counts: dict[str, int]) -> dict[str, int | None]:
             max(0, total - included - excluded),
         )
     )
+    if "to_review" not in counts:
+        to_review += pending_recurring_review_count(mapping or {})
     return {
         "total": total,
         "importable": max(0, total - duplicates - exceptions),
@@ -1134,18 +1166,35 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
             "name": merchant,
             "currency": str(value.get("currency") or "").strip().upper(),
             "frequency": cadence,
+            "billing_anchor_date": (
+                str(evidence.get("latest_date") or "")
+                if isinstance(evidence, Mapping)
+                else ""
+            ),
         }
         if kind == "subscription":
             default_details["amount"] = str(value.get("amount") or "")
             if isinstance(evidence, Mapping) and evidence.get("latest_date"):
                 default_details["billing_anchor_date"] = str(evidence["latest_date"])
         else:
+            raw_total = value.get("installment_count")
+            try:
+                installments_total = max(2, int(raw_total))
+            except (TypeError, ValueError):
+                installments_total = 12
+            raw_paid = value.get("installments_paid")
+            try:
+                installments_paid = int(raw_paid)
+            except (TypeError, ValueError):
+                installments_paid = min(max(0, occurrences), installments_total - 1)
             default_details.update(
                 {
-                    "installment_amount": str(value.get("payment_amount") or ""),
-                    "total_amount": str(value.get("total_amount") or ""),
-                    "installments_total": value.get("installment_count"),
-                    "installments_paid": value.get("installments_paid", 0),
+                    "installment_amount": str(
+                        value.get("payment_amount") or value.get("amount") or ""
+                    ),
+                    "total_amount": "",
+                    "installments_total": installments_total,
+                    "installments_paid": installments_paid,
                     "fee_total": value.get("fee_total"),
                     "fee_per_period": value.get("fee_per_period"),
                 }
@@ -1158,11 +1207,18 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
             if isinstance(review, Mapping) and review.get("classification")
             else None
         )
+        effective_classification = classification or kind
+        confirmed_fields = list(recurring_review_confirmed_fields(review))
+        required_fields = list(
+            recurring_review_required_fields(effective_classification)
+        )
         result.append(
             {
                 "id": candidate_id,
                 "detected_kind": kind,
-                "review_status": "confirmed" if review is not None else "pending",
+                "review_status": (
+                    "confirmed" if recurring_review_is_complete(review) else "pending"
+                ),
                 "classification": classification,
                 "merchant": merchant,
                 "cadence": cadence,
@@ -1172,9 +1228,88 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
                 "occurrences": max(occurrences, len(row_numbers)),
                 "row_numbers": row_numbers,
                 "details": default_details,
+                "confirmed_fields": confirmed_fields,
+                "required_fields": required_fields,
             }
         )
     return result
+
+
+def _with_recurring_readiness(
+    readiness: dict[str, Any],
+    candidate: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Append recurring flags to the representative row's normal checklist."""
+
+    labels = {
+        "recurring_type": "Recurring type",
+        "frequency": "Cadence",
+        "billing_anchor_date": "Billing anchor",
+        "installment_amount": "Payment per period",
+        "installments_total": "Total installments",
+        "installments_paid": "Already paid",
+        "total_amount": "Total repayment",
+    }
+    confirmed = {str(value) for value in candidate.get("confirmed_fields", [])}
+    required = [str(value) for value in candidate.get("required_fields", [])]
+    checklist = list(readiness.get("checklist") or [])
+    blockers = list(readiness.get("blockers") or [])
+    for field in required:
+        done = field in confirmed
+        checklist.append(
+            {
+                "id": f"recurring_{field}",
+                "label": labels.get(field, field.replace("_", " ").title()),
+                "done": done,
+            }
+        )
+        if not done:
+            blockers.append(
+                {
+                    "code": f"recurring_{field}",
+                    "label": labels.get(field, field.replace("_", " ").title()),
+                }
+            )
+    return {
+        "complete": all(bool(item.get("done")) for item in checklist),
+        "blockers": blockers,
+        "checklist": checklist,
+    }
+
+
+def _recurring_review_issue_details(
+    candidate: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Expose pending recurring flags through the row's normal Review surface."""
+
+    messages = {
+        "recurring_type": "Confirm recurring type.",
+        "frequency": "Confirm how often this recurring series is charged.",
+        "billing_anchor_date": (
+            "Confirm the billing date used for this recurring series."
+        ),
+        "installment_amount": "Confirm the payment amount for each installment.",
+        "installments_total": "Confirm the total number of installments.",
+        "installments_paid": (
+            "Confirm how many installments have already been paid."
+        ),
+        "total_amount": (
+            "Enter the total repayment amount; it could not be inferred reliably."
+        ),
+    }
+    confirmed = {str(value) for value in candidate.get("confirmed_fields", [])}
+    return [
+        {
+            "code": f"recurring_{field}",
+            "field": field,
+            "message": messages.get(
+                field,
+                f"Confirm {field.replace('_', ' ')} for this recurring series.",
+            ),
+        }
+        for field in (str(value) for value in candidate.get("required_fields", []))
+        if field not in confirmed
+    ]
 
 
 def _public_mapping(mapping: dict[str, Any]) -> dict[str, Any] | None:

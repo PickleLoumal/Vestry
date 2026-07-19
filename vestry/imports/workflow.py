@@ -127,13 +127,14 @@ async def finalize_csv_import_post_commit(
                 rows_by_number=rows,
                 handlers=create_default_recurring_proposal_handlers(),
             )
-            if proposal_result.proposal_groups or proposal_result.warnings:
-                session = await store.record_post_commit_proposals(
-                    session_id=session_id,
-                    owner_user_id=owner_user_id,
-                    proposal_groups=list(proposal_result.proposal_groups),
-                    warnings=list(proposal_result.warnings),
-                )
+            # Persist the completion marker even when every confirmed
+            # subscription was created directly and no repair card is needed.
+            session = await store.record_post_commit_proposals(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                proposal_groups=list(proposal_result.proposal_groups),
+                warnings=list(proposal_result.warnings),
+            )
             proposal_group_count = len(proposal_result.proposal_groups)
     except Exception as exc:
         # Transactions are already committed. Follow-up review cards must not
@@ -289,6 +290,8 @@ async def run_csv_review_resolution(
                     context=context,
                     llm=ConfiguredGlmReviewResolutionLLM(),
                     account_matches=session.account_matches,
+                    category_matches=session.category_matches,
+                    mapping=session.mapping,
                 )
             completed = await store.complete_review_resolution_run(
                 run_id=parsed_run_id,
@@ -323,9 +326,7 @@ async def run_csv_review_resolution(
         "run_id": run_id,
         "session_id": session_id,
         "status": completed.status.value,
-        "resolved": sum(
-            item.status.value == "resolved" for item in completed.items
-        ),
+        "resolved": sum(item.status.value == "resolved" for item in completed.items),
     }
 
 

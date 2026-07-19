@@ -20,6 +20,13 @@ from vestry.imports.contracts import (
     CsvReviewResolutionItemStatus,
 )
 from vestry.imports.reconcile import reconcile_row_issues
+from vestry.imports.recurring import (
+    recurring_candidate_entries,
+    recurring_review_confirmed_fields,
+    recurring_review_is_complete,
+    suggested_recurring_review,
+    with_recurring_review,
+)
 from vestry.imports.row_readiness import compute_row_readiness
 
 GLM_REVIEW_RESOLVER_MODEL = "glm-4.7-flash"
@@ -86,7 +93,9 @@ class ConfiguredGlmReviewResolutionLLM:
                                 "strict JSON without explanation. Return one "
                                 "decision per supplied row. A category must "
                                 "match the final transaction type; "
-                                "transfers never receive a category."
+                                "transfers never receive a category. Prefer a "
+                                "compatible category hint when the row evidence "
+                                "supports it."
                             ),
                         },
                         {"role": "user", "content": content},
@@ -149,6 +158,117 @@ def _category_catalog(
     return catalog, aliases
 
 
+def _mapped_source_value(
+    row: CsvImportRow,
+    mapping: Mapping[str, Any] | None,
+    canonical_field: str,
+) -> str | None:
+    if not isinstance(mapping, Mapping):
+        return None
+    fields = mapping.get("fields")
+    if not isinstance(fields, Sequence) or isinstance(fields, (str, bytes)):
+        return None
+    for field in fields:
+        if not isinstance(field, Mapping):
+            continue
+        if str(field.get("canonical_field") or "") != canonical_field:
+            continue
+        columns = field.get("source_columns")
+        if not isinstance(columns, Sequence) or isinstance(columns, (str, bytes)):
+            continue
+        for column in columns:
+            value = row.raw_data.get(str(column))
+            normalized = str(value or "").strip()
+            if normalized:
+                return normalized
+    return None
+
+
+def _current_category_summary(row: CsvImportRow) -> dict[str, Any] | None:
+    category = row.normalized_data.get("category")
+    if not isinstance(category, Mapping):
+        return None
+    summary: dict[str, Any] = {}
+    for key in ("id", "name", "path", "source_value", "type"):
+        value = category.get(key)
+        if value is not None and value != "":
+            summary[key] = value
+    return summary
+
+
+def _row_category_match_hints(
+    row: CsvImportRow,
+    *,
+    mapping: Mapping[str, Any] | None,
+    category_matches: Sequence[Mapping[str, Any]],
+    category_aliases: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Expose upstream category evidence without allowing arbitrary ids."""
+
+    alias_by_category_id = {
+        str(category.category_id): alias for alias, category in category_aliases.items()
+    }
+    current = row.normalized_data.get("category")
+    current_id = str(current.get("id") or "") if isinstance(current, Mapping) else ""
+    current_name = (
+        str(current.get("name") or "").strip().casefold()
+        if isinstance(current, Mapping)
+        else ""
+    )
+    source_values = {
+        value
+        for value in (
+            _mapped_source_value(row, mapping, "category"),
+            str(current.get("source_value") or "").strip()
+            if isinstance(current, Mapping)
+            else None,
+        )
+        if value
+    }
+    for match in category_matches:
+        match_id = str(match.get("entity_id") or "")
+        match_name = str(match.get("entity_name") or "").strip().casefold()
+        if (current_id and match_id == current_id) or (
+            current_name and match_name == current_name
+        ):
+            source_value = str(match.get("source_value") or "").strip()
+            if source_value:
+                source_values.add(source_value)
+
+    hints: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for match in category_matches:
+        source_value = str(match.get("source_value") or "").strip()
+        if not source_value or source_value not in source_values:
+            continue
+        category_id = str(match.get("entity_id") or "")
+        category_alias = alias_by_category_id.get(category_id)
+        if category_alias is None:
+            continue
+        category = category_aliases[category_alias]
+        key = (source_value, category_alias)
+        if key in seen:
+            continue
+        seen.add(key)
+        hints.append(
+            {
+                "source": source_value,
+                "category": category_alias,
+                "type": category.category_type,
+                "confidence": match.get("confidence"),
+                "matched_via": match.get("matched_via"),
+            }
+        )
+    return sorted(
+        hints,
+        key=lambda hint: (
+            str(hint["source"]).casefold(),
+            str(hint["type"]),
+            str(hint["category"]),
+        ),
+    )
+
+
 def _account_catalog(
     context: CsvImportAnalysisContext,
 ) -> tuple[list[list[str]], dict[str, Any]]:
@@ -203,10 +323,48 @@ def _checklist_state(
     return {str(item["id"]): bool(item["done"]) for item in readiness["checklist"]}
 
 
+def _pending_recurring_entry_for_row(
+    row: CsvImportRow,
+    mapping: Mapping[str, Any] | None,
+) -> tuple[str, Mapping[str, Any] | None] | None:
+    if not isinstance(mapping, Mapping):
+        return None
+    for candidate_id, _kind, candidate, review in recurring_candidate_entries(mapping):
+        if recurring_review_is_complete(review):
+            continue
+        row_numbers: list[int] = []
+        for value in candidate.get("row_indexes", []):
+            try:
+                row_number = int(value) + 1
+            except (TypeError, ValueError):
+                continue
+            if row_number > 0 and row_number not in row_numbers:
+                row_numbers.append(row_number)
+        if row_numbers and row_numbers[0] == row.row_number:
+            return candidate_id, review
+    return None
+
+
+def _row_review_complete(
+    row: CsvImportRow,
+    *,
+    mapping: Mapping[str, Any] | None,
+    account_matches: Sequence[dict[str, Any]],
+) -> bool:
+    readiness = compute_row_readiness(
+        row,
+        account_matches=list(account_matches),
+    )
+    return (
+        readiness["complete"] and _pending_recurring_entry_for_row(row, mapping) is None
+    )
+
+
 def _final_row_statuses(
     rows: Sequence[CsvImportRow],
     items: Sequence[CsvReviewResolutionItem],
     *,
+    mapping: Mapping[str, Any] | None,
     account_matches: Sequence[dict[str, Any]],
 ) -> dict[str, str]:
     """Project proposals through reconcile before calling a row resolved.
@@ -243,12 +401,36 @@ def _final_row_statuses(
             continue
 
         projected = row
+        projected_mapping: Mapping[str, Any] = dict(mapping or {})
         for item in sorted(
             row_items,
             key=lambda value: (field_order.get(value.field, 99), str(value.id)),
         ):
             data = dict(projected.normalized_data)
-            if item.field == "currency":
+            if item.field == "recurring_review":
+                try:
+                    projected_mapping = with_recurring_review(
+                        projected_mapping,
+                        candidate_id=str(item.proposed_value.get("candidate_id") or ""),
+                        classification=str(
+                            item.proposed_value.get("classification") or ""
+                        ),
+                        details=(
+                            item.proposed_value.get("details")
+                            if isinstance(item.proposed_value.get("details"), Mapping)
+                            else {}
+                        ),
+                        confirmed_fields=(
+                            item.proposed_value.get("confirmed_fields")
+                            if isinstance(
+                                item.proposed_value.get("confirmed_fields"), list
+                            )
+                            else []
+                        ),
+                    )
+                except ValueError:
+                    continue
+            elif item.field == "currency":
                 value = str(item.proposed_value.get("value") or "").upper()
                 if len(value) == 3:
                     data["currency"] = value
@@ -266,10 +448,11 @@ def _final_row_statuses(
                 else:
                     data.pop("counter_account", None)
                     category = data.get("category")
-                    if (
-                        isinstance(category, Mapping)
-                        and category.get("type") not in {None, "", value}
-                    ):
+                    if isinstance(category, Mapping) and category.get("type") not in {
+                        None,
+                        "",
+                        value,
+                    }:
                         data.pop("category", None)
             elif item.field in {"category", "counter_account"}:
                 data[item.field] = dict(item.proposed_value)
@@ -284,11 +467,15 @@ def _final_row_statuses(
             projected,
             account_matches=tuple(account_matches),
         )
-        readiness = compute_row_readiness(
-            projected,
-            account_matches=list(account_matches),
+        statuses[str(row.id)] = (
+            "ready"
+            if _row_review_complete(
+                projected,
+                mapping=projected_mapping,
+                account_matches=account_matches,
+            )
+            else "needs_user"
         )
-        statuses[str(row.id)] = "ready" if readiness["complete"] else "needs_user"
     return statuses
 
 
@@ -398,6 +585,8 @@ async def resolve_selected_review_rows(
     context: CsvImportAnalysisContext,
     llm: ReviewResolutionLLM,
     account_matches: Sequence[dict[str, Any]] = (),
+    category_matches: Sequence[Mapping[str, Any]] = (),
+    mapping: Mapping[str, Any] | None = None,
 ) -> tuple[tuple[CsvReviewResolutionItem, ...], dict[str, str]]:
     """Return proposals for exactly the selected rows; never mutate them."""
 
@@ -419,6 +608,36 @@ async def resolve_selected_review_rows(
         needs_type = checklist.get("type") is False
         needs_category = checklist.get("category") is False
         needs_destination = checklist.get("destination") is False
+
+        recurring_entry = _pending_recurring_entry_for_row(row, mapping)
+        if recurring_entry is not None and mapping is not None:
+            candidate_id, existing_review = recurring_entry
+            suggested_review = suggested_recurring_review(
+                mapping,
+                candidate_id=candidate_id,
+            )
+            if set(recurring_review_confirmed_fields(suggested_review)) != set(
+                recurring_review_confirmed_fields(existing_review)
+            ):
+                items.append(
+                    _new_item(
+                        run_id=run_id,
+                        session_id=session_id,
+                        row=row,
+                        checklist_id="recurring",
+                        field="recurring_review",
+                        proposed_value={
+                            "candidate_id": candidate_id,
+                            **suggested_review,
+                        },
+                        source="deterministic",
+                        confidence=1.0,
+                        evidence=(
+                            "Uses the recurring detector values already presented "
+                            "to the user when they explicitly requested a fix."
+                        ),
+                    )
+                )
 
         issue_codes = {
             str(issue.get("code") or "")
@@ -494,6 +713,12 @@ async def resolve_selected_review_rows(
         account_name = (
             str(account.get("name") or "") if isinstance(account, Mapping) else ""
         )
+        category_hints = _row_category_match_hints(
+            row,
+            mapping=mapping,
+            category_matches=category_matches,
+            category_aliases=category_aliases,
+        )
         row_requests.append(
             {
                 "r": alias,
@@ -502,6 +727,8 @@ async def resolve_selected_review_rows(
                 "currency": row.normalized_data.get("currency"),
                 "account": account_name,
                 "current_type": row.normalized_data.get("transaction_type"),
+                "current_category": _current_category_summary(row),
+                "category_hints": category_hints,
                 "review": [
                     {
                         "code": str(issue.get("code") or ""),
@@ -523,6 +750,7 @@ async def resolve_selected_review_rows(
         return tuple(items), _final_row_statuses(
             rows,
             items,
+            mapping=mapping,
             account_matches=account_matches,
         )
 
@@ -632,6 +860,7 @@ async def resolve_selected_review_rows(
     return tuple(items), _final_row_statuses(
         rows,
         items,
+        mapping=mapping,
         account_matches=account_matches,
     )
 

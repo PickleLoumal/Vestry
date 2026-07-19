@@ -187,7 +187,7 @@ async def list_csv_import_rows(
     decision: Literal["include", "exclude"] | None = Query(None),
     attention: Literal["incomplete"] | None = Query(None),
     resolution_status: (
-        Literal["unprocessed", "resolved", "needs_user", "failed"] | None
+        Literal["unprocessed", "resolved", "applied", "needs_user", "failed"] | None
     ) = Query(None),
     pending_only: bool = Query(False),
     recurring_only: bool = Query(False),
@@ -822,6 +822,7 @@ async def review_csv_import_recurring_candidate(
             candidate_id=candidate_id,
             classification=request.classification,
             details=request.details,
+            confirmed_fields=request.confirmed_fields,
         )
     except (
         CsvImportNotFoundError,

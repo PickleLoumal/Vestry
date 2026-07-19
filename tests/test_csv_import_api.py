@@ -391,8 +391,15 @@ def test_user_can_filter_detected_recurring_rows() -> None:
 
     session = client.get(f"/imports/{created['id']}").json()
     recurring = client.get(f"/imports/{created['id']}/rows?recurring_only=true")
+    to_review = client.get(
+        f"/imports/{created['id']}/rows?attention=incomplete"
+    )
+    recurring_to_review = client.get(
+        f"/imports/{created['id']}/rows?attention=incomplete&recurring_only=true"
+    )
 
     assert len(session["recurring_candidates"]) == 1
+    assert session["counts"]["to_review"] == 1
     candidate = session["recurring_candidates"][0]
     assert candidate["id"].startswith("recurring-")
     assert candidate["detected_kind"] == "subscription"
@@ -404,6 +411,12 @@ def test_user_can_filter_detected_recurring_rows() -> None:
     assert candidate["currency"] == "HKD"
     assert candidate["occurrences"] == 3
     assert candidate["row_numbers"] == [3, 2, 1]
+    assert candidate["confirmed_fields"] == []
+    assert candidate["required_fields"] == [
+        "recurring_type",
+        "frequency",
+        "billing_anchor_date",
+    ]
     assert candidate["details"] == {
         "name": "Netflix Premium",
         "currency": "HKD",
@@ -423,6 +436,34 @@ def test_user_can_filter_detected_recurring_rows() -> None:
     assert all(
         item["recurring"]["cadence"] == "monthly" for item in recurring.json()["items"]
     )
+    assert to_review.status_code == 200, to_review.text
+    assert to_review.json()["total"] == 1
+    assert to_review.json()["items"][0]["row_number"] == 3
+    assert to_review.json()["items"][0]["readiness"]["complete"] is False
+    assert {
+        item["id"] for item in to_review.json()["items"][0]["readiness"]["checklist"]
+    }.issuperset(
+        {
+            "recurring_recurring_type",
+            "recurring_frequency",
+            "recurring_billing_anchor_date",
+        }
+    )
+    assert {
+        item["code"] for item in to_review.json()["items"][0]["issue_details"]
+    }.issuperset(
+        {
+            "recurring_recurring_type",
+            "recurring_frequency",
+            "recurring_billing_anchor_date",
+        }
+    )
+    assert any(
+        item["message"] == "Confirm recurring type."
+        for item in to_review.json()["items"][0]["issue_details"]
+    )
+    assert recurring_to_review.status_code == 200, recurring_to_review.text
+    assert recurring_to_review.json()["total"] == 1
 
 
 def test_user_confirms_recurring_candidate_as_installment_before_import() -> None:
@@ -471,10 +512,29 @@ def test_user_confirms_recurring_candidate_as_installment_before_import() -> Non
     assert blocked.status_code == 409
     assert "Review all recurring candidates" in blocked.json()["detail"]
 
-    response = client.patch(
+    partial = client.patch(
         f"/imports/{created['id']}/recurring/{candidate['id']}",
         json={
             "version": session["version"],
+            "classification": "installment",
+            "details": {},
+            "confirmed_fields": ["recurring_type"],
+        },
+    )
+    assert partial.status_code == 200, partial.text
+    partial_candidate = partial.json()["recurring_candidates"][0]
+    assert partial_candidate["review_status"] == "pending"
+    assert partial_candidate["confirmed_fields"] == ["recurring_type"]
+    assert partial_candidate["details"]["installment_amount"] == "432.31"
+    assert partial_candidate["details"]["installments_total"] == 12
+    assert partial_candidate["details"]["installments_paid"] == 3
+    assert not partial_candidate["details"].get("total_amount")
+    assert partial.json()["counts"]["to_review"] == 1
+
+    response = client.patch(
+        f"/imports/{created['id']}/recurring/{candidate['id']}",
+        json={
+            "version": partial.json()["version"],
             "classification": "installment",
             "details": {
                 "name": "MacBook Air and LG 4k",
@@ -489,6 +549,15 @@ def test_user_confirms_recurring_candidate_as_installment_before_import() -> Non
                 "fee_per_period": "15.73",
                 "start_date": "2026-01-12",
             },
+            "confirmed_fields": [
+                "recurring_type",
+                "frequency",
+                "billing_anchor_date",
+                "installment_amount",
+                "installments_total",
+                "installments_paid",
+                "total_amount",
+            ],
         },
     )
 

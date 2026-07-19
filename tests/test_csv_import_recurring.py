@@ -19,7 +19,7 @@ from vestry.imports.recurring import (
 )
 
 
-async def test_recurring_candidates_use_existing_proposal_card_handlers() -> None:
+async def test_confirmed_subscriptions_import_without_second_review() -> None:
     calls: list[tuple[str, dict, str, str]] = []
 
     async def subscription_handler(
@@ -29,15 +29,7 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
         actor: str,
     ) -> dict:
         calls.append(("subscription", arguments, session_id, actor))
-        return {
-            "proposal_group": {
-                "group_id": "grp_subscription",
-                "kind": "subscription_change",
-                "title": "1 subscription change ready",
-                "status": "pending",
-                "items": [{}],
-            }
-        }
+        return {"subscription": {"id": "sub-netflix"}, "created": True}
 
     async def installment_handler(
         arguments: dict,
@@ -169,15 +161,15 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
         session=session,
         rows_by_number={1: row},
         handlers={
-            "propose_subscription_change": subscription_handler,
+            "create_subscription": subscription_handler,
             "propose_installment": installment_handler,
         },
     )
 
     assert [value[0] for value in calls] == ["subscription", "installment"]
-    assert calls[0][1]["changes"][0]["action"] == "create"
-    assert calls[0][1]["changes"][0]["name"] == "Netflix Family"
-    assert calls[0][1]["changes"][0]["account_id"].endswith("444")
+    assert calls[0][1]["action"] == "create"
+    assert calls[0][1]["name"] == "Netflix Family"
+    assert calls[0][1]["account_id"].endswith("444")
     assert calls[1][1]["installments_total"] == 12
     assert calls[1][1]["installments_paid"] == 4
     assert calls[1][1]["original_amount"] == "11400"
@@ -188,8 +180,7 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
     assert all(value[2] == f"csv-import:{import_id}" for value in calls)
     assert all(value[3] == "owner-1" for value in calls)
     assert [group["group_id"] for group in result.proposal_groups] == [
-        "grp_subscription",
-        "grp_installment",
+        "grp_installment"
     ]
     assert result.warnings == ()
 
@@ -200,7 +191,7 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
             1: replace(row, decision="exclude", transaction_id=None),
         },
         handlers={
-            "propose_subscription_change": subscription_handler,
+            "create_subscription": subscription_handler,
             "propose_installment": installment_handler,
         },
     )
@@ -209,22 +200,33 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
     assert excluded_result.proposal_groups == ()
 
     calls.clear()
+    fallback_candidate = {
+        "merchant": "Netflix",
+        "cadence": "monthly",
+        "amount": "88",
+        "currency": "HKD",
+        "row_indexes": [0, 1],
+        "confidence": 0.91,
+    }
     fallback_session = replace(
         session,
         mapping={
             "candidate_proposals": {
-                "subscriptions": [
-                    {
-                        "merchant": "Netflix",
-                        "cadence": "monthly",
+                "subscriptions": [fallback_candidate],
+                "installments": [],
+            },
+            "recurring_reviews": {
+                recurring_candidate_id("subscription", fallback_candidate): {
+                    "classification": "subscription",
+                    "details": {
+                        "name": "Netflix",
                         "amount": "88",
                         "currency": "HKD",
-                        "row_indexes": [0, 1],
-                        "confidence": 0.91,
-                    }
-                ],
-                "installments": [],
-            }
+                        "frequency": "monthly",
+                        "billing_anchor_date": "2026-07-01",
+                    },
+                }
+            },
         },
     )
     fallback_row = replace(
@@ -240,11 +242,11 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
             1: replace(row, decision="exclude", transaction_id=None),
             2: fallback_row,
         },
-        handlers={"propose_subscription_change": subscription_handler},
+        handlers={"create_subscription": subscription_handler},
     )
 
     assert [value[0] for value in calls] == ["subscription"]
-    assert fallback_result.proposal_groups[0]["group_id"] == "grp_subscription"
+    assert fallback_result.proposal_groups == ()
 
     first_candidate = {
         "merchant": "Broken subscription",
@@ -288,14 +290,23 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
         actor: str,
     ) -> dict:
         del session_id, actor
-        name = arguments["changes"][0]["name"]
+        name = arguments["name"]
         if name == "Broken subscription":
             raise ValueError("bad candidate")
+        return {"subscription": {"id": "sub-healthy"}, "created": True}
+
+    async def repair_handler(
+        arguments: dict,
+        *,
+        session_id: str,
+        actor: str,
+    ) -> dict:
+        del arguments, session_id, actor
         return {
             "proposal_group": {
-                "group_id": "grp_healthy",
+                "group_id": "grp_broken_repair",
                 "kind": "subscription_change",
-                "title": name,
+                "title": "Fix Broken subscription",
                 "status": "pending",
                 "items": [{}],
             }
@@ -304,15 +315,18 @@ async def test_recurring_candidates_use_existing_proposal_card_handlers() -> Non
     isolated_result = await create_csv_recurring_proposals(
         session=isolated_session,
         rows_by_number={1: row},
-        handlers={"propose_subscription_change": isolated_subscription_handler},
+        handlers={
+            "create_subscription": isolated_subscription_handler,
+            "prepare_subscription_repair": repair_handler,
+        },
     )
 
     assert [group["group_id"] for group in isolated_result.proposal_groups] == [
-        "grp_healthy"
+        "grp_broken_repair"
     ]
     assert isolated_result.warnings == (
-        "Broken subscription was confirmed as a subscription, but its review card "
-        "could not be prepared.",
+        "Broken subscription could not be imported automatically. "
+        "Edit its review card and retry.",
     )
 
 
