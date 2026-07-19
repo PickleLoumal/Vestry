@@ -15,6 +15,7 @@ import { useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
+import { toast } from 'sonner'
 
 import { AccountCardFace } from '@/components/accounts/AccountCardFace'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
@@ -67,6 +68,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { useCategories } from '@/features/categories/hooks'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
@@ -249,11 +251,8 @@ function isoDateOnly(value: string): string {
   return value.split('T')[0]
 }
 
-function localIsoDate(value: Date): string {
-  const year = value.getFullYear()
-  const month = String(value.getMonth() + 1).padStart(2, '0')
-  const day = String(value.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+function localIsoDate(value: Date, timeZone?: string): string {
+  return getLocalDateKey(value, timeZone)
 }
 
 function statementEffectiveStart(
@@ -957,14 +956,14 @@ export function AccountDetailPage() {
 
   const [balanceEditOpen, setBalanceEditOpen] = useState(false)
   const [reconcileAmountValue, setReconcileAmountValue] = useState('')
-  const [reconcileDate, setReconcileDate] = useState(() => getLocalDateKey())
+  const timezone = useProfileTimezone()
+  const [reconcileDate, setReconcileDate] = useState(() => getLocalDateKey(new Date(), timezone))
   const [reconcileNotes, setReconcileNotes] = useState('')
   const [reconcileBusy, setReconcileBusy] = useState(false)
   const [reconcileFlash, setReconcileFlash] = useState<string | null>(null)
   const [reconcileError, setReconcileError] = useState<string | null>(null)
   const [settingsEditOpen, setSettingsEditOpen] = useState(false)
   const [settingsBusy, setSettingsBusy] = useState(false)
-  const [settingsFlash, setSettingsFlash] = useState<string | null>(null)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [metadataAccountName, setMetadataAccountName] = useState('')
   const [metadataRole, setMetadataRole] = useState('asset')
@@ -1324,14 +1323,12 @@ export function AccountDetailPage() {
     )
     setMetadataDefaultFundingAccountId(creditCard?.default_funding_account_id ?? 'none')
     setSettingsError(null)
-    setSettingsFlash(null)
     setSettingsEditOpen(true)
   }
 
   async function submitAccountSettings() {
     if (!account) return
     setSettingsError(null)
-    setSettingsFlash(null)
     const creditLimitWire = metadataCreditLimit.trim()
       ? currencyAmountInputToWire(metadataCreditLimit, account.currency_code)
       : null
@@ -1397,7 +1394,7 @@ export function AccountDetailPage() {
         data: updatePayload,
       })
       await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
-      setSettingsFlash('Card settings updated.')
+      toast.success('Card settings updated.')
       setSettingsEditOpen(false)
     } catch (error) {
       setSettingsError(error instanceof Error ? error.message : 'Failed to update card settings.')
@@ -1558,7 +1555,7 @@ export function AccountDetailPage() {
           method: 'PATCH',
           body: {
             closed,
-            close_date: closed ? localIsoDate(new Date()) : null,
+            close_date: closed ? localIsoDate(new Date(), timezone) : null,
             note: null,
           },
         }
@@ -1751,9 +1748,6 @@ export function AccountDetailPage() {
             </div>
 
             <div className="flex shrink-0 items-center gap-2 max-sm:mt-2">
-              {settingsFlash ? (
-                <div className="text-xs font-normal text-emerald-600">{settingsFlash}</div>
-              ) : null}
               {reconcileFlash ? (
                 <div className="text-xs font-normal text-emerald-600">{reconcileFlash}</div>
               ) : null}
@@ -1779,7 +1773,7 @@ export function AccountDetailPage() {
                   )
                   expectedBalanceSnapshotStrRef.current = snap
                   setReconcileAmountValue(snap)
-                  setReconcileDate(getLocalDateKey())
+                  setReconcileDate(getLocalDateKey(new Date(), timezone))
                   setBalanceEditOpen(true)
                   setReconcileError(null)
                   setReconcileFlash(null)

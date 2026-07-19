@@ -1,14 +1,12 @@
 import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
 import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
-import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
-import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
+import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { VestryThinkingLogo } from '@/components/brand/VestryThinkingLogo'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
-import { MoneyParts } from '@/components/common/MoneyParts'
 import {
   ArrowDownLeft01Icon,
   ArrowLeftRightIcon,
@@ -20,14 +18,6 @@ import { CategoryPicker } from '@/components/transactions/CategoryPicker'
 import { Button } from '@/components/ui/Button'
 import { Calendar } from '@/components/ui/calendar'
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command'
-import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -35,13 +25,22 @@ import {
   DialogFooter,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Spinner } from '@/components/ui/spinner'
+import {
+  VestrySelectionMenuContent,
+  VestrySelectionMenuOption,
+} from '@/components/ui/vestry-selection-menu'
 import type { CategoryRecord } from '@/features/categories/types'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import type { MarketQuote } from '@/shared/api/generated/model'
-import { ledgerBusinessTagCoveredByOptions, longBusinessTagLabel } from '@/shared/businessTags'
+import {
+  ledgerBusinessTagCoveredByOptions,
+  longBusinessTagLabel,
+  shortBusinessTagLabel,
+} from '@/shared/businessTags'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
   Alert02Icon,
@@ -51,9 +50,10 @@ import {
   Layers01Icon,
   HashtagIcon,
   Tick02Icon,
-  Wallet01Icon,
+  WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import type { ButtonHTMLAttributes, ComponentProps, FormEvent, ReactNode } from 'react'
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -76,6 +76,14 @@ import {
 
 const CURRENCIES = currencyCodes as string[]
 type HugeiconDefinition = ComponentProps<typeof HugeiconsIcon>['icon']
+
+/** Matches Chat empty-state suggestion pill layout timing. */
+const CHIP_LAYOUT_EASE = [0.23, 1, 0.32, 1] as const
+const CHIP_LAYOUT_TRANSITION = {
+  layout: { duration: 0.2, ease: CHIP_LAYOUT_EASE },
+  opacity: { duration: 0.15, ease: CHIP_LAYOUT_EASE },
+  scale: { duration: 0.15, ease: CHIP_LAYOUT_EASE },
+} as const
 
 const TYPE_META: Record<
   TransactionType,
@@ -164,8 +172,8 @@ function updateDecimalInput(value: string, update: (next: string) => void) {
   if (normalized === '' || /^\d*\.?\d*$/.test(normalized)) update(normalized)
 }
 
-function formatDateChipLabel(value: string): string {
-  if (value === getLocalDateKey()) return 'Today'
+function formatDateChipLabel(value: string, timeZone?: string): string {
+  if (value === getLocalDateKey(new Date(), timeZone)) return 'Today'
   const [year, month, day] = value.split('-').map(Number)
   if (!year || !month || !day) return 'Date'
   return new Intl.DateTimeFormat('en-US', {
@@ -223,10 +231,10 @@ export function parseTransactionDateInput(value: string): Date | undefined {
   return undefined
 }
 
-function getRelativeLocalDateKey(dayOffset: number): string {
-  const date = new Date()
-  date.setDate(date.getDate() + dayOffset)
-  return getLocalDateKey(date)
+function getRelativeLocalDateKey(dayOffset: number, timeZone?: string): string {
+  const today = dateFromLocalDateKey(getLocalDateKey(new Date(), timeZone))
+  today.setDate(today.getDate() + dayOffset)
+  return getLocalDateKey(today)
 }
 
 function formatDateMenuLabel(value: string): string {
@@ -266,11 +274,13 @@ const AttributeChip = forwardRef<HTMLButtonElement, AttributeChipProps>(
       {...buttonProps}
       disabled={disabled}
       className={cn(
-        "relative inline-flex h-[26px] max-w-[16rem] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 text-[12px] text-zinc-500 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)] after:absolute after:-inset-y-[7px] after:inset-x-0 after:content-['']",
-        'transition-[color,background-color,box-shadow,transform] duration-150 ease-out hover:bg-zinc-50/70 hover:text-zinc-900 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_rgba(0,0,0,0.04)] active:scale-[0.96]',
+        "relative inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 text-[12px] text-zinc-500 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)] after:absolute after:-inset-y-[7px] after:inset-x-0 after:content-['']",
+        'transition-[color,background-color,box-shadow,transform,max-width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-zinc-50/70 hover:text-zinc-900 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_rgba(0,0,0,0.04)] active:scale-[0.96] motion-reduce:transition-none',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 focus-visible:ring-offset-1',
-        open &&
-          'bg-zinc-50/80 text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.1),0_2px_5px_rgba(0,0,0,0.05)]',
+        // Closed: share the row (chat shuffle pill). Open/editing: expand to full label.
+        open
+          ? 'min-w-max max-w-none shrink-0 bg-zinc-50/80 text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.1),0_2px_5px_rgba(0,0,0,0.05)]'
+          : 'min-w-0 max-w-[min(10.5rem,100%)]',
         disabled && 'cursor-not-allowed opacity-50',
         className
       )}
@@ -278,7 +288,12 @@ const AttributeChip = forwardRef<HTMLButtonElement, AttributeChipProps>(
       {children ?? (
         <>
           <HugeiconsIcon icon={icon} size={14} strokeWidth={1.7} className="shrink-0" aria-hidden />
-          <span className={cn('truncate', value && 'font-medium text-zinc-800')}>
+          <span
+            className={cn(
+              value && 'font-medium text-zinc-800',
+              open ? 'whitespace-nowrap' : 'min-w-0 truncate'
+            )}
+          >
             {value || label}
           </span>
         </>
@@ -288,30 +303,45 @@ const AttributeChip = forwardRef<HTMLButtonElement, AttributeChipProps>(
 )
 AttributeChip.displayName = 'AttributeChip'
 
-const POPOVER_CLASS =
-  'z-[60] w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-[16px] border border-zinc-100 bg-white p-0 shadow-[0_24px_65px_-34px_rgba(24,24,27,0.48)]'
-
-type TransactionPickerPopoverContentProps = ComponentProps<typeof PopoverContent>
-
-function TransactionPickerPopoverContent({
+function DetailsChipSlot({
+  shrink = false,
+  withPresence = false,
   className,
-  onTouchMoveCapture,
-  onWheelCapture,
-  ...props
-}: TransactionPickerPopoverContentProps) {
+  children,
+  prefersReducedMotion,
+}: {
+  shrink?: boolean
+  /** Enter/exit scale+fade — use for chips that mount/unmount with type changes. */
+  withPresence?: boolean
+  className?: string
+  children: ReactNode
+  prefersReducedMotion: boolean | null
+}) {
   return (
-    <PopoverContent
-      {...props}
-      className={cn(POPOVER_CLASS, className)}
-      onWheelCapture={(event) => {
-        event.stopPropagation()
-        onWheelCapture?.(event)
+    <motion.div
+      // Position-only: size morph on open (max-width expand) looked like a stretch.
+      // Width easing stays on AttributeChip CSS; layout only slides siblings.
+      layout={prefersReducedMotion ? false : 'position'}
+      initial={withPresence && !prefersReducedMotion ? { opacity: 0, scale: 0.96 } : false}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={withPresence && !prefersReducedMotion ? { opacity: 0, scale: 0.96 } : undefined}
+      transition={{
+        ...CHIP_LAYOUT_TRANSITION,
+        layout: {
+          duration: prefersReducedMotion ? 0 : CHIP_LAYOUT_TRANSITION.layout.duration,
+          ease: CHIP_LAYOUT_EASE,
+        },
       }}
-      onTouchMoveCapture={(event) => {
-        event.stopPropagation()
-        onTouchMoveCapture?.(event)
-      }}
-    />
+      className={cn(
+        // Radix PopoverTrigger sets data-state=open on the chip — lift the width cap while editing.
+        shrink
+          ? 'min-w-0 max-w-[10.5rem] shrink has-[[data-state=open]]:max-w-none has-[[data-state=open]]:shrink-0'
+          : 'shrink-0',
+        className
+      )}
+    >
+      {children}
+    </motion.div>
   )
 }
 
@@ -421,52 +451,36 @@ export function TransactionActionPicker<T extends string>({
           disabled={disabled}
         />
       </PopoverTrigger>
-      <TransactionPickerPopoverContent align="start" sideOffset={8}>
-        <Command loop tabIndex={0} aria-label={menuAriaLabel ?? `Choose ${label.toLowerCase()}`}>
-          <CommandList className="max-h-none p-1.5">
-            <CommandGroup className="p-0">
-              {options.map((option) => {
-                return (
-                  <CommandItem
-                    key={option.value}
-                    value={`${option.label} ${option.description}`}
-                    onSelect={() => {
-                      onValueChange(option.value)
-                      setOpen(false)
-                    }}
-                    className="min-h-11 rounded-xl px-3 py-2 data-[selected='true']:bg-zinc-50"
-                  >
-                    <HugeiconsIcon
-                      icon={option.icon}
-                      size={15}
-                      strokeWidth={1.7}
-                      className="shrink-0 text-zinc-500"
-                      aria-hidden
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-[13px] font-medium text-zinc-900">
-                        {option.label}
-                      </span>
-                      <span className="block truncate text-[11px] text-zinc-400">
-                        {option.description}
-                      </span>
-                    </span>
-                    {option.value === value ? (
-                      <HugeiconsIcon
-                        icon={Tick02Icon}
-                        size={14}
-                        strokeWidth={2}
-                        className="ml-auto text-zinc-700"
-                        aria-label="Selected"
-                      />
-                    ) : null}
-                  </CommandItem>
-                )
-              })}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </TransactionPickerPopoverContent>
+      <VestrySelectionMenuContent
+        align="start"
+        side="bottom"
+        sideOffset={8}
+        aria-label={menuAriaLabel ?? `Choose ${label.toLowerCase()}`}
+        className="z-[60] w-[220px] overflow-hidden pt-1 pb-1"
+        onWheelCapture={(event) => event.stopPropagation()}
+        onTouchMoveCapture={(event) => event.stopPropagation()}
+      >
+        {options.map((option) => (
+          <VestrySelectionMenuOption
+            key={option.value}
+            icon={
+              <HugeiconsIcon
+                icon={option.icon}
+                size={15}
+                strokeWidth={1.7}
+                className="text-zinc-500"
+                aria-hidden
+              />
+            }
+            label={option.label}
+            selected={option.value === value}
+            onSelect={() => {
+              onValueChange(option.value)
+              setOpen(false)
+            }}
+          />
+        ))}
+      </VestrySelectionMenuContent>
     </Popover>
   )
 }
@@ -493,38 +507,6 @@ function TypePicker({
       options={options}
       onValueChange={onValueChange}
       disabled={disabled}
-    />
-  )
-}
-
-function AccountPickerNetworkMark({
-  account,
-  compact = false,
-}: {
-  account: AccountOption
-  compact?: boolean
-}) {
-  const network = resolveCardNetwork(account.card_network, account.name)
-  const markClassName = compact ? 'size-3.5' : 'size-4'
-
-  if (network === 'generic') {
-    return (
-      <HugeiconsIcon
-        icon={Wallet01Icon}
-        size={compact ? 13 : 16}
-        strokeWidth={1.7}
-        className="shrink-0 text-zinc-400"
-        data-account-picker-fallback-icon
-        aria-hidden
-      />
-    )
-  }
-
-  return (
-    <CardNetworkLogo
-      network={network}
-      tone="brand"
-      className={cn('shrink-0 object-contain', markClassName)}
     />
   )
 }
@@ -563,7 +545,7 @@ export function AccountPicker({
     >
       <PopoverTrigger asChild>
         <AttributeChip
-          icon={Wallet01Icon}
+          icon={WalletCardsIcon}
           label={loading ? 'Loading accounts…' : placeholder}
           value={selected?.name}
           open={open}
@@ -572,9 +554,19 @@ export function AccountPicker({
           aria-label={`${label}: ${selected?.name || `Choose ${label.toLowerCase()}`}`}
         >
           {selected ? (
-            <span className="flex min-w-0 max-w-[18rem] items-center gap-1.5 text-left">
-              <AccountPickerNetworkMark account={selected} compact />
-              <span className="min-w-0 max-w-[11rem] truncate text-left font-medium text-zinc-800">
+            <span
+              className={cn(
+                'flex items-center gap-1.5 text-left',
+                open ? 'max-w-none' : 'min-w-0 max-w-full'
+              )}
+            >
+              <AccountNetworkMark account={selected} />
+              <span
+                className={cn(
+                  'text-left font-medium text-zinc-800',
+                  open ? 'whitespace-nowrap' : 'min-w-0 truncate'
+                )}
+              >
                 {selected.name}
               </span>
               {selectedMaskedLast4 ? (
@@ -584,62 +576,48 @@ export function AccountPicker({
           ) : null}
         </AttributeChip>
       </PopoverTrigger>
-      <TransactionPickerPopoverContent align="start" sideOffset={8}>
-        <Command>
-          <CommandInput
-            placeholder={`Search ${label.toLowerCase()}…`}
-            className="h-11 text-[13px]"
-          />
-          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1.5">
-            <CommandEmpty className="py-8 text-[12px] text-zinc-400">
-              No accounts found.
-            </CommandEmpty>
-            <CommandGroup className="p-0">
-              {accounts.map((account) => {
+      <VestrySelectionMenuContent
+        align="start"
+        side="bottom"
+        sideOffset={8}
+        className="z-[60] w-[210px] overflow-hidden pt-1 pb-1"
+        onWheelCapture={(event) => event.stopPropagation()}
+        onTouchMoveCapture={(event) => event.stopPropagation()}
+      >
+        {/*
+          Same scrollport pattern as CategoryPicker: bleed to shell edges (-mx-3)
+          then re-pad (px-1). Options use mx-0 w-full so overflow-y does not clip
+          the row hover wash against the rounded card sides.
+        */}
+        <div className="relative flex max-h-72 flex-col">
+          <div
+            data-testid="account-picker-list"
+            className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide"
+          >
+            {accounts.length === 0 ? (
+              <p className="px-0.5 py-3 text-[12px] text-zinc-400">No accounts found.</p>
+            ) : (
+              accounts.map((account) => {
                 const accountDisabled = account.id === disabledAccountId
-                const maskedLast4 = formatMaskedCardLast4(account.card_last4)
                 return (
-                  <CommandItem
+                  <AccountVestrySelectionOption
                     key={account.id}
-                    value={`${account.name} ${account.currency_code} ${account.card_last4 ?? ''}`}
+                    account={account}
+                    className="mx-0 w-full"
                     disabled={accountDisabled}
+                    title={accountDisabled ? 'Already selected as source' : undefined}
+                    selected={account.id === value}
                     onSelect={() => {
                       onValueChange(account.id)
                       setOpen(false)
                     }}
-                    title={accountDisabled ? 'Already selected as source' : undefined}
-                    className="min-h-11 rounded-xl px-3 py-2 text-left data-[selected='true']:bg-zinc-50"
-                  >
-                    <AccountPickerNetworkMark account={account} />
-                    <span
-                      data-account-picker-identity
-                      className="flex min-w-0 flex-1 items-baseline justify-start gap-1.5 text-left"
-                    >
-                      <span className="truncate text-left text-[13px] font-medium text-zinc-900">
-                        {account.name}
-                      </span>
-                      {maskedLast4 ? (
-                        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">
-                          {maskedLast4}
-                        </span>
-                      ) : null}
-                    </span>
-                    <MoneyParts
-                      amount={account.current_balance}
-                      currency={account.currency_code}
-                      options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                      className="ml-auto shrink-0 text-[12px] text-zinc-500"
-                      integerClassName="font-medium text-zinc-700"
-                      minorClassName="text-zinc-400"
-                      currencyClassName="text-zinc-400"
-                    />
-                  </CommandItem>
+                  />
                 )
-              })}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </TransactionPickerPopoverContent>
+              })
+            )}
+          </div>
+        </div>
+      </VestrySelectionMenuContent>
     </Popover>
   )
 }
@@ -891,56 +869,79 @@ function TagPicker({
   disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const displayValue = value ? shortBusinessTagLabel(value) : value
+  const normalizedSearch = search.trim().toLowerCase()
+  const tagChoices = useMemo(() => ['', ...options], [options])
+  const filteredTags = useMemo(() => {
+    if (!normalizedSearch) return tagChoices
+    return tagChoices.filter((tag) => {
+      const optionLabel = tag ? shortBusinessTagLabel(tag) : 'No tag'
+      return `${tag} ${optionLabel}`.toLowerCase().includes(normalizedSearch)
+    })
+  }, [normalizedSearch, tagChoices])
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        if (!nextOpen) setSearch('')
+      }}
+    >
       <PopoverTrigger asChild>
         <AttributeChip
           icon={HashtagIcon}
           label="Ledger tag"
-          value={value}
+          value={displayValue}
           open={open}
           disabled={disabled}
         />
       </PopoverTrigger>
-      <TransactionPickerPopoverContent align="start" sideOffset={8}>
-        <Command>
-          <CommandInput placeholder="Search ledger tags…" className="h-11 text-[13px]" />
-          <CommandList className="max-h-72 touch-pan-y overscroll-contain p-1.5">
-            <CommandEmpty className="py-8 text-[12px] text-zinc-400">No tags found.</CommandEmpty>
-            <CommandGroup className="p-0">
-              {['', ...options].map((tag) => (
-                <CommandItem
-                  key={tag || '__none__'}
-                  value={tag || 'No tag'}
-                  onSelect={() => {
-                    onValueChange(tag)
-                    setOpen(false)
-                  }}
-                  className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-50"
-                >
+      <VestrySelectionMenuContent
+        align="start"
+        side="bottom"
+        sideOffset={8}
+        className="z-[60] w-[200px] overflow-hidden pt-1 pb-1"
+        onWheelCapture={(event) => event.stopPropagation()}
+        onTouchMoveCapture={(event) => event.stopPropagation()}
+      >
+        <input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search ledger tags…"
+          aria-label="Search ledger tags"
+          className="h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-zinc-900 outline-none placeholder:text-zinc-400 focus-visible:outline-none"
+        />
+        <div className="mb-1 h-px shrink-0 bg-zinc-200/80" aria-hidden />
+        {filteredTags.length === 0 ? (
+          <p className="px-0.5 py-3 text-[12px] text-zinc-400">No tags found.</p>
+        ) : (
+          filteredTags.map((tag) => {
+            const optionLabel = tag ? shortBusinessTagLabel(tag) : 'No tag'
+            return (
+              <VestrySelectionMenuOption
+                key={tag || '__none__'}
+                icon={
                   <span
                     className={cn(
-                      'size-2 shrink-0 rounded-full',
+                      'size-2 rounded-full',
                       tag ? 'bg-zinc-400' : 'border border-zinc-300'
                     )}
+                    aria-hidden
                   />
-                  <span className="text-[13px] text-zinc-700">{tag || 'No tag'}</span>
-                  {tag === value ? (
-                    <HugeiconsIcon
-                      icon={Tick02Icon}
-                      size={14}
-                      strokeWidth={2}
-                      className="ml-auto text-zinc-700"
-                      aria-label="Selected"
-                    />
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </TransactionPickerPopoverContent>
+                }
+                label={optionLabel}
+                selected={tag === value}
+                onSelect={() => {
+                  onValueChange(tag)
+                  setOpen(false)
+                }}
+              />
+            )
+          })
+        )}
+      </VestrySelectionMenuContent>
     </Popover>
   )
 }
@@ -954,17 +955,18 @@ export function DatePickerChip({
   onValueChange: (value: string) => void
   disabled?: boolean
 }) {
+  const timezone = useProfileTimezone()
   const [open, setOpen] = useState(false)
   const [customOpen, setCustomOpen] = useState(false)
   const [draftInput, setDraftInput] = useState(value)
   const [calendarMonth, setCalendarMonth] = useState(getPreviousMonthStart)
   const parsedDraftDate = parseTransactionDateInput(draftInput)
   const draftIsInvalid = draftInput.trim().length > 0 && !parsedDraftDate
-  const todayKey = getRelativeLocalDateKey(0)
+  const todayKey = getRelativeLocalDateKey(0, timezone)
   const dateShortcuts = [
     { label: 'Today', value: todayKey },
-    { label: 'Yesterday', value: getRelativeLocalDateKey(-1) },
-    { label: 'Tomorrow', value: getRelativeLocalDateKey(1) },
+    { label: 'Yesterday', value: getRelativeLocalDateKey(-1, timezone) },
+    { label: 'Tomorrow', value: getRelativeLocalDateKey(1, timezone) },
   ]
 
   const openCustomPicker = () => {
@@ -1004,69 +1006,53 @@ export function DatePickerChip({
           <AttributeChip
             icon={Calendar03Icon}
             label="Date"
-            value={formatDateChipLabel(value)}
+            value={formatDateChipLabel(value, timezone)}
             open={open}
             disabled={disabled}
           />
         </PopoverTrigger>
-        <TransactionPickerPopoverContent align="start" sideOffset={8} className="w-72">
-          <Command>
-            <CommandInput
-              placeholder="Try: today, yesterday, Jul 16"
-              className="h-11 text-[13px]"
+        <VestrySelectionMenuContent
+          align="start"
+          side="bottom"
+          sideOffset={8}
+          className="z-[60] w-[220px] overflow-hidden pt-1 pb-1"
+          onWheelCapture={(event) => event.stopPropagation()}
+          onTouchMoveCapture={(event) => event.stopPropagation()}
+        >
+          <VestrySelectionMenuOption
+            icon={
+              <HugeiconsIcon
+                icon={Calendar03Icon}
+                size={15}
+                strokeWidth={1.8}
+                className="text-zinc-800"
+                aria-hidden
+              />
+            }
+            label={<span className="font-medium text-zinc-900">Custom…</span>}
+            selected={false}
+            showCheck={false}
+            onSelect={openCustomPicker}
+          />
+          {dateShortcuts.map((shortcut) => (
+            <VestrySelectionMenuOption
+              key={shortcut.label}
+              icon={
+                <HugeiconsIcon
+                  icon={Calendar03Icon}
+                  size={15}
+                  strokeWidth={1.7}
+                  className="text-zinc-500"
+                  aria-hidden
+                />
+              }
+              label={shortcut.label}
+              value={formatDateMenuLabel(shortcut.value)}
+              selected={shortcut.value === value}
+              onSelect={() => selectShortcut(shortcut.value)}
             />
-            <CommandList className="max-h-none p-1.5">
-              <CommandEmpty className="py-8 text-[12px] text-zinc-400">
-                No date option found.
-              </CommandEmpty>
-              <CommandGroup className="p-0">
-                <CommandItem
-                  value="Custom date calendar"
-                  onSelect={openCustomPicker}
-                  className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-100"
-                >
-                  <HugeiconsIcon
-                    icon={Calendar03Icon}
-                    size={16}
-                    strokeWidth={1.8}
-                    className="shrink-0 text-zinc-800"
-                    aria-hidden
-                  />
-                  <span className="text-[13px] font-medium text-zinc-900">Custom…</span>
-                </CommandItem>
-                {dateShortcuts.map((shortcut) => (
-                  <CommandItem
-                    key={shortcut.label}
-                    value={`${shortcut.label} ${formatDateMenuLabel(shortcut.value)}`}
-                    onSelect={() => selectShortcut(shortcut.value)}
-                    className="h-10 rounded-xl px-3 data-[selected='true']:bg-zinc-100"
-                  >
-                    <HugeiconsIcon
-                      icon={Calendar03Icon}
-                      size={16}
-                      strokeWidth={1.7}
-                      className="shrink-0 text-zinc-500"
-                      aria-hidden
-                    />
-                    <span className="text-[13px] text-zinc-800">{shortcut.label}</span>
-                    <span className="ml-auto text-[12px] tabular-nums text-zinc-400">
-                      {formatDateMenuLabel(shortcut.value)}
-                    </span>
-                    {shortcut.value === value ? (
-                      <HugeiconsIcon
-                        icon={Tick02Icon}
-                        size={14}
-                        strokeWidth={2}
-                        className="shrink-0 text-zinc-700"
-                        aria-label="Selected"
-                      />
-                    ) : null}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </TransactionPickerPopoverContent>
+          ))}
+        </VestrySelectionMenuContent>
       </Popover>
 
       <Dialog open={customOpen} onOpenChange={setCustomOpen}>
@@ -1203,8 +1189,10 @@ export function AccountTransactionCreateForm({
   onSubmittingChange,
   presentation = 'dialog',
 }: AccountTransactionCreateFormProps) {
+  const timezone = useProfileTimezone()
   const isPanel = presentation === 'panel'
   const isEdit = transaction != null
+  const prefersReducedMotion = useReducedMotion()
   const transactionType =
     transaction?.type === 'expense' ||
     transaction?.type === 'income' ||
@@ -1235,7 +1223,7 @@ export function AccountTransactionCreateForm({
   )
   const [currencyTouched, setCurrencyTouched] = useState(isEdit)
   const [description, setDescription] = useState(() => transaction?.description ?? '')
-  const [date, setDate] = useState(() => transaction?.date ?? getLocalDateKey())
+  const [date, setDate] = useState(() => transaction?.date ?? getLocalDateKey(new Date(), timezone))
   const [sourceAccountId, setSourceAccountId] = useState(() => transaction?.source_account_id ?? '')
   const [destinationAccountId, setDestinationAccountId] = useState(
     () => transaction?.destination_account_id ?? ''
@@ -1634,68 +1622,102 @@ export function AccountTransactionCreateForm({
   }
 
   const chipRow: ReactNode = (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-3" aria-label="Transaction details">
-      <TypePicker value={type} onValueChange={selectType} disabled={transactionPending} />
-      {type !== 'transfer' ? (
-        <AccountPicker
-          label="Account"
-          value={sourceAccountId}
-          accounts={sourceAccounts}
-          onValueChange={selectSourceAccount}
-          loading={accountsLoading}
-          disabled={transactionPending}
-        />
-      ) : null}
-      {type !== 'transfer' ? (
-        <CategoryPicker
-          value={categoryId}
-          categories={categoryRows}
-          onValueChange={(value) => {
-            setCategoryTouched(true)
-            setCategoryId(value)
-            setSubmitError(null)
-          }}
-          disabled={transactionPending}
-        />
-      ) : null}
-      <DatePickerChip
-        value={date}
-        onValueChange={(value) => {
-          setDate(value)
-          setSubmitError(null)
-        }}
-        disabled={transactionPending}
-      />
-      {type !== 'transfer' ? (
-        <TagPicker
-          value={formTag}
-          options={tagOptions}
-          onValueChange={(value) => {
-            setTagTouched(true)
-            setFormTag(value)
-          }}
-          disabled={transactionPending}
-        />
-      ) : null}
-      <Button
-        type="submit"
-        size="sm"
-        className="ml-auto h-7 shrink-0 rounded-full px-3 text-[12px]"
-        disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
-        aria-busy={transactionPending}
+    <LayoutGroup id="transaction-details-chips">
+      <div
+        className="flex w-full flex-nowrap items-center gap-2"
+        aria-label="Transaction details"
       >
-        {transactionPending ? (
-          <>
-            <Spinner data-icon="inline-start" />
-            {isEdit ? 'Saving…' : 'Adding…'}
-          </>
-        ) : isEdit ? (
-          'Save changes'
-        ) : (
-          'Add transaction'
-        )}
-      </Button>
-    </div>
+        <DetailsChipSlot prefersReducedMotion={prefersReducedMotion}>
+          <TypePicker value={type} onValueChange={selectType} disabled={transactionPending} />
+        </DetailsChipSlot>
+        <AnimatePresence initial={false} mode="popLayout">
+          {type !== 'transfer' ? (
+            <DetailsChipSlot
+              key="account"
+              shrink
+              withPresence
+              prefersReducedMotion={prefersReducedMotion}
+            >
+              <AccountPicker
+                label="Account"
+                value={sourceAccountId}
+                accounts={sourceAccounts}
+                onValueChange={selectSourceAccount}
+                loading={accountsLoading}
+                disabled={transactionPending}
+              />
+            </DetailsChipSlot>
+          ) : null}
+          {type !== 'transfer' ? (
+            <DetailsChipSlot
+              key="category"
+              shrink
+              withPresence
+              prefersReducedMotion={prefersReducedMotion}
+            >
+              <CategoryPicker
+                value={categoryId}
+                categories={categoryRows}
+                onValueChange={(value) => {
+                  setCategoryTouched(true)
+                  setCategoryId(value)
+                  setSubmitError(null)
+                }}
+                disabled={transactionPending}
+              />
+            </DetailsChipSlot>
+          ) : null}
+          <DetailsChipSlot key="date" prefersReducedMotion={prefersReducedMotion}>
+            <DatePickerChip
+              value={date}
+              onValueChange={(value) => {
+                setDate(value)
+                setSubmitError(null)
+              }}
+              disabled={transactionPending}
+            />
+          </DetailsChipSlot>
+          {type !== 'transfer' ? (
+            <DetailsChipSlot
+              key="tag"
+              shrink
+              withPresence
+              prefersReducedMotion={prefersReducedMotion}
+            >
+              <TagPicker
+                value={formTag}
+                options={tagOptions}
+                onValueChange={(value) => {
+                  setTagTouched(true)
+                  setFormTag(value)
+                }}
+                disabled={transactionPending}
+              />
+            </DetailsChipSlot>
+          ) : null}
+        </AnimatePresence>
+        <DetailsChipSlot className="ml-auto" prefersReducedMotion={prefersReducedMotion}>
+          <Button
+            type="submit"
+            size="sm"
+            className="h-7 shrink-0 rounded-full px-3 text-[12px]"
+            disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
+            aria-busy={transactionPending}
+          >
+            {transactionPending ? (
+              <>
+                <Spinner data-icon="inline-start" />
+                {isEdit ? 'Saving…' : 'Adding…'}
+              </>
+            ) : isEdit ? (
+              'Save changes'
+            ) : (
+              'Add transaction'
+            )}
+          </Button>
+        </DetailsChipSlot>
+      </div>
+    </LayoutGroup>
   )
 
   const statusPill = formStatus ? (
@@ -1981,7 +2003,7 @@ export function AccountTransactionCreateForm({
             ) : null}
             {suggestedTag ? (
               <SuggestionCandidate
-                label={`Use suggested ledger tag: ${suggestedTag}`}
+                label={`Use suggested ledger tag: ${shortBusinessTagLabel(suggestedTag)}`}
                 onSelect={() => {
                   setTagTouched(true)
                   setFormTag(suggestedTag)
@@ -1989,7 +2011,7 @@ export function AccountTransactionCreateForm({
                 disabled={transactionPending}
               >
                 <HugeiconsIcon icon={HashtagIcon} size={14} strokeWidth={1.7} aria-hidden />
-                <span className="truncate">{suggestedTag}</span>
+                <span className="truncate">{shortBusinessTagLabel(suggestedTag)}</span>
               </SuggestionCandidate>
             ) : null}
           </div>

@@ -1,6 +1,9 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
-import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
+import {
+  MonthlyPaceCard,
+  setMonthlyBudgetChatHref,
+} from '@/components/budgeting/MonthlyPaceCard'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -23,8 +26,10 @@ import {
   useBudgetPlan,
   useSaveBudgetPlan,
 } from '@/shared/api/budgetPlan'
+import { shortBusinessTagLabel } from '@/shared/businessTags'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
 const DEFAULT_CURRENCY = 'HKD'
@@ -168,9 +173,10 @@ export function BudgetingPage() {
       const allocated = parseBudgetDraft(tagDrafts[tag.tag] ?? '') ?? 0
       const remaining = roundToTwo(allocated - tag.spent)
       const utilizationPct = allocated > 0 ? roundToTwo((tag.spent / allocated) * 100) : 0
+      const displayTag = shortBusinessTagLabel(tag.tag)
       return {
         key: `tag-${tag.tag}`,
-        label: tag.tag,
+        label: displayTag,
         budget: allocated,
         budgetInput: tagDrafts[tag.tag] ?? '',
         spent: tag.spent,
@@ -178,7 +184,7 @@ export function BudgetingPage() {
         utilizationPct,
         currency,
         editable: true,
-        inputLabel: `Monthly allocation for ${tag.tag}`,
+        inputLabel: `Monthly allocation for ${displayTag}`,
         allocationPct: tag.allocation_pct,
         dailyBudget: tag.daily_budget_amount,
         periodDailyBudget: tag.period_daily_budget_amount,
@@ -430,7 +436,10 @@ export function BudgetingPage() {
       </div>
 
       <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-end">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-end gap-2">
+          <Button asChild variant="outline">
+            <Link to={setMonthlyBudgetChatHref()}>Set with AI</Link>
+          </Button>
           <Button type="button" onClick={requestSave} disabled={savePlan.isPending || !plan}>
             Save budget
           </Button>

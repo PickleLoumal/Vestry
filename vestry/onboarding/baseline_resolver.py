@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from vestry.ledger.db import session_scope
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.ledger.business_date import ledger_business_date
 
 CANONICAL_TAGS = (
     "Fixed Expenses",
@@ -25,7 +26,7 @@ def blend_financial_baseline(
     as_of: date | None = None,
 ) -> dict[str, Any]:
     """Blend only complete natural months after the baseline was confirmed."""
-    today = as_of or date.today()
+    today = as_of or ledger_business_date()
     current_period = today.strftime("%Y-%m")
     confirmed = baseline.get("confirmed_at")
     if isinstance(confirmed, str):

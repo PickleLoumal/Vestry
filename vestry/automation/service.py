@@ -209,6 +209,12 @@ class AutomationService:
         self._memory_store = memory_store
         self._capability_names_provider = capability_names_provider
 
+    @staticmethod
+    async def _resolve_user_timezone(user_id: str | None) -> str:
+        from vestry.application.services.profiles import ProfileService
+
+        return await ProfileService().get_timezone(user_id)
+
     async def _project_session_read_state(
         self,
         runs: Sequence[AutomationRun],
@@ -551,6 +557,9 @@ class AutomationService:
                         automation_name=automation.name,
                         started_at=now,
                         attempt_no=next_attempt_no,
+                        timezone=await self._resolve_user_timezone(
+                            automation.user_id
+                        ),
                     ),
                     source_kind="automation",
                     automation_id=str(automation.id),

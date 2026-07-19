@@ -12,6 +12,7 @@ from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
 )
+from vestry.ledger.business_date import ledger_business_date
 
 Money = Decimal
 PaymentMode = Literal["minimum", "full", "custom"]
@@ -112,7 +113,7 @@ def current_open_cycle(
     payment_due_day: int,
     as_of: date | None = None,
 ) -> CardCycle:
-    today = as_of or date.today()
+    today = as_of or ledger_business_date()
     this_month_statement = _day_in_month(today.year, today.month, statement_day)
     if today < this_month_statement:
         closing_date = this_month_statement
@@ -140,7 +141,7 @@ def enumerate_closed_cycles(
     first_cycle_start: date,
     as_of: date | None = None,
 ) -> list[CardCycle]:
-    today = as_of or date.today()
+    today = as_of or ledger_business_date()
     cycles: list[CardCycle] = []
     cycle_start = first_cycle_start
 

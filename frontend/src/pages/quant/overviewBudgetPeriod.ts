@@ -1,3 +1,4 @@
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 /** Calendar month key in local timezone: YYYY-MM */
 export function getCurrentBudgetMonthValue(date = new Date()): string {
   const d = date
@@ -36,9 +37,6 @@ export function getExpenseKpiBudgetComparisonParams(
 }
 
 /** Local calendar date YYYY-MM-DD (matches transaction summary / chat summary helpers). */
-export function getLocalIsoDate(date = new Date()): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+export function getLocalIsoDate(date = new Date(), timeZone?: string): string {
+  return getLocalDateKey(date, timeZone)
 }

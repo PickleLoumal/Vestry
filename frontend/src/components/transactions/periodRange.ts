@@ -1,3 +1,4 @@
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import type { Period } from './PeriodSelector'
 
 /**
@@ -10,7 +11,7 @@ export const DAILY_TREND_MAX_DAYS = 45
 
 /**
  * Format a Date object to YYYY-MM-DD string in LOCAL timezone.
- * Avoids UTC conversion issues with toISOString().
+ * Prefer getLocalDateKey(..., profileTimezone) for "today" boundaries.
  */
 export function formatLocalDate(date: Date): string {
   const year = date.getFullYear()
@@ -40,9 +41,13 @@ export function addCalendarMonths(d: Date, months: number): Date {
 }
 
 /** Resolved YYYY-MM-DD bounds for a preset period; `custom` is state-owned. */
-export function getPeriodDates(period: Period): { start: string; end: string } | null {
-  const now = new Date()
-  const end = formatLocalDate(now)
+export function getPeriodDates(
+  period: Period,
+  timeZone?: string
+): { start: string; end: string } | null {
+  const todayKey = getLocalDateKey(new Date(), timeZone)
+  const now = dateFromLocalDateKey(todayKey)
+  const end = todayKey
 
   switch (period) {
     case '3m':

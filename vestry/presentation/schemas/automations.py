@@ -224,7 +224,7 @@ class TriggerCompileRequest(BaseModel):
 
     description: str | None = Field(default=None, min_length=1, max_length=2_000)
     triggers: AutomationTriggerExpression | None = None
-    timezone: str = Field(default="UTC", min_length=1, max_length=128)
+    timezone: str = Field(default="Asia/Hong_Kong", min_length=1, max_length=128)
 
     @field_validator("timezone")
     @classmethod

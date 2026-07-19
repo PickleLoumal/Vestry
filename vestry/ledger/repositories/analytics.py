@@ -43,6 +43,7 @@ from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     row_matches_business_tag_filter,
 )
+from vestry.ledger.business_date import ledger_business_date
 
 
 def _tags_match_untagged_filter(tags: list[str] | None) -> bool:
@@ -77,7 +78,7 @@ def _tags_match_any_filter(
 def _empty_account_activity_series(
     account_id: str, reporting_currency: str, days_safe: int
 ) -> dict[str, Any]:
-    end_d = date.today()
+    end_d = ledger_business_date()
     start_d = end_d - timedelta(days=max(1, days_safe) - 1)
     day_points: list[dict[str, Any]] = []
     cur = start_d
@@ -590,7 +591,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     amount=raw_balance,
                     currency=account.currency,
                     base_currency=base_currency,
-                    as_of=date.today(),
+                    as_of=ledger_business_date(),
                     session=session,
                     ledger_id=ledger_id,
                     rate_cache=rate_cache,
@@ -639,7 +640,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     amount=exposure.contractual_remaining_amount,
                     currency=exposure.currency,
                     base_currency=base_currency,
-                    as_of=date.today(),
+                    as_of=ledger_business_date(),
                     session=session,
                     ledger_id=ledger_id,
                     rate_cache=rate_cache,
@@ -701,7 +702,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     ) -> list[dict[str, Any]]:
         months_safe = max(1, months)
         start_date = self._start_of_month(
-            self._shift_months(date.today(), months_safe - 1)
+            self._shift_months(ledger_business_date(), months_safe - 1)
         )
 
         async with session_scope() as session:
@@ -745,7 +746,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         as_of: date | None = None,
         horizon_days: int = 30,
     ) -> dict[str, Any]:
-        anchor = as_of or date.today()
+        anchor = as_of or ledger_business_date()
         horizon = anchor + timedelta(days=max(1, int(horizon_days)))
 
         async with session_scope() as session:
@@ -972,7 +973,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         day in the previous month (DOM clamped). Headline prior total matches the
         full prior calendar month of the anchor.
         """
-        anchor = anchor_date or date.today()
+        anchor = anchor_date or ledger_business_date()
         if range_start is not None:
             start_current = min(range_start, anchor)
             end_current = max(range_start, anchor)
@@ -1145,7 +1146,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         tx_type: str,
         tag: str | None = None,
     ) -> dict[str, float]:
-        today = date.today()
+        today = ledger_business_date()
         start_current = date(today.year, today.month, 1)
         if today.month == 1:
             py, pm = today.year - 1, 12
@@ -1257,7 +1258,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             )
 
         days_safe = max(7, min(365, int(days)))
-        end_d = date.today()
+        end_d = ledger_business_date()
         start_d = end_d - timedelta(days=days_safe - 1)
 
         async with session_scope() as session:
@@ -2452,7 +2453,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return total
 
     def _today(self) -> date:
-        return date.today()
+        return ledger_business_date()
 
     def _category_filter_matches(
         self,

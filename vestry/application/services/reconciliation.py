@@ -26,6 +26,7 @@ from vestry.ledger.services.installment_exposure import (
     compute_credit_card_current_balance,
     load_active_installment_exposures,
 )
+from vestry.ledger.business_date import ledger_business_date
 
 RECONCILIATION_CONTRA = "reconciliation_contra"
 INSTALLMENT_ADJUSTMENT_CONTRA = "installment_adjustment_contra"
@@ -343,7 +344,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
     @staticmethod
     def _parse_transaction_date(value: date | str | None) -> date:
         if value is None:
-            return date.today()
+            return ledger_business_date()
         if isinstance(value, datetime):
             return value.date()
         if isinstance(value, date):

@@ -155,9 +155,10 @@ async def upsert_profile(
             avatar_url,
             is_admin,
             is_active,
-            legacy_app_user_id
+            legacy_app_user_id,
+            timezone
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         ON CONFLICT (auth_user_id) DO UPDATE
         SET username = EXCLUDED.username,
             display_name = EXCLUDED.display_name,
@@ -174,6 +175,7 @@ async def upsert_profile(
         user.is_admin,
         user.is_active,
         user.id,
+        "Asia/Hong_Kong",
     )
 
 

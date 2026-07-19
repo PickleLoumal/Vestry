@@ -327,6 +327,10 @@ export function useChatPageController({
   // changes — a once-only initial-bind guard would swallow it (the reported
   // "New session 无效" bug). Allocate a fresh id, reset the composer, and strip
   // the query so a refresh doesn't re-trigger a brand-new session.
+  //
+  // Prefill must be written to draft storage BEFORE setActiveSession: the
+  // sessionId-scoped draft restore effect runs on the next render and would
+  // otherwise clear a brand-new session's empty draft, wiping setInput(prefill).
   useEffect(() => {
     if (fixedSessionId) return
     if (!chatLocationWantsFreshSession(location.search)) {
@@ -336,6 +340,10 @@ export function useChatPageController({
     didBindInitialRef.current = true
     const newId = crypto.randomUUID()
     invalidateHistoryLoads()
+    setStorageItem(
+      draftStorageKey(newId, userId),
+      JSON.stringify({ input: prefill, mentions: [] })
+    )
     setActiveSession(newId)
     bindSession(newId, { fresh: true })
     setInput(prefill)
@@ -351,6 +359,7 @@ export function useChatPageController({
     setActiveSession,
     setComposerMentions,
     fixedSessionId,
+    userId,
   ])
 
   // Legacy fallback: a pre-event-sourcing session has no `chat_run_events`, so

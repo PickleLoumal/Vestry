@@ -36,6 +36,7 @@ from vestry.ledger.services.credit_card_statements import (
     remaining_statement_due,
     resolve_payment_amount,
 )
+from vestry.ledger.business_date import ledger_business_date
 
 PaymentMode = Literal["minimum", "full", "custom"]
 OverUnderDecision = Literal["carry", "overpay", "reconcile"]
@@ -73,7 +74,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             account = statement.account
             if account is None or account.subtype != "credit_card":
                 raise ValueError("Statement account is not a credit card")
-            if decision == "reconcile" and statement.closing_date > date.today():
+            if decision == "reconcile" and statement.closing_date > ledger_business_date():
                 raise ValueError(
                     "Cannot reconcile an open cycle that is still accruing charges"
                 )
@@ -203,8 +204,8 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 "destination_account_id": str(account.id),
                 "amount": float(source_amount),
                 "currency": funding.currency,
-                "date": (payment_date or date.today()).isoformat(),
-                "transaction_date": (payment_date or date.today()).isoformat(),
+                "date": (payment_date or ledger_business_date()).isoformat(),
+                "transaction_date": (payment_date or ledger_business_date()).isoformat(),
                 "description": description,
                 "exclude_from_budget": True,
                 "exclude_from_ei": True,
@@ -265,7 +266,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             statement.status = self._status_for_paid_amount(
                 paid_amount=paid_amount,
                 statement_balance=statement.statement_balance,
-                is_open=self._statement_is_open(statement, date.today()),
+                is_open=self._statement_is_open(statement, ledger_business_date()),
             )
 
             if decision == "reconcile":
@@ -585,7 +586,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         as_of: date | None = None,
         currency: str = "HKD",
     ) -> dict[str, Any]:
-        today = as_of or date.today()
+        today = as_of or ledger_business_date()
         cash_paid = CreditCardPaymentService._money(
             statement.cash_paid_amount,
             currency=currency,

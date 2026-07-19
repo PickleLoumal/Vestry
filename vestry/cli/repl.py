@@ -38,6 +38,7 @@ from vestry.application.services.transaction_parse import (
     TransactionParseService,
     _fuzzy_match_account,
 )
+from vestry.ledger.business_date import ledger_business_date
 
 
 class _InlineSuggest(AutoSuggest):
@@ -276,7 +277,7 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
     tx_type = p.get("type", "expense")
     amount = Decimal(str(p.get("amount", 0)))
     desc = p.get("description", "")
-    date_str = p.get("date", date.today().isoformat())
+    date_str = p.get("date", ledger_business_date().isoformat())
     src_id = p.get("source_account_id")
     cat_name = p.get("category_name")
 
@@ -370,7 +371,7 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
     try:
         tx_date = date.fromisoformat(date_str)
     except Exception:
-        tx_date = date.today()
+        tx_date = ledger_business_date()
 
     acc_name = next((a.get("name") for a in accs if a.get("id") == src_id), "Unknown")
     acc_ccy = next(
@@ -418,7 +419,7 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
 
 
 async def _cmd_query(scope: str, ledger_id: str | None) -> str:
-    today = date.today()
+    today = ledger_business_date()
     lo = scope.lower() if scope else ""
     if lo == "today":
         s = e = today; title = "Today"

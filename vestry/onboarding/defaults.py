@@ -12,6 +12,7 @@ from vestry.onboarding.budgeting import (
 from vestry.onboarding.category_recommendations import recommended_categories_draft
 from vestry.onboarding.drafts import validate_stage_draft
 from vestry.onboarding.models import OnboardingState, OnboardingStep
+from vestry.ledger.business_date import ledger_business_date
 
 
 def starter_categories_draft() -> dict[str, Any]:
@@ -63,7 +64,7 @@ def budget_draft_from_reviewed_stages(
     ordinary_expense_budget = round(max(all_in_expenses - installment_monthly, 0), 2)
     planned_monthly_savings = round(max(income - all_in_expenses, 0), 2)
     return {
-        "month": date.today().strftime("%Y-%m"),
+        "month": ledger_business_date().strftime("%Y-%m"),
         "currency": str(baseline["reporting_currency"]).upper(),
         "planned_monthly_savings": planned_monthly_savings,
         "ordinary_expense_budget": ordinary_expense_budget,
@@ -93,7 +94,7 @@ def budget_draft_from_confirmed_categories(
         and row.get("entity_id")
     ]
     return {
-        "month": date.today().strftime("%Y-%m"),
+        "month": ledger_business_date().strftime("%Y-%m"),
         "scope": "from_month",
         "currency": currency,
         "allocations": allocations,

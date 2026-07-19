@@ -7,6 +7,7 @@ import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
 } from '@/components/common/sharpArrowIcons'
+import { Calendar03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
 import {
@@ -407,19 +408,32 @@ export function SubscriptionCalendarView({
           </div>
 
           <div className="border-t border-zinc-200/70 pt-4">
-            <p className="text-[11px] text-muted-foreground/70">Selected day</p>
-            <h3 className="mt-1 text-base font-medium text-foreground">
+            <h3 className="text-base font-medium text-foreground">
               {formatSelectedDate(selectedDate)}
             </h3>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             {selectedBills.length === 0 ? (
-              <div className="flex h-full min-h-[240px] flex-col items-center justify-center px-6 text-center">
-                <p className="text-sm font-medium text-foreground">No bills on this date</p>
-                <p className="mt-1 max-w-[220px] text-xs text-muted-foreground">
-                  Pick a marked day in the calendar to inspect upcoming charges.
-                </p>
+              <div
+                className="flex h-full min-h-[240px] flex-col items-center justify-center gap-4 px-6 text-center"
+                role="status"
+              >
+                <HugeiconsIcon
+                  icon={Calendar03Icon}
+                  size={20}
+                  strokeWidth={1.6}
+                  className="text-zinc-500"
+                  aria-hidden
+                />
+                <div className="flex max-w-sm flex-col gap-1.5">
+                  <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                    No bills on this date
+                  </p>
+                  <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                    Pick a marked day in the calendar to inspect upcoming charges.
+                  </p>
+                </div>
               </div>
             ) : (
               <ul className="divide-y divide-zinc-100">

@@ -49,7 +49,9 @@ from vestry.presentation.schemas.reconciliations import (
     TargetBalanceReconcileResponse,
 )
 
-router = APIRouter()
+# Router-level auth binds actor TZ ContextVar before body validators that call
+# ledger_business_date() (e.g. AccountCreateRequest.opening_balance_as_of).
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
 def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse:

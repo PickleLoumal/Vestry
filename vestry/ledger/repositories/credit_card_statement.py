@@ -46,7 +46,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         *,
         as_of: date | None = None,
     ) -> list[dict[str, Any]]:
-        today = as_of or date.today()
+        today = as_of or ledger_business_date()
         async with session_scope() as session:
             account = await self._load_credit_card_account(session, account_id)
             if account is None:
@@ -75,7 +75,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         *,
         as_of: date | None = None,
     ) -> list[dict[str, Any]]:
-        today = as_of or date.today()
+        today = as_of or ledger_business_date()
         async with session_scope() as session:
             account = await self._load_credit_card_account(session, account_id)
             if account is None:
@@ -272,7 +272,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         note: str | None = None,
         as_of: date | None = None,
     ) -> dict[str, Any]:
-        today = as_of or date.today()
+        today = as_of or ledger_business_date()
         async with session_scope() as session:
             account = await self._load_credit_card_account(session, account_id)
             if account is None:
@@ -315,7 +315,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         note: str | None = None,
         as_of: date | None = None,
     ) -> dict[str, Any]:
-        today = as_of or date.today()
+        today = as_of or ledger_business_date()
         effective_close_date = close_date or today
         async with session_scope() as session:
             account = await self._load_credit_card_account(session, account_id)
@@ -794,7 +794,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         created = (
             account.created_at.date()
             if isinstance(account.created_at, datetime)
-            else date.today()
+            else ledger_business_date()
         )
         # Shared helper keeps this in lockstep with the account-summary path.
         return first_statement_cycle_start(created, profile.statement_day)
@@ -894,7 +894,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         as_of: date | None = None,
         currency: str = "HKD",
     ) -> dict[str, Any]:
-        today = as_of or date.today()
+        today = as_of or ledger_business_date()
         cash_paid = self._money(row.cash_paid_amount, currency=currency)
         remaining_due = max(
             self._money(row.statement_balance, currency=currency) - cash_paid,

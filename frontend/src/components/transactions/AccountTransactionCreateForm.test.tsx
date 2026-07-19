@@ -329,12 +329,16 @@ describe('AccountTransactionCreateForm', () => {
     expect(screen.getByText('Transactions').closest('span')).toHaveClass('h-[26px]', 'border-0')
     expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveClass('h-10')
     const detailsRow = screen.getByLabelText('Transaction details')
-    expect(detailsRow).toContainElement(screen.getByRole('button', { name: 'Add transaction' }))
-    expect(screen.getByRole('button', { name: 'Add transaction' })).toHaveClass(
-      'ml-auto',
-      'h-7',
-      'rounded-full'
-    )
+    const submitButton = screen.getByRole('button', { name: 'Add transaction' })
+    expect(detailsRow).toContainElement(submitButton)
+    expect(detailsRow).toHaveClass('flex-nowrap')
+    expect(submitButton).toHaveClass('h-7', 'rounded-full')
+    expect(submitButton.parentElement).toHaveClass('ml-auto')
+    expect(typePill).toHaveClass('max-w-[min(10.5rem,100%)]')
+    await user.click(typePill)
+    expect(typePill).toHaveClass('max-w-none', 'min-w-max')
+    expect(typePill).not.toHaveClass('max-w-[min(10.5rem,100%)]')
+    await user.keyboard('{Escape}')
     const descriptionEditor = screen.getByRole('textbox', { name: 'Description' })
     expect(descriptionEditor.tagName).toBe('TEXTAREA')
     expect(descriptionEditor).toHaveClass(
@@ -417,7 +421,7 @@ describe('AccountTransactionCreateForm', () => {
     expect(screen.getByRole('button', { name: 'Type: Expense' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Account: HSBC Checking' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Category: Dining / Coffee' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Ledger tag: Daily Expenses' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ledger tag: Daily' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
 
@@ -532,14 +536,14 @@ describe('AccountTransactionCreateForm', () => {
 
     await user.click(screen.getByRole('button', { name: 'Date: Today' }))
 
-    const customOption = screen.getByRole('option', { name: 'Custom…' })
+    const customOption = screen.getByRole('button', { name: 'Custom…' })
     expect(customOption).toBeInTheDocument()
-    expect(customOption.querySelector('svg')?.parentElement).toBe(customOption)
-    expect(screen.getByRole('option', { name: /^Today/ })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: /^Yesterday/ })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: /^Tomorrow/ })).toBeInTheDocument()
+    expect(customOption.querySelector('svg')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Today/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Yesterday/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Tomorrow/ })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('option', { name: 'Custom…' }))
+    await user.click(screen.getByRole('button', { name: 'Custom…' }))
 
     const calendar = screen.getByTestId('transaction-date-calendar')
     const now = new Date()
@@ -593,54 +597,45 @@ describe('AccountTransactionCreateForm', () => {
     expect(screen.getByRole('button', { name: `Date: ${customLabel}` })).toBeInTheDocument()
   })
 
-  it('supports switching transaction type with the keyboard', async () => {
+  it('supports switching transaction type from the Vestry selection menu', async () => {
     const user = userEvent.setup()
     renderForm()
 
     await user.click(screen.getByRole('button', { name: 'Type: Expense' }))
-    const expenseOption = screen.getByText('Money leaving an account').closest('[cmdk-item]')
-    expect(expenseOption?.querySelector('svg')?.parentElement).toBe(expenseOption)
-    expect(screen.getByLabelText('Choose transaction type')).toHaveFocus()
-    await user.keyboard('{ArrowDown}{Enter}')
+    expect(screen.getByLabelText('Choose transaction type')).toBeInTheDocument()
+    expect(screen.queryByText('Money leaving an account')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Income' }))
 
     expect(screen.getByRole('button', { name: 'Type: Income' })).toBeInTheDocument()
   })
 
-  it('uses card-network marks, inline last4, and MoneyParts balances in the account picker', async () => {
+  it('uses the left-icon Vestry selection rows for accounts (mark, name, last4)', async () => {
     const user = userEvent.setup()
     renderForm()
 
     await user.click(screen.getByRole('button', { name: 'Account: Choose account' }))
 
-    const visaRow = screen.getByText('HSBC Checking').closest('[cmdk-item]')
-    const mastercardRow = screen.getByText('HKD Savings').closest('[cmdk-item]')
-    const unionpayRow = screen.getByText('CNY UnionPay').closest('[cmdk-item]')
-    const genericRow = screen.getByText('US Wallet').closest('[cmdk-item]')
-    if (!visaRow || !mastercardRow || !unionpayRow || !genericRow) {
-      throw new Error('Expected account picker rows')
-    }
+    const visaRow = screen.getByRole('button', { name: /HSBC Checking/ })
+    const mastercardRow = screen.getByRole('button', { name: /HKD Savings/ })
+    const unionpayRow = screen.getByRole('button', { name: /CNY UnionPay/ })
+    const genericRow = screen.getByRole('button', { name: /US Wallet/ })
 
-    const visaLogo = visaRow.querySelector('[data-card-network="visa"]')
-    const mastercardLogo = mastercardRow.querySelector('[data-card-network="mastercard"]')
-    const unionpayLogo = unionpayRow.querySelector('[data-card-network="unionpay"]')
-    const fallbackIcon = genericRow.querySelector('[data-account-picker-fallback-icon]')
-    expect(visaLogo?.parentElement).toBe(visaRow)
-    expect(mastercardLogo?.parentElement).toBe(mastercardRow)
-    expect(unionpayLogo?.parentElement).toBe(unionpayRow)
-    expect(fallbackIcon?.parentElement).toBe(genericRow)
-    expect(visaLogo).toHaveClass('size-4', 'object-contain')
-    expect(mastercardLogo).toHaveClass('size-4', 'object-contain')
-    expect(unionpayLogo).toHaveClass('size-4', 'object-contain')
-    expect(visaRow).toHaveClass('text-left')
-    expect(visaRow.querySelector('[data-account-picker-identity]')).toHaveClass(
-      'justify-start',
-      'text-left'
+    expect(visaRow.querySelector('[data-card-network="visa"]')).toHaveClass(
+      'size-4',
+      'object-contain'
     )
+    expect(mastercardRow.querySelector('[data-card-network="mastercard"]')).toHaveClass(
+      'size-4',
+      'object-contain'
+    )
+    expect(unionpayRow.querySelector('[data-card-network="unionpay"]')).toHaveClass(
+      'size-4',
+      'object-contain'
+    )
+    expect(genericRow.querySelector('svg')).toBeTruthy()
     expect(within(visaRow).getByText('•••• 3197')).toBeInTheDocument()
     expect(within(mastercardRow).getByText('•••• 4444')).toBeInTheDocument()
     expect(within(unionpayRow).getByText('•••• 1785')).toBeInTheDocument()
-    expect(within(visaRow).getByLabelText('12,345.67 HKD')).toBeInTheDocument()
-    expect(within(mastercardRow).getByLabelText('5,000.00 HKD')).toBeInTheDocument()
   })
 
   it('keeps wheel and touch scrolling inside a long account picker', async () => {
@@ -663,9 +658,8 @@ describe('AccountTransactionCreateForm', () => {
 
     await user.click(screen.getByRole('button', { name: 'Account: Choose account' }))
 
-    const commandList = document.querySelector<HTMLElement>('[cmdk-list]')
-    if (!commandList) throw new Error('Expected an account picker command list')
-    expect(commandList).toHaveClass(
+    const accountList = screen.getByTestId('account-picker-list')
+    expect(accountList).toHaveClass(
       'max-h-72',
       'overflow-y-auto',
       'touch-pan-y',
@@ -673,7 +667,7 @@ describe('AccountTransactionCreateForm', () => {
     )
     const documentWheelListener = vi.fn()
     document.addEventListener('wheel', documentWheelListener)
-    fireEvent.wheel(commandList, { deltaY: 120 })
+    fireEvent.wheel(accountList, { deltaY: 120 })
     document.removeEventListener('wheel', documentWheelListener)
     expect(documentWheelListener).not.toHaveBeenCalled()
   })
@@ -836,7 +830,7 @@ describe('AccountTransactionCreateForm', () => {
           screen.getByRole('button', { name: 'Use suggested category: Dining / Coffee' })
         ).toBeInTheDocument()
         expect(
-          screen.getByRole('button', { name: 'Use suggested ledger tag: Daily Expenses' })
+          screen.getByRole('button', { name: 'Use suggested ledger tag: Daily' })
         ).toBeInTheDocument()
         expect(screen.getByRole('button', { name: 'Account: Choose account' })).toBeInTheDocument()
         expect(
@@ -855,7 +849,7 @@ describe('AccountTransactionCreateForm', () => {
       screen.getByRole('button', { name: 'Use suggested category: Dining / Coffee' })
     )
     await user.click(
-      screen.getByRole('button', { name: 'Use suggested ledger tag: Daily Expenses' })
+      screen.getByRole('button', { name: 'Use suggested ledger tag: Daily' })
     )
 
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))

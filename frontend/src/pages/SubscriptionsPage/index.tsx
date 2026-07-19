@@ -18,6 +18,7 @@ import {
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
@@ -36,6 +37,12 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+
+function todayISO(timeZone: string): string {
+  return getLocalDateKey(new Date(), timeZone)
+}
 
 type FilterMode = 'all' | 'active' | 'due-soon' | 'paused'
 
@@ -69,10 +76,6 @@ function StatusNote({
   )
 }
 
-function getTodayISO(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-}
 
 interface GroupedSubscriptions {
   frequency: (typeof FREQUENCY_ORDER)[number] | 'paused'
@@ -174,6 +177,7 @@ function groupSubscriptions(
 }
 
 export function SubscriptionsPage() {
+  const timezone = useProfileTimezone()
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editing, setEditing] = useState<SubscriptionResponse | null>(null)
   const [filter, setFilter] = useState<FilterMode>('active')
@@ -251,7 +255,7 @@ export function SubscriptionsPage() {
   const handleAutoPost = async () => {
     try {
       setActionError(null)
-      const result = await runAutoPost.mutateAsync({ as_of: getTodayISO() })
+      const result = await runAutoPost.mutateAsync({ as_of: todayISO(timezone) })
       setSuccessMessage(
         result.posted_count > 0
           ? `${result.posted_count} subscription ${result.posted_count === 1 ? 'charge' : 'charges'} posted automatically.`
@@ -310,7 +314,7 @@ export function SubscriptionsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Subscriptions"
         >
           {(actionError || isError || successMessage || (!isError && overdueCount > 0)) && (
@@ -360,146 +364,167 @@ export function SubscriptionsPage() {
 
           <Separator className="bg-zinc-200/70" decorative />
 
-          {/* Billing calendar */}
-          {isLoading ? (
-            <section>
-              <div className="flex items-baseline justify-between border-b border-zinc-100 pb-3">
-                <Skeleton className="h-3.5 w-28 rounded bg-zinc-100" />
-                <Skeleton className="h-3 w-36 rounded bg-zinc-100" />
-              </div>
-              <Skeleton className="mt-6 min-h-[460px] rounded-[18px] bg-zinc-50" />
-            </section>
-          ) : (
-            <SubscriptionCalendarView
-              subscriptions={subscriptions}
-              accountsById={accountsById}
-              baseCurrency={reportingCurrency}
-              fxRates={fxRates}
-              onEdit={openEdit}
-            />
-          )}
-
-          {/* Roster */}
-          <section className="flex flex-col gap-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div
-                className="flex flex-wrap gap-2"
-                role="group"
-                aria-label="Filter subscriptions"
-              >
-                {FILTERS.map((option) => {
-                  const selected = filter === option.value
-                  const count = filterCounts[option.value]
-                  return (
-                    <Button
-                      key={option.value}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-pressed={selected}
-                      aria-label={`${option.label} ${count.toLocaleString()}`}
-                      onClick={() => setFilter(option.value)}
-                      className={cn(
-                        'h-7 gap-1.5 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
-                        selected
-                          ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
-                          : 'bg-white text-zinc-700 hover:bg-zinc-50'
-                      )}
-                    >
-                      <span>{option.label}</span>
-                      <span className="text-[11px] text-zinc-500">{count.toLocaleString()}</span>
-                    </Button>
-                  )
-                })}
-              </div>
-              <span className="text-[11px] tabular-nums text-zinc-400">
-                {totalShown} of {subscriptions.length} shown
-              </span>
-            </div>
-
-            {isLoading ? (
-              <div className="flex flex-col">
-                {[1, 2, 3, 4, 5, 6].map((index) => (
-                  <div
-                    key={index}
-                    className="flex items-center gap-3 border-b border-zinc-100 px-2 py-3"
-                  >
-                    <Skeleton className="h-7 w-7 rounded-md bg-zinc-100" />
-                    <Skeleton className="h-3 w-2/5 bg-zinc-100" />
-                    <Skeleton className="ml-auto h-3 w-16 bg-zinc-100" />
-                  </div>
-                ))}
-              </div>
-            ) : isEmpty ? (
-              <div className="flex flex-col items-center gap-5 py-24 text-center">
-                <HugeiconsIcon
-                  icon={Calendar03Icon}
-                  size={20}
-                  strokeWidth={1.5}
-                  className="text-zinc-500"
-                  aria-hidden
-                />
-                <div className="flex max-w-md flex-col gap-1.5">
-                  <p className="text-sm text-foreground">No subscriptions yet</p>
-                  <p className="text-[13px] text-muted-foreground">
-                    Add your first recurring expense to start tracking standing charges.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={openCreate}
-                  className="h-8 px-3 text-[13px] shadow-none"
-                >
-                  <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
-                  Add subscription
-                </Button>
-              </div>
-            ) : groups.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 py-20 text-center">
-                <p className="text-sm text-foreground">Nothing matches this filter</p>
-                <p className="max-w-md text-[13px] text-muted-foreground">
-                  Try a different filter or add a subscription that fits.
+          {/* True empty: fill the pane below KPIs (skip calendar + roster chrome). */}
+          {!isLoading && isEmpty ? (
+            <div
+              className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
+              role="status"
+            >
+              <HugeiconsIcon
+                icon={Calendar03Icon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
+              />
+              <div className="flex max-w-sm flex-col gap-1.5">
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                  No subscriptions yet
+                </p>
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                  Add your first recurring expense to start tracking standing charges.
                 </p>
               </div>
-            ) : (
-              <div className="flex flex-col">
-                {groups.map((group) => {
-                  const monthlySubtotal = summarizeConvertedSubscriptionPeriod(
-                    group.items,
-                    reportingCurrency,
-                    fxRates,
-                    'monthly'
-                  )
-                  const subtotal =
-                    !group.isPaused && monthlySubtotal.convertedCount > 0 ? (
-                      <span className="flex items-baseline gap-1 tabular-nums">
-                        <MoneyParts
-                          amount={monthlySubtotal.amount}
-                          currency={reportingCurrency}
-                          options={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
+              <button
+                type="button"
+                onClick={openCreate}
+                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+              >
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  size={14}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-500"
+                  aria-hidden
+                />
+                Add subscription
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Billing calendar */}
+              {isLoading ? (
+                <section>
+                  <div className="flex items-baseline justify-between border-b border-zinc-100 pb-3">
+                    <Skeleton className="h-3.5 w-28 rounded bg-zinc-100" />
+                    <Skeleton className="h-3 w-36 rounded bg-zinc-100" />
+                  </div>
+                  <Skeleton className="mt-6 min-h-[460px] rounded-[18px] bg-zinc-50" />
+                </section>
+              ) : (
+                <SubscriptionCalendarView
+                  subscriptions={subscriptions}
+                  accountsById={accountsById}
+                  baseCurrency={reportingCurrency}
+                  fxRates={fxRates}
+                  onEdit={openEdit}
+                />
+              )}
+
+              {/* Roster */}
+              <section className="flex min-h-0 flex-1 flex-col gap-6">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div
+                    className="flex flex-wrap gap-2"
+                    role="group"
+                    aria-label="Filter subscriptions"
+                  >
+                    {FILTERS.map((option) => {
+                      const selected = filter === option.value
+                      const count = filterCounts[option.value]
+                      return (
+                        <Button
+                          key={option.value}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-pressed={selected}
+                          aria-label={`${option.label} ${count.toLocaleString()}`}
+                          onClick={() => setFilter(option.value)}
+                          className={cn(
+                            'h-7 gap-1.5 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
+                            selected
+                              ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
+                              : 'bg-white text-zinc-700 hover:bg-zinc-50'
+                          )}
+                        >
+                          <span>{option.label}</span>
+                          <span className="text-[11px] text-zinc-500">
+                            {count.toLocaleString()}
+                          </span>
+                        </Button>
+                      )
+                    })}
+                  </div>
+                  <span className="text-[11px] tabular-nums text-zinc-400">
+                    {totalShown} of {subscriptions.length} shown
+                  </span>
+                </div>
+
+                {isLoading ? (
+                  <div className="flex flex-col">
+                    {[1, 2, 3, 4, 5, 6].map((index) => (
+                      <div
+                        key={index}
+                        className="flex items-center gap-3 border-b border-zinc-100 px-2 py-3"
+                      >
+                        <Skeleton className="h-7 w-7 rounded-md bg-zinc-100" />
+                        <Skeleton className="h-3 w-2/5 bg-zinc-100" />
+                        <Skeleton className="ml-auto h-3 w-16 bg-zinc-100" />
+                      </div>
+                    ))}
+                  </div>
+                ) : groups.length === 0 ? (
+                  <div
+                    className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
+                    role="status"
+                  >
+                    <EmptyFilterIllustration />
+                    <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                      No subscriptions matching this filter
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col">
+                    {groups.map((group) => {
+                      const monthlySubtotal = summarizeConvertedSubscriptionPeriod(
+                        group.items,
+                        reportingCurrency,
+                        fxRates,
+                        'monthly'
+                      )
+                      const subtotal =
+                        !group.isPaused && monthlySubtotal.convertedCount > 0 ? (
+                          <span className="flex items-baseline gap-1 tabular-nums">
+                            <MoneyParts
+                              amount={monthlySubtotal.amount}
+                              currency={reportingCurrency}
+                              options={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
+                            />
+                            {monthlySubtotal.convertedCount < monthlySubtotal.totalCount
+                              ? '+'
+                              : null}
+                            <span className="text-zinc-400">/ mo equiv.</span>
+                          </span>
+                        ) : undefined
+                      return (
+                        <SubscriptionsTable
+                          key={group.frequency}
+                          label={group.label}
+                          subtotal={subtotal}
+                          subscriptions={group.items}
+                          accountsById={accountsById}
+                          baseCurrency={reportingCurrency}
+                          fxRates={fxRates}
+                          onEdit={openEdit}
                         />
-                        {monthlySubtotal.convertedCount < monthlySubtotal.totalCount ? '+' : null}
-                        <span className="text-zinc-400">/ mo equiv.</span>
-                      </span>
-                    ) : undefined
-                  return (
-                    <SubscriptionsTable
-                      key={group.frequency}
-                      label={group.label}
-                      subtotal={subtotal}
-                      subscriptions={group.items}
-                      accountsById={accountsById}
-                      baseCurrency={reportingCurrency}
-                      fxRates={fxRates}
-                      onEdit={openEdit}
-                    />
-                  )
-                })}
-              </div>
-            )}
-          </section>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
         </main>
       </div>
 

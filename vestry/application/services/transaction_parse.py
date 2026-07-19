@@ -16,6 +16,7 @@ from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.logging import get_logger
 from vestry.runtime.model_routing import ModelSlot, open_llm, resolve_binding
+from vestry.ledger.business_date import ledger_business_date
 
 logger = get_logger(__name__)
 
@@ -154,7 +155,7 @@ class TransactionParseService:
             if c.get("id") and c.get("name")
         ]
 
-        today_iso = date.today().isoformat()
+        today_iso = ledger_business_date().isoformat()
 
         system = (
             "You are a bookkeeping assistant. "

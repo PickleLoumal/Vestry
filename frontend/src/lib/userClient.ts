@@ -126,6 +126,8 @@ export const userClient = {
     userFetch<T>(url, { ...options, method: 'PUT', body }),
   patch: <T>(url: string, body?: unknown, options?: UserFetchOptions) =>
     userFetch<T>(url, { ...options, method: 'PATCH', body }),
+  delete: <T>(url: string, options?: UserFetchOptions) =>
+    userFetch<T>(url, { ...options, method: 'DELETE' }),
 }
 
 export function onUserUnauthorized(handler: (detail: UserUnauthorizedDetail) => void): () => void {

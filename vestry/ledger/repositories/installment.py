@@ -41,6 +41,7 @@ from vestry.ledger.tag_query import (
     normalize_tags_for_api,
     normalize_transaction_tags_for_write,
 )
+from vestry.ledger.business_date import ledger_business_date
 
 
 class LedgerInstallmentRepository(LedgerRepositoryBase):
@@ -302,7 +303,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             ):
                 return None
 
-            posted_on = payment_date or date.today()
+            posted_on = payment_date or ledger_business_date()
             next_payment_number = row.installments_paid + 1
             write_service = self._get_write_service()
             fx_service = self._get_fx_service()
@@ -349,7 +350,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
 
     async def run_auto_post(self, as_of: date | None = None) -> dict[str, Any]:
         """Post due installment payments for all auto_post plans."""
-        run_date = as_of or date.today()
+        run_date = as_of or ledger_business_date()
         posted: list[dict[str, Any]] = []
 
         async with session_scope() as session:

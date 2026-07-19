@@ -8,6 +8,7 @@ from uuid import UUID
 from vestry.application.services.avatar_storage import AvatarStorageService
 from vestry.application.services.profiles import ProfileService, UserProfile
 from vestry.application.services.users import AppUser, UserService
+from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE
 
 
 class LegacyProductLoginDisabled(RuntimeError):
@@ -25,6 +26,7 @@ class ProductAuthUser:
     display_name: str | None
     avatar_url: str | None
     is_admin: bool
+    timezone: str = DEFAULT_LEDGER_TIMEZONE
 
 
 class ProductAuthFacade:
@@ -86,6 +88,7 @@ class ProductAuthFacade:
         username: str | None,
         display_name: str | None,
         avatar_url: str | None,
+        timezone: str | None = None,
     ) -> ProductAuthUser:
         if self._supabase_product_auth_enabled:
             profile = await self._profile_service_factory().update_profile(
@@ -93,6 +96,7 @@ class ProductAuthFacade:
                 username=username,
                 display_name=display_name,
                 avatar_url=avatar_url,
+                timezone=timezone,
             )
             return _profile_to_auth_user(profile)
         updated = await self._legacy_user_service().update_profile(
@@ -116,6 +120,7 @@ def _profile_to_auth_user(profile: UserProfile) -> ProductAuthUser:
         display_name=profile.display_name,
         avatar_url=profile.avatar_url,
         is_admin=profile.is_admin,
+        timezone=profile.timezone or DEFAULT_LEDGER_TIMEZONE,
     )
 
 
@@ -126,4 +131,5 @@ def _app_user_to_auth_user(user: AppUser) -> ProductAuthUser:
         display_name=user.display_name,
         avatar_url=user.avatar_url,
         is_admin=user.is_admin,
+        timezone=DEFAULT_LEDGER_TIMEZONE,
     )

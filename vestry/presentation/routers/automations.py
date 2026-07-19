@@ -50,19 +50,21 @@ router = APIRouter(dependencies=[Depends(get_current_user)])
 )
 async def compile_automation_trigger(
     request: TriggerCompileRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> TriggerCompileResponse:
     if request.triggers is None and request.description is None:
         raise HTTPException(
             status_code=422,
             detail="description or triggers is required",
         )
+    compile_timezone = request.timezone or current_user.timezone
     try:
         expression = (
             validate_trigger_expression(request.triggers.model_dump(mode="json"))
             if request.triggers is not None
             else compile_trigger_description(
                 request.description or "",
-                timezone=request.timezone,
+                timezone=compile_timezone,
             )
         )
     except ValueError as exc:
