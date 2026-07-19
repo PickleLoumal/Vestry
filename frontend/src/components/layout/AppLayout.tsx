@@ -9,6 +9,7 @@ import {
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useUnreadAutomationRuns } from '@/features/automations/hooks'
 import { formatLongLocalDateKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import {
   CHAT_SESSION_TAG_FILTERS,
@@ -983,8 +984,12 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const sidebarPeekApiRef = useRef<DesktopSidebarPeekApi | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
-  const currentDateKey = useLocalDateKey()
-  const currentDate = useMemo(() => formatLongLocalDateKey(currentDateKey), [currentDateKey])
+  const profileTimezone = useProfileTimezone()
+  const currentDateKey = useLocalDateKey(profileTimezone)
+  const currentDate = useMemo(
+    () => formatLongLocalDateKey(currentDateKey, profileTimezone),
+    [currentDateKey, profileTimezone]
+  )
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
   const isDesktopShell =

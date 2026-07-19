@@ -5,12 +5,12 @@ import { isLocalAppMode } from '@/shared/api/runtime'
 import {
   AiBrowserIcon,
   AiSettingIcon,
+  Analytics01Icon,
   Archive03Icon,
   Book03Icon,
-  Analytics01Icon,
   DashboardSpeed01Icon,
-  Knowledge02Icon,
   FileImportIcon,
+  Knowledge02Icon,
   Layers01Icon,
   LayoutAlignLeftIcon,
   SecurityCheckIcon,
@@ -38,18 +38,14 @@ type SettingsNavSection = {
 
 const SETTINGS_SIDEBAR_WIDTH = 248
 
-function buildSettingsSections(showTools: boolean, showAiProviders: boolean): SettingsNavSection[] {
+function buildSettingsSections(showTools: boolean): SettingsNavSection[] {
   const aiItems: SettingsNavItem[] = [
     { text: 'AI models', href: '/settings/ai-models', icon: AiBrowserIcon },
-    ...(showAiProviders
-      ? [
-          {
-            text: 'AI providers',
-            href: '/settings/ai-providers',
-            icon: AiSettingIcon,
-          } satisfies SettingsNavItem,
-        ]
-      : []),
+    {
+      text: 'AI providers',
+      href: '/settings/ai-providers',
+      icon: AiSettingIcon,
+    },
     { text: 'AI usage', href: '/settings/ai-usage', icon: Analytics01Icon },
     { text: 'Skills', href: '/settings/skills', icon: Knowledge02Icon },
     {
@@ -118,11 +114,7 @@ export function SettingsLayout() {
   const navigate = useNavigate()
   const { me } = useUserAuth()
   const showTools = Boolean(me?.isAdmin)
-  const showAiProviders = typeof window !== 'undefined' && Boolean(window.vestryDesktop)
-  const sections = useMemo(
-    () => buildSettingsSections(showTools, showAiProviders),
-    [showTools, showAiProviders]
-  )
+  const sections = useMemo(() => buildSettingsSections(showTools), [showTools])
   const isDesktopShell =
     isLocalAppMode() || (typeof window !== 'undefined' && Boolean(window.vestryDesktop))
 
