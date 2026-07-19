@@ -41,6 +41,52 @@ def _strip_bookkeeping_prefix(raw: str) -> str:
     return s.strip()
 
 
+def _digit_count(raw: str) -> int:
+    return len(re.findall(r"\d", raw or ""))
+
+
+def _suggest_line_item_title(
+    query: str,
+    recent_matches: list[dict[str, Any]],
+) -> tuple[str | None, str]:
+    """Propose a short ledger row title from the best historical match.
+
+    Returns ``(title, confidence)``. Skips when the candidate equals the query
+    (after noise-stripping) unless the query is clearly noisier (amounts/dates).
+    """
+    query_clean = (query or "").strip()
+    if not query_clean:
+        return None, "none"
+
+    query_norm = _normalize_match_text(query_clean)
+    for match in recent_matches[:1]:
+        candidate = str(match.get("description") or "").strip()
+        if not candidate or len(candidate) > 80:
+            continue
+        candidate_norm = _normalize_match_text(candidate)
+        if not candidate_norm:
+            continue
+        same_core = candidate_norm == query_norm
+        query_noisier = _digit_count(query_clean) > _digit_count(candidate) or (
+            len(query_clean) > len(candidate) + 4
+        )
+        if same_core and not query_noisier:
+            continue
+        if candidate.casefold() == query_clean.casefold() and not query_noisier:
+            continue
+        score = match.get("score")
+        if query_noisier or (isinstance(score, int | float) and score >= 0.7):
+            confidence = "medium"
+        elif isinstance(score, int | float) and score >= 0.45:
+            confidence = "low"
+        else:
+            confidence = "none"
+        if confidence == "none":
+            continue
+        return candidate[:80], confidence
+    return None, "none"
+
+
 def _extract_keywords(description: str) -> list[str]:
     if not description:
         return []
@@ -627,17 +673,21 @@ class BookkeepingDefaultsService:
         if not top_account and not top_category:
             recent = [
                 {
-                    "description": (tx.description or "")[:120],
-                    "amount": str(tx.amount),
-                    "currency": tx.currency,
-                    "date": tx.date.isoformat(),
+                    "description": (item.tx.description or "")[:120],
+                    "amount": str(item.tx.amount),
+                    "currency": item.tx.currency,
+                    "date": item.tx.date.isoformat(),
+                    "score": _round_score(item.score),
                 }
-                for tx in sorted(
-                    matches,
-                    key=lambda t: (t.date, t.created_at or t.date),
+                for item in sorted(
+                    candidates,
+                    key=lambda item: (item.score * item.recency_weight, item.tx.date),
                     reverse=True,
                 )[:3]
             ]
+            suggested_title, title_confidence = _suggest_line_item_title(
+                description, recent
+            )
             return {
                 "summary": (
                     f"Found {match_count} loosely matched rows but no account/category "
@@ -653,6 +703,8 @@ class BookkeepingDefaultsService:
                 "top_accounts": [],
                 "top_categories": [],
                 "suggested_tags": _top_tags_from_matches(matches, limit=8),
+                "suggested_title": suggested_title,
+                "title_confidence": title_confidence,
                 "recent_matches": recent,
                 "description_signal": description[:500],
                 "match_strategy": match_strategy,
@@ -738,6 +790,9 @@ class BookkeepingDefaultsService:
             top_category_confidence=cat_conf,
             match_basis=match_strategy,
         )
+        suggested_title, title_confidence = _suggest_line_item_title(
+            description, recent_matches
+        )
 
         return {
             "summary": summary,
@@ -751,6 +806,8 @@ class BookkeepingDefaultsService:
             "top_accounts": top_accounts,
             "top_categories": top_categories,
             "suggested_tags": suggested_tags,
+            "suggested_title": suggested_title,
+            "title_confidence": title_confidence,
             "recent_matches": recent_matches,
             "description_signal": description[:500],
             "match_strategy": match_strategy,
@@ -785,6 +842,8 @@ class BookkeepingDefaultsService:
             "top_accounts": [],
             "top_categories": [],
             "suggested_tags": [],
+            "suggested_title": None,
+            "title_confidence": "none",
             "recent_matches": [],
             "description_signal": description_signal[:500],
             "match_strategy": "none",

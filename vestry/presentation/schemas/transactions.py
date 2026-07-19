@@ -244,6 +244,8 @@ class TransactionDefaultsSuggestionResponse(BaseModel):
         default_factory=list
     )
     suggested_tags: list[str] = Field(default_factory=list)
+    suggested_title: str | None = None
+    title_confidence: SuggestionConfidence = "none"
     recent_matches: list[TransactionDefaultsRecentMatch] = Field(default_factory=list)
     description_signal: str
     match_strategy: SuggestionMatchStrategy

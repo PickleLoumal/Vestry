@@ -232,20 +232,23 @@ def test_unified_prompt_requires_summarized_transaction_descriptions() -> None:
         in (UNIFIED_AGENT_SYSTEM_PROMPT)
     )
     assert "short summarized line-item title" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Lightly summarize the user's wording" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "who/occasion context" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "never bare `午餐`" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert (
-        "Do not include dates, times, amounts, currencies"
+        "never put dates, times, amounts, currencies"
         in UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert "三月三十一号工资" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "今天买牙膏78" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "和朋友吃 Feather & Bone 午餐 438.9" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "和朋友吃午餐" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "早餐麦当劳37.5" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "洗衣服36" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "早餐吃了麦当劳花了60" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "`三月工资`" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "`牙膏`" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "`Feather & Bone 午餐`" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "`和朋友 Feather & Bone 午餐`" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "`和朋友午餐`" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "`早餐麦当劳`" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "`洗衣`" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "`早餐吃了麦当劳`" in UNIFIED_AGENT_SYSTEM_PROMPT
@@ -262,101 +265,55 @@ def test_unified_prompt_requires_cross_currency_transfer_received_amount() -> No
     assert "ask_user_question" in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
-def test_unified_prompt_instructs_professional_installment_intake() -> None:
+def test_unified_prompt_triggers_installment_plans_skill() -> None:
     from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
 
+    assert "installment-plans" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "propose_installment" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "installation" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "installment plan" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "statement-level conversion" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "amount or date-range hints" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "3 / 6 / 12 / 24" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "manual plan creation" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "conversion_context" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert (
-        "Use **`ask_user_question` for every missing installment intake field**"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert "and **`name`**" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert (
-        "For `name`, offer 2-4 sensible title suggestions"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert (
-        "Never ask any missing installment field in a plain-text chat reply"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert "including a supposedly free-form `name`" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "multiple rounds of **`ask_user_question`**" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert (
-        "carry forward every previously confirmed installment field"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert (
-        "Do not ask the user to reconfirm account/category/frequency"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert "total_amount" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "currency" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "frequency" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "installments_total" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "installment_amount" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "category_id" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "tags" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Do not ask the user for `next_due_date`" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert (
-        "Never default `currency`, `frequency`, `start_date`, `category_id`, or `tags`"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-
-
-def test_unified_prompt_forbids_fake_installment_recording_claims() -> None:
-    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
-
-    assert (
-        "do not summarize or restate the plan in chat first"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "load the **`installment-plans`** skill via `Skill`" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert (
         "Never claim the installment was prepared or recorded unless "
         "`propose_installment` actually ran" in UNIFIED_AGENT_SYSTEM_PROMPT
     )
-    assert "start_date" in UNIFIED_AGENT_SYSTEM_PROMPT
+    # Verbose intake contract must not stay resident.
+    assert "conversion_context" not in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "3 / 6 / 12 / 24" not in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert (
+        "Never default `currency`, `frequency`, `start_date`, `category_id`, or `tags`"
+        not in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
 
 
-def test_unified_prompt_instructs_subscription_editor_contract() -> None:
+def test_unified_prompt_triggers_subscription_editor_skill() -> None:
     from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
 
+    assert "subscription-editor" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "subscription_search" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "propose_subscription_change" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "`propose_subscription`" not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert (
-        "search existing subscriptions by name/source_url"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert "only a unique strong match" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Multiple or weak subscription matches require `ask_user_question`" in (
+    assert "load the **`subscription-editor`** skill via `Skill`" in (
         UNIFIED_AGENT_SYSTEM_PROMPT
     )
-    assert (
-        "Missing required subscription fields for create/update/pause/resume/delete"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert "Prefer pause over delete" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "delete only removes the subscription plan, not history" in (
-        UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert (
-        "Create requires explicit `name`, `amount`, `currency`, `frequency`, "
-        "`billing_anchor_date`, `account_id`, `category_id`, `tags`, `auto_post`, "
-        "and `active`"
-    ) in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "no agent-side defaulting" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Update uses `subscription_id` plus `patch`" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "pause/resume/delete only target `subscription_id`" in (
-        UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert "no inline edits" in UNIFIED_AGENT_SYSTEM_PROMPT
+    # Verbose editor contract must not stay resident.
+    assert "billing_anchor_date" not in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "only a unique strong match" not in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Prefer pause over delete" not in UNIFIED_AGENT_SYSTEM_PROMPT
+
+
+def test_unified_prompt_triggers_goal_builder_skill_for_goals() -> None:
+    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
+
+    assert "goal-builder" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "savings Goal is real ledger money" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_goal_change" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_goal_funds_transfer" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Automation capability grant" in UNIFIED_AGENT_SYSTEM_PROMPT
+    # Verbose Goal FX / archive contract must not stay resident.
+    assert "never set `status=archived`" not in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "executed_fx_rate" not in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
 @pytest.mark.asyncio

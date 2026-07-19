@@ -52,6 +52,14 @@ def _normalized_confidence(value: object, *, has_value: bool) -> str:
     return "medium" if normalized == "high" else normalized
 
 
+def _retained_confidence(value: object, *, has_value: bool) -> str:
+    """Preserve a deterministic fallback confidence verbatim (no downgrade)."""
+    if not has_value:
+        return "none"
+    normalized = str(value or "none").strip().lower()
+    return normalized if normalized in _CONFIDENCE_ORDER else "none"
+
+
 def _parse_json_object(raw: str) -> dict[str, Any] | None:
     text = (raw or "").strip()
     if text.startswith("```json"):
@@ -176,6 +184,10 @@ class TransactionDefaultsSuggestionService:
             "Return one JSON object only. The transaction type is fixed. "
             "Choose account_id and category_id only from the supplied canonical lists, "
             "or null when uncertain. Choose at most one tag from allowed_tags. "
+            "Also propose suggested_title: a short line-item title in the user's language "
+            "(prefer 2-8 words). Preserve who/occasion context (e.g. 和朋友). "
+            "Strip amounts, currencies, dates/times, account names, and filler verbs. "
+            "If the input is already a clean title, return it unchanged. "
             "Do not invent IDs, tags, or explanations outside the JSON schema."
         )
         payload = {
@@ -191,15 +203,18 @@ class TransactionDefaultsSuggestionService:
                 "top_accounts": fallback.get("top_accounts", []),
                 "top_categories": fallback.get("top_categories", []),
                 "suggested_tags": fallback.get("suggested_tags", []),
+                "suggested_title": fallback.get("suggested_title"),
                 "recent_matches": fallback.get("recent_matches", []),
             },
             "response_schema": {
                 "account_id": "canonical account id or null",
                 "category_id": "canonical leaf category id or null",
                 "tags": ["zero or one allowed tag"],
+                "suggested_title": "short line-item title or null",
                 "account_confidence": "none | low | medium | high",
                 "category_confidence": "none | low | medium | high",
                 "tag_confidence": "none | low | medium | high",
+                "title_confidence": "none | low | medium | high",
                 "reason": "brief selection rationale",
             },
         }
@@ -243,6 +258,10 @@ class TransactionDefaultsSuggestionService:
         fallback_accounts = list(fallback.get("top_accounts") or [])
         fallback_categories = list(fallback.get("top_categories") or [])
 
+        # GLM may upgrade or replace a field, but a null/absent pick must not
+        # erase deterministic ledger-history evidence: keep the fallback
+        # suggestion (and its confidence) so account/category/tag pills still
+        # surface alongside a title-only rerank.
         account = accounts_by_id.get(account_id)
         if account is not None:
             count, score = _candidate_count_score(fallback_accounts, account_id)
@@ -261,9 +280,14 @@ class TransactionDefaultsSuggestionService:
                     if str(item.get("id")) != account_id
                 ][:2],
             ]
+            account_confidence = _normalized_confidence(
+                raw.get("account_confidence"), has_value=True
+            )
         else:
-            result["top_account"] = None
-            result["top_accounts"] = []
+            account_confidence = _retained_confidence(
+                fallback.get("top_account_confidence"),
+                has_value=bool(fallback.get("top_account")),
+            )
 
         category = categories_by_id.get(category_id)
         if category is not None:
@@ -284,26 +308,45 @@ class TransactionDefaultsSuggestionService:
                     if str(item.get("id")) != category_id
                 ][:2],
             ]
+            category_confidence = _normalized_confidence(
+                raw.get("category_confidence"), has_value=True
+            )
         else:
-            result["top_category"] = None
-            result["top_categories"] = []
+            category_confidence = _retained_confidence(
+                fallback.get("top_category_confidence"),
+                has_value=bool(fallback.get("top_category")),
+            )
 
-        account_confidence = _normalized_confidence(
-            raw.get("account_confidence"), has_value=account is not None
-        )
-        category_confidence = _normalized_confidence(
-            raw.get("category_confidence"), has_value=category is not None
-        )
-        tag_confidence = _normalized_confidence(
-            raw.get("tag_confidence"), has_value=bool(tags)
-        )
+        if tags:
+            result["suggested_tags"] = tags
+            tag_confidence = _normalized_confidence(
+                raw.get("tag_confidence"), has_value=True
+            )
+        else:
+            tag_confidence = _retained_confidence(
+                fallback.get("tag_confidence"),
+                has_value=bool(fallback.get("suggested_tags")),
+            )
+
         result["top_account_confidence"] = account_confidence
         result["top_category_confidence"] = category_confidence
         result["tag_confidence"] = tag_confidence
         result["confidence"] = _overall_confidence(
             account_confidence, category_confidence
         )
-        result["suggested_tags"] = tags
+        raw_title = raw.get("suggested_title")
+        suggested_title = (
+            str(raw_title).strip()[:80] if raw_title is not None else ""
+        )
+        query_signal = str(fallback.get("description_signal") or "").strip()
+        if suggested_title and suggested_title.casefold() != query_signal.casefold():
+            result["suggested_title"] = suggested_title
+            result["title_confidence"] = _normalized_confidence(
+                raw.get("title_confidence"), has_value=True
+            )
+        elif not result.get("suggested_title"):
+            result["suggested_title"] = None
+            result["title_confidence"] = "none"
         result["top_account_score"] = (
             result["top_account"].get("score") if result["top_account"] else None
         )

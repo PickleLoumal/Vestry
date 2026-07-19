@@ -51,6 +51,8 @@ def _fallback() -> dict[str, Any]:
             }
         ],
         "suggested_tags": ["Daily Expenses"],
+        "suggested_title": None,
+        "title_confidence": "none",
         "recent_matches": [],
         "description_signal": "Client coffee",
         "match_strategy": "text_similarity",
@@ -201,6 +203,48 @@ async def test_glm_selects_only_canonical_candidates_with_thinking_disabled() ->
     assert "cat-parent" not in json.dumps(prompt)
     assert "acc-business" in json.dumps(prompt)
     assert "cat-client" in json.dumps(prompt)
+
+
+@pytest.mark.asyncio
+async def test_glm_title_only_response_keeps_deterministic_suggestions() -> None:
+    """A title-only rerank must not erase account/category/tag evidence."""
+    fallback = _fallback()
+    fallback["suggested_title"] = None
+    fallback["title_confidence"] = "none"
+    llm = _FakeLLM(
+        {
+            "account_id": None,
+            "category_id": None,
+            "tags": [],
+            "suggested_title": "Morning coffee",
+            "account_confidence": "none",
+            "category_confidence": "none",
+            "tag_confidence": "none",
+            "title_confidence": "medium",
+            "reason": "Only the title could be summarized confidently.",
+        }
+    )
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=_DeterministicDefaults(fallback),
+        llm=llm,
+        repository=_CanonicalRepository(),
+    )
+
+    result = await service.suggest(
+        query="today morning coffee 48",
+        amount=Decimal("48.00"),
+        transaction_type="expense",
+    )
+
+    assert result["suggested_title"] == "Morning coffee"
+    assert result["title_confidence"] == "medium"
+    # Deterministic evidence survives the GLM null picks.
+    assert result["top_account"] == fallback["top_account"]
+    assert result["top_account_confidence"] == "medium"
+    assert result["top_category"] == fallback["top_category"]
+    assert result["top_category_confidence"] == "medium"
+    assert result["suggested_tags"] == ["Daily Expenses"]
+    assert result["tag_confidence"] == "medium"
 
 
 @pytest.mark.asyncio
