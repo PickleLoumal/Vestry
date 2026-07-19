@@ -99,7 +99,7 @@ def current_credit_card_statement_window(
     if statement_day is None or statement_day < 1 or statement_day > 31:
         return None
 
-    today = as_of or date.today()
+    today = as_of or ledger_business_date()
     this_month_statement = _day_in_month(today.year, today.month, statement_day)
     if today < this_month_statement:
         next_statement = this_month_statement
@@ -390,8 +390,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         *,
         ledger_id,
         funding_account_id,
-        account_currency: str | None = None,
     ) -> None:
+        # Cross-currency defaults are allowed: statement payment already accepts
+        # funding_amount + FX settlement when the funding account differs.
         if funding_account_id is None:
             return
         funding = await session.get(AccountModel, funding_account_id)
@@ -405,13 +406,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             raise ValueError("default_funding_account_id cannot be a system account")
         if funding.type != "asset":
             raise ValueError("default_funding_account_id must be an asset account")
-        if (
-            account_currency is not None
-            and funding.currency.upper() != account_currency.upper()
-        ):
-            raise ValueError(
-                "default_funding_account_id must use the same currency as the card"
-            )
 
     async def _assert_structural_change_allowed(
         self,
@@ -520,7 +514,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     funding_account_id=normalized_credit_card.get(
                         "default_funding_account_id"
                     ),
-                    account_currency=currency_code,
                 )
             normalized_opening_balance = self._normalize_opening_balance(
                 account_type=account_type,
@@ -821,7 +814,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     opening_balance=self._to_decimal(opening_balance),
                 )
                 if account.opening_balance != Decimal("0"):
-                    account.opening_balance_as_of = date.today()
+                    account.opening_balance_as_of = ledger_business_date()
             if card_network is not None:
                 account.card_network = _normalize_card_network(card_network)
             if card_last4 is not _UNSET:
@@ -850,7 +843,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     funding_account_id=normalized_credit_card.get(
                         "default_funding_account_id"
                     ),
-                    account_currency=(currency_code or account.currency),
                 )
             if account.subtype == "credit_card":
                 profile = account.credit_card_profile
@@ -952,7 +944,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 or "HKD"
             ).upper()
             fx_service = LedgerFxService(self._ledger_id)
-            today = date.today()
+            today = ledger_business_date()
             rate_cache: dict[tuple[str, str], Decimal] = {}
             balances = await self._balance_for_accounts_batch(session, list(rows))
             installment_exposures = await self._installment_exposure_for_accounts_batch(
@@ -1074,7 +1066,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             by_ledger[account.ledger_id].append(account)
 
         fx_service = LedgerFxService(self._ledger_id)
-        today = date.today()
+        today = ledger_business_date()
         rate_cache: dict[tuple[Any, str, str, str], Decimal] = {}
 
         for ledger_id, group in by_ledger.items():
@@ -1118,7 +1110,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         session,
         accounts: list[AccountModel],
     ) -> dict[Any, dict[str, Any] | None]:
-        today = date.today()
+        today = ledger_business_date()
         credit_accounts = [
             account
             for account in accounts

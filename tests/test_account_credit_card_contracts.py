@@ -622,7 +622,7 @@ async def test_account_repo_rejects_invalid_default_funding_account() -> None:
 
 
 @pytest.mark.asyncio
-async def test_account_repo_rejects_cross_currency_card_funding_account() -> None:
+async def test_account_repo_accepts_cross_currency_card_funding_account() -> None:
     ledger_id = uuid.uuid4()
     funding = AccountModel(
         id=uuid.uuid4(),
@@ -640,13 +640,11 @@ async def test_account_repo_rejects_cross_currency_card_funding_account() -> Non
             assert key == funding.id
             return funding
 
-    with pytest.raises(ValueError, match="same currency"):
-        await LedgerAccountRepository()._validate_default_funding_account_id(
-            _Session(),
-            ledger_id=ledger_id,
-            funding_account_id=funding.id,
-            account_currency="HKD",
-        )
+    await LedgerAccountRepository()._validate_default_funding_account_id(
+        _Session(),
+        ledger_id=ledger_id,
+        funding_account_id=funding.id,
+    )
 
 
 def test_account_repo_serializes_credit_card_metrics_for_negative_liability_balance():
