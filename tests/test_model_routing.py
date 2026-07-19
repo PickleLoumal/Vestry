@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+
+import pytest
+
 from vestry.runtime.model_routing import (
     MODEL_OPTIONS,
     SLOT_DEFINITIONS,
@@ -64,6 +68,32 @@ def test_preferences_scope_binds_contextvar() -> None:
         binding = resolve(ModelSlot.TRANSACTION_DEFAULTS)
     assert binding.model == "glm-5.1"
     assert binding.source == "override"
+
+
+@pytest.mark.asyncio
+async def test_preferences_scope_isolated_between_concurrent_tasks() -> None:
+    release = asyncio.Event()
+
+    async def resolve_in_scope(model: str) -> str:
+        prefs = UserModelPreferences(
+            overrides={
+                ModelSlot.TRANSACTION_DEFAULTS: SlotOverride(
+                    provider="glm",
+                    model=model,
+                )
+            }
+        )
+        with preferences_scope(prefs):
+            await release.wait()
+            await asyncio.sleep(0)
+            return resolve(ModelSlot.TRANSACTION_DEFAULTS).model
+
+    first = asyncio.create_task(resolve_in_scope("glm-5.1"))
+    second = asyncio.create_task(resolve_in_scope("glm-4.7-flash"))
+    await asyncio.sleep(0)
+    release.set()
+
+    assert await asyncio.gather(first, second) == ["glm-5.1", "glm-4.7-flash"]
 
 
 def test_resolve_all_returns_every_slot() -> None:
