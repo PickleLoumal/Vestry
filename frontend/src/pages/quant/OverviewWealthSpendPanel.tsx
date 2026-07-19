@@ -735,7 +735,7 @@ function WealthTrendHeader({
 
   return (
     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-      <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
+      <div className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
         {stats ? (
           <MoneyParts
             amount={stats.current}
@@ -744,9 +744,9 @@ function WealthTrendHeader({
             animated
           />
         ) : (
-          '—'
+          <Skeleton className="inline-block h-8 w-36 rounded-md bg-zinc-100 align-baseline" />
         )}
-      </p>
+      </div>
       {showPeriodChange ? (
         hasChange ? (
           <span
@@ -773,7 +773,10 @@ function WealthTrendHeader({
             ) : null}
           </span>
         ) : (
-          <span className="text-sm text-muted-foreground">No change in this range</span>
+          <Skeleton
+            className="inline-block h-4 w-28 rounded-md bg-zinc-100 align-baseline"
+            aria-hidden
+          />
         )
       ) : null}
     </div>

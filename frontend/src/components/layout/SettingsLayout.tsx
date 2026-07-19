@@ -6,11 +6,12 @@ import {
   AiBrowserIcon,
   AiSettingIcon,
   Archive03Icon,
-  Bookmark02Icon,
-  ChartHistogramIcon,
-  File02Icon,
+  Book03Icon,
+  Analytics01Icon,
+  DashboardSpeed01Icon,
+  Knowledge02Icon,
   FileImportIcon,
-  Layers02Icon,
+  Layers01Icon,
   LayoutAlignLeftIcon,
   SecurityCheckIcon,
   UserCircleIcon,
@@ -38,23 +39,35 @@ type SettingsNavSection = {
 const SETTINGS_SIDEBAR_WIDTH = 248
 
 function buildSettingsSections(showTools: boolean, showAiProviders: boolean): SettingsNavSection[] {
-  const intelligenceItems: SettingsNavItem[] = [
-    { text: 'AI usage', href: '/settings/ai-usage', icon: ChartHistogramIcon },
-    { text: 'Skills', href: '/settings/skills', icon: File02Icon },
+  const aiItems: SettingsNavItem[] = [
+    { text: 'AI models', href: '/settings/ai-models', icon: AiBrowserIcon },
+    ...(showAiProviders
+      ? [
+          {
+            text: 'AI providers',
+            href: '/settings/ai-providers',
+            icon: AiSettingIcon,
+          } satisfies SettingsNavItem,
+        ]
+      : []),
+    { text: 'AI usage', href: '/settings/ai-usage', icon: Analytics01Icon },
+    { text: 'Skills', href: '/settings/skills', icon: Knowledge02Icon },
     {
       text: 'Memory',
       href: '/settings/memory',
-      icon: Bookmark02Icon,
+      icon: Book03Icon,
       activePrefix: '/settings/memory',
     },
+    ...(showTools
+      ? [
+          {
+            text: 'Tools',
+            href: '/settings/tools',
+            icon: LayoutAlignLeftIcon,
+          } satisfies SettingsNavItem,
+        ]
+      : []),
   ]
-  if (showTools) {
-    intelligenceItems.push({
-      text: 'Tools',
-      href: '/settings/tools',
-      icon: LayoutAlignLeftIcon,
-    })
-  }
 
   return [
     {
@@ -62,29 +75,19 @@ function buildSettingsSections(showTools: boolean, showAiProviders: boolean): Se
       items: [
         { text: 'Profile', href: '/settings/profile', icon: UserCircleIcon },
         { text: 'Privacy and diagnostics', href: '/settings/privacy', icon: SecurityCheckIcon },
-        { text: 'AI models', href: '/settings/ai-models', icon: AiBrowserIcon },
-        ...(showAiProviders
-          ? [
-              {
-                text: 'AI providers',
-                href: '/settings/ai-providers',
-                icon: AiSettingIcon,
-              },
-            ]
-          : []),
       ],
     },
     {
       title: 'Finance',
       items: [
-        { text: 'Categories', href: '/settings/categories', icon: Layers02Icon },
-        { text: 'Budgeting', href: '/settings/budgeting', icon: ChartHistogramIcon },
+        { text: 'Categories', href: '/settings/categories', icon: Layers01Icon },
+        { text: 'Budgeting', href: '/settings/budgeting', icon: DashboardSpeed01Icon },
         { text: 'CSV imports', href: '/settings/imports/csv', icon: FileImportIcon },
       ],
     },
     {
-      title: 'Intelligence',
-      items: intelligenceItems,
+      title: 'AI',
+      items: aiItems,
     },
     {
       title: 'Archived',

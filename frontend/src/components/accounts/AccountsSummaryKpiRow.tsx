@@ -4,9 +4,6 @@ import { cn } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import type { ReactNode } from 'react'
 
-/** Sentinel from the backend meaning "income-stable, non-depleting" runway. */
-const RUNWAY_STABLE_THRESHOLD = 9000
-
 function KpiCard({
   label,
   meta,
@@ -42,31 +39,19 @@ export interface AccountsSummaryKpiRowProps {
   reportingCurrency: string
   netWorth: number | null
   liquidAssets: number | null
-  /** Average monthly burn (positive magnitude). */
-  burnRate: number | null
-  runwayMonths: number | null
-  runwayStatus?: string | null
+  /** Gross liabilities (positive magnitude preferred; abs applied for display). */
+  totalLiabilities: number | null
+  /** Total assets — used for the liabilities share footnote. */
+  totalAssets?: number | null
+  /** Total ledger accounts shown in the roster. */
+  accountCount: number
+  /** Optional asset / liability split for the accounts footnote. */
+  assetAccountCount?: number
+  liabilityAccountCount?: number
   momChange?: number | null
 }
 
 type Tone = 'neutral' | 'positive' | 'negative'
-
-function formatRunway(runwayMonths: number | null): string {
-  if (runwayMonths == null) return '—'
-  if (runwayMonths >= RUNWAY_STABLE_THRESHOLD) return 'Stable'
-  const rounded = Math.round(runwayMonths)
-  return `${rounded} ${rounded === 1 ? 'month' : 'months'}`
-}
-
-function runwaySubModel(
-  runwayStatus: string | null | undefined
-): { text: string; tone: Tone } | undefined {
-  const status = runwayStatus?.trim()
-  if (!status) return undefined
-  const lowered = status.toLowerCase()
-  const tone: Tone = lowered === 'critical' || lowered === 'warning' ? 'negative' : 'neutral'
-  return { text: status, tone }
-}
 
 function momSubModel(
   momChange: number | null | undefined
@@ -87,18 +72,44 @@ function cashSubModel(
   return { text: `${Math.round((liquidAssets / netWorth) * 100)}% of net worth`, tone: 'neutral' }
 }
 
-function burnSubModel(burnRate: number | null): { text: string; tone: Tone } | undefined {
-  if (burnRate == null || burnRate <= 0) return { text: 'No outflow tracked', tone: 'neutral' }
+function liabilitiesSubModel(
+  totalLiabilities: number | null,
+  totalAssets: number | null | undefined
+): { text: string; tone: Tone } | undefined {
+  if (totalLiabilities == null) return undefined
+  const magnitude = Math.abs(totalLiabilities)
+  if (magnitude < 1e-9) return { text: 'No liabilities', tone: 'neutral' }
+  if (totalAssets != null && totalAssets > 0) {
+    return {
+      text: `${Math.round((magnitude / totalAssets) * 100)}% of assets`,
+      tone: 'neutral',
+    }
+  }
   return undefined
+}
+
+function accountsSubModel(
+  assetAccountCount: number | undefined,
+  liabilityAccountCount: number | undefined
+): { text: string; tone: Tone } | undefined {
+  if (assetAccountCount == null || liabilityAccountCount == null) return undefined
+  const assetLabel = assetAccountCount === 1 ? 'asset' : 'assets'
+  const liabilityLabel = liabilityAccountCount === 1 ? 'liability' : 'liabilities'
+  return {
+    text: `${assetAccountCount} ${assetLabel} · ${liabilityAccountCount} ${liabilityLabel}`,
+    tone: 'neutral',
+  }
 }
 
 export function AccountsSummaryKpiRow({
   reportingCurrency,
   netWorth,
   liquidAssets,
-  burnRate,
-  runwayMonths,
-  runwayStatus,
+  totalLiabilities,
+  totalAssets = null,
+  accountCount,
+  assetAccountCount,
+  liabilityAccountCount,
   momChange,
 }: AccountsSummaryKpiRowProps) {
   const moneyValue = (amount: number, sign = '') => (
@@ -114,8 +125,8 @@ export function AccountsSummaryKpiRow({
 
   const netValue = netWorth == null ? '—' : moneyValue(netWorth)
   const cashValue = liquidAssets == null ? '—' : moneyValue(liquidAssets)
-  const burnValue =
-    burnRate == null || burnRate <= 0 ? moneyValue(0) : moneyValue(Math.abs(burnRate), '−')
+  const liabilitiesValue =
+    totalLiabilities == null ? '—' : moneyValue(Math.abs(totalLiabilities))
 
   return (
     <section
@@ -129,11 +140,15 @@ export function AccountsSummaryKpiRow({
         value={cashValue}
         sub={cashSubModel(liquidAssets, netWorth)}
       />
-      <KpiCard label="Burn" meta="Avg / mo" value={burnValue} sub={burnSubModel(burnRate)} />
       <KpiCard
-        label="Runway"
-        value={formatRunway(runwayMonths)}
-        sub={runwaySubModel(runwayStatus)}
+        label="Liabilities"
+        value={liabilitiesValue}
+        sub={liabilitiesSubModel(totalLiabilities, totalAssets)}
+      />
+      <KpiCard
+        label="Accounts"
+        value={String(accountCount)}
+        sub={accountsSubModel(assetAccountCount, liabilityAccountCount)}
       />
     </section>
   )

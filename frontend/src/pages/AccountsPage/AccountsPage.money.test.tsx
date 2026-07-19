@@ -199,15 +199,23 @@ describe('AccountsPage currency display', () => {
         reportingCurrency="KWD"
         netWorth={1.234}
         liquidAssets={0.123}
-        burnRate={0.001}
-        runwayMonths={null}
-        runwayStatus={null}
+        totalLiabilities={0.456}
+        totalAssets={1.69}
+        accountCount={4}
+        assetAccountCount={3}
+        liabilityAccountCount={1}
         momChange={null}
       />
     )
 
     expect(screen.getByLabelText('1.234 KWD')).toBeInTheDocument()
     expect(screen.getByLabelText('0.123 KWD')).toBeInTheDocument()
-    expect(screen.getByLabelText('−0.001 KWD')).toBeInTheDocument()
+    expect(screen.getByLabelText('0.456 KWD')).toBeInTheDocument()
+    expect(screen.getByText('Liabilities')).toBeInTheDocument()
+    expect(screen.getByText('Accounts')).toBeInTheDocument()
+    expect(screen.getByText('4')).toBeInTheDocument()
+    expect(screen.getByText('3 assets · 1 liability')).toBeInTheDocument()
   })
+
+
 })

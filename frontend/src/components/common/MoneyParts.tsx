@@ -57,6 +57,23 @@ export function normalizeMoneyCurrency(currency: string): string {
   return upper
 }
 
+// Intl.NumberFormat construction is expensive (locale data lookup); the
+// journal renders hundreds of MoneyParts per frame, so reuse per digit config.
+const numberFormatCache = new Map<string, Intl.NumberFormat>()
+
+function getMoneyNumberFormat(minFD: number, maxFD: number): Intl.NumberFormat {
+  const key = `${minFD}:${maxFD}`
+  let format = numberFormatCache.get(key)
+  if (!format) {
+    format = new Intl.NumberFormat('en-HK', {
+      minimumFractionDigits: minFD,
+      maximumFractionDigits: maxFD,
+    })
+    numberFormatCache.set(key, format)
+  }
+  return format
+}
+
 export function moneyDisplayString(
   amount: number,
   currency: string,
@@ -66,10 +83,7 @@ export function moneyDisplayString(
   const minFD = options?.minimumFractionDigits ?? 0
   const maxFD = options?.maximumFractionDigits ?? minFD
   const value = normalizeMoneyValue(sign ? Math.abs(amount) : amount, maxFD)
-  const number = new Intl.NumberFormat('en-HK', {
-    minimumFractionDigits: minFD,
-    maximumFractionDigits: maxFD,
-  }).format(value)
+  const number = getMoneyNumberFormat(minFD, maxFD).format(value)
   return `${sign}${number} ${normalizeMoneyCurrency(currency)}`
 }
 

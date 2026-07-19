@@ -232,9 +232,12 @@ export function AccountsPage() {
 
   const netWorth = quantReport?.metrics?.net_worth
   const liquidAssets = netWorth?.financial_structure?.liquid_assets ?? null
-  const burnRate = quantReport?.metrics?.burn_rate?.mean ?? null
-  const runway = quantReport?.metrics?.survival_runway
+  const totalLiabilities =
+    typeof netWorth?.total_liabilities === 'number' ? netWorth.total_liabilities : null
+  const totalAssets = typeof netWorth?.total_assets === 'number' ? netWorth.total_assets : null
   const momChange = typeof netWorth?.mom_change === 'number' ? netWorth.mom_change : null
+  const assetAccountCount = accounts.filter((a) => a.type === 'asset').length
+  const liabilityAccountCount = accounts.filter((a) => a.type === 'liability').length
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
@@ -257,59 +260,78 @@ export function AccountsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="flex w-full max-w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="flex min-h-full w-full max-w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Accounts workspace"
         >
           <h1 className="sr-only">Accounts</h1>
 
           {!canonicalLedger ? (
-            <div className="flex flex-col items-center gap-4 py-20 text-center">
-              <div className="flex size-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
-                <HugeiconsIcon
-                  icon={Database01Icon}
-                  size={20}
-                  strokeWidth={1.6}
-                  className="text-zinc-500"
-                  aria-hidden
-                />
-              </div>
-              <div className="space-y-1.5">
-                <h2 className="text-sm font-medium text-zinc-900">System not initialized</h2>
-                <p className="max-w-sm text-[13px] text-zinc-500">
-                  Please initialize the system to start creating accounts.
+            <div
+              className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
+              role="status"
+            >
+              <HugeiconsIcon
+                icon={Database01Icon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
+              />
+              <div className="flex max-w-sm flex-col gap-1.5">
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                  System not initialized
+                </p>
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                  Initialize the ledger before creating accounts.
                 </p>
               </div>
-              <Button type="button" variant="outline" size="sm" onClick={handleInitializeSystem}>
-                <HugeiconsIcon icon={Database01Icon} size={14} strokeWidth={1.7} aria-hidden />
-                Initialize system
-              </Button>
-            </div>
-          ) : accounts.length === 0 ? (
-            <div className="flex flex-col items-center gap-4 py-20 text-center">
-              <div className="flex size-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
+              <button
+                type="button"
+                onClick={handleInitializeSystem}
+                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+              >
                 <HugeiconsIcon
-                  icon={WalletCardsIcon}
-                  size={20}
-                  strokeWidth={1.6}
-                  className="text-zinc-500"
+                  icon={Database01Icon}
+                  size={14}
+                  strokeWidth={1.7}
+                  className="shrink-0 text-zinc-500"
                   aria-hidden
                 />
-              </div>
-              <div className="space-y-1.5">
-                <h2 className="text-sm font-medium text-zinc-900">No accounts yet</h2>
-                <p className="max-w-sm text-[13px] text-zinc-500">
+                Initialize system
+              </button>
+            </div>
+          ) : accounts.length === 0 ? (
+            <div
+              className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
+              role="status"
+            >
+              <HugeiconsIcon
+                icon={WalletCardsIcon}
+                size={20}
+                strokeWidth={1.6}
+                className="text-zinc-500"
+                aria-hidden
+              />
+              <div className="flex max-w-sm flex-col gap-1.5">
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No accounts yet</p>
+                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
                   Create your first account to start building the overview.
                 </p>
               </div>
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
                 onClick={() => setAccountModal('create')}
+                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
               >
-                <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  size={14}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-500"
+                  aria-hidden
+                />
                 Create account
-              </Button>
+              </button>
             </div>
           ) : (
             <>
@@ -317,9 +339,11 @@ export function AccountsPage() {
                 reportingCurrency={heroModel.reportingCurrency}
                 netWorth={netWorth?.net_worth ?? null}
                 liquidAssets={liquidAssets}
-                burnRate={burnRate}
-                runwayMonths={runway?.months ?? null}
-                runwayStatus={runway?.status ?? null}
+                totalLiabilities={totalLiabilities}
+                totalAssets={totalAssets}
+                accountCount={accounts.length}
+                assetAccountCount={assetAccountCount}
+                liabilityAccountCount={liabilityAccountCount}
                 momChange={momChange}
               />
 

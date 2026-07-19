@@ -7,13 +7,13 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import { ArrowDown01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
   CubeIcon,
   Delete02Icon,
   Edit02Icon,
   MoreHorizontalIcon,
   MoveToIcon,
-  TriangleRightIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react'
@@ -206,11 +206,13 @@ export function CategoryRow({
               data-category-expand-control
             >
               <HugeiconsIcon
-                icon={TriangleRightIcon}
-                size={8}
-                strokeWidth={1}
-                fill="currentColor"
-                className={cn('transition-transform duration-150', expanded && 'rotate-90')}
+                icon={ArrowDown01Icon}
+                size={12}
+                strokeWidth={1.75}
+                className={cn(
+                  'transition-transform duration-150',
+                  !expanded && '-rotate-90'
+                )}
               />
             </button>
           ) : null}
@@ -344,9 +346,9 @@ export function CategoryRow({
                   />
                   <span className="min-w-0 flex-1">Change group</span>
                   <HugeiconsIcon
-                    icon={TriangleRightIcon}
-                    size={7}
-                    strokeWidth={1}
+                    icon={ArrowRight01Icon}
+                    size={10}
+                    strokeWidth={1.75}
                     fill="currentColor"
                     className="text-zinc-400"
                     aria-hidden

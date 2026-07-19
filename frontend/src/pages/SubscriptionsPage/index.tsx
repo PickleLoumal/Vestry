@@ -18,7 +18,6 @@ import {
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
-import { CompactTabs } from '@/components/ui/compact-tabs'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
@@ -28,7 +27,12 @@ import type {
   LedgerResponse,
   SubscriptionResponse,
 } from '@/shared/api/generated/model'
-import { FlashIcon, Loading03Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import {
+  Calendar03Icon,
+  FlashIcon,
+  Loading03Icon,
+  PlusSignIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
@@ -203,6 +207,30 @@ export function SubscriptionsPage() {
     ).length
   }, [subscriptions])
 
+  const filterCounts = useMemo(() => {
+    const today = new Date().setHours(0, 0, 0, 0)
+    let active = 0
+    let dueSoon = 0
+    let paused = 0
+    for (const sub of subscriptions) {
+      if (!sub.active) {
+        paused += 1
+        continue
+      }
+      active += 1
+      const days = Math.round(
+        (new Date(`${sub.next_due_date}T00:00:00`).setHours(0, 0, 0, 0) - today) / 86_400_000
+      )
+      if (days <= 7) dueSoon += 1
+    }
+    return {
+      active,
+      'due-soon': dueSoon,
+      paused,
+      all: subscriptions.length,
+    } satisfies Record<FilterMode, number>
+  }, [subscriptions])
+
   const totalShown = groups.reduce((sum, group) => sum + group.items.length, 0)
   const isEmpty = subscriptions.length === 0
 
@@ -354,12 +382,36 @@ export function SubscriptionsPage() {
           {/* Roster */}
           <section className="flex flex-col gap-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <CompactTabs
-                value={filter}
-                onValueChange={(value) => setFilter(value as FilterMode)}
-                options={FILTERS}
-                ariaLabel="Filter subscriptions"
-              />
+              <div
+                className="flex flex-wrap gap-2"
+                role="group"
+                aria-label="Filter subscriptions"
+              >
+                {FILTERS.map((option) => {
+                  const selected = filter === option.value
+                  const count = filterCounts[option.value]
+                  return (
+                    <Button
+                      key={option.value}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-pressed={selected}
+                      aria-label={`${option.label} ${count.toLocaleString()}`}
+                      onClick={() => setFilter(option.value)}
+                      className={cn(
+                        'h-7 gap-1.5 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
+                        selected
+                          ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
+                          : 'bg-white text-zinc-700 hover:bg-zinc-50'
+                      )}
+                    >
+                      <span>{option.label}</span>
+                      <span className="text-[11px] text-zinc-500">{count.toLocaleString()}</span>
+                    </Button>
+                  )
+                })}
+              </div>
               <span className="text-[11px] tabular-nums text-zinc-400">
                 {totalShown} of {subscriptions.length} shown
               </span>
@@ -380,15 +432,13 @@ export function SubscriptionsPage() {
               </div>
             ) : isEmpty ? (
               <div className="flex flex-col items-center gap-5 py-24 text-center">
-                <div className="flex size-10 items-center justify-center rounded-[12px] bg-zinc-50 ring-1 ring-zinc-200/70">
-                  <HugeiconsIcon
-                    icon={PlusSignIcon}
-                    size={17}
-                    strokeWidth={1.6}
-                    className="text-zinc-400"
-                    aria-hidden
-                  />
-                </div>
+                <HugeiconsIcon
+                  icon={Calendar03Icon}
+                  size={20}
+                  strokeWidth={1.5}
+                  className="text-zinc-500"
+                  aria-hidden
+                />
                 <div className="flex max-w-md flex-col gap-1.5">
                   <p className="text-sm text-foreground">No subscriptions yet</p>
                   <p className="text-[13px] text-muted-foreground">

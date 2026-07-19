@@ -1,6 +1,7 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
 import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
+import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -292,15 +293,19 @@ export function BudgetingPage() {
                 )}
               </div>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="global-budget">Global monthly budget</Label>
-                <Input
+                <Label htmlFor="global-budget-amount">Global monthly budget</Label>
+                <CurrencyAmountInput
                   id="global-budget"
-                  inputMode="decimal"
-                  value={totalDraft}
-                  onChange={(event) => setTotalDraft(event.target.value)}
-                  placeholder="0.00"
-                  className="w-full max-w-sm text-right tabular-nums"
-                  aria-label="Global monthly budget"
+                  currency={currency}
+                  currencyOptions={[currency]}
+                  userCurrencyCodes={[currency]}
+                  amount={totalDraft}
+                  onCurrencyChange={() => undefined}
+                  onAmountChange={setTotalDraft}
+                  amountAriaLabel="Global monthly budget"
+                  amountPlaceholder="0.00"
+                  currencyReadOnly
+                  className="w-full max-w-sm"
                 />
               </div>
             </div>

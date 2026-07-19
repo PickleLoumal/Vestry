@@ -229,13 +229,13 @@ describe('CategoryTreeTable', () => {
     )
     expect(
       screen.getByRole('button', { name: 'Collapse group' }).querySelector('svg')
-    ).toHaveAttribute('fill', 'currentColor')
-    expect(screen.getByRole('button', { name: 'Collapse group' }).querySelector('svg')).toHaveClass(
-      'rotate-90'
-    )
+    ).not.toHaveClass('-rotate-90')
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse group' }))
     expect(screen.queryByDisplayValue('Rent')).not.toBeInTheDocument()
     expect(container.querySelector('[data-category-spine]')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Expand group' }).querySelector('svg')).toHaveClass(
+      '-rotate-90'
+    )
   })
 })

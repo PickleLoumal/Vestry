@@ -4,7 +4,38 @@ import { ChartTooltip } from '@/components/charts/tooltip'
 import { XAxis } from '@/components/charts/x-axis'
 import { moneyDisplayString } from '@/components/common/MoneyParts'
 import type { MonthlySnapshot } from '@/shared/api/generated/model'
+import { Chart03Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
+
+/**
+ * Chart03 two-tone: Hugeicons only treats paths with `opacity` as secondary,
+ * so mark the trend polyline — then primaryColor/secondaryColor stick.
+ */
+const EmptyTrendChartIcon = [
+  Chart03Icon[0],
+  [
+    Chart03Icon[1][0],
+    {
+      ...Chart03Icon[1][1],
+      opacity: 1,
+    },
+  ],
+] as IconSvgElement
+
+function EmptyTrendIllustration() {
+  return (
+    <HugeiconsIcon
+      icon={EmptyTrendChartIcon}
+      size={40}
+      strokeWidth={1.6}
+      primaryColor="#3F3F46"
+      secondaryColor="#D4D4D8"
+      disableSecondaryOpacity
+      aria-hidden
+    />
+  )
+}
 
 export type TrendPeriod = '1m' | '3m' | '6m' | '1y' | 'all'
 
@@ -296,8 +327,13 @@ export function NetWorthTrendChart({
   )
   if (!data || data.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center text-xs font-medium tracking-wide text-zinc-300">
-        No trend data
+      <div
+        className="flex h-full flex-col items-center justify-center gap-5 text-center"
+        role="status"
+        data-trend-empty
+      >
+        <EmptyTrendIllustration />
+        <p className="text-[13px] font-medium tracking-[-0.01em] text-zinc-600">No trend data</p>
       </div>
     )
   }
@@ -310,8 +346,15 @@ export function NetWorthTrendChart({
 
       <div className="relative min-h-[220px] flex-1">
         {chartData.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-sm text-zinc-400">
-            No points in this range
+          <div
+            className="flex h-full flex-col items-center justify-center gap-5 text-center"
+            role="status"
+            data-trend-empty
+          >
+            <EmptyTrendIllustration />
+            <p className="text-[13px] font-medium tracking-[-0.01em] text-zinc-600">
+              No points in this range
+            </p>
           </div>
         ) : (
           <AreaChart

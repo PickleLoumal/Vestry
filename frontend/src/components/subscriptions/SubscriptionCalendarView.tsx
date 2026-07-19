@@ -415,7 +415,7 @@ export function SubscriptionCalendarView({
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             {selectedBills.length === 0 ? (
-              <div className="flex h-full min-h-[240px] flex-col items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 px-6 text-center">
+              <div className="flex h-full min-h-[240px] flex-col items-center justify-center px-6 text-center">
                 <p className="text-sm font-medium text-foreground">No bills on this date</p>
                 <p className="mt-1 max-w-[220px] text-xs text-muted-foreground">
                   Pick a marked day in the calendar to inspect upcoming charges.
