@@ -58,7 +58,7 @@ export function CategoryPathPreview({
           }
         />
       </div>
-      <div className="relative flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-zinc-700">
+      <div className="relative mt-0.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-zinc-700">
         <CategoryTreeChildConnector
           isLast
           showEndMask={false}

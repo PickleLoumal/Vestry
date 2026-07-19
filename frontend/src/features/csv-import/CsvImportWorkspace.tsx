@@ -18,7 +18,7 @@ import {
   CheckmarkCircle02Icon,
   Database01Icon,
   File02Icon,
-  FilterIcon,
+  FilterMailIcon,
   SourceCodeIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -995,7 +995,7 @@ export function CsvImportWorkspace({
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-1.5">
                       <HugeiconsIcon
-                        icon={FilterIcon}
+                        icon={FilterMailIcon}
                         size={12}
                         strokeWidth={1.7}
                         className="mr-0.5 text-stone-400"

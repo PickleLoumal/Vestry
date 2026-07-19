@@ -7,7 +7,7 @@ import {
   CommandIcon,
   Copy01Icon,
   KeyframesMultipleAddIcon,
-  Layers02Icon,
+  Layers01Icon,
   MinusSignIcon,
   Search01Icon,
   Tick02Icon,
@@ -243,7 +243,7 @@ export function CsvImportReviewBulkBar({
             {view === 'actions' ? (
               <>
                 <ActionMenuItem
-                  icon={Layers02Icon}
+                  icon={Layers01Icon}
                   label="Edit category…"
                   disabled={busy || optionsLoading}
                   onClick={() => {
@@ -318,7 +318,7 @@ export function CsvImportReviewBulkBar({
                   className="flex min-h-10 w-full items-center gap-2 rounded-[10px] px-2 py-2 text-left transition-colors hover:bg-zinc-50 disabled:opacity-50"
                 >
                   <HugeiconsIcon
-                    icon={view === 'account' ? WalletCardsIcon : Layers02Icon}
+                    icon={view === 'account' ? WalletCardsIcon : Layers01Icon}
                     size={14}
                     strokeWidth={1.7}
                     className="shrink-0 text-zinc-400"

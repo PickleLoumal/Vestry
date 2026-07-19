@@ -51,32 +51,28 @@ import {
   Cash01Icon,
   CheckmarkCircle02Icon,
   CircleIcon,
+  GitMergeIcon,
   GitPullRequestClosedIcon,
   GitPullRequestCreateArrow,
+  Invoice02Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
+  Layers01Icon,
   MinusSignIcon,
+  PaymentSuccess01Icon,
   RepeatIcon,
-  Tag01Icon,
   Tick02Icon,
+  TransactionIcon,
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'framer-motion'
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { CsvImportAccountsConfirm } from './CsvImportAccountsConfirm'
 import { CsvImportCategoriesConfirm } from './CsvImportCategoriesConfirm'
 import { CsvImportJourney } from './CsvImportJourney'
-import { CsvImportRecurringReviewDetail } from './CsvImportRecurringReviewDetail'
 import { CsvImportReviewBulkBar } from './CsvImportReviewBulkBar'
 import { CsvImportReviewQueue } from './CsvImportReviewQueue'
 import { RowStatusRing } from './RowStatusRing'
@@ -121,7 +117,9 @@ import type {
   CsvImportMapping,
   CsvImportQuestion,
   CsvImportRecurringClassification,
+  CsvImportRecurringCandidate,
   CsvImportRecurringDetails,
+  CsvImportRecurringReviewField,
   CsvImportResolutionFilter,
   CsvImportRow,
   CsvImportRowReadinessBlocker,
@@ -131,7 +129,7 @@ import type {
   CsvReviewResolutionRun,
 } from './types'
 
-const DEFAULT_PAGE_SIZE = 500
+const DEFAULT_PAGE_SIZE = 50
 const MAX_AI_RESOLUTION_ROWS = 500
 const CURRENCY_CODES = currencyCodes as string[]
 const POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
@@ -311,6 +309,7 @@ const BLOCKER_FIELDS: Record<string, string> = {
   unresolved_destination_account: 'counter_account',
   same_transfer_account: 'counter_account',
   missing_category: 'category',
+  category_type_mismatch: 'category',
   fx_settlement: 'settlement',
 }
 
@@ -667,6 +666,606 @@ function TransactionTypeSelect({
   )
 }
 
+const RECURRING_TYPE_OPTIONS: Array<{
+  value: CsvImportRecurringClassification
+  label: string
+}> = [
+  { value: 'subscription', label: 'Subscription' },
+  { value: 'installment', label: 'Installment plan' },
+  { value: 'not_recurring', label: 'Not recurring' },
+]
+
+const CADENCE_OPTIONS = [
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'quarterly', label: 'Quarterly' },
+  { value: 'yearly', label: 'Yearly' },
+] as const
+
+function RecurringSelectPill<T extends string>({
+  value,
+  options,
+  ariaLabel,
+  disabled,
+  dashed = false,
+  onChange,
+}: {
+  value: T
+  options: ReadonlyArray<{ value: T; label: string }>
+  ariaLabel: string
+  disabled: boolean
+  dashed?: boolean
+  onChange: (value: T) => void
+}) {
+  const label = options.find((option) => option.value === value)?.label ?? value
+  return (
+    <span
+      className={cn(
+        metaPillClassName(!dashed, 'relative gap-1 pr-2 text-[12px] font-medium text-zinc-700'),
+        disabled && 'pointer-events-none opacity-40'
+      )}
+    >
+      <span className="pointer-events-none whitespace-nowrap">{label}</span>
+      <HugeiconsIcon
+        icon={ArrowDown01Icon}
+        size={11}
+        strokeWidth={1.7}
+        className="pointer-events-none text-zinc-600"
+        aria-hidden
+      />
+      <select
+        value={value}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        onChange={(event) => onChange(event.target.value as T)}
+        className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </span>
+  )
+}
+
+function RecurringValuePill({
+  value,
+  fieldLabel,
+  inputType,
+  step,
+  disabled,
+  confirmed,
+  suffix,
+  onConfirm,
+}: {
+  value: string
+  fieldLabel: string
+  inputType: 'date' | 'number'
+  step?: string
+  disabled: boolean
+  confirmed: boolean
+  suffix?: string
+  onConfirm: (value: string) => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(value)
+  useEffect(() => {
+    setDraft(value)
+    setEditing(false)
+  }, [value])
+
+  const save = () => {
+    if (!draft.trim()) return
+    onConfirm(draft.trim())
+    setEditing(false)
+  }
+  const cancel = () => {
+    setDraft(value)
+    setEditing(false)
+  }
+  if (editing) {
+    return (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <input
+          type={inputType}
+          min={inputType === 'number' ? '0' : undefined}
+          step={step}
+          value={draft}
+          disabled={disabled}
+          aria-label={fieldLabel}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              save()
+            } else if (event.key === 'Escape') {
+              event.preventDefault()
+              cancel()
+            }
+          }}
+          className={cn(
+            'h-6 min-w-0 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] tabular-nums text-zinc-700 outline-none transition-colors hover:border-zinc-400 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200',
+            inputType === 'number' ? 'w-14' : 'w-32'
+          )}
+        />
+        <button
+          type="button"
+          disabled={disabled || !draft.trim()}
+          onClick={save}
+          className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={cancel}
+          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-zinc-500 transition-colors hover:text-zinc-700 disabled:pointer-events-none"
+        >
+          Cancel
+        </button>
+      </span>
+    )
+  }
+  if (!value) {
+    return (
+      <AddValuePill
+        label={fieldLabel}
+        ariaLabel={`Add ${fieldLabel.toLowerCase()}`}
+        disabled={disabled}
+        onClick={() => setEditing(true)}
+      />
+    )
+  }
+  if (!confirmed) {
+    return (
+      <PrefillPill
+        confirmLabel={`Confirm ${fieldLabel.toLowerCase()} ${value}${suffix ? ` ${suffix}` : ''}`}
+        dismissLabel={`Edit ${fieldLabel.toLowerCase()}`}
+        disabled={disabled}
+        onConfirm={() => onConfirm(value)}
+        onDismiss={() => setEditing(true)}
+      >
+        <span className="tabular-nums">{value}</span>
+        {suffix ? <span className="font-normal text-zinc-400">{suffix}</span> : null}
+      </PrefillPill>
+    )
+  }
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => setEditing(true)}
+      aria-label={`Edit ${fieldLabel.toLowerCase()}`}
+      className={metaPillClassName(true, 'tabular-nums text-zinc-700 hover:text-zinc-900')}
+    >
+      {value}
+      {suffix ? <span className="ml-1 text-zinc-400">{suffix}</span> : null}
+    </button>
+  )
+}
+
+function RecurringMoneyPill({
+  value,
+  currency,
+  fieldLabel,
+  disabled,
+  confirmed,
+  onConfirm,
+}: {
+  value: string
+  currency: string
+  fieldLabel: string
+  disabled: boolean
+  confirmed: boolean
+  onConfirm: (value: string, currency: string) => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(value)
+  const [draftCurrency, setDraftCurrency] = useState(currency)
+
+  useEffect(() => {
+    setDraft(value)
+    setDraftCurrency(currency)
+    setEditing(false)
+  }, [currency, value])
+
+  const save = () => {
+    if (!draft.trim() || !draftCurrency) return
+    onConfirm(draft.trim(), draftCurrency)
+    setEditing(false)
+  }
+  const cancel = () => {
+    setDraft(value)
+    setDraftCurrency(currency)
+    setEditing(false)
+  }
+  const numericValue = Number(value)
+  const moneyValue =
+    Number.isFinite(numericValue) && currency ? (
+      <MoneyParts
+        amount={numericValue}
+        currency={currency}
+        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+      />
+    ) : (
+      <span className="tabular-nums">
+        {value} {currency}
+      </span>
+    )
+
+  if (editing) {
+    return (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <input
+          type="number"
+          min="0"
+          step="any"
+          value={draft}
+          disabled={disabled}
+          aria-label={fieldLabel}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              save()
+            } else if (event.key === 'Escape') {
+              event.preventDefault()
+              cancel()
+            }
+          }}
+          className={cn(
+            'h-6 w-24 rounded-full bg-white px-2.5 text-[12px] tabular-nums text-zinc-700 outline-none focus-visible:ring-2 focus-visible:ring-zinc-200',
+            draft ? 'border-[0.5px] border-black/[0.08]' : 'border border-dashed border-zinc-300'
+          )}
+        />
+        <CurrencyPicker
+          id={`csv-recurring-${fieldLabel.toLowerCase().replaceAll(' ', '-')}-currency`}
+          value={draftCurrency}
+          currencyCodes={CURRENCY_CODES}
+          userCurrencyCodes={[currency].filter(Boolean)}
+          disabled={disabled}
+          variant="pill"
+          dashed={!draftCurrency}
+          ariaLabel={`${fieldLabel} currency`}
+          onValueChange={setDraftCurrency}
+        />
+        <button
+          type="button"
+          disabled={disabled || !draft.trim() || !draftCurrency}
+          onClick={save}
+          className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={cancel}
+          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-zinc-500 transition-colors hover:text-zinc-700 disabled:pointer-events-none"
+        >
+          Cancel
+        </button>
+      </span>
+    )
+  }
+
+  if (!value) {
+    return (
+      <AddValuePill
+        label={fieldLabel}
+        ariaLabel={`Add ${fieldLabel.toLowerCase()}`}
+        disabled={disabled}
+        onClick={() => setEditing(true)}
+      />
+    )
+  }
+
+  if (!confirmed) {
+    return (
+      <PrefillPill
+        confirmLabel={`Confirm ${fieldLabel.toLowerCase()} ${value} ${currency}`}
+        dismissLabel={`Edit ${fieldLabel.toLowerCase()}`}
+        disabled={disabled}
+        onConfirm={() => onConfirm(value, currency)}
+        onDismiss={() => setEditing(true)}
+      >
+        {moneyValue}
+      </PrefillPill>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => setEditing(true)}
+      aria-label={`Edit ${fieldLabel.toLowerCase()}`}
+      className={metaPillClassName(true, 'tabular-nums text-zinc-700 hover:text-zinc-900')}
+    >
+      {moneyValue}
+    </button>
+  )
+}
+
+function RecurringReviewProperties({
+  candidate,
+  fallbackDate,
+  pending,
+  onSave,
+}: {
+  candidate: CsvImportRecurringCandidate
+  fallbackDate?: string | null
+  pending: boolean
+  onSave: (
+    candidateId: string,
+    classification: CsvImportRecurringClassification,
+    details: CsvImportRecurringDetails,
+    confirmedFields: CsvImportRecurringReviewField[]
+  ) => void
+}) {
+  const initialClassification = candidate.classification ?? candidate.detected_kind
+  const [classification, setClassification] =
+    useState<CsvImportRecurringClassification>(initialClassification)
+  const [details, setDetails] = useState<CsvImportRecurringDetails>(candidate.details)
+  const [confirmedFields, setConfirmedFields] = useState<CsvImportRecurringReviewField[]>(
+    candidate.confirmed_fields ?? []
+  )
+  const [typeEditing, setTypeEditing] = useState(false)
+  const [cadenceEditing, setCadenceEditing] = useState(false)
+
+  useEffect(() => {
+    setClassification(candidate.classification ?? candidate.detected_kind)
+    setDetails(candidate.details)
+    setConfirmedFields(candidate.confirmed_fields ?? [])
+    setTypeEditing(false)
+    setCadenceEditing(false)
+  }, [candidate])
+
+  const isConfirmed = (field: CsvImportRecurringReviewField) => confirmedFields.includes(field)
+  const persist = (
+    nextClassification: CsvImportRecurringClassification,
+    nextDetails: CsvImportRecurringDetails,
+    field: CsvImportRecurringReviewField
+  ) => {
+    let nextConfirmed = [...new Set([...confirmedFields, field])]
+    if (nextClassification !== classification) {
+      nextConfirmed = nextConfirmed.filter(
+        (value) =>
+          value === 'recurring_type' || value === 'frequency' || value === 'billing_anchor_date'
+      )
+    }
+    setClassification(nextClassification)
+    setDetails(nextDetails)
+    setConfirmedFields(nextConfirmed)
+    onSave(candidate.id, nextClassification, nextDetails, nextConfirmed)
+  }
+  const updateField = (field: CsvImportRecurringReviewField, value: string | number) => {
+    const nextDetails = { ...details, [field]: value }
+    persist(classification, nextDetails, field)
+  }
+  const updateMoneyField = (
+    field: Extract<CsvImportRecurringReviewField, 'installment_amount' | 'total_amount'>,
+    value: string,
+    currency: string
+  ) => {
+    persist(classification, { ...details, [field]: value, currency }, field)
+  }
+  const changeType = (nextClassification: CsvImportRecurringClassification) => {
+    const installmentTotal = details.installments_total ?? 12
+    const nextDetails =
+      nextClassification === 'installment'
+        ? {
+            ...details,
+            frequency: details.frequency ?? 'monthly',
+            billing_anchor_date: details.billing_anchor_date ?? fallbackDate ?? undefined,
+            installment_amount:
+              details.installment_amount ??
+              (candidate.amount !== null && candidate.amount !== undefined
+                ? String(candidate.amount)
+                : ''),
+            installments_total: installmentTotal,
+            installments_paid:
+              details.installments_paid ??
+              Math.min(candidate.occurrences, Math.max(1, installmentTotal - 1)),
+            total_amount: details.total_amount ?? '',
+          }
+        : details
+    setTypeEditing(false)
+    persist(nextClassification, nextDetails, 'recurring_type')
+  }
+  const cadence = details.frequency ?? 'monthly'
+  const typeLabel =
+    RECURRING_TYPE_OPTIONS.find((option) => option.value === classification)?.label ??
+    classification
+  const cadenceLabel = CADENCE_OPTIONS.find((option) => option.value === cadence)?.label ?? cadence
+
+  return (
+    <>
+      <DetailPropertyRow
+        label="Recurring type"
+        icon={<HugeiconsIcon icon={RepeatIcon} size={14} strokeWidth={1.7} />}
+      >
+        <span className="flex w-full min-w-0 items-center gap-2">
+          {!isConfirmed('recurring_type') && !typeEditing ? (
+            <PrefillPill
+              confirmLabel={`Confirm recurring type ${typeLabel}`}
+              dismissLabel="Choose a different recurring type"
+              disabled={pending}
+              onConfirm={() => changeType(classification)}
+              onDismiss={() => setTypeEditing(true)}
+            >
+              <span>{typeLabel}</span>
+            </PrefillPill>
+          ) : (
+            <RecurringSelectPill
+              value={classification}
+              options={RECURRING_TYPE_OPTIONS}
+              ariaLabel="Recurring type"
+              disabled={pending}
+              dashed={!isConfirmed('recurring_type')}
+              onChange={changeType}
+            />
+          )}
+          {!isConfirmed('recurring_type') ? (
+            <FieldIssueIcon message="Confirm recurring type." />
+          ) : null}
+        </span>
+      </DetailPropertyRow>
+
+      {classification !== 'not_recurring' ? (
+        <>
+          <DetailPropertyRow
+            label="Cadence"
+            icon={<HugeiconsIcon icon={RepeatIcon} size={14} strokeWidth={1.7} />}
+          >
+            <span className="flex w-full min-w-0 items-center gap-2">
+              {!isConfirmed('frequency') && !cadenceEditing ? (
+                <PrefillPill
+                  confirmLabel={`Confirm cadence ${cadenceLabel}`}
+                  dismissLabel="Choose a different cadence"
+                  disabled={pending}
+                  onConfirm={() => updateField('frequency', cadence)}
+                  onDismiss={() => setCadenceEditing(true)}
+                >
+                  <span>{cadenceLabel}</span>
+                </PrefillPill>
+              ) : (
+                <RecurringSelectPill
+                  value={cadence}
+                  options={CADENCE_OPTIONS}
+                  ariaLabel="Recurring cadence"
+                  disabled={pending}
+                  dashed={!isConfirmed('frequency')}
+                  onChange={(value) => {
+                    setCadenceEditing(false)
+                    updateField('frequency', value)
+                  }}
+                />
+              )}
+              {!isConfirmed('frequency') ? (
+                <FieldIssueIcon message="Confirm the recurring cadence." />
+              ) : null}
+            </span>
+          </DetailPropertyRow>
+          <DetailPropertyRow
+            label="Billing anchor"
+            icon={<HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} />}
+          >
+            <span className="flex w-full min-w-0 items-center gap-2">
+              <RecurringValuePill
+                value={details.billing_anchor_date ?? fallbackDate ?? ''}
+                fieldLabel="Billing anchor"
+                inputType="date"
+                disabled={pending}
+                confirmed={isConfirmed('billing_anchor_date')}
+                onConfirm={(value) => updateField('billing_anchor_date', value)}
+              />
+              {!isConfirmed('billing_anchor_date') ? (
+                <FieldIssueIcon message="Confirm the billing anchor date." />
+              ) : null}
+            </span>
+          </DetailPropertyRow>
+        </>
+      ) : null}
+
+      {classification === 'installment' ? (
+        <>
+          <DetailPropertyRow
+            label="Payment per period"
+            icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
+          >
+            <span className="flex w-full min-w-0 items-center gap-2">
+              <RecurringMoneyPill
+                value={details.installment_amount ?? ''}
+                currency={details.currency ?? candidate.currency ?? ''}
+                fieldLabel="Payment per period"
+                disabled={pending}
+                confirmed={isConfirmed('installment_amount')}
+                onConfirm={(value, currency) =>
+                  updateMoneyField('installment_amount', value, currency)
+                }
+              />
+              {!isConfirmed('installment_amount') ? (
+                <FieldIssueIcon message="Confirm the payment per period." />
+              ) : null}
+            </span>
+          </DetailPropertyRow>
+          <DetailPropertyRow
+            label="Total installments"
+            iconTooltip="Total installments"
+            icon={<HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} />}
+          >
+            <span className="flex w-full min-w-0 items-center gap-2">
+              <RecurringValuePill
+                value={
+                  details.installments_total !== null && details.installments_total !== undefined
+                    ? String(details.installments_total)
+                    : ''
+                }
+                fieldLabel="Total installments"
+                inputType="number"
+                step="1"
+                disabled={pending}
+                confirmed={isConfirmed('installments_total')}
+                onConfirm={(value) => updateField('installments_total', Number(value))}
+              />
+              {!isConfirmed('installments_total') ? (
+                <FieldIssueIcon message="Confirm the total number of installments." />
+              ) : null}
+            </span>
+          </DetailPropertyRow>
+          <DetailPropertyRow
+            label="Already paid"
+            iconTooltip="Already paid"
+            icon={<HugeiconsIcon icon={PaymentSuccess01Icon} size={14} strokeWidth={1.7} />}
+          >
+            <span className="flex w-full min-w-0 items-center gap-2">
+              <RecurringValuePill
+                value={
+                  details.installments_paid !== null && details.installments_paid !== undefined
+                    ? String(details.installments_paid)
+                    : ''
+                }
+                fieldLabel="Already paid"
+                inputType="number"
+                step="1"
+                disabled={pending}
+                confirmed={isConfirmed('installments_paid')}
+                onConfirm={(value) => updateField('installments_paid', Number(value))}
+              />
+              {!isConfirmed('installments_paid') ? (
+                <FieldIssueIcon message="Confirm how many installments have already been paid." />
+              ) : null}
+            </span>
+          </DetailPropertyRow>
+          <DetailPropertyRow
+            label="Total repayment"
+            iconTooltip="Total repayment"
+            icon={<HugeiconsIcon icon={Invoice02Icon} size={14} strokeWidth={1.7} />}
+          >
+            <span className="flex w-full min-w-0 items-center gap-2">
+              <RecurringMoneyPill
+                value={details.total_amount ?? ''}
+                currency={details.currency ?? candidate.currency ?? ''}
+                fieldLabel="Total repayment"
+                disabled={pending}
+                confirmed={isConfirmed('total_amount')}
+                onConfirm={(value, currency) => updateMoneyField('total_amount', value, currency)}
+              />
+              {!isConfirmed('total_amount') ? (
+                <FieldIssueIcon message="Enter the total repayment; it cannot be inferred reliably." />
+              ) : null}
+            </span>
+          </DetailPropertyRow>
+        </>
+      ) : null}
+    </>
+  )
+}
+
 function RowDetail({
   row,
   pageRows = [],
@@ -683,6 +1282,8 @@ function RowDetail({
   onDuplicateDecision,
   onAcceptSuggestionRun,
   onRejectSuggestion,
+  recurringPending = false,
+  onReviewRecurring,
 }: {
   row: CsvImportRow
   /** Current page rows — used to hydrate Related transfer-pair details. */
@@ -703,6 +1304,13 @@ function RowDetail({
   ) => void
   onAcceptSuggestionRun: (runId: string) => void
   onRejectSuggestion: (itemId: string) => void
+  recurringPending?: boolean
+  onReviewRecurring: (
+    candidateId: string,
+    classification: CsvImportRecurringClassification,
+    details: CsvImportRecurringDetails,
+    confirmedFields: CsvImportRecurringReviewField[]
+  ) => void
 }) {
   const [settlementEditing, setSettlementEditing] = useState(false)
   const [settlementAmount, setSettlementAmount] = useState('')
@@ -744,7 +1352,7 @@ function RowDetail({
   )
   const needsRowCurrency =
     !row.currency || currencyNeedsChange || reasons.some((reason) => reason.field === 'currency')
-  const categoryResolved = Boolean(row.category)
+  const categoryPresent = Boolean(row.category)
   const categorySuggestion = row.suggestions?.find(
     (suggestion) => suggestion.field === 'category' && suggestion.status === 'resolved'
   )
@@ -773,8 +1381,8 @@ function RowDetail({
       ? proposedTransactionType
       : null
   const suggestedTransactionTypeLabel = suggestedTransactionType
-    ? (TRANSACTION_TYPE_OPTIONS.find((option) => option.value === suggestedTransactionType)?.label ??
-      suggestedTransactionType)
+    ? (TRANSACTION_TYPE_OPTIONS.find((option) => option.value === suggestedTransactionType)
+        ?.label ?? suggestedTransactionType)
     : null
   const suggestedDestinationName =
     typeof destinationSuggestion?.proposed_value.name === 'string'
@@ -799,11 +1407,12 @@ function RowDetail({
     ? fieldFlag(reasons, readinessBlockers, 'counter_account')
     : undefined
   const directionIssue = fieldFlag(reasons, readinessBlockers, 'direction')
-  // Category presence satisfies missing_category; ignore stale readiness blockers
-  // that can linger between optimistic assign and the silent rows refetch.
-  const categoryIssue = !transfer
-    ? fieldFlag(reasons, row.category?.name ? [] : readinessBlockers, 'category')
-    : undefined
+  // Category presence satisfies only missing_category. A selected category can
+  // still be incompatible with the transaction type and must stay anchored here.
+  const categoryBlockers = row.category?.name
+    ? readinessBlockers.filter((blocker) => blocker.code !== 'missing_category')
+    : readinessBlockers
+  const categoryIssue = !transfer ? fieldFlag(reasons, categoryBlockers, 'category') : undefined
   // Ledger is_leaf decides whether refine is offered — not path length.
   // See subcategoryRefineOptions.
   const subcategoryOptions = useMemo(
@@ -837,18 +1446,19 @@ function RowDetail({
       ? Math.abs(row.settled_amount)
       : null
   const suggestedSettledCurrency = row.settled_currency ?? null
-  const currencyControl = currencySuggestion && suggestedCurrency ? (
-    <PrefillPill
-      confirmLabel={`Accept suggested currency ${suggestedCurrency} and the other fixes in this run`}
-      dismissLabel={`Reject suggested currency ${suggestedCurrency}`}
-      disabled={pending}
-      onConfirm={() => onAcceptSuggestionRun(currencySuggestion.run_id)}
-      onDismiss={() => onRejectSuggestion(currencySuggestion.id)}
-    >
-      <CurrencyFlag code={suggestedCurrency} variant="small" className="size-3" />
-      <span>{suggestedCurrency}</span>
-    </PrefillPill>
-  ) : row.currency && !currencyPrefillDismissed && !currencyNeedsChange ? (
+  const currencyControl =
+    currencySuggestion && suggestedCurrency ? (
+      <PrefillPill
+        confirmLabel={`Accept suggested currency ${suggestedCurrency} and the other fixes in this run`}
+        dismissLabel={`Reject suggested currency ${suggestedCurrency}`}
+        disabled={pending}
+        onConfirm={() => onAcceptSuggestionRun(currencySuggestion.run_id)}
+        onDismiss={() => onRejectSuggestion(currencySuggestion.id)}
+      >
+        <CurrencyFlag code={suggestedCurrency} variant="small" className="size-3" />
+        <span>{suggestedCurrency}</span>
+      </PrefillPill>
+    ) : row.currency && !currencyPrefillDismissed && !currencyNeedsChange ? (
       <PrefillPill
         confirmLabel={`Confirm currency ${row.currency} for row ${row.row_number}`}
         dismissLabel={`Clear suggested currency for row ${row.row_number}`}
@@ -917,206 +1527,220 @@ function RowDetail({
       }
       headerEnd={<RowStatusRing row={row} />}
     >
-        <section aria-labelledby="csv-row-properties-title">
-          <h3 id="csv-row-properties-title" className="mb-2 text-[12px] font-medium text-zinc-500">
-            Properties
-          </h3>
-          <dl className="space-y-0.5">
-            {row.recurring ? (
-              <DetailPropertyRow
-                label="Recurring"
-                icon={<HugeiconsIcon icon={RepeatIcon} size={14} strokeWidth={1.7} />}
-              >
-                <span className="text-[13px] text-zinc-700">
-                  {row.recurring.cadence.charAt(0).toUpperCase() + row.recurring.cadence.slice(1)}
-                </span>
-              </DetailPropertyRow>
-            ) : null}
-            <DetailPropertyRow
-              label={transfer ? 'Amounts' : 'Amount'}
-              icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
-            >
-              {transfer ? (
-                <span className="flex w-full min-w-0 items-center gap-2 tabular-nums">
-                  <span className="flex min-w-0 items-center gap-2">
-                    {row.amount !== null && row.amount !== undefined ? (
-                      needsRowCurrency ? (
-                        <>
-                          <span className="truncate">
-                            {Math.abs(row.amount).toLocaleString('en-US', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </span>
-                          {currencyControl}
-                        </>
-                      ) : row.currency ? (
+      <section aria-labelledby="csv-row-properties-title">
+        <h3 id="csv-row-properties-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+          Properties
+        </h3>
+        <dl className="space-y-0.5">
+          {row.recurring ? (
+            <RecurringReviewProperties
+              candidate={row.recurring}
+              fallbackDate={row.date}
+              pending={pending || recurringPending}
+              onSave={onReviewRecurring}
+            />
+          ) : null}
+          <DetailPropertyRow
+            label={transfer ? 'Amounts' : 'Amount'}
+            icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
+          >
+            {transfer ? (
+              <span className="flex w-full min-w-0 items-center gap-2 tabular-nums">
+                <span className="flex min-w-0 items-center gap-2">
+                  {row.amount !== null && row.amount !== undefined ? (
+                    needsRowCurrency ? (
+                      <>
                         <span className="truncate">
-                          <MoneyParts
-                            amount={Math.abs(row.amount)}
-                            currency={row.currency}
-                            options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                          />
+                          {Math.abs(row.amount).toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
                         </span>
-                      ) : (
-                        'Amount not detected'
-                      )
-                    ) : (
-                      'Amount not detected'
-                    )}
-                  </span>
-                  <HugeiconsIcon
-                    icon={ArrowLeftRightIcon}
-                    size={12}
-                    strokeWidth={1.7}
-                    className="shrink-0 text-zinc-400"
-                    aria-hidden
-                  />
-                  <span className="min-w-0">
-                    {!settlementEditing &&
-                    needsSettlementConfirm &&
-                    !settlementPrefillDismissed &&
-                    suggestedSettledAmount !== null &&
-                    suggestedSettledCurrency ? (
-                      <PrefillPill
-                        confirmLabel={
-                          settlementSuggestion
-                            ? `Accept received amount ${suggestedSettledAmount} ${suggestedSettledCurrency} and the other fixes in this run`
-                            : `Confirm received amount ${suggestedSettledAmount} ${suggestedSettledCurrency} for row ${row.row_number}`
-                        }
-                        dismissLabel={
-                          settlementSuggestion
-                            ? `Reject suggested received amount for row ${row.row_number}`
-                            : `Clear suggested received amount for row ${row.row_number}`
-                        }
-                        disabled={pending}
-                        onConfirm={() => {
-                          if (settlementSuggestion) {
-                            onAcceptSuggestionRun(settlementSuggestion.run_id)
-                            return
-                          }
-                          // Do NOT dismiss here — that hid the filled amount and
-                          // fell through to "+ Received amount". Confirm keeps the
-                          // values and clears the soft issue via onUpdateSettlement.
-                          onUpdateSettlement(suggestedSettledAmount, suggestedSettledCurrency)
-                        }}
-                        onDismiss={() => {
-                          if (settlementSuggestion) {
-                            onRejectSuggestion(settlementSuggestion.id)
-                            return
-                          }
-                          setSettlementPrefillDismissed(true)
-                        }}
-                      >
+                        {currencyControl}
+                      </>
+                    ) : row.currency ? (
+                      <span className="truncate">
                         <MoneyParts
-                          amount={suggestedSettledAmount}
-                          currency={suggestedSettledCurrency}
+                          amount={Math.abs(row.amount)}
+                          currency={row.currency}
                           options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
                         />
-                      </PrefillPill>
-                    ) : !settlementEditing &&
-                      row.settled_amount !== null &&
-                      row.settled_amount !== undefined &&
-                      row.settled_currency &&
-                      !settlementPrefillDismissed ? (
-                      <button
-                        type="button"
-                        disabled={pending}
-                        onClick={openSettlementEditor}
-                        aria-label={`Edit received amount for row ${row.row_number}`}
-                        className={metaPillClassName(
-                          true,
-                          'tabular-nums text-zinc-700 hover:text-zinc-900'
-                        )}
-                      >
-                        <MoneyParts
-                          amount={Math.abs(row.settled_amount)}
-                          currency={row.settled_currency}
-                          options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                        />
-                      </button>
-                    ) : settlementEditing ? (
-                      <span className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={settlementAmount}
-                          disabled={pending}
-                          onChange={(event) => setSettlementAmount(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault()
-                              saveSettlement()
-                              return
-                            }
-                            if (event.key === 'Escape') {
-                              event.preventDefault()
-                              setSettlementEditing(false)
-                            }
-                          }}
-                          aria-label={`Received amount for row ${row.row_number}`}
-                          placeholder="Amount"
-                          className={cn(
-                            'h-6 w-24 rounded-full bg-white px-2.5 text-[12px] text-zinc-700 outline-none focus-visible:ring-2 focus-visible:ring-zinc-200',
-                            settlementAmount
-                              ? 'border-[0.5px] border-black/[0.08]'
-                              : 'border border-dashed border-zinc-300'
-                          )}
-                        />
-                        <CurrencyPicker
-                          id={`csv-row-${row.id}-settled-currency`}
-                          value={settlementCurrency}
-                          currencyCodes={CURRENCY_CODES}
-                          userCurrencyCodes={[
-                            row.currency ?? '',
-                            row.settled_currency ?? '',
-                          ].filter(Boolean)}
-                          disabled={pending}
-                          variant="pill"
-                          dashed={!settlementCurrency}
-                          ariaLabel={`Received currency for row ${row.row_number}`}
-                          onValueChange={(currency) => {
-                            setSettlementCurrency(currency)
-                            if (
-                              currency &&
-                              currency === row.currency &&
-                              !settlementAmount &&
-                              row.amount !== null &&
-                              row.amount !== undefined
-                            ) {
-                              setSettlementAmount(String(Math.abs(row.amount)))
-                            }
-                          }}
-                        />
-                        <button
-                          type="button"
-                          disabled={!settlementSaveReady}
-                          onClick={saveSettlement}
-                          className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
-                        >
-                          Save
-                        </button>
-                        {row.settled_amount !== null && row.settled_amount !== undefined ? (
-                          <button
-                            type="button"
-                            disabled={pending}
-                            onClick={() => setSettlementEditing(false)}
-                            className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-zinc-500 transition-colors hover:text-zinc-700 disabled:pointer-events-none"
-                          >
-                            Cancel
-                          </button>
-                        ) : null}
                       </span>
                     ) : (
-                      <AddValuePill
-                        label="Received amount"
-                        ariaLabel={`Add received amount for row ${row.row_number}`}
-                        disabled={pending}
-                        onClick={openSettlementEditor}
+                      'Amount not detected'
+                    )
+                  ) : (
+                    'Amount not detected'
+                  )}
+                </span>
+                <HugeiconsIcon
+                  icon={ArrowLeftRightIcon}
+                  size={12}
+                  strokeWidth={1.7}
+                  className="shrink-0 text-zinc-400"
+                  aria-hidden
+                />
+                <span className="min-w-0">
+                  {!settlementEditing &&
+                  needsSettlementConfirm &&
+                  !settlementPrefillDismissed &&
+                  suggestedSettledAmount !== null &&
+                  suggestedSettledCurrency ? (
+                    <PrefillPill
+                      confirmLabel={
+                        settlementSuggestion
+                          ? `Accept received amount ${suggestedSettledAmount} ${suggestedSettledCurrency} and the other fixes in this run`
+                          : `Confirm received amount ${suggestedSettledAmount} ${suggestedSettledCurrency} for row ${row.row_number}`
+                      }
+                      dismissLabel={
+                        settlementSuggestion
+                          ? `Reject suggested received amount for row ${row.row_number}`
+                          : `Clear suggested received amount for row ${row.row_number}`
+                      }
+                      disabled={pending}
+                      onConfirm={() => {
+                        if (settlementSuggestion) {
+                          onAcceptSuggestionRun(settlementSuggestion.run_id)
+                          return
+                        }
+                        // Do NOT dismiss here — that hid the filled amount and
+                        // fell through to "+ Received amount". Confirm keeps the
+                        // values and clears the soft issue via onUpdateSettlement.
+                        onUpdateSettlement(suggestedSettledAmount, suggestedSettledCurrency)
+                      }}
+                      onDismiss={() => {
+                        if (settlementSuggestion) {
+                          onRejectSuggestion(settlementSuggestion.id)
+                          return
+                        }
+                        setSettlementPrefillDismissed(true)
+                      }}
+                    >
+                      <MoneyParts
+                        amount={suggestedSettledAmount}
+                        currency={suggestedSettledCurrency}
+                        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
                       />
-                    )}
+                    </PrefillPill>
+                  ) : !settlementEditing &&
+                    row.settled_amount !== null &&
+                    row.settled_amount !== undefined &&
+                    row.settled_currency &&
+                    !settlementPrefillDismissed ? (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={openSettlementEditor}
+                      aria-label={`Edit received amount for row ${row.row_number}`}
+                      className={metaPillClassName(
+                        true,
+                        'tabular-nums text-zinc-700 hover:text-zinc-900'
+                      )}
+                    >
+                      <MoneyParts
+                        amount={Math.abs(row.settled_amount)}
+                        currency={row.settled_currency}
+                        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                      />
+                    </button>
+                  ) : settlementEditing ? (
+                    <span className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={settlementAmount}
+                        disabled={pending}
+                        onChange={(event) => setSettlementAmount(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            saveSettlement()
+                            return
+                          }
+                          if (event.key === 'Escape') {
+                            event.preventDefault()
+                            setSettlementEditing(false)
+                          }
+                        }}
+                        aria-label={`Received amount for row ${row.row_number}`}
+                        placeholder="Amount"
+                        className={cn(
+                          'h-6 w-24 rounded-full bg-white px-2.5 text-[12px] text-zinc-700 outline-none focus-visible:ring-2 focus-visible:ring-zinc-200',
+                          settlementAmount
+                            ? 'border-[0.5px] border-black/[0.08]'
+                            : 'border border-dashed border-zinc-300'
+                        )}
+                      />
+                      <CurrencyPicker
+                        id={`csv-row-${row.id}-settled-currency`}
+                        value={settlementCurrency}
+                        currencyCodes={CURRENCY_CODES}
+                        userCurrencyCodes={[row.currency ?? '', row.settled_currency ?? ''].filter(
+                          Boolean
+                        )}
+                        disabled={pending}
+                        variant="pill"
+                        dashed={!settlementCurrency}
+                        ariaLabel={`Received currency for row ${row.row_number}`}
+                        onValueChange={(currency) => {
+                          setSettlementCurrency(currency)
+                          if (
+                            currency &&
+                            currency === row.currency &&
+                            !settlementAmount &&
+                            row.amount !== null &&
+                            row.amount !== undefined
+                          ) {
+                            setSettlementAmount(String(Math.abs(row.amount)))
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={!settlementSaveReady}
+                        onClick={saveSettlement}
+                        className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+                      >
+                        Save
+                      </button>
+                      {row.settled_amount !== null && row.settled_amount !== undefined ? (
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => setSettlementEditing(false)}
+                          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-zinc-500 transition-colors hover:text-zinc-700 disabled:pointer-events-none"
+                        >
+                          Cancel
+                        </button>
+                      ) : null}
+                    </span>
+                  ) : (
+                    <AddValuePill
+                      label="Received amount"
+                      ariaLabel={`Add received amount for row ${row.row_number}`}
+                      disabled={pending}
+                      onClick={openSettlementEditor}
+                    />
+                  )}
+                </span>
+                {amountRowIssue ? (
+                  <FieldIssueIcon
+                    message={amountRowIssue.message}
+                    blocker={amountRowIssue.blocker}
+                  />
+                ) : null}
+              </span>
+            ) : row.amount !== null && row.amount !== undefined ? (
+              needsRowCurrency ? (
+                <span className="flex w-full min-w-0 items-center gap-2 tabular-nums">
+                  <span className="truncate">
+                    {row.amount.toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
                   </span>
+                  {currencyControl}
                   {amountRowIssue ? (
                     <FieldIssueIcon
                       message={amountRowIssue.message}
@@ -1124,664 +1748,642 @@ function RowDetail({
                     />
                   ) : null}
                 </span>
-              ) : row.amount !== null && row.amount !== undefined ? (
-                needsRowCurrency ? (
-                  <span className="flex w-full min-w-0 items-center gap-2 tabular-nums">
-                    <span className="truncate">
-                      {row.amount.toLocaleString('en-US', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </span>
-                    {currencyControl}
-                    {amountRowIssue ? (
-                      <FieldIssueIcon
-                        message={amountRowIssue.message}
-                        blocker={amountRowIssue.blocker}
-                      />
-                    ) : null}
-                  </span>
-                ) : row.currency ? (
-                  <span className="flex w-full min-w-0 items-center gap-2 tabular-nums">
-                    <MoneyParts
-                      amount={row.amount}
-                      currency={row.currency}
-                      options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+              ) : row.currency ? (
+                <span className="flex w-full min-w-0 items-center gap-2 tabular-nums">
+                  <MoneyParts
+                    amount={row.amount}
+                    currency={row.currency}
+                    options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                  />
+                  {amountRowIssue ? (
+                    <FieldIssueIcon
+                      message={amountRowIssue.message}
+                      blocker={amountRowIssue.blocker}
                     />
-                    {amountRowIssue ? (
-                      <FieldIssueIcon
-                        message={amountRowIssue.message}
-                        blocker={amountRowIssue.blocker}
-                      />
-                    ) : null}
-                  </span>
-                ) : (
-                  'Amount not detected'
-                )
+                  ) : null}
+                </span>
               ) : (
                 'Amount not detected'
-              )}
-            </DetailPropertyRow>
-            <DetailPropertyRow
-              label="Date"
-              icon={<HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} />}
-            >
-              {formatDate(row.date)}
-            </DetailPropertyRow>
-            <DetailPropertyRow
-              label={transfer ? 'Accounts' : 'Account'}
-              icon={<HugeiconsIcon icon={WalletCardsIcon} size={14} strokeWidth={1.7} />}
-            >
-              {transfer ? (
-                <span className="flex w-full min-w-0 items-center gap-2">
-                  <AccountAssignmentPicker
-                    label={row.account ? entityName(row.account) : 'Add account'}
-                    filled={Boolean(row.account)}
-                    leading={
-                      row.account ? (
-                        <AccountNetworkMark account={accountMetaFor(row.account)} />
-                      ) : undefined
-                    }
-                    meta={
-                      row.account
-                        ? formatMaskedCardLast4(accountMetaFor(row.account)?.card_last4)
-                        : null
-                    }
-                    ariaLabel={`Set source account for row ${row.row_number}`}
-                    disabled={pending}
-                    accounts={ledgerAccounts}
-                    proposedOptions={proposedAccountOptions}
-                    disabledAccountId={accountMetaFor(row.counter_account)?.id ?? null}
-                    onSelect={(option) => onAssignEntity('account', option)}
-                  />
-                  <HugeiconsIcon
-                    icon={ArrowLeftRightIcon}
-                    size={12}
-                    strokeWidth={1.7}
-                    className="shrink-0 text-zinc-400"
-                    aria-hidden
-                  />
-                  {destinationSuggestion && suggestedDestinationName ? (
-                    <PrefillPill
-                      confirmLabel={`Accept AI destination account ${suggestedDestinationName} and the other fixes in this run`}
-                      dismissLabel={`Reject AI destination account ${suggestedDestinationName}`}
-                      disabled={pending}
-                      onConfirm={() => onAcceptSuggestionRun(destinationSuggestion.run_id)}
-                      onDismiss={() => onRejectSuggestion(destinationSuggestion.id)}
-                    >
-                      <AccountNetworkMark
-                        account={accountMetaFor({
-                          id: suggestedDestinationId,
-                          name: suggestedDestinationName,
-                        })}
-                      />
-                      <span>{suggestedDestinationName}</span>
-                      {suggestedDestinationCurrency ? (
-                        <span className="font-normal text-zinc-400">
-                          {suggestedDestinationCurrency}
-                        </span>
-                      ) : null}
-                    </PrefillPill>
-                  ) : (
-                    <AccountAssignmentPicker
-                      label={row.counter_account ? entityName(row.counter_account) : 'Add account'}
-                      filled={Boolean(row.counter_account)}
-                      leading={
-                        row.counter_account ? (
-                          <AccountNetworkMark account={accountMetaFor(row.counter_account)} />
-                        ) : undefined
-                      }
-                      meta={
-                        row.counter_account
-                          ? formatMaskedCardLast4(accountMetaFor(row.counter_account)?.card_last4)
-                          : null
-                      }
-                      ariaLabel={`Set destination account for row ${row.row_number}`}
-                      disabled={pending}
-                      accounts={ledgerAccounts}
-                      proposedOptions={proposedAccountOptions}
-                      disabledAccountId={accountMetaFor(row.account)?.id ?? null}
-                      onSelect={(option) => onAssignEntity('counter_account', option)}
-                    />
-                  )}
-                  {accountIssue || destinationIssue ? (
-                    <FieldIssueIcon
-                      message={
-                        (accountIssue ?? destinationIssue)?.message ??
-                        'Choose accounts for this transfer.'
-                      }
-                      blocker={Boolean(accountIssue?.blocker || destinationIssue?.blocker)}
-                    />
-                  ) : null}
-                </span>
-              ) : (
-                <span className="flex w-full min-w-0 items-center gap-2">
-                  <AccountAssignmentPicker
-                    label={row.account ? entityName(row.account) : 'Add account'}
-                    filled={Boolean(row.account)}
-                    leading={
-                      row.account ? (
-                        <AccountNetworkMark account={accountMetaFor(row.account)} />
-                      ) : undefined
-                    }
-                    meta={
-                      row.account
-                        ? formatMaskedCardLast4(accountMetaFor(row.account)?.card_last4)
-                        : null
-                    }
-                    ariaLabel={`Set account for row ${row.row_number}`}
-                    disabled={pending}
-                    accounts={ledgerAccounts}
-                    proposedOptions={proposedAccountOptions}
-                    onSelect={(option) => onAssignEntity('account', option)}
-                  />
-                  {accountIssue ? (
-                    <FieldIssueIcon message={accountIssue.message} blocker={accountIssue.blocker} />
-                  ) : null}
-                </span>
-              )}
-            </DetailPropertyRow>
-            <DetailPropertyRow
-              label="Classification"
-              icon={<HugeiconsIcon icon={Tag01Icon} size={14} strokeWidth={1.7} />}
-            >
+              )
+            ) : (
+              'Amount not detected'
+            )}
+          </DetailPropertyRow>
+          <DetailPropertyRow
+            label="Date"
+            icon={<HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} />}
+          >
+            {formatDate(row.date)}
+          </DetailPropertyRow>
+          <DetailPropertyRow
+            label={transfer ? 'Accounts' : 'Account'}
+            icon={<HugeiconsIcon icon={WalletCardsIcon} size={14} strokeWidth={1.7} />}
+          >
+            {transfer ? (
               <span className="flex w-full min-w-0 items-center gap-2">
-                {typeSuggestion && suggestedTransactionTypeLabel ? (
+                <AccountAssignmentPicker
+                  label={row.account ? entityName(row.account) : 'Add account'}
+                  filled={Boolean(row.account)}
+                  leading={
+                    row.account ? (
+                      <AccountNetworkMark account={accountMetaFor(row.account)} />
+                    ) : undefined
+                  }
+                  meta={
+                    row.account
+                      ? formatMaskedCardLast4(accountMetaFor(row.account)?.card_last4)
+                      : null
+                  }
+                  ariaLabel={`Set source account for row ${row.row_number}`}
+                  disabled={pending}
+                  accounts={ledgerAccounts}
+                  proposedOptions={proposedAccountOptions}
+                  disabledAccountId={accountMetaFor(row.counter_account)?.id ?? null}
+                  onSelect={(option) => onAssignEntity('account', option)}
+                />
+                <HugeiconsIcon
+                  icon={ArrowLeftRightIcon}
+                  size={12}
+                  strokeWidth={1.7}
+                  className="shrink-0 text-zinc-400"
+                  aria-hidden
+                />
+                {destinationSuggestion && suggestedDestinationName ? (
                   <PrefillPill
-                    confirmLabel={`Accept AI transaction type ${suggestedTransactionTypeLabel} and the other fixes in this run`}
-                    dismissLabel={`Reject AI transaction type ${suggestedTransactionTypeLabel}`}
+                    confirmLabel={`Accept AI destination account ${suggestedDestinationName} and the other fixes in this run`}
+                    dismissLabel={`Reject AI destination account ${suggestedDestinationName}`}
                     disabled={pending}
-                    onConfirm={() => onAcceptSuggestionRun(typeSuggestion.run_id)}
-                    onDismiss={() => onRejectSuggestion(typeSuggestion.id)}
+                    onConfirm={() => onAcceptSuggestionRun(destinationSuggestion.run_id)}
+                    onDismiss={() => onRejectSuggestion(destinationSuggestion.id)}
                   >
-                    <span>{suggestedTransactionTypeLabel}</span>
+                    <AccountNetworkMark
+                      account={accountMetaFor({
+                        id: suggestedDestinationId,
+                        name: suggestedDestinationName,
+                      })}
+                    />
+                    <span>{suggestedDestinationName}</span>
+                    {suggestedDestinationCurrency ? (
+                      <span className="font-normal text-zinc-400">
+                        {suggestedDestinationCurrency}
+                      </span>
+                    ) : null}
                   </PrefillPill>
                 ) : (
-                  <TransactionTypeSelect
-                    row={row}
-                    pending={pending}
-                    onUpdateTransactionType={onUpdateTransactionType}
+                  <AccountAssignmentPicker
+                    label={row.counter_account ? entityName(row.counter_account) : 'Add account'}
+                    filled={Boolean(row.counter_account)}
+                    leading={
+                      row.counter_account ? (
+                        <AccountNetworkMark account={accountMetaFor(row.counter_account)} />
+                      ) : undefined
+                    }
+                    meta={
+                      row.counter_account
+                        ? formatMaskedCardLast4(accountMetaFor(row.counter_account)?.card_last4)
+                        : null
+                    }
+                    ariaLabel={`Set destination account for row ${row.row_number}`}
+                    disabled={pending}
+                    accounts={ledgerAccounts}
+                    proposedOptions={proposedAccountOptions}
+                    disabledAccountId={accountMetaFor(row.account)?.id ?? null}
+                    onSelect={(option) => onAssignEntity('counter_account', option)}
                   />
                 )}
-                {!typeSuggestion &&
-                row.semantic?.classification &&
-                row.semantic.classification.replaceAll('_', ' ') !== row.transaction_type ? (
-                  <span className="truncate text-[12px] text-zinc-400">{classification}</span>
-                ) : null}
-                {directionIssue ? (
+                {accountIssue || destinationIssue ? (
                   <FieldIssueIcon
-                    message={directionIssue.message}
-                    blocker={directionIssue.blocker}
+                    message={
+                      (accountIssue ?? destinationIssue)?.message ??
+                      'Choose accounts for this transfer.'
+                    }
+                    blocker={Boolean(accountIssue?.blocker || destinationIssue?.blocker)}
                   />
                 ) : null}
               </span>
-            </DetailPropertyRow>
-          </dl>
-        </section>
-
-        {!transfer ? (
-          <section className="mt-8" aria-labelledby="csv-row-category-title">
-            <h3 id="csv-row-category-title" className="mb-2 text-[12px] font-medium text-zinc-500">
-              Category
-            </h3>
-            {categoryResolved && row.category ? (
-              <div className="flex w-full min-w-0 items-start gap-2">
-                <div className="min-w-0 flex-1">
-                  {subcategoryOptions.length > 0 ? (
-                    // Non-leaf parent: force tree layout so "+ Add subcategory"
-                    // sits on the child branch (path is often a single segment).
-                    <div className="px-1">
-                      <div className="flex min-h-7 items-center gap-2 text-[13px] text-zinc-700">
-                        <CategoryPicker
-                          value={row.category.id ?? ''}
-                          categories={categoryOptions}
-                          allowClear={false}
-                          disabled={pending}
-                          onValueChange={(categoryId) => {
-                            const category = categoryOptions.find((item) => item.id === categoryId)
-                            if (!category) return
-                            onAssignEntity('category', {
-                              id: category.id,
-                              name: category.name,
-                              path: category.full_path || category.name,
-                              type: String(category.type),
-                            })
-                          }}
-                          trigger={
-                            <MetaFilledPill
-                              label={row.category.name}
-                              leading={
-                                <span className="flex size-4 shrink-0 items-center justify-center">
-                                  <CategoryTreeMarker
-                                    color={defaultColorForName(row.category.name)}
-                                    group
-                                  />
-                                </span>
-                              }
-                              aria-label={`Change category for row ${row.row_number}`}
-                              disabled={pending}
-                            />
-                          }
-                        />
-                      </div>
-                      <div className="relative mt-1.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-zinc-700">
-                        <CategoryTreeChildConnector
-                          isLast
-                          showEndMask={false}
-                          connectorClassName="left-[7.5px] top-1/2 h-3.5 w-2 -translate-y-full rounded-bl-[8px]"
-                        />
-                        <CategoryPicker
-                          value=""
-                          categories={subcategoryOptions}
-                          allowClear={false}
-                          disabled={pending}
-                          onValueChange={(categoryId) => {
-                            const category = subcategoryOptions.find(
-                              (item) => item.id === categoryId
-                            )
-                            if (!category) return
-                            onAssignEntity('category', {
-                              id: category.id,
-                              name: category.name,
-                              path: category.full_path || category.name,
-                              type: String(category.type),
-                            })
-                          }}
-                          trigger={
-                            <DashedAddPill
-                              label="Add subcategory"
-                              aria-label={`Choose a subcategory for row ${row.row_number}`}
-                              disabled={pending}
-                            />
-                          }
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <CategoryPathPreview
-                      category={row.category}
-                      parentTestId="csv-category-parent-pill"
-                      leafSlot={
-                        <CategoryPicker
-                          value={row.category.id ?? ''}
-                          categories={categoryOptions}
-                          allowClear={false}
-                          disabled={pending}
-                          onValueChange={(categoryId) => {
-                            const category = categoryOptions.find((item) => item.id === categoryId)
-                            if (!category) return
-                            onAssignEntity('category', {
-                              id: category.id,
-                              name: category.name,
-                              path: category.full_path || category.name,
-                              type: String(category.type),
-                            })
-                          }}
-                          trigger={
-                            <MetaFilledPill
-                              label={
-                                row.category.path?.length
-                                  ? row.category.path[row.category.path.length - 1] ||
-                                    row.category.name
-                                  : row.category.name
-                              }
-                              leading={
-                                <span className="flex size-4 shrink-0 items-center justify-center">
-                                  <CategoryTreeMarker
-                                    color={defaultColorForName(
-                                      row.category.path?.at(-1) || row.category.name
-                                    )}
-                                  />
-                                </span>
-                              }
-                              aria-label={`Change category for row ${row.row_number}`}
-                              disabled={pending}
-                            />
-                          }
-                        />
-                      }
-                    />
-                  )}
-                </div>
-                {categoryIssue ? (
-                  <FieldIssueIcon message={categoryIssue.message} blocker={categoryIssue.blocker} />
-                ) : null}
-              </div>
-            ) : categorySuggestion && suggestedCategoryName ? (
-              <div className="flex min-h-7 w-full items-center gap-2 px-1">
-                <PrefillPill
-                  confirmLabel={`Accept AI category ${suggestedCategoryName} and the other fixes in this run`}
-                  dismissLabel={`Reject AI category ${suggestedCategoryName}`}
-                  disabled={pending}
-                  onConfirm={() => onAcceptSuggestionRun(categorySuggestion.run_id)}
-                  onDismiss={() => onRejectSuggestion(categorySuggestion.id)}
-                >
-                  <CategoryTreeMarker color={defaultColorForName(suggestedCategoryName)} />
-                  <span>{suggestedCategoryName}</span>
-                </PrefillPill>
-                {categoryIssue ? (
-                  <FieldIssueIcon message={categoryIssue.message} blocker={categoryIssue.blocker} />
-                ) : null}
-              </div>
             ) : (
-              <div className="flex w-full min-h-7 items-center gap-2 px-1">
-                <CategoryPicker
-                  value=""
-                  categories={categoryOptions}
-                  allowClear={false}
-                  disabled={pending}
-                  onValueChange={(categoryId) => {
-                    const category = categoryOptions.find((item) => item.id === categoryId)
-                    if (!category) return
-                    onAssignEntity('category', {
-                      id: category.id,
-                      name: category.name,
-                      path: category.full_path || category.name,
-                      type: String(category.type),
-                    })
-                  }}
-                  trigger={
-                    <DashedAddPill
-                      label="Add category"
-                      aria-label={`Set category for row ${row.row_number}`}
-                      disabled={pending}
-                    />
+              <span className="flex w-full min-w-0 items-center gap-2">
+                <AccountAssignmentPicker
+                  label={row.account ? entityName(row.account) : 'Add account'}
+                  filled={Boolean(row.account)}
+                  leading={
+                    row.account ? (
+                      <AccountNetworkMark account={accountMetaFor(row.account)} />
+                    ) : undefined
                   }
+                  meta={
+                    row.account
+                      ? formatMaskedCardLast4(accountMetaFor(row.account)?.card_last4)
+                      : null
+                  }
+                  ariaLabel={`Set account for row ${row.row_number}`}
+                  disabled={pending}
+                  accounts={ledgerAccounts}
+                  proposedOptions={proposedAccountOptions}
+                  onSelect={(option) => onAssignEntity('account', option)}
                 />
-                {categoryIssue ? (
-                  <FieldIssueIcon message={categoryIssue.message} blocker={categoryIssue.blocker} />
+                {accountIssue ? (
+                  <FieldIssueIcon message={accountIssue.message} blocker={accountIssue.blocker} />
                 ) : null}
-              </div>
+              </span>
             )}
-          </section>
-        ) : null}
-
-        {reasons.length > 0 ? (
-          <section className="mt-8" aria-labelledby="csv-row-review-title">
-            <h3 id="csv-row-review-title" className="mb-2 text-[12px] font-medium text-zinc-500">
-              Review
-            </h3>
-            <ul className="space-y-1">
-              {reasons.map((reason) => (
-                <li
-                  key={reason.key}
-                  data-issue-code={reason.code}
-                  data-issue-field={reason.field ?? undefined}
-                  className="flex min-h-10 items-center gap-2.5 rounded-md px-1 text-[13px] leading-5 text-zinc-600"
+          </DetailPropertyRow>
+          <DetailPropertyRow
+            label="Transaction type"
+            icon={<HugeiconsIcon icon={TransactionIcon} size={14} strokeWidth={1.7} />}
+          >
+            <span className="flex w-full min-w-0 items-center gap-2">
+              {typeSuggestion && suggestedTransactionTypeLabel ? (
+                <PrefillPill
+                  confirmLabel={`Accept AI transaction type ${suggestedTransactionTypeLabel} and the other fixes in this run`}
+                  dismissLabel={`Reject AI transaction type ${suggestedTransactionTypeLabel}`}
+                  disabled={pending}
+                  onConfirm={() => onAcceptSuggestionRun(typeSuggestion.run_id)}
+                  onDismiss={() => onRejectSuggestion(typeSuggestion.id)}
                 >
-                  <HugeiconsIcon
-                    icon={AlertCircleIcon}
-                    size={14}
-                    strokeWidth={1.7}
-                    className="shrink-0 text-amber-500"
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1 text-pretty">{reason.message}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
-        <section className="mt-8" aria-labelledby="csv-row-actions-title">
-          <h3 id="csv-row-actions-title" className="mb-2 text-[12px] font-medium text-zinc-500">
-            Actions
-          </h3>
-          <div className="flex min-h-9 items-center justify-between gap-3">
-            <label
-              htmlFor={`csv-row-${row.id}-include`}
-              className="min-w-0 text-[13px] leading-5 text-zinc-700"
-            >
-              {row.decision === 'include' ? 'Include row' : 'Exclude row'}
-            </label>
-            <Switch
-              id={`csv-row-${row.id}-include`}
-              checked={row.decision === 'include'}
-              disabled={pending}
-              onCheckedChange={(checked) => onDecision(checked ? 'include' : 'exclude')}
-              aria-label="Include row"
-              className={cn(
-                'h-4 w-7 focus-visible:ring-0 focus-visible:ring-offset-0',
-                'data-[state=checked]:bg-zinc-900 data-[state=unchecked]:bg-zinc-200',
-                '[&>span]:h-3 [&>span]:w-3 [&>span]:shadow-sm',
-                '[&>span[data-state=checked]]:translate-x-3',
-                '[&>span[data-state=unchecked]]:translate-x-0'
+                  <span>{suggestedTransactionTypeLabel}</span>
+                </PrefillPill>
+              ) : (
+                <TransactionTypeSelect
+                  row={row}
+                  pending={pending}
+                  onUpdateTransactionType={onUpdateTransactionType}
+                />
               )}
-            />
-          </div>
-        </section>
+              {!typeSuggestion &&
+              row.semantic?.classification &&
+              row.semantic.classification.replaceAll('_', ' ') !== row.transaction_type ? (
+                <span className="truncate text-[12px] text-zinc-400">{classification}</span>
+              ) : null}
+              {directionIssue ? (
+                <FieldIssueIcon message={directionIssue.message} blocker={directionIssue.blocker} />
+              ) : null}
+            </span>
+          </DetailPropertyRow>
+        </dl>
+      </section>
 
-        {(row.semantic?.related_row_numbers.length ?? 0) > 0 || row.duplicate_status !== 'none' ? (
-          <section className="mt-8" aria-labelledby="csv-row-related-title">
-            <h3 id="csv-row-related-title" className="mb-2 text-[12px] font-medium text-zinc-500">
-              Related
-            </h3>
-            <div className="space-y-0.5">
-              {row.semantic?.related_row_numbers.map((rowNumber) => {
-                const related = pageRows.find((item) => item.row_number === rowNumber) ?? null
-                const sourceLabel =
-                  row.semantic?.source_account?.trim() ||
-                  (transfer && row.account ? entityName(row.account) : null)
-                const destinationLabel =
-                  row.semantic?.destination_account?.trim() ||
-                  (transfer && row.counter_account ? entityName(row.counter_account) : null)
-                const sourceMeta =
-                  (transfer ? accountMetaFor(row.account) : null) ?? accountMetaForName(sourceLabel)
-                const destinationMeta =
-                  (transfer ? accountMetaFor(row.counter_account) : null) ??
-                  accountMetaForName(destinationLabel)
-                const relatedAmount =
-                  related?.amount !== null && related?.amount !== undefined && related.currency
-                    ? related
-                    : null
-                const factParts = [
-                  related?.description?.trim() || null,
-                  related?.date ? formatDate(related.date) : null,
-                ].filter((part): part is string => Boolean(part))
-                const reason = row.semantic?.reason?.trim() || null
-                const pairLabel = transfer ? 'Transfer pair' : 'Related row'
-                const showAccountFlow = Boolean(sourceLabel || destinationLabel)
-                return (
-                  <div
-                    key={rowNumber}
-                    className="flex min-h-10 items-start gap-2.5 rounded-md text-[13px] text-zinc-700"
-                  >
-                    <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-zinc-400">
-                      <HugeiconsIcon
-                        icon={transfer ? ArrowLeftRightIcon : ArrowRight01Icon}
-                        size={14}
-                        strokeWidth={1.7}
-                        aria-hidden
+      {!transfer ? (
+        <section className="mt-8" aria-labelledby="csv-row-category-title">
+          <h3 id="csv-row-category-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+            Category
+          </h3>
+          {categorySuggestion && suggestedCategoryName ? (
+            <div className="flex min-h-7 w-full items-center gap-2 px-1">
+              <PrefillPill
+                confirmLabel={`Accept AI category ${suggestedCategoryName} and the other fixes in this run`}
+                dismissLabel={`Reject AI category ${suggestedCategoryName}`}
+                disabled={pending}
+                onConfirm={() => onAcceptSuggestionRun(categorySuggestion.run_id)}
+                onDismiss={() => onRejectSuggestion(categorySuggestion.id)}
+              >
+                <CategoryTreeMarker color={defaultColorForName(suggestedCategoryName)} />
+                <span>{suggestedCategoryName}</span>
+              </PrefillPill>
+              {categoryIssue ? (
+                <FieldIssueIcon message={categoryIssue.message} blocker={categoryIssue.blocker} />
+              ) : null}
+            </div>
+          ) : categoryPresent && row.category ? (
+            <div className="flex w-full min-w-0 items-start gap-2">
+              <div className="min-w-0 flex-1">
+                {subcategoryOptions.length > 0 ? (
+                  // Non-leaf parent: force tree layout so "+ Add subcategory"
+                  // sits on the child branch (path is often a single segment).
+                  <div className="px-1">
+                    <div className="flex min-h-7 items-center gap-2 text-[13px] text-zinc-700">
+                      <CategoryPicker
+                        value={row.category.id ?? ''}
+                        categories={categoryOptions}
+                        allowClear={false}
+                        disabled={pending}
+                        onValueChange={(categoryId) => {
+                          const category = categoryOptions.find((item) => item.id === categoryId)
+                          if (!category) return
+                          onAssignEntity('category', {
+                            id: category.id,
+                            name: category.name,
+                            path: category.full_path || category.name,
+                            type: String(category.type),
+                          })
+                        }}
+                        trigger={
+                          <MetaFilledPill
+                            label={row.category.name}
+                            leading={
+                              <span className="flex size-4 shrink-0 items-center justify-center">
+                                <CategoryTreeMarker
+                                  color={defaultColorForName(row.category.name)}
+                                  group
+                                />
+                              </span>
+                            }
+                            aria-label={`Change category for row ${row.row_number}`}
+                            disabled={pending}
+                          />
+                        }
                       />
+                    </div>
+                    <div className="relative mt-1.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-zinc-700">
+                      <CategoryTreeChildConnector
+                        isLast
+                        showEndMask={false}
+                        connectorClassName="left-[7.5px] top-1/2 h-3.5 w-2 -translate-y-full rounded-bl-[8px]"
+                      />
+                      <CategoryPicker
+                        value=""
+                        categories={subcategoryOptions}
+                        allowClear={false}
+                        disabled={pending}
+                        onValueChange={(categoryId) => {
+                          const category = subcategoryOptions.find((item) => item.id === categoryId)
+                          if (!category) return
+                          onAssignEntity('category', {
+                            id: category.id,
+                            name: category.name,
+                            path: category.full_path || category.name,
+                            type: String(category.type),
+                          })
+                        }}
+                        trigger={
+                          <DashedAddPill
+                            label="Add subcategory"
+                            aria-label={`Choose a subcategory for row ${row.row_number}`}
+                            disabled={pending}
+                          />
+                        }
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <CategoryPathPreview
+                    category={row.category}
+                    parentTestId="csv-category-parent-pill"
+                    leafSlot={
+                      <CategoryPicker
+                        value={row.category.id ?? ''}
+                        categories={categoryOptions}
+                        allowClear={false}
+                        disabled={pending}
+                        onValueChange={(categoryId) => {
+                          const category = categoryOptions.find((item) => item.id === categoryId)
+                          if (!category) return
+                          onAssignEntity('category', {
+                            id: category.id,
+                            name: category.name,
+                            path: category.full_path || category.name,
+                            type: String(category.type),
+                          })
+                        }}
+                        trigger={
+                          <MetaFilledPill
+                            label={
+                              row.category.path?.length
+                                ? row.category.path[row.category.path.length - 1] ||
+                                  row.category.name
+                                : row.category.name
+                            }
+                            leading={
+                              <span className="flex size-4 shrink-0 items-center justify-center">
+                                <CategoryTreeMarker
+                                  color={defaultColorForName(
+                                    row.category.path?.at(-1) || row.category.name
+                                  )}
+                                />
+                              </span>
+                            }
+                            aria-label={`Change category for row ${row.row_number}`}
+                            disabled={pending}
+                          />
+                        }
+                      />
+                    }
+                  />
+                )}
+              </div>
+              {categoryIssue ? (
+                <FieldIssueIcon message={categoryIssue.message} blocker={categoryIssue.blocker} />
+              ) : null}
+            </div>
+          ) : (
+            <div className="flex w-full min-h-7 items-center gap-2 px-1">
+              <CategoryPicker
+                value=""
+                categories={categoryOptions}
+                allowClear={false}
+                disabled={pending}
+                onValueChange={(categoryId) => {
+                  const category = categoryOptions.find((item) => item.id === categoryId)
+                  if (!category) return
+                  onAssignEntity('category', {
+                    id: category.id,
+                    name: category.name,
+                    path: category.full_path || category.name,
+                    type: String(category.type),
+                  })
+                }}
+                trigger={
+                  <DashedAddPill
+                    label="Add category"
+                    aria-label={`Set category for row ${row.row_number}`}
+                    disabled={pending}
+                  />
+                }
+              />
+              {categoryIssue ? (
+                <FieldIssueIcon message={categoryIssue.message} blocker={categoryIssue.blocker} />
+              ) : null}
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {reasons.length > 0 ? (
+        <section className="mt-8" aria-labelledby="csv-row-review-title">
+          <h3 id="csv-row-review-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+            Review
+          </h3>
+          <ul className="space-y-1">
+            {reasons.map((reason) => (
+              <li
+                key={reason.key}
+                data-issue-code={reason.code}
+                data-issue-field={reason.field ?? undefined}
+                className="flex min-h-10 items-center gap-2.5 rounded-md px-1 text-[13px] leading-5 text-zinc-600"
+              >
+                <HugeiconsIcon
+                  icon={AlertCircleIcon}
+                  size={14}
+                  strokeWidth={1.7}
+                  className="shrink-0 text-amber-500"
+                  aria-hidden
+                />
+                <span className="min-w-0 flex-1 text-pretty">{reason.message}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <section className="mt-8" aria-labelledby="csv-row-actions-title">
+        <h3 id="csv-row-actions-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+          Actions
+        </h3>
+        <div className="flex min-h-9 items-center justify-between gap-3">
+          <label
+            htmlFor={`csv-row-${row.id}-include`}
+            className="min-w-0 text-[13px] leading-5 text-zinc-700"
+          >
+            {row.decision === 'include' ? 'Include row' : 'Exclude row'}
+          </label>
+          <Switch
+            id={`csv-row-${row.id}-include`}
+            checked={row.decision === 'include'}
+            disabled={pending}
+            onCheckedChange={(checked) => onDecision(checked ? 'include' : 'exclude')}
+            aria-label="Include row"
+            className={cn(
+              'h-4 w-7 focus-visible:ring-0 focus-visible:ring-offset-0',
+              'data-[state=checked]:bg-zinc-900 data-[state=unchecked]:bg-zinc-200',
+              '[&>span]:h-3 [&>span]:w-3 [&>span]:shadow-sm',
+              '[&>span[data-state=checked]]:translate-x-3',
+              '[&>span[data-state=unchecked]]:translate-x-0'
+            )}
+          />
+        </div>
+      </section>
+
+      {(row.semantic?.related_row_numbers.length ?? 0) > 0 || row.duplicate_status !== 'none' ? (
+        <section className="mt-8" aria-labelledby="csv-row-related-title">
+          <h3 id="csv-row-related-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+            Related
+          </h3>
+          <div className="space-y-0.5">
+            {row.semantic?.related_row_numbers.map((rowNumber) => {
+              const related = pageRows.find((item) => item.row_number === rowNumber) ?? null
+              const sourceLabel =
+                row.semantic?.source_account?.trim() ||
+                (transfer && row.account ? entityName(row.account) : null)
+              const destinationLabel =
+                row.semantic?.destination_account?.trim() ||
+                (transfer && row.counter_account ? entityName(row.counter_account) : null)
+              const sourceMeta =
+                (transfer ? accountMetaFor(row.account) : null) ?? accountMetaForName(sourceLabel)
+              const destinationMeta =
+                (transfer ? accountMetaFor(row.counter_account) : null) ??
+                accountMetaForName(destinationLabel)
+              const relatedAmount =
+                related?.amount !== null && related?.amount !== undefined && related.currency
+                  ? related
+                  : null
+              const factParts = [
+                related?.description?.trim() || null,
+                related?.date ? formatDate(related.date) : null,
+              ].filter((part): part is string => Boolean(part))
+              const reason = row.semantic?.reason?.trim() || null
+              const pairLabel = transfer ? 'Transfer pair' : 'Related row'
+              const showAccountFlow = Boolean(sourceLabel || destinationLabel)
+              return (
+                <div
+                  key={rowNumber}
+                  className="flex min-h-10 items-start gap-2.5 rounded-md text-[13px] text-zinc-700"
+                >
+                  <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-zinc-400">
+                    <HugeiconsIcon
+                      icon={transfer ? ArrowLeftRightIcon : ArrowRight01Icon}
+                      size={14}
+                      strokeWidth={1.7}
+                      aria-hidden
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1 space-y-1 py-0.5">
+                    <span className="block truncate">
+                      {pairLabel}
+                      {' · '}
+                      <span className="tabular-nums">CSV row {rowNumber}</span>
                     </span>
-                    <span className="min-w-0 flex-1 space-y-1 py-0.5">
-                      <span className="block truncate">
-                        {pairLabel}
-                        {' · '}
-                        <span className="tabular-nums">CSV row {rowNumber}</span>
+                    {showAccountFlow ? (
+                      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        {sourceLabel ? (
+                          <AccountCardPill
+                            value={sourceMeta?.name ?? sourceLabel}
+                            accountName={sourceMeta?.name ?? sourceLabel}
+                            cardLast4={sourceMeta?.card_last4}
+                            network={sourceMeta?.card_network}
+                            variant="account"
+                            size="xs"
+                            className="max-w-full"
+                            textClassName="max-w-[10rem] text-zinc-700"
+                          />
+                        ) : null}
+                        {sourceLabel && destinationLabel ? (
+                          <HugeiconsIcon
+                            icon={transfer ? ArrowLeftRightIcon : ArrowRight01Icon}
+                            size={11}
+                            strokeWidth={1.7}
+                            className="shrink-0 text-zinc-400"
+                            aria-hidden
+                          />
+                        ) : null}
+                        {destinationLabel ? (
+                          <AccountCardPill
+                            value={destinationMeta?.name ?? destinationLabel}
+                            accountName={destinationMeta?.name ?? destinationLabel}
+                            cardLast4={destinationMeta?.card_last4}
+                            network={destinationMeta?.card_network}
+                            variant="account"
+                            size="xs"
+                            className="max-w-full"
+                            textClassName="max-w-[10rem] text-zinc-700"
+                          />
+                        ) : null}
                       </span>
-                      {showAccountFlow ? (
-                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          {sourceLabel ? (
-                            <AccountCardPill
-                              value={sourceMeta?.name ?? sourceLabel}
-                              accountName={sourceMeta?.name ?? sourceLabel}
-                              cardLast4={sourceMeta?.card_last4}
-                              network={sourceMeta?.card_network}
-                              variant="account"
-                              size="xs"
-                              className="max-w-full"
-                              textClassName="max-w-[10rem] text-zinc-700"
+                    ) : null}
+                    {factParts.length > 0 || relatedAmount ? (
+                      <span className="block truncate text-[12px] tabular-nums text-zinc-500">
+                        {factParts.join(' · ')}
+                        {relatedAmount ? (
+                          <>
+                            {factParts.length > 0 ? ' · ' : ''}
+                            <MoneyParts
+                              amount={Math.abs(relatedAmount.amount as number)}
+                              currency={relatedAmount.currency as string}
+                              options={{
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              }}
                             />
-                          ) : null}
-                          {sourceLabel && destinationLabel ? (
+                          </>
+                        ) : null}
+                      </span>
+                    ) : null}
+                    {reason ? (
+                      <span className="block text-pretty text-[12px] leading-5 text-zinc-500">
+                        {reason}
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+              )
+            })}
+            {row.duplicate_status !== 'none'
+              ? (row.duplicate_matches?.length ? row.duplicate_matches : [null]).map(
+                  (match, index) => {
+                    const csvRowNumber = match?.transaction_id.startsWith('csv-row:')
+                      ? match.transaction_id.slice('csv-row:'.length)
+                      : null
+                    const detailParts = match
+                      ? [
+                          match.description?.trim() || null,
+                          match.date ? formatDate(match.date) : null,
+                        ].filter((part): part is string => Boolean(part))
+                      : []
+                    const hasAmount =
+                      match?.amount !== null &&
+                      match?.amount !== undefined &&
+                      Boolean(match?.currency)
+                    const matchKey = match?.transaction_id ?? `duplicate-${index}`
+                    const matchDecision = match?.decision ?? 'none'
+                    return (
+                      <div
+                        key={matchKey}
+                        className="rounded-md px-1 py-2 text-[13px] text-zinc-700"
+                        data-testid={`csv-row-${row.id}-duplicate-match-${matchKey}`}
+                      >
+                        <div className="flex min-h-10 items-start gap-2.5">
+                          <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-zinc-400">
                             <HugeiconsIcon
-                              icon={transfer ? ArrowLeftRightIcon : ArrowRight01Icon}
-                              size={11}
+                              icon={
+                                row.duplicate_status === 'exact'
+                                  ? CheckmarkCircle02Icon
+                                  : AlertCircleIcon
+                              }
+                              size={14}
                               strokeWidth={1.7}
-                              className="shrink-0 text-zinc-400"
                               aria-hidden
                             />
-                          ) : null}
-                          {destinationLabel ? (
-                            <AccountCardPill
-                              value={destinationMeta?.name ?? destinationLabel}
-                              accountName={destinationMeta?.name ?? destinationLabel}
-                              cardLast4={destinationMeta?.card_last4}
-                              network={destinationMeta?.card_network}
-                              variant="account"
-                              size="xs"
-                              className="max-w-full"
-                              textClassName="max-w-[10rem] text-zinc-700"
-                            />
-                          ) : null}
-                        </span>
-                      ) : null}
-                      {factParts.length > 0 || relatedAmount ? (
-                        <span className="block truncate text-[12px] tabular-nums text-zinc-500">
-                          {factParts.join(' · ')}
-                          {relatedAmount ? (
-                            <>
-                              {factParts.length > 0 ? ' · ' : ''}
-                              <MoneyParts
-                                amount={Math.abs(relatedAmount.amount as number)}
-                                currency={relatedAmount.currency as string}
-                                options={{
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                }}
-                              />
-                            </>
-                          ) : null}
-                        </span>
-                      ) : null}
-                      {reason ? (
-                        <span className="block text-pretty text-[12px] leading-5 text-zinc-500">
-                          {reason}
-                        </span>
-                      ) : null}
-                    </span>
-                  </div>
-                )
-              })}
-              {row.duplicate_status !== 'none'
-                ? (row.duplicate_matches?.length ? row.duplicate_matches : [null]).map(
-                    (match, index) => {
-                      const csvRowNumber = match?.transaction_id.startsWith('csv-row:')
-                        ? match.transaction_id.slice('csv-row:'.length)
-                        : null
-                      const detailParts = match
-                        ? [
-                            match.description?.trim() || null,
-                            match.date ? formatDate(match.date) : null,
-                          ].filter((part): part is string => Boolean(part))
-                        : []
-                      const hasAmount =
-                        match?.amount !== null &&
-                        match?.amount !== undefined &&
-                        Boolean(match?.currency)
-                      const matchKey = match?.transaction_id ?? `duplicate-${index}`
-                      const matchDecision = match?.decision ?? 'none'
-                      return (
-                        <div
-                          key={matchKey}
-                          className="rounded-md px-1 py-2 text-[13px] text-zinc-700"
-                          data-testid={`csv-row-${row.id}-duplicate-match-${matchKey}`}
-                        >
-                          <div className="flex min-h-10 items-start gap-2.5">
-                            <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-zinc-400">
-                              <HugeiconsIcon
-                                icon={
-                                  row.duplicate_status === 'exact'
-                                    ? CheckmarkCircle02Icon
-                                    : AlertCircleIcon
-                                }
-                                size={14}
-                                strokeWidth={1.7}
-                                aria-hidden
-                              />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate">
+                              {duplicateLabel}
+                              {' · '}
+                              {csvRowNumber
+                                ? `CSV row ${csvRowNumber} in this file`
+                                : 'Existing transaction'}
                             </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate">
-                                {duplicateLabel}
-                                {' · '}
-                                {csvRowNumber
-                                  ? `CSV row ${csvRowNumber} in this file`
-                                  : 'Existing transaction'}
+                            {match && (detailParts.length > 0 || hasAmount) ? (
+                              <span className="mt-0.5 block truncate text-[12px] tabular-nums text-zinc-500">
+                                {detailParts.join(' · ')}
+                                {hasAmount ? (
+                                  <>
+                                    {detailParts.length > 0 ? ' · ' : ''}
+                                    <MoneyParts
+                                      amount={Math.abs(match.amount as number)}
+                                      currency={match.currency as string}
+                                      options={{
+                                        minimumFractionDigits: 2,
+                                        maximumFractionDigits: 2,
+                                      }}
+                                    />
+                                  </>
+                                ) : null}
+                                {row.duplicate_status === 'possible'
+                                  ? ` · ${confidencePercent(match.confidence)}% similar`
+                                  : ''}
                               </span>
-                              {match && (detailParts.length > 0 || hasAmount) ? (
-                                <span className="mt-0.5 block truncate text-[12px] tabular-nums text-zinc-500">
-                                  {detailParts.join(' · ')}
-                                  {hasAmount ? (
-                                    <>
-                                      {detailParts.length > 0 ? ' · ' : ''}
-                                      <MoneyParts
-                                        amount={Math.abs(match.amount as number)}
-                                        currency={match.currency as string}
-                                        options={{
-                                          minimumFractionDigits: 2,
-                                          maximumFractionDigits: 2,
-                                        }}
-                                      />
-                                    </>
-                                  ) : null}
-                                  {row.duplicate_status === 'possible'
-                                    ? ` · ${confidencePercent(match.confidence)}% similar`
-                                    : ''}
+                            ) : null}
+                            <div
+                              className="mt-1.5 flex flex-wrap items-center gap-1.5"
+                              data-testid={`csv-row-${row.id}-duplicate-actions-${matchKey}`}
+                            >
+                              <button
+                                type="button"
+                                aria-pressed={matchDecision === 'not_duplicate'}
+                                disabled={pending || matchDecision === 'not_duplicate'}
+                                onClick={() =>
+                                  onDuplicateDecision(
+                                    'not_duplicate',
+                                    match?.transaction_id ?? null
+                                  )
+                                }
+                                className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
+                              >
+                                Not a duplicate
+                              </button>
+                              <button
+                                type="button"
+                                aria-pressed={matchDecision === 'confirmed_duplicate'}
+                                disabled={pending || matchDecision === 'confirmed_duplicate'}
+                                onClick={() =>
+                                  onDuplicateDecision(
+                                    'confirmed_duplicate',
+                                    match?.transaction_id ?? null
+                                  )
+                                }
+                                className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
+                              >
+                                Skip as duplicate
+                              </button>
+                              {matchDecision === 'not_duplicate' ? (
+                                <span className="text-[12px] text-zinc-400">
+                                  Kept — marked not a duplicate
+                                </span>
+                              ) : matchDecision === 'confirmed_duplicate' ? (
+                                <span className="text-[12px] text-zinc-400">
+                                  Excluded as a duplicate
                                 </span>
                               ) : null}
-                              <div
-                                className="mt-1.5 flex flex-wrap items-center gap-1.5"
-                                data-testid={`csv-row-${row.id}-duplicate-actions-${matchKey}`}
-                              >
-                                <button
-                                  type="button"
-                                  aria-pressed={matchDecision === 'not_duplicate'}
-                                  disabled={pending || matchDecision === 'not_duplicate'}
-                                  onClick={() =>
-                                    onDuplicateDecision(
-                                      'not_duplicate',
-                                      match?.transaction_id ?? null
-                                    )
-                                  }
-                                  className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
-                                >
-                                  Not a duplicate
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-pressed={matchDecision === 'confirmed_duplicate'}
-                                  disabled={pending || matchDecision === 'confirmed_duplicate'}
-                                  onClick={() =>
-                                    onDuplicateDecision(
-                                      'confirmed_duplicate',
-                                      match?.transaction_id ?? null
-                                    )
-                                  }
-                                  className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
-                                >
-                                  Skip as duplicate
-                                </button>
-                                {matchDecision === 'not_duplicate' ? (
-                                  <span className="text-[12px] text-zinc-400">
-                                    Kept — marked not a duplicate
-                                  </span>
-                                ) : matchDecision === 'confirmed_duplicate' ? (
-                                  <span className="text-[12px] text-zinc-400">
-                                    Excluded as a duplicate
-                                  </span>
-                                ) : null}
-                              </div>
-                            </span>
-                          </div>
+                            </div>
+                          </span>
                         </div>
-                      )
-                    }
-                  )
-                : null}
-            </div>
-          </section>
-        ) : null}
+                      </div>
+                    )
+                  }
+                )
+              : null}
+          </div>
+        </section>
+      ) : null}
     </TransactionReviewDetailShell>
   )
 }
@@ -2198,10 +2800,14 @@ function CommittingSurface({
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-12 text-center">
       <div className="w-full max-w-md">
-        <p className="text-[13px] font-medium text-zinc-800">
+        <p className="text-[13px] font-medium leading-5 text-zinc-800">
           {handoffPending ? 'Starting import…' : 'Importing to ledger'}
         </p>
-        <p className="mt-1 text-[12px] tabular-nums text-zinc-500" aria-live="polite" aria-atomic>
+        <p
+          className="mt-1 text-[12px] leading-5 tabular-nums text-zinc-500"
+          aria-live="polite"
+          aria-atomic
+        >
           {valueText}
         </p>
         <div
@@ -2255,126 +2861,126 @@ function ReceiptSurface({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8 lg:px-8">
       <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-center">
-      <motion.div
-        initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.98 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.2, 0, 0, 1] }}
-        className="w-full"
-      >
-        <HugeiconsIcon
-          icon={CheckmarkCircle02Icon}
-          size={28}
-          strokeWidth={1.5}
-          className="text-zinc-500"
-          aria-hidden
-        />
-        <h2 className="mt-4 text-2xl font-medium tracking-[-0.03em] text-zinc-950">
-          {typeof committed === 'number'
-            ? `${transactionLabel(committed)} imported`
-            : 'Import complete'}
-        </h2>
-        <p className="mt-2 text-xs text-zinc-500">{session.filename}</p>
-        <div className="mt-6 grid grid-cols-2 gap-3">
-          {(
-            [
-              ['Excluded', session.counts.excluded],
-              ['Duplicates', session.counts.duplicates],
-            ] as const
-          ).map(([label, count]) => (
-            <MetricCard
-              key={label}
-              label={label}
-              headerClassName="h-auto px-4 pt-3.5"
-              contentClassName="px-4 pb-3.5 pt-2.5"
+        <motion.div
+          initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.2, 0, 0, 1] }}
+          className="w-full"
+        >
+          <HugeiconsIcon
+            icon={CheckmarkCircle02Icon}
+            size={28}
+            strokeWidth={1.5}
+            className="text-zinc-500"
+            aria-hidden
+          />
+          <h2 className="mt-4 text-2xl font-medium tracking-[-0.03em] text-zinc-950">
+            {typeof committed === 'number'
+              ? `${transactionLabel(committed)} imported`
+              : 'Import complete'}
+          </h2>
+          <p className="mt-2 text-xs text-zinc-500">{session.filename}</p>
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            {(
+              [
+                ['Excluded', session.counts.excluded],
+                ['Duplicates', session.counts.duplicates],
+              ] as const
+            ).map(([label, count]) => (
+              <MetricCard
+                key={label}
+                label={label}
+                headerClassName="h-auto px-4 pt-3.5"
+                contentClassName="px-4 pb-3.5 pt-2.5"
+              >
+                <p className="text-[22px] font-light leading-none tabular-nums tracking-tight text-zinc-950">
+                  {count.toLocaleString()}
+                </p>
+              </MetricCard>
+            ))}
+          </div>
+          {session.reconciliation_accounts?.length ? (
+            <section
+              className="mt-6 border-t border-zinc-100 pt-5"
+              aria-labelledby="csv-reconcile-title"
             >
-              <p className="text-[22px] font-light leading-none tabular-nums tracking-tight text-zinc-950">
-                {count.toLocaleString()}
-              </p>
-            </MetricCard>
-          ))}
-        </div>
-        {session.reconciliation_accounts?.length ? (
-          <section
-            className="mt-6 border-t border-zinc-100 pt-5"
-            aria-labelledby="csv-reconcile-title"
-          >
-            <h3 id="csv-reconcile-title" className="text-xs font-medium text-zinc-900">
-              Reconcile opening balances
-            </h3>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {session.reconciliation_accounts.map((account) => (
-                <Button key={account.account_id} asChild variant="outline" size="sm">
-                  <a href={`/accounts/${encodeURIComponent(account.account_id)}`}>
-                    Reconcile {account.name}
-                  </a>
-                </Button>
-              ))}
-            </div>
-          </section>
-        ) : null}
-        {hasProposalReview ? (
-          <section
-            className="mt-8 border-t border-zinc-100 pt-6"
-            aria-labelledby="csv-recurring-review-title"
-          >
-            <div className="flex items-baseline justify-between gap-4">
-              <h3 id="csv-recurring-review-title" className="text-sm font-medium text-zinc-950">
-                Recurring items to review
+              <h3 id="csv-reconcile-title" className="text-xs font-medium text-zinc-900">
+                Reconcile opening balances
               </h3>
-              {proposalLoading ? (
-                <output className="text-[10px] text-zinc-400">Loading…</output>
-              ) : null}
-            </div>
-            {proposalError ? (
-              <p className="mt-3 text-xs leading-5 text-red-700" role="alert">
-                {proposalError}
-              </p>
-            ) : null}
-            {session.proposal_warnings?.length ? (
-              <ul className="mt-3 space-y-1 text-xs leading-5 text-zinc-600">
-                {session.proposal_warnings.map((warning) => (
-                  <li key={warning}>{warning}</li>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {session.reconciliation_accounts.map((account) => (
+                  <Button key={account.account_id} asChild variant="outline" size="sm">
+                    <a href={`/accounts/${encodeURIComponent(account.account_id)}`}>
+                      Reconcile {account.name}
+                    </a>
+                  </Button>
                 ))}
-              </ul>
-            ) : null}
-            {proposalGroups.length > 0 ? (
-              <div className="mt-4 space-y-4">
-                {proposalGroups.map((group) => {
-                  const pending = proposalPendingGroupId === group.group_id
-                  return (
-                    <div
-                      key={group.group_id}
-                      className={cn(pending && 'pointer-events-none opacity-60')}
-                      aria-busy={pending}
-                    >
-                      <ToolPermissionCard
-                        proposalGroup={group}
-                        messageId={0}
-                        canAct={group.status === 'pending' && !proposalPendingGroupId}
-                        compactTransactionTable
-                        onApproveProposalGroup={(_messageId, groupId, version) =>
-                          onProposalGroupAction('approve', groupId, version)
-                        }
-                        onRejectProposalGroup={(_messageId, groupId, version) =>
-                          onProposalGroupAction('reject', groupId, version)
-                        }
-                      />
-                    </div>
-                  )
-                })}
               </div>
-            ) : null}
-          </section>
-        ) : null}
-        <div className="mt-6">
-          <Button asChild size="sm">
-            <a href="/transactions">
-              View transactions
-              <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
-            </a>
-          </Button>
-        </div>
-      </motion.div>
+            </section>
+          ) : null}
+          {hasProposalReview ? (
+            <section
+              className="mt-8 border-t border-zinc-100 pt-6"
+              aria-labelledby="csv-recurring-review-title"
+            >
+              <div className="flex items-baseline justify-between gap-4">
+                <h3 id="csv-recurring-review-title" className="text-sm font-medium text-zinc-950">
+                  Recurring items to review
+                </h3>
+                {proposalLoading ? (
+                  <output className="text-[10px] text-zinc-400">Loading…</output>
+                ) : null}
+              </div>
+              {proposalError ? (
+                <p className="mt-3 text-xs leading-5 text-red-700" role="alert">
+                  {proposalError}
+                </p>
+              ) : null}
+              {session.proposal_warnings?.length ? (
+                <ul className="mt-3 space-y-1 text-xs leading-5 text-zinc-600">
+                  {session.proposal_warnings.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {proposalGroups.length > 0 ? (
+                <div className="mt-4 space-y-4">
+                  {proposalGroups.map((group) => {
+                    const pending = proposalPendingGroupId === group.group_id
+                    return (
+                      <div
+                        key={group.group_id}
+                        className={cn(pending && 'pointer-events-none opacity-60')}
+                        aria-busy={pending}
+                      >
+                        <ToolPermissionCard
+                          proposalGroup={group}
+                          messageId={0}
+                          canAct={group.status === 'pending' && !proposalPendingGroupId}
+                          compactTransactionTable
+                          onApproveProposalGroup={(_messageId, groupId, version) =>
+                            onProposalGroupAction('approve', groupId, version)
+                          }
+                          onRejectProposalGroup={(_messageId, groupId, version) =>
+                            onProposalGroupAction('reject', groupId, version)
+                          }
+                        />
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+          <div className="mt-6">
+            <Button asChild size="sm">
+              <a href="/transactions">
+                View transactions
+                <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
+              </a>
+            </Button>
+          </div>
+        </motion.div>
       </div>
     </div>
   )
@@ -2392,15 +2998,13 @@ export function CsvImportReviewWorkspace({
   const ledgerAccountsState = useLedgerAccounts()
   type RowFilter = 'to_review' | 'all' | 'include' | 'exclude'
   type TransactionTypeFilter = Extract<CsvImportRowTransactionType, 'expense' | 'income'>
-  const initiallyNeedsRecurringReview = (session.recurring_candidates ?? []).some(
-    (candidate) => candidate.review_status === 'pending'
-  )
+  const sessionRowReviewCount =
+    typeof session.counts.to_review === 'number'
+      ? Math.max(0, session.counts.to_review)
+      : Math.max(0, session.counts.total - session.counts.included - session.counts.excluded)
+  const recurringCandidateCount = session.recurring_candidates?.length ?? 0
   const initialRowFilter: RowFilter =
-    initiallyNeedsRecurringReview && (session.counts.to_review ?? 0) === 0
-      ? 'all'
-      : session.status === 'needs_input' || (session.counts.to_review ?? 0) > 0
-        ? 'to_review'
-        : 'all'
+    session.status === 'needs_input' || sessionRowReviewCount > 0 ? 'to_review' : 'all'
   const [data, setData] = useState<CsvImportRowsResponse | null>(null)
   const [initialLoading, setInitialLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -2410,7 +3014,8 @@ export function CsvImportReviewWorkspace({
     null
   )
   const [resolutionFilter, setResolutionFilter] = useState<CsvImportResolutionFilter | null>(null)
-  const [recurringOnly, setRecurringOnly] = useState(initiallyNeedsRecurringReview)
+  const [recurringOnly, setRecurringOnly] = useState(false)
+  const previousReviewCountRef = useRef(sessionRowReviewCount)
   /**
    * Sidebar selection is first-class state, not derived from the filtered queue.
    * Queue membership can change after include/exclude *or* issue resolution
@@ -2507,10 +3112,7 @@ export function CsvImportReviewWorkspace({
         if (fromData) next.set(id, fromData)
         else if (fromPrev) next.set(id, fromPrev)
       }
-      if (
-        next.size === prev.size &&
-        [...next].every(([id, row]) => prev.get(id) === row)
-      ) {
+      if (next.size === prev.size && [...next].every(([id, row]) => prev.get(id) === row)) {
         return prev
       }
       return next
@@ -2521,14 +3123,11 @@ export function CsvImportReviewWorkspace({
   useEffect(() => {
     if (!REVIEW_STATUSES.has(session.status)) return
     const missing = [...checkedRowIds].filter(
-      (id) =>
-        !retainedSelectedRows.has(id) && !(data?.items.some((row) => row.id === id) ?? false)
+      (id) => !retainedSelectedRows.has(id) && !(data?.items.some((row) => row.id === id) ?? false)
     )
     if (missing.length === 0) return
     const controller = new AbortController()
-    void Promise.all(
-      missing.map((id) => getCsvImportRow(session.id, id, controller.signal))
-    )
+    void Promise.all(missing.map((id) => getCsvImportRow(session.id, id, controller.signal)))
       .then((rows) => {
         if (controller.signal.aborted) return
         setRetainedSelectedRows((prev) => {
@@ -2568,13 +3167,14 @@ export function CsvImportReviewWorkspace({
   const patchResolutionRows = useCallback((run: CsvReviewResolutionRun) => {
     const patch = (row: CsvImportRow): CsvImportRow => {
       if (!run.selected_row_ids.includes(row.id)) return row
+      const rowStatus = run.row_statuses[row.id] as CsvImportRow['ai_resolution_status']
       const status =
         run.status === 'failed'
           ? 'failed'
-          : (run.row_statuses[row.id] as CsvImportRow['ai_resolution_status'])
+          : (rowStatus ?? (run.status === 'ready' ? 'needs_user' : run.status))
       return {
         ...row,
-        ai_resolution_status: status ?? run.status,
+        ai_resolution_status: status,
         suggestions: run.items.filter(
           (item) => item.row_id === row.id && item.status === 'resolved'
         ),
@@ -2588,8 +3188,7 @@ export function CsvImportReviewWorkspace({
       const next = new Map(prev)
       let changed = false
       for (const id of run.selected_row_ids) {
-        const base =
-          next.get(id) ?? dataRef.current?.items.find((row) => row.id === id) ?? null
+        const base = next.get(id) ?? dataRef.current?.items.find((row) => row.id === id) ?? null
         if (!base) continue
         const patched = patch(base)
         if (next.get(id) !== patched) {
@@ -2646,19 +3245,10 @@ export function CsvImportReviewWorkspace({
     })
   }, [categoriesQuery.data?.items, selectedRow?.transaction_type])
   const totalPages = Math.max(1, data?.pages ?? 1)
-  const pendingRowCount =
-    rowFilter === 'to_review' && data
-      ? data.total
-      : typeof session.counts.to_review === 'number'
-        ? Math.max(0, session.counts.to_review)
-        : Math.max(0, session.counts.total - session.counts.included - session.counts.excluded)
-  const pendingRecurringCount = (session.recurring_candidates ?? []).filter(
-    (candidate) => candidate.review_status === 'pending'
-  ).length
-  const pendingCount = pendingRowCount + pendingRecurringCount
+  const pendingCount = sessionRowReviewCount
   const canApprove =
     session.status === 'ready' &&
-    pendingRecurringCount === 0 &&
+    pendingCount === 0 &&
     pendingTransactionCount(session) > 0 &&
     accountsConfirmed &&
     categoriesConfirmed &&
@@ -2680,9 +3270,9 @@ export function CsvImportReviewWorkspace({
       resolutionRun.selected_row_ids.every((rowId) => checkedRowIds.has(rowId))
   )
   const resolvedRunRowIds = new Set(
-    resolutionRun?.items
-      .filter((item) => item.status === 'resolved')
-      .map((item) => item.row_id) ?? []
+    Object.entries(resolutionRun?.row_statuses ?? {})
+      .filter(([, status]) => status === 'ready')
+      .map(([rowId]) => rowId)
   )
   const resolvedResolutionMatchesSelection = Boolean(
     resolutionRun?.status === 'ready' &&
@@ -2761,7 +3351,7 @@ export function CsvImportReviewWorkspace({
     }
   }, [checkedRowIds, selectedResolutionRun, selectedRows])
   const bulkResolverStatus =
-    selectedReadyResolutions.rowIds.length > 0 ? 'ready' : selectedResolutionRun?.status ?? null
+    selectedReadyResolutions.rowIds.length > 0 ? 'ready' : (selectedResolutionRun?.status ?? null)
   const resolvedSuggestionCount = selectedReadyResolutions.suggestionCount
 
   const rawHeaders = useMemo(() => {
@@ -2797,15 +3387,12 @@ export function CsvImportReviewWorkspace({
     hasLoadedRowsRef.current = false
     setPage(1)
     setRowFilter(
-      initiallyNeedsRecurringReview && (session.counts.to_review ?? 0) === 0
-        ? 'all'
-        : session.status === 'needs_input' || (session.counts.to_review ?? 0) > 0
-          ? 'to_review'
-          : 'all'
+      session.status === 'needs_input' || sessionRowReviewCount > 0 ? 'to_review' : 'all'
     )
     setTransactionTypeFilter(null)
     setResolutionFilter(null)
-    setRecurringOnly(initiallyNeedsRecurringReview)
+    setRecurringOnly(false)
+    previousReviewCountRef.current = sessionRowReviewCount
     setActiveRow(null)
     setDetailSidebarOpen(false)
     setCheckedRowIds(new Set())
@@ -2822,6 +3409,20 @@ export function CsvImportReviewWorkspace({
     // session.status / questions are read for the *initial* filter only.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- session.id is the reset key
   }, [session.id, setShowSetup])
+
+  // Analysis can finish without changing the session id. Route to the one
+  // unified review queue when its authoritative count becomes non-zero.
+  useEffect(() => {
+    const previousCount = previousReviewCountRef.current
+    previousReviewCountRef.current = sessionRowReviewCount
+    if (previousCount === 0 && sessionRowReviewCount > 0) {
+      setRowFilter('to_review')
+      setRecurringOnly(false)
+      setTransactionTypeFilter(null)
+      setResolutionFilter(null)
+      setPage(1)
+    }
+  }, [sessionRowReviewCount])
 
   // Soft status transitions inside the review surface (needs_input ↔ ready).
   useEffect(() => {
@@ -2963,13 +3564,23 @@ export function CsvImportReviewWorkspace({
           setResolutionRun(latest)
           patchResolutionRows(latest)
           if (latest.status === 'ready') {
-            const count = latest.items.filter((item) => item.status === 'resolved').length
+            const readyRowIds = new Set(
+              Object.entries(latest.row_statuses)
+                .filter(([, status]) => status === 'ready')
+                .map(([rowId]) => rowId)
+            )
+            const readyFixCount = latest.items.filter(
+              (item) => item.status === 'resolved' && readyRowIds.has(item.row_id)
+            ).length
+            const needsUserCount = Object.values(latest.row_statuses).filter(
+              (status) => status === 'needs_user'
+            ).length
             setActionAnnouncement(
-              count > 0
-                ? `AI resolved ${count.toLocaleString()} review ${count === 1 ? 'item' : 'items'}. Review or accept the fixes.`
+              readyFixCount > 0
+                ? `AI prepared ${readyFixCount.toLocaleString()} ${readyFixCount === 1 ? 'fix' : 'fixes'} for ${readyRowIds.size.toLocaleString()} ${readyRowIds.size === 1 ? 'row' : 'rows'}.${needsUserCount > 0 ? ` ${needsUserCount.toLocaleString()} ${needsUserCount === 1 ? 'row still needs' : 'rows still need'} your input.` : ''}`
                 : 'AI found no safe fixes in the selected rows.'
             )
-            if (count === 0) {
+            if (readyFixCount === 0) {
               setCheckedRowIds(new Set())
             }
             requestRowsRefresh({ silent: true })
@@ -3420,13 +4031,7 @@ export function CsvImportReviewWorkspace({
   }, [])
 
   const handleResolveWithAi = async () => {
-    if (
-      checkedRowIds.size === 0 ||
-      resolverWorking ||
-      bulkPending ||
-      pendingRowId ||
-      refreshing
-    ) {
+    if (checkedRowIds.size === 0 || resolverWorking || bulkPending || pendingRowId || refreshing) {
       return
     }
     if (checkedRowIds.size > MAX_AI_RESOLUTION_ROWS) {
@@ -3498,6 +4103,8 @@ export function CsvImportReviewWorkspace({
       )
     } catch (error: unknown) {
       if (!(await synchronizeAfterConflict(error))) {
+        setResolutionRun(null)
+        requestRowsRefresh({ silent: true })
         setRequestError(error instanceof Error ? error.message : 'Unable to accept AI fixes')
       }
     } finally {
@@ -3510,7 +4117,10 @@ export function CsvImportReviewWorkspace({
     setBulkPending(true)
     setRequestError(null)
     try {
-      const run = resolutionRun?.id === runId ? resolutionRun : await getCsvReviewResolution(session.id, runId)
+      const run =
+        resolutionRun?.id === runId
+          ? resolutionRun
+          : await getCsvReviewResolution(session.id, runId)
       const count = run.items.filter((item) => item.status === 'resolved').length
       const response = await acceptCsvReviewResolution(session.id, runId, currentVersion)
       setCurrentVersion(response.session.version)
@@ -3523,6 +4133,8 @@ export function CsvImportReviewWorkspace({
       )
     } catch (error: unknown) {
       if (!(await synchronizeAfterConflict(error))) {
+        setResolutionRun(null)
+        requestRowsRefresh({ silent: true })
         setRequestError(error instanceof Error ? error.message : 'Unable to accept AI fixes')
       }
     } finally {
@@ -3540,14 +4152,11 @@ export function CsvImportReviewWorkspace({
         current
           ? (() => {
               const items = current.items.map((item) => (item.id === itemId ? rejected : item))
-              const hasRemaining = items.some(
-                (item) => item.row_id === rejected.row_id && item.status === 'resolved'
-              )
               return {
                 ...current,
                 row_statuses: {
                   ...current.row_statuses,
-                  [rejected.row_id]: hasRemaining ? 'ready' : 'needs_user',
+                  [rejected.row_id]: 'needs_user',
                 },
                 items,
               }
@@ -3558,7 +4167,7 @@ export function CsvImportReviewWorkspace({
         const suggestions = (row.suggestions ?? []).filter((item) => item.id !== itemId)
         return {
           ...row,
-          ai_resolution_status: suggestions.length > 0 ? 'ready' : 'needs_user',
+          ai_resolution_status: 'needs_user',
           suggestions,
         }
       })
@@ -3817,7 +4426,8 @@ export function CsvImportReviewWorkspace({
   const handleRecurringReview = async (
     candidateId: string,
     classification: CsvImportRecurringClassification,
-    details: CsvImportRecurringDetails
+    details: CsvImportRecurringDetails,
+    confirmedFields: CsvImportRecurringReviewField[]
   ) => {
     if (pendingRecurringCandidateId) return
     setPendingRecurringCandidateId(candidateId)
@@ -3828,6 +4438,7 @@ export function CsvImportReviewWorkspace({
         version: currentVersion,
         classification,
         details: classification === 'not_recurring' ? {} : details,
+        confirmed_fields: confirmedFields,
       })
       setCurrentVersion(updatedSession.version)
       const updatedCandidate = updatedSession.recurring_candidates?.find(
@@ -3843,15 +4454,15 @@ export function CsvImportReviewWorkspace({
       requestRowsRefresh({ silent: true })
       onSessionChange(updatedSession)
       setActionAnnouncement(
-        classification === 'not_recurring'
+        updatedCandidate?.review_status === 'confirmed' && classification === 'not_recurring'
           ? 'Recurring candidate dismissed.'
-          : `Recurring candidate confirmed as ${classification}.`
+          : updatedCandidate?.review_status === 'confirmed'
+            ? `Recurring candidate confirmed as ${classification}.`
+            : 'Recurring review updated.'
       )
     } catch (error: unknown) {
       if (!(await synchronizeAfterConflict(error))) {
-        setRequestError(
-          error instanceof Error ? error.message : 'Unable to save recurring review'
-        )
+        setRequestError(error instanceof Error ? error.message : 'Unable to save recurring review')
       }
     } finally {
       setPendingRecurringCandidateId(null)
@@ -4041,7 +4652,7 @@ export function CsvImportReviewWorkspace({
                     {
                       value: 'to_review' as const,
                       label: 'To review',
-                      count: session.counts.to_review ?? session.counts.exceptions,
+                      count: pendingCount,
                       icon: AlertCircleIcon,
                       iconClassName: 'text-amber-500',
                     },
@@ -4076,8 +4687,10 @@ export function CsvImportReviewWorkspace({
                       variant="outline"
                       size="sm"
                       aria-pressed={selected}
+                      aria-label={`${option.label} ${option.count.toLocaleString()}`}
                       onClick={() => {
                         setRowFilter(option.value)
+                        setResolutionFilter(null)
                         setPage(1)
                       }}
                       className={cn(
@@ -4161,11 +4774,7 @@ export function CsvImportReviewWorkspace({
                 })}
               </div>
               <span aria-hidden className="mx-1 h-4 w-px bg-zinc-200" />
-              <div
-                className="flex flex-wrap gap-2"
-                role="group"
-                aria-label="AI resolution filter"
-              >
+              <div className="flex flex-wrap gap-2" role="group" aria-label="AI resolution filter">
                 {(
                   [
                     {
@@ -4181,6 +4790,14 @@ export function CsvImportReviewWorkspace({
                       label: 'Resolved',
                       icon: GitPullRequestCreateArrow,
                       iconClassName: 'text-emerald-500',
+                      iconSize: 14,
+                      iconStroke: 1.8,
+                    },
+                    {
+                      value: 'applied' as const,
+                      label: 'Applied',
+                      icon: GitMergeIcon,
+                      iconClassName: 'text-violet-500',
                       iconSize: 14,
                       iconStroke: 1.8,
                     },
@@ -4235,9 +4852,7 @@ export function CsvImportReviewWorkspace({
                         aria-hidden
                       />
                       <span>{option.label}</span>
-                      <span className="text-[11px] text-zinc-500">
-                        {count.toLocaleString()}
-                      </span>
+                      <span className="text-[11px] text-zinc-500">{count.toLocaleString()}</span>
                     </Button>
                   )
                 })}
@@ -4249,9 +4864,10 @@ export function CsvImportReviewWorkspace({
                   variant="outline"
                   size="sm"
                   aria-pressed={recurringOnly}
-                  aria-label={`Recurring ${(data?.recurring_count ?? 0).toLocaleString()}`}
+                  aria-label={`Recurring ${recurringCandidateCount.toLocaleString()}`}
                   onClick={() => {
                     setRecurringOnly((current) => !current)
+                    setResolutionFilter(null)
                     setCheckedRowIds(new Set())
                     setRequestedBulkView(null)
                     setPage(1)
@@ -4272,7 +4888,7 @@ export function CsvImportReviewWorkspace({
                   />
                   <span>Recurring</span>
                   <span className="text-[11px] text-zinc-500">
-                    {(data?.recurring_count ?? 0).toLocaleString()}
+                    {recurringCandidateCount.toLocaleString()}
                   </span>
                 </Button>
               </div>
@@ -4358,7 +4974,7 @@ export function CsvImportReviewWorkspace({
                     <CsvImportReviewQueue
                       data={queueData}
                       accounts={ledgerAccountsState.accounts}
-                      recurringGrouped={recurringOnly}
+                      showRecurringRuns={recurringOnly || rowFilter === 'to_review'}
                       activeRowId={selectedRowId}
                       selectedIds={checkedRowIds}
                       dimmedRowIds={dimmedRowIds}
@@ -4371,38 +4987,32 @@ export function CsvImportReviewWorkspace({
                     />
                   ) : null}
                 </div>
-                {!recurringOnly ? (
-                  <CsvImportReviewBulkBar
-                    selectedCount={checkedRowIds.size}
-                    busy={
-                      bulkPending || Boolean(pendingRowId) || refreshing || resolverWorking
-                    }
-                    resolverStatus={bulkResolverStatus}
-                    resolvedCount={resolvedSuggestionCount}
-                    onResolveWithAi={() => void handleResolveWithAi()}
-                    onAcceptAiFixes={() => void handleAcceptAiFixes()}
-                    onClear={() => {
-                      setCheckedRowIds(new Set())
-                      setRequestedBulkView(null)
-                    }}
-                    onAssignAccount={(option: CsvImportAssignmentOption) =>
-                      void handleBulkAssignment('account', option)
-                    }
-                    onAssignCategory={(option: CsvImportAssignmentOption) =>
-                      void handleBulkAssignment('category', option)
-                    }
-                    onInclude={() => void handleBulkDecision('include')}
-                    onExclude={() => void handleBulkDecision('exclude')}
-                    onNotDuplicate={() => void handleBulkDuplicateDecision('not_duplicate')}
-                    onSkipDuplicates={() =>
-                      void handleBulkDuplicateDecision('confirmed_duplicate')
-                    }
-                    requestedView={requestedBulkView}
-                    onRequestedViewHandled={() => setRequestedBulkView(null)}
-                    proposedAccountOptions={proposedAccountOptions}
-                    proposedCategoryOptions={proposedCategoryOptions}
-                  />
-                ) : null}
+                <CsvImportReviewBulkBar
+                  selectedCount={checkedRowIds.size}
+                  busy={bulkPending || Boolean(pendingRowId) || refreshing || resolverWorking}
+                  resolverStatus={bulkResolverStatus}
+                  resolvedCount={resolvedSuggestionCount}
+                  onResolveWithAi={() => void handleResolveWithAi()}
+                  onAcceptAiFixes={() => void handleAcceptAiFixes()}
+                  onClear={() => {
+                    setCheckedRowIds(new Set())
+                    setRequestedBulkView(null)
+                  }}
+                  onAssignAccount={(option: CsvImportAssignmentOption) =>
+                    void handleBulkAssignment('account', option)
+                  }
+                  onAssignCategory={(option: CsvImportAssignmentOption) =>
+                    void handleBulkAssignment('category', option)
+                  }
+                  onInclude={() => void handleBulkDecision('include')}
+                  onExclude={() => void handleBulkDecision('exclude')}
+                  onNotDuplicate={() => void handleBulkDuplicateDecision('not_duplicate')}
+                  onSkipDuplicates={() => void handleBulkDuplicateDecision('confirmed_duplicate')}
+                  requestedView={requestedBulkView}
+                  onRequestedViewHandled={() => setRequestedBulkView(null)}
+                  proposedAccountOptions={proposedAccountOptions}
+                  proposedCategoryOptions={proposedCategoryOptions}
+                />
                 {data ? (
                   <div
                     className="absolute bottom-6 left-6 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
@@ -4414,11 +5024,7 @@ export function CsvImportReviewWorkspace({
                       </span>
                       <span className="text-zinc-400">
                         {data.total.toLocaleString()}{' '}
-                        {recurringOnly
-                          ? 'series'
-                          : data.total === 1
-                            ? 'row'
-                            : 'rows'}
+                        {recurringOnly ? 'series' : data.total === 1 ? 'row' : 'rows'}
                       </span>
                     </p>
                     <Button
@@ -4459,14 +5065,7 @@ export function CsvImportReviewWorkspace({
                 )}
               >
                 <div className="flex min-h-0 min-w-[min(100%,clamp(420px,35%,520px))] flex-1 flex-col xl:min-w-[clamp(420px,35%,520px)]">
-                  {recurringOnly && selectedRow?.recurring ? (
-                    <CsvImportRecurringReviewDetail
-                      candidate={selectedRow.recurring}
-                      fallbackDate={selectedRow.date}
-                      pending={pendingRecurringCandidateId === selectedRow.recurring.id}
-                      onSave={handleRecurringReview}
-                    />
-                  ) : selectedRow ? (
+                  {selectedRow ? (
                     <RowDetail
                       row={selectedRow}
                       pageRows={
@@ -4476,6 +5075,7 @@ export function CsvImportReviewWorkspace({
                           : (data?.items ?? [])
                       }
                       pending={pendingRowId === selectedRow.id || bulkPending}
+                      recurringPending={pendingRecurringCandidateId === selectedRow.recurring?.id}
                       reduceMotion={reduceMotion}
                       ledgerAccountsState={ledgerAccountsState}
                       categoryOptions={detailCategoryOptions}
@@ -4502,6 +5102,7 @@ export function CsvImportReviewWorkspace({
                       }
                       onAcceptSuggestionRun={(runId) => void handleAcceptSuggestionRun(runId)}
                       onRejectSuggestion={(itemId) => void handleRejectSuggestion(itemId)}
+                      onReviewRecurring={handleRecurringReview}
                     />
                   ) : (
                     <TransactionReviewDetailEmpty title="No row selected" />

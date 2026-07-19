@@ -37,8 +37,6 @@ import type {
 
 export const CSV_IMPORT_REVIEW_QUEUE_GRID =
   'grid-cols-[40px_28px_minmax(240px,1.35fr)_minmax(300px,1.1fr)_minmax(120px,160px)_88px_56px]'
-const CSV_IMPORT_RECURRING_QUEUE_GRID =
-  'grid-cols-[40px_28px_minmax(240px,1.35fr)_minmax(300px,1.1fr)_minmax(120px,160px)_96px_64px]'
 
 const QueueAmountCell = memo(function QueueAmountCell({
   amount,
@@ -350,123 +348,6 @@ const QueueAiStatus = memo(function QueueAiStatus({ row }: { row: CsvImportRow }
   )
 })
 
-function recurringCadenceLabel(cadence?: string | null): string {
-  const value = cadence?.trim()
-  return value ? `${value.charAt(0).toUpperCase()}${value.slice(1)}` : 'Recurring'
-}
-
-const RecurringQueueRow = memo(function RecurringQueueRow({
-  row,
-  active,
-  disabled,
-  accountsById,
-  accountsByName,
-  onActivate,
-  buttonRefs,
-}: {
-  row: CsvImportRow
-  active: boolean
-  disabled: boolean
-  accountsById: Map<string, CsvImportLedgerAccount>
-  accountsByName: Map<string, CsvImportLedgerAccount>
-  onActivate: (rowId: string) => void
-  buttonRefs: MutableRefObject<Map<string, HTMLButtonElement>>
-}) {
-  const recurring = row.recurring
-  const title = recurring?.merchant?.trim() || rowTitle(row)
-  const amount = recurring?.amount ?? row.amount
-  const currency = recurring?.currency ?? row.currency
-
-  return (
-    <div
-      role="row"
-      data-csv-recurring-series
-      onClick={() => {
-        if (!disabled) onActivate(row.id)
-      }}
-      className={cn(
-        'group relative isolate grid h-11 cursor-pointer items-center gap-2 rounded-[10px] py-2 text-[13px]',
-        CSV_IMPORT_RECURRING_QUEUE_GRID
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          'pointer-events-none absolute inset-y-0 -left-4 -right-4 z-0 rounded-[10px] transition-colors',
-          active ? 'bg-zinc-100' : 'group-hover:bg-zinc-100/80'
-        )}
-      />
-      <div
-        role="cell"
-        aria-label={`${recurring?.occurrences ?? 1} recurring occurrences`}
-        className="relative z-[1] inline-flex items-center gap-1 tabular-nums text-zinc-600"
-      >
-        <span>{recurring?.occurrences ?? 1}</span>
-        <HugeiconsIcon
-          icon={RepeatIcon}
-          size={12}
-          strokeWidth={1.6}
-          className="text-zinc-400"
-          aria-hidden
-        />
-      </div>
-      <div role="cell" className="relative z-[1] flex items-center justify-center">
-        <QueueAiStatus row={row} />
-      </div>
-      <div role="cell" className="relative z-[1] min-w-0">
-        <button
-          ref={(node) => {
-            if (node) buttonRefs.current.set(row.id, node)
-            else buttonRefs.current.delete(row.id)
-          }}
-          type="button"
-          disabled={disabled}
-          aria-current={active ? 'true' : undefined}
-          aria-label={`Review recurring series: ${title}`}
-          onClick={(event) => {
-            event.stopPropagation()
-            onActivate(row.id)
-          }}
-          className="relative z-[2] -ml-1.5 block h-6 max-w-full rounded-md bg-transparent px-1.5 text-left text-[13px] font-medium leading-5 text-zinc-900 outline-none transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)]"
-        >
-          <span className="block truncate">{title}</span>
-        </button>
-      </div>
-      <div role="cell" className="relative z-[1] min-w-0">
-        <QueueAccountCell
-          row={row}
-          accountsById={accountsById}
-          accountsByName={accountsByName}
-        />
-      </div>
-      <QueueAmountCell amount={amount} currency={currency} />
-      <div role="cell" className="relative z-[1] text-right text-zinc-600">
-        {recurringCadenceLabel(recurring?.cadence)}
-      </div>
-      <div
-        role="cell"
-        className={cn(
-          'relative z-[1] flex justify-end',
-          recurring?.review_status === 'confirmed' ? 'text-emerald-500' : 'text-amber-500'
-        )}
-        aria-label={
-          recurring?.review_status === 'confirmed'
-            ? `Confirmed as ${recurring.classification?.replace('_', ' ') ?? 'recurring'}`
-            : 'Needs recurring review'
-        }
-        title={recurring?.review_status === 'confirmed' ? 'Confirmed' : 'Needs review'}
-      >
-        <HugeiconsIcon
-          icon={recurring?.review_status === 'confirmed' ? Tick02Icon : CircleIcon}
-          size={13}
-          strokeWidth={recurring?.review_status === 'confirmed' ? 2.2 : 1.8}
-          aria-hidden
-        />
-      </div>
-    </div>
-  )
-})
-
 const QueueDescriptionCell = memo(function QueueDescriptionCell({
   row,
   active,
@@ -560,6 +441,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
   selectedAbove,
   selectedBelow,
   dimmed,
+  showRecurringRuns,
   disabled,
   accountsById,
   accountsByName,
@@ -575,6 +457,8 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
   selectedBelow: boolean
   /** Selected but no longer in the active server filter — keep visible, mute copy. */
   dimmed: boolean
+  /** The server compacted a recurring series to this representative row. */
+  showRecurringRuns: boolean
   disabled: boolean
   accountsById: Map<string, CsvImportLedgerAccount>
   accountsByName: Map<string, CsvImportLedgerAccount>
@@ -628,7 +512,23 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
             selected && 'opacity-100'
           )}
         />
-        {row.row_number}
+        {showRecurringRuns && row.recurring ? (
+          <span
+            aria-label={`${row.recurring.occurrences} recurring occurrences`}
+            className="inline-flex items-center gap-1"
+          >
+            <span>{row.recurring.occurrences}</span>
+            <HugeiconsIcon
+              icon={RepeatIcon}
+              size={12}
+              strokeWidth={1.6}
+              className="text-zinc-400"
+              aria-hidden
+            />
+          </span>
+        ) : (
+          row.row_number
+        )}
       </div>
 
       <div role="cell" className="relative z-[1] flex items-center justify-center">
@@ -667,7 +567,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
 export function CsvImportReviewQueue({
   data,
   accounts = null,
-  recurringGrouped = false,
+  showRecurringRuns = false,
   activeRowId,
   selectedIds,
   dimmedRowIds,
@@ -681,7 +581,7 @@ export function CsvImportReviewQueue({
   data: CsvImportRowsResponse
   /** Ledger metadata for Account Detail-style identity pills. */
   accounts?: CsvImportLedgerAccount[] | null
-  recurringGrouped?: boolean
+  showRecurringRuns?: boolean
   activeRowId: string | null
   selectedIds: Set<string>
   /** Rows pinned in the queue after leaving the active filter (still selected). */
@@ -758,59 +658,7 @@ export function CsvImportReviewQueue({
           className="text-zinc-400"
           aria-hidden
         />
-        <p className="mt-3 text-sm font-medium text-zinc-800">
-          {recurringGrouped ? 'No recurring series match this filter' : 'No rows match this filter'}
-        </p>
-      </div>
-    )
-  }
-
-  if (recurringGrouped) {
-    return (
-      <div
-        className="scrollbar-hide h-full w-full min-w-0 overflow-auto pb-28 pl-6 pr-6 pt-1 lg:pr-8"
-        aria-busy={refreshing}
-      >
-        <div
-          role="table"
-          aria-label="Recurring series"
-          className="w-full min-w-[1100px] overflow-visible bg-white pl-10"
-          data-csv-recurring-queue
-        >
-          <div
-            role="row"
-            className={cn(
-              'grid items-center gap-2 py-3 text-[11px] font-medium text-zinc-500',
-              CSV_IMPORT_RECURRING_QUEUE_GRID
-            )}
-          >
-            <div role="columnheader">Runs</div>
-            <div role="columnheader" aria-label="AI" />
-            <div role="columnheader">Recurring item</div>
-            <div role="columnheader">Account</div>
-            <div role="columnheader">Typical amount</div>
-            <div role="columnheader" className="text-right">
-              Cadence
-            </div>
-            <div role="columnheader" className="text-right">
-              Review
-            </div>
-          </div>
-          <div role="rowgroup">
-            {stableItems.map((row) => (
-              <RecurringQueueRow
-                key={row.id}
-                row={row}
-                active={row.id === activeRowId}
-                disabled={refreshing}
-                accountsById={accountsById}
-                accountsByName={accountsByName}
-                onActivate={activateRow}
-                buttonRefs={buttonRefs}
-              />
-            ))}
-          </div>
-        </div>
+        <p className="mt-3 text-sm font-medium text-zinc-800">No rows match this filter</p>
       </div>
     )
   }
@@ -867,6 +715,7 @@ export function CsvImportReviewQueue({
               selectedAbove={selectedAdjacency.get(row.id)?.above ?? false}
               selectedBelow={selectedAdjacency.get(row.id)?.below ?? false}
               dimmed={dimmedRowIds?.has(row.id) ?? false}
+              showRecurringRuns={showRecurringRuns}
               disabled={refreshing}
               accountsById={accountsById}
               accountsByName={accountsByName}

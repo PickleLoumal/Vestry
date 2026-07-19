@@ -124,9 +124,20 @@ export interface CsvImportRecurringCandidate {
   occurrences: number
   row_numbers: number[]
   details: CsvImportRecurringDetails
+  confirmed_fields?: CsvImportRecurringReviewField[]
+  required_fields?: CsvImportRecurringReviewField[]
 }
 
 export type CsvImportRecurringClassification = 'subscription' | 'installment' | 'not_recurring'
+
+export type CsvImportRecurringReviewField =
+  | 'recurring_type'
+  | 'frequency'
+  | 'billing_anchor_date'
+  | 'installment_amount'
+  | 'installments_total'
+  | 'installments_paid'
+  | 'total_amount'
 
 export interface CsvImportRecurringDetails {
   name?: string
@@ -267,6 +278,7 @@ export type CsvReviewResolutionField =
   | 'category'
   | 'counter_account'
   | 'settlement_confirmation'
+  | 'recurring_review'
 
 export interface CsvReviewResolutionItem {
   id: string
@@ -352,6 +364,7 @@ export type CsvImportRowAttention = 'incomplete'
 export type CsvImportResolutionFilter =
   | 'unprocessed'
   | 'resolved'
+  | 'applied'
   | 'needs_user'
   | 'failed'
 
@@ -454,6 +467,7 @@ export interface CsvImportRecurringReviewRequest {
   version: number
   classification: CsvImportRecurringClassification
   details: CsvImportRecurringDetails
+  confirmed_fields?: CsvImportRecurringReviewField[]
 }
 
 export type CsvImportAccountSubtype =

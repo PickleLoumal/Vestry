@@ -11,8 +11,9 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { CsvImportEntitySetup, CsvImportStatus } from './types'
 
 const JOURNEY_STAGES = ['Upload', 'Analyze', 'Accounts', 'Categories', 'Review', 'Import'] as const
-const ENTER_EASE = [0.2, 0, 0, 1] as const
+const ENTER_EASE = [0.23, 1, 0.32, 1] as const
 const EXIT_EASE = [0.4, 0, 1, 1] as const
+const ACCENT = '#504B04'
 
 type JourneyStage = (typeof JOURNEY_STAGES)[number]
 type JourneyStageState = 'completed' | 'current' | 'upcoming'
@@ -152,37 +153,158 @@ const TONE_CLASS: Record<StatusCopy['tone'], string> = {
   success: 'text-[#504B04]',
 }
 
-interface JourneyStepProps {
-  stage: JourneyStage
-  index: number
-  currentIndex: number
+/** Fake CSV row widths — reads as a statement being scanned, not a spinner. */
+const SCAN_ROWS: ReadonlyArray<readonly number[]> = [
+  [42, 18, 28],
+  [28, 36, 20],
+  [50, 14, 24],
+  [22, 40, 26],
+  [36, 22, 30],
+]
+
+interface LedgerScanProps {
   status: CsvImportStatus
   reduceMotion: boolean
+}
+
+function LedgerScan({ status, reduceMotion }: LedgerScanProps) {
+  const phase =
+    status === 'parsing' ? 1 : status === 'analyzing' ? 2 : 0
+
+  return (
+    <div
+      className="relative overflow-hidden rounded-[14px] border border-zinc-200/90 bg-[linear-gradient(180deg,#fafafa_0%,#ffffff_48%,#f7f7f8_100%)] px-4 py-3.5"
+      data-csv-ledger-scan
+      data-scan-phase={status}
+    >
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 opacity-[0.35]"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 1px 1px, rgba(24,24,27,0.08) 1px, transparent 0)',
+          backgroundSize: '12px 12px',
+        }}
+      />
+
+      <div className="relative flex items-center gap-3">
+        <div className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_8px_20px_-12px_rgba(80,75,4,0.45)]">
+          <VestryThinkingLogo
+            className="size-5 max-w-none text-zinc-400"
+            ariaLabel="Analyzing CSV import"
+          />
+          {!reduceMotion ? (
+            <motion.span
+              className="absolute inset-0 rounded-full border border-[#504B04]/[0.35]"
+              animate={{ scale: [1, 1.18, 1], opacity: [0.55, 0, 0.55] }}
+              transition={{ duration: 1.8, ease: ENTER_EASE, repeat: Infinity }}
+            />
+          ) : null}
+        </div>
+
+        <div className="relative min-h-[52px] min-w-0 flex-1 overflow-hidden rounded-[10px] bg-white/80 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.04)]">
+          <div className="flex flex-col gap-1.5 px-3 py-2.5">
+            {SCAN_ROWS.map((segments, rowIndex) => (
+              <div key={rowIndex} className="flex items-center gap-1.5">
+                {segments.map((width, segmentIndex) => (
+                  <motion.span
+                    key={`${rowIndex}-${segmentIndex}`}
+                    className="h-1.5 rounded-full bg-zinc-200/90"
+                    style={{ width: `${width}%` }}
+                    animate={
+                      reduceMotion
+                        ? undefined
+                        : {
+                            opacity: [0.35, 0.9, 0.35],
+                            backgroundColor: [
+                              'rgb(228 228 231 / 0.9)',
+                              phase >= 1 && segmentIndex === 0
+                                ? 'rgb(80 75 4 / 0.28)'
+                                : 'rgb(212 212 216 / 0.95)',
+                              'rgb(228 228 231 / 0.9)',
+                            ],
+                          }
+                    }
+                    transition={{
+                      duration: 1.6,
+                      ease: ENTER_EASE,
+                      repeat: Infinity,
+                      delay: rowIndex * 0.12 + segmentIndex * 0.05,
+                    }}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+
+          {!reduceMotion ? (
+            <motion.div
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 w-10"
+              style={{
+                background:
+                  'linear-gradient(90deg, transparent 0%, rgb(80 75 4 / 0.08) 35%, rgb(80 75 4 / 0.22) 50%, rgb(80 75 4 / 0.08) 65%, transparent 100%)',
+              }}
+              initial={{ left: '-15%' }}
+              animate={{ left: ['-15%', '105%'] }}
+              transition={{
+                duration: status === 'analyzing' ? 1.55 : 2.1,
+                ease: 'linear',
+                repeat: Infinity,
+                repeatDelay: 0.35,
+              }}
+            />
+          ) : (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 left-1/3 w-10 bg-[linear-gradient(90deg,transparent,rgb(80_75_4/0.12),transparent)]"
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 interface JourneyMarkerProps {
   state: JourneyStageState
   status: CsvImportStatus
+  reduceMotion: boolean
+  analyzing: boolean
 }
 
-function JourneyMarker({ state, status }: JourneyMarkerProps) {
+function JourneyMarker({ state, status, reduceMotion, analyzing }: JourneyMarkerProps) {
   const terminalSuccess = status === 'committed' && state === 'current'
   const terminalFailure = status === 'failed' && state === 'current'
   const currentInProgress = state === 'current' && !terminalSuccess && !terminalFailure
 
   return (
-    <span
-      className={cn(
-        'flex size-3 items-center justify-center rounded-full border',
-        state === 'completed' && 'border-[#504B04] bg-[#504B04]',
-        currentInProgress && 'border-[#504B04] bg-white',
-        state === 'upcoming' && 'border-zinc-300 bg-white',
-        terminalSuccess && 'border-[#504B04] bg-[#504B04]',
-        terminalFailure && 'border-red-500 bg-red-500'
-      )}
-      aria-hidden
-    >
-      {currentInProgress ? <span className="size-1 rounded-full bg-[#504B04]" /> : null}
+    <span className="relative flex size-4 items-center justify-center" aria-hidden>
+      {currentInProgress && analyzing && !reduceMotion ? (
+        <motion.span
+          className="absolute inset-[-3px] rounded-full border border-[#504B04]/[0.35]"
+          animate={{ scale: [1, 1.35], opacity: [0.5, 0] }}
+          transition={{ duration: 1.4, ease: ENTER_EASE, repeat: Infinity }}
+        />
+      ) : null}
+      <span
+        className={cn(
+          'relative flex size-2.5 items-center justify-center rounded-full border transition-colors duration-200',
+          state === 'completed' && 'border-[#504B04] bg-[#504B04]',
+          currentInProgress && 'border-[#504B04] bg-white shadow-[0_0_0_3px_rgba(80,75,4,0.08)]',
+          state === 'upcoming' && 'border-zinc-300 bg-white',
+          terminalSuccess && 'border-[#504B04] bg-[#504B04]',
+          terminalFailure && 'border-red-500 bg-red-500'
+        )}
+      >
+        {currentInProgress ? (
+          <motion.span
+            className="size-1 rounded-full bg-[#504B04]"
+            animate={reduceMotion ? undefined : { scale: [0.85, 1.15, 0.85] }}
+            transition={{ duration: 1.2, ease: ENTER_EASE, repeat: Infinity }}
+          />
+        ) : null}
+      </span>
     </span>
   )
 }
@@ -190,26 +312,55 @@ function JourneyMarker({ state, status }: JourneyMarkerProps) {
 interface JourneyConnectorProps {
   visible: boolean
   completed: boolean
+  active: boolean
   reduceMotion: boolean
 }
 
-function JourneyConnector({ visible, completed, reduceMotion }: JourneyConnectorProps) {
+function JourneyConnector({
+  visible,
+  completed,
+  active,
+  reduceMotion,
+}: JourneyConnectorProps) {
   if (!visible) return null
 
   return (
-    <span className="relative h-px min-w-4 flex-1 overflow-hidden bg-zinc-200" aria-hidden>
+    <span className="relative mx-1 h-[2px] min-w-3 flex-1 overflow-hidden rounded-full bg-zinc-200/90" aria-hidden>
       <motion.span
-        className="absolute inset-0 origin-left bg-[#504B04]"
+        className="absolute inset-0 origin-left rounded-full"
+        style={{ backgroundColor: ACCENT }}
         initial={false}
-        animate={{ scaleX: completed ? 1 : 0 }}
-        transition={{ duration: reduceMotion ? 0 : 0.22, ease: ENTER_EASE }}
-        data-connector-state={completed ? 'completed' : 'pending'}
+        animate={{ scaleX: completed ? 1 : active && !reduceMotion ? [0.15, 0.55, 0.15] : 0 }}
+        transition={
+          completed
+            ? { duration: reduceMotion ? 0 : 0.28, ease: ENTER_EASE }
+            : active && !reduceMotion
+              ? { duration: 1.6, ease: ENTER_EASE, repeat: Infinity }
+              : { duration: 0.2 }
+        }
+        data-connector-state={completed ? 'completed' : active ? 'active' : 'pending'}
       />
     </span>
   )
 }
 
-function JourneyStep({ stage, index, currentIndex, status, reduceMotion }: JourneyStepProps) {
+interface JourneyStepProps {
+  stage: JourneyStage
+  index: number
+  currentIndex: number
+  status: CsvImportStatus
+  reduceMotion: boolean
+  analyzing: boolean
+}
+
+function JourneyStep({
+  stage,
+  index,
+  currentIndex,
+  status,
+  reduceMotion,
+  analyzing,
+}: JourneyStepProps) {
   const state = stateForIndex(index, currentIndex)
   const hasConnector = index < JOURNEY_STAGES.length - 1
 
@@ -221,10 +372,16 @@ function JourneyStep({ stage, index, currentIndex, status, reduceMotion }: Journ
       aria-current={state === 'current' ? 'step' : undefined}
       aria-label={stage}
     >
-      <JourneyMarker state={state} status={status} />
+      <JourneyMarker
+        state={state}
+        status={status}
+        reduceMotion={reduceMotion}
+        analyzing={analyzing}
+      />
       <JourneyConnector
         visible={hasConnector}
         completed={index < currentIndex}
+        active={index === currentIndex}
         reduceMotion={reduceMotion}
       />
     </li>
@@ -248,18 +405,34 @@ export function CsvImportJourney({
   const stage = stageForStatus(status, entitySetup)
   const currentIndex = JOURNEY_STAGES.indexOf(stage)
   const statusCopy = copyForStatus(status, stage)
+  const analyzing = isAnalyzing(status)
 
   return (
     <section className={cn('space-y-3', className)} aria-label="CSV import journey">
+      <AnimatePresence mode="wait" initial={false}>
+        {analyzing ? (
+          <motion.div
+            key="ledger-scan"
+            initial={{ opacity: 0, y: reduceMotion ? 0 : 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: reduceMotion ? 0 : -4 }}
+            transition={{ duration: reduceMotion ? 0.12 : 0.28, ease: ENTER_EASE }}
+          >
+            <LedgerScan status={status} reduceMotion={reduceMotion} />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
       <ol className="flex w-full items-center" aria-label="CSV import progress">
-        {JOURNEY_STAGES.map((stage, index) => (
+        {JOURNEY_STAGES.map((journeyStage, index) => (
           <JourneyStep
-            key={stage}
-            stage={stage}
+            key={journeyStage}
+            stage={journeyStage}
             index={index}
             currentIndex={currentIndex}
             status={status}
             reduceMotion={reduceMotion}
+            analyzing={analyzing}
           />
         ))}
       </ol>
@@ -282,21 +455,18 @@ export function CsvImportJourney({
               }}
               className="flex items-start gap-2"
             >
-              <span
-                className={cn(
-                  'mt-px flex size-4 shrink-0 items-center justify-center',
-                  TONE_CLASS[statusCopy.tone]
-                )}
-              >
-                {isAnalyzing(status) ? (
-                  <VestryThinkingLogo
-                    className="size-[18px] max-w-none shrink-0 text-zinc-300"
-                    ariaLabel="Analyzing CSV import"
-                  />
-                ) : statusCopy.icon ? (
-                  <HugeiconsIcon icon={statusCopy.icon} size={14} strokeWidth={1.7} aria-hidden />
-                ) : null}
-              </span>
+              {!analyzing ? (
+                <span
+                  className={cn(
+                    'mt-px flex size-4 shrink-0 items-center justify-center',
+                    TONE_CLASS[statusCopy.tone]
+                  )}
+                >
+                  {statusCopy.icon ? (
+                    <HugeiconsIcon icon={statusCopy.icon} size={14} strokeWidth={1.7} aria-hidden />
+                  ) : null}
+                </span>
+              ) : null}
               <div className="min-w-0">
                 <p className="text-[11px] font-medium leading-4 text-zinc-800">
                   {statusCopy.title}
