@@ -192,7 +192,7 @@ async def test_glm_selects_only_canonical_candidates_with_thinking_disabled() ->
     assert llm.calls == [
         {
             "messages": ANY,
-            "max_tokens": 256,
+            "max_tokens": 1024,
             "temperature": 0.0,
             "json_mode": True,
             "model": "glm-5.2",

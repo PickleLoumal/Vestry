@@ -441,7 +441,7 @@ class TransactionDefaultsSuggestionService:
                         tags=allowed_tags,
                         fallback=fallback,
                     ),
-                    max_tokens=256,
+                    max_tokens=1024,
                     temperature=0.0,
                     json_mode=True,
                     model=binding.model,
