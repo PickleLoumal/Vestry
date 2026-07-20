@@ -40,8 +40,8 @@ function normalizeMoneyValue(value: number, maximumFractionDigits: number): numb
   return Math.abs(value) < zeroDisplayThreshold ? 0 : value
 }
 
-export function normalizeMoneyCurrency(currency: string): string {
-  const value = currency.trim()
+export function normalizeMoneyCurrency(currency: string | null | undefined): string {
+  const value = currency?.trim() ?? ''
   if (!value) return value
 
   const upper = value.toUpperCase()
@@ -76,7 +76,7 @@ function getMoneyNumberFormat(minFD: number, maxFD: number): Intl.NumberFormat {
 
 export function moneyDisplayString(
   amount: number,
-  currency: string,
+  currency: string | null | undefined,
   options?: FormatCurrencyOptions,
   sign = ''
 ): string {
@@ -84,7 +84,8 @@ export function moneyDisplayString(
   const maxFD = options?.maximumFractionDigits ?? minFD
   const value = normalizeMoneyValue(sign ? Math.abs(amount) : amount, maxFD)
   const number = getMoneyNumberFormat(minFD, maxFD).format(value)
-  return `${sign}${number} ${normalizeMoneyCurrency(currency)}`
+  const normalizedCurrency = normalizeMoneyCurrency(currency)
+  return normalizedCurrency ? `${sign}${number} ${normalizedCurrency}` : `${sign}${number}`
 }
 
 export function MoneyDisplayParts({
@@ -162,7 +163,7 @@ export function MoneyParts({
   animated = false,
 }: {
   amount: number
-  currency: string
+  currency: string | null | undefined
   sign?: string
   options?: FormatCurrencyOptions
   className?: string

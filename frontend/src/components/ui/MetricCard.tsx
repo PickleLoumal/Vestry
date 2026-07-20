@@ -10,7 +10,7 @@ const metricCardHeaderClassName =
 
 export interface MetricCardProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   as?: 'div' | 'section'
-  layout?: 'default' | 'kpi'
+  layout?: 'default' | 'kpi' | 'compact-kpi'
   label?: React.ReactNode
   meta?: React.ReactNode
   headerEnd?: React.ReactNode
@@ -33,10 +33,11 @@ export function MetricCard({
   ...props
 }: MetricCardProps) {
   const trailing = headerEnd ?? meta
+  const isKpi = layout === 'kpi' || layout === 'compact-kpi'
   const content = (
     <>
       {label || trailing ? (
-        <div className={cn(metricCardHeaderClassName, layout === 'kpi' && 'px-3', headerClassName)}>
+        <div className={cn(metricCardHeaderClassName, isKpi && 'px-3', headerClassName)}>
           {label ? (
             <span className={cn('min-w-0 truncate', labelClassName)}>{label}</span>
           ) : (
@@ -50,6 +51,7 @@ export function MetricCard({
           'min-w-0 p-4',
           label || trailing ? 'pt-0' : null,
           layout === 'kpi' && 'flex h-[82px] flex-col justify-between p-3',
+          layout === 'compact-kpi' && 'flex h-auto flex-col justify-between p-3',
           contentClassName
         )}
       >
@@ -60,14 +62,28 @@ export function MetricCard({
 
   if (as === 'section') {
     return (
-      <section className={cn(metricCardClassName, className)} {...props}>
+      <section
+        className={cn(
+          metricCardClassName,
+          layout === 'compact-kpi' && 'vestry-card-compact-kpi',
+          className
+        )}
+        {...props}
+      >
         {content}
       </section>
     )
   }
 
   return (
-    <div className={cn(metricCardClassName, className)} {...props}>
+    <div
+      className={cn(
+        metricCardClassName,
+        layout === 'compact-kpi' && 'vestry-card-compact-kpi',
+        className
+      )}
+      {...props}
+    >
       {content}
     </div>
   )

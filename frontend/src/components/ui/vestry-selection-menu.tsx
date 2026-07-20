@@ -1,14 +1,18 @@
 import { cn } from '@/lib/utils'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
-  type ComponentProps,
   type CSSProperties,
+  type ComponentProps,
   type ReactNode,
+  useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
-import { PopoverContent } from './popover'
+import { ArrowDown01Icon } from '../common/sharpArrowIcons'
+import { Popover, PopoverContent, PopoverTrigger } from './popover'
 
 /** Shared surface for Popover content and caret-anchored shells (e.g. @-mentions). */
 export const vestrySelectionMenuShellClassName =
@@ -45,10 +49,7 @@ function cascadeStackInsetPx(stackIndex: number): number {
 type VestrySelectionMenuContentProps = ComponentProps<typeof PopoverContent>
 
 /** Non-Popover shell for menus positioned outside Radix (caret-anchored mentions). */
-export function VestrySelectionMenuShell({
-  className,
-  ...props
-}: ComponentProps<'div'>) {
+export function VestrySelectionMenuShell({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn(vestrySelectionMenuShellClassName, className)} {...props} />
 }
 
@@ -80,9 +81,25 @@ export function VestrySelectionMenuContent({
 
 export function VestrySelectionMenuLabel({ children }: { children: ReactNode }) {
   return (
-    <p className="mb-1 text-[13px] font-normal leading-4 tracking-[-0.01em] text-zinc-400">
+    <p className="mb-1 font-normal text-[13px] leading-4 tracking-[-0.01em] text-zinc-400">
       {children}
     </p>
+  )
+}
+
+/** Search header used by Vestry selection menus with long option sets. */
+export function VestrySelectionMenuSearchInput({ className, ...props }: ComponentProps<'input'>) {
+  return (
+    <>
+      <input
+        className={cn(
+          'h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-zinc-900 outline-none placeholder:text-zinc-400 focus-visible:outline-none',
+          className
+        )}
+        {...props}
+      />
+      <div className="mb-1 h-px shrink-0 bg-zinc-200/80" aria-hidden />
+    </>
   )
 }
 
@@ -158,6 +175,142 @@ export function VestrySelectionMenuOption({
         </span>
       ) : null}
     </button>
+  )
+}
+
+export interface VestrySearchableSelectionOption {
+  value: string
+  label: string
+  disabled?: boolean
+  keywords?: string[]
+}
+
+/** Flat searchable selector using Vestry's selection surface, rows, and search header. */
+export function VestrySearchableSelection({
+  options,
+  value,
+  onValueChange,
+  placeholder = 'Select…',
+  searchPlaceholder = 'Search…',
+  emptyText = 'No results found.',
+  disabled,
+  triggerClassName,
+  contentClassName,
+  id,
+  ariaLabel,
+}: {
+  options: VestrySearchableSelectionOption[]
+  value?: string
+  onValueChange: (value: string) => void
+  placeholder?: string
+  searchPlaceholder?: string
+  emptyText?: string
+  disabled?: boolean
+  triggerClassName?: string
+  contentClassName?: string
+  id?: string
+  ariaLabel?: string
+}) {
+  const generatedId = useId()
+  const contentId = `${id ?? generatedId}-menu`
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const normalizedSearch = search.trim().toLocaleLowerCase()
+  const selectedOption = useMemo(
+    () => options.find((option) => option.value === value),
+    [options, value]
+  )
+  const filteredOptions = useMemo(
+    () =>
+      normalizedSearch
+        ? options.filter((option) =>
+            [option.label, option.value, ...(option.keywords ?? [])]
+              .join(' ')
+              .toLocaleLowerCase()
+              .includes(normalizedSearch)
+          )
+        : options,
+    [normalizedSearch, options]
+  )
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        if (!nextOpen) setSearch('')
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          // biome-ignore lint/a11y/useSemanticElements: searchable popover follows the ARIA combobox button pattern.
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={contentId}
+          aria-label={ariaLabel}
+          disabled={disabled}
+          id={id}
+          className={cn(
+            'flex h-10 w-full items-center justify-between gap-2 rounded-[10px] border border-zinc-200 bg-white px-3 text-left text-[13px] font-normal text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-50',
+            triggerClassName
+          )}
+        >
+          <span className={cn('min-w-0 truncate', !selectedOption && 'text-zinc-400')}>
+            {selectedOption?.label ?? placeholder}
+          </span>
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            size={13}
+            strokeWidth={1.7}
+            className="shrink-0 text-zinc-400"
+            aria-hidden
+          />
+        </button>
+      </PopoverTrigger>
+      <VestrySelectionMenuContent
+        id={contentId}
+        align="start"
+        side="bottom"
+        sideOffset={6}
+        className={cn(
+          'w-[var(--radix-popover-trigger-width)] min-w-[210px] overflow-hidden pb-1 pt-1',
+          contentClassName
+        )}
+        onWheelCapture={(event) => event.stopPropagation()}
+        onTouchMoveCapture={(event) => event.stopPropagation()}
+      >
+        <div className="flex max-h-[min(20rem,var(--radix-popover-content-available-height,20rem))] flex-col">
+          <VestrySelectionMenuSearchInput
+            autoFocus
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+          />
+          <div className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide">
+            {filteredOptions.length > 0 ? (
+              filteredOptions.map((option) => (
+                <VestrySelectionMenuOption
+                  key={option.value}
+                  className="mx-0 w-full"
+                  label={option.label}
+                  selected={option.value === value}
+                  disabled={option.disabled}
+                  onSelect={() => {
+                    onValueChange(option.value)
+                    setOpen(false)
+                    setSearch('')
+                  }}
+                />
+              ))
+            ) : (
+              <p className="px-2 py-3 text-[12px] text-zinc-400">{emptyText}</p>
+            )}
+          </div>
+        </div>
+      </VestrySelectionMenuContent>
+    </Popover>
   )
 }
 
@@ -298,9 +451,9 @@ export function VestrySelectionMenuCascade({
     // identities) do not rebind listeners or force side-state updates.
   }, [flipReachPx, preferredTop, side, viewportMargin])
 
-  const { top: _styleTop, maxHeight: _styleMaxHeight, ...restStyle } = style ?? {}
-  void _styleTop
-  void _styleMaxHeight
+  const { top: StyleTop, maxHeight: StyleMaxHeight, ...restStyle } = style ?? {}
+  void StyleTop
+  void StyleMaxHeight
 
   // stackIndex > 0 uses inline left/right so JIT does not need dynamic class names.
   const stackedStyle: CSSProperties | undefined =
