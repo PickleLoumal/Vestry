@@ -1,7 +1,8 @@
-import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
-import type { AccountResponse } from '@/shared/api/generated/model'
 import { useCategories } from '@/features/categories/hooks'
 import type { CategoryRecord } from '@/features/categories/types'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
+import type { AccountResponse } from '@/shared/api/generated/model'
 import { FilterMailIcon, PlusSignIcon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
@@ -302,6 +303,7 @@ export const TransactionList = memo(function TransactionList({
   const [filterPickerOpen, setFilterPickerOpen] = useState(false)
   const [filterCascade, setFilterCascade] = useState<FilterCascade>(null)
   const [categoryGroupId, setCategoryGroupId] = useState<string | null>(null)
+  const profileTimezone = useProfileTimezone()
 
   const selectedTags = activeTags ?? internalTags
   const selectedCategoryIds = categoryIds ?? internalCategoryIds
@@ -354,7 +356,10 @@ export const TransactionList = memo(function TransactionList({
   }
 
   // Calculate dates based on period
-  const periodDates = useMemo(() => getPeriodDates(period), [period])
+  const periodDates = useMemo(
+    () => getPeriodDates(period, profileTimezone),
+    [period, profileTimezone]
+  )
 
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end

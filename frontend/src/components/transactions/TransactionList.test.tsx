@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // ─── Hoisted mocks ────────────────────────────────────────────────────────────
 
@@ -20,6 +20,10 @@ const accountsApiMocks = vi.hoisted(() => ({
 
 const categoriesMocks = vi.hoisted(() => ({
   useCategories: vi.fn(),
+}))
+
+const profileTimezoneMocks = vi.hoisted(() => ({
+  useProfileTimezone: vi.fn(() => 'Asia/Hong_Kong'),
 }))
 
 vi.mock('./api', async () => {
@@ -45,6 +49,10 @@ vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
 
 vi.mock('@/features/categories/hooks', () => ({
   useCategories: categoriesMocks.useCategories,
+}))
+
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: profileTimezoneMocks.useProfileTimezone,
 }))
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
@@ -112,6 +120,7 @@ const CATEGORIES_PAYLOAD = {
 
 describe('TransactionList — date range and business tag filters', () => {
   beforeEach(() => {
+    profileTimezoneMocks.useProfileTimezone.mockReturnValue('Asia/Hong_Kong')
     accountsApiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
     categoriesMocks.useCategories.mockReturnValue({
       data: CATEGORIES_PAYLOAD,
@@ -129,6 +138,30 @@ describe('TransactionList — date range and business tag filters', () => {
       isError: false,
       error: undefined,
     })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('uses the saved profile timezone for preset query boundaries', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-20T01:00:00Z'))
+    profileTimezoneMocks.useProfileTimezone.mockReturnValue('America/New_York')
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        startDate: '2026-07-01',
+        endDate: '2026-07-19',
+      })
+    )
   })
 
   it('renders simplified date presets and a Tag · Category cascade filter', async () => {
