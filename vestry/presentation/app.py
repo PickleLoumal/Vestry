@@ -19,14 +19,13 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from structlog.contextvars import bind_contextvars, clear_contextvars
 
-import vestry.presentation.schemas.streaming  # noqa: F401 - triggers registration
+from vestry.application.services.profiles import ProfileService
 from vestry.config import settings
 from vestry.ledger import (
     close_ledger_engine,
     health_check_ledger_db,
     initialize_ledger_engine,
 )
-from vestry.application.services.profiles import ProfileService
 from vestry.ledger.business_date import (
     DEFAULT_LEDGER_TIMEZONE,
     actor_timezone_scope,
@@ -45,6 +44,7 @@ from vestry.presentation.routers import (
     admin_auth,
     agents,
     ai_usage,
+    attribution_evaluations,
     auth,
     automations,
     budgets,
@@ -64,9 +64,6 @@ from vestry.presentation.routers import (
     subscriptions,
     transactions,
 )
-
-# Schema Registry - imports streaming schemas to trigger @agent_event registration
-from vestry.presentation.schemas import inject_schemas_to_openapi
 
 
 def _try_rag_dsn_configured(settings_obj) -> bool:
@@ -242,11 +239,11 @@ def create_app() -> FastAPI:
         app.include_router(landing.router, tags=["Landing"])
         app.include_router(landing.admin_router, tags=["Admin"])
         logger.info("public_site_runtime_configured")
-        inject_schemas_to_openapi(app)
         return app
 
     app.include_router(auth.router)
     app.include_router(ai_usage.router)
+    app.include_router(attribution_evaluations.router)
     app.include_router(memory.router)
     app.include_router(admin_auth.router)
     app.include_router(admin.router, tags=["Admin"])
@@ -282,14 +279,6 @@ def create_app() -> FastAPI:
         StaticFiles(directory=str(upload_root)),
         name="user_uploads",
     )
-
-    # =====================================================
-    # Schema Registry Injection
-    # =====================================================
-    # Inject @agent_event decorated models into OpenAPI schema.
-    # This makes streaming types (LogChunk, ResultChunk, etc.)
-    # visible to frontend codegen tools.
-    inject_schemas_to_openapi(app)
 
     # =====================================================
     # Startup/Shutdown Events

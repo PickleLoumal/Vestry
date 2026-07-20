@@ -36,6 +36,9 @@ from vestry.runtime.model_routing import set_model_preferences_memory_provider
 
 if TYPE_CHECKING:
     from vestry.infrastructure.rag import MemoryService, RagStore
+    from vestry.infrastructure.rag.attribution_evaluations import (
+        RagAttributionEvaluationStore,
+    )
     from vestry.infrastructure.rag.curated import CuratedMemoryService
     from vestry.infrastructure.rag.digest import SessionDigestService
     from vestry.infrastructure.rag.entity_extractor import EntityExtractor
@@ -168,6 +171,19 @@ def get_memory_service() -> MemoryService | None:
     except Exception as e:
         logger.warning("memory_service_init_failed", error=str(e))
         return None
+
+
+def get_attribution_evaluation_store() -> RagAttributionEvaluationStore | None:
+    """Return the user-scoped attribution evaluation repository when RAG is on."""
+
+    from vestry.infrastructure.rag.attribution_evaluations import (
+        RagAttributionEvaluationStore,
+    )
+
+    memory = get_memory_service()
+    if memory is None:
+        return None
+    return RagAttributionEvaluationStore(memory_service=memory)
 
 
 # Model routing (settings-page AI model preferences) reads per-actor prefs
@@ -485,11 +501,13 @@ def get_graph_runtime_service() -> GraphRuntimeService:
     """
     Get the LangGraph runtime service for the new chat path.
     """
-    from vestry.orchestrator.langgraph.nodes import (
-        AiCriticNodeService,
-        build_production_node_services,
-    )
+    from vestry.orchestrator.langgraph.nodes import build_production_node_services
     from vestry.orchestrator.prompts.system import build_unified_system_prompt
+    from vestry.attribution.evaluation import ShadowEvaluationRunner
+    from vestry.attribution.semantic_checker import LLMSemanticChecker
+    from vestry.infrastructure.rag.attribution_evaluations import (
+        RagAttributionEvaluationStore,
+    )
     from vestry.runtime.graph_service import GraphRuntimeService
 
     retrieval_service = get_langgraph_retrieval_service()
@@ -498,14 +516,16 @@ def get_graph_runtime_service() -> GraphRuntimeService:
     )
     guardian_agent = get_guardian_agent()
     from vestry.config import settings
-
-    # Always wire the critic node; enablement + model come from model_routing
-    # at invoke time so actor settings can turn it on without restart.
-    ai_critic_service = AiCriticNodeService(
-        provider_registry=get_langgraph_provider_registry(),
-        max_revisions=settings.ai_critic_max_revisions,
-        temperature=settings.ai_critic_temperature,
-        max_output_tokens=settings.ai_critic_max_output_tokens,
+    memory_service = get_memory_service()
+    provider_registry = get_langgraph_provider_registry()
+    shadow_runner = ShadowEvaluationRunner(
+        checker=LLMSemanticChecker(provider_registry=provider_registry),
+        store=(
+            RagAttributionEvaluationStore(memory_service=memory_service)
+            if memory_service is not None
+            else None
+        ),
+        max_concurrency=4,
     )
 
     return GraphRuntimeService(
@@ -515,14 +535,14 @@ def get_graph_runtime_service() -> GraphRuntimeService:
             system_prompt_builder=build_unified_system_prompt,
             bookkeeping_schema_provider=get_bookkeeping_schema_provider(),
             active_goal_provider=get_goal_prompt_service().active_goal_summaries,
-            memory_service=get_memory_service(),
+            memory_service=memory_service,
             guardian_agent=guardian_agent,
             tool_permission_store=get_tool_permission_store(),
             tool_result_store=get_tool_result_store(),
             parallel_tool_calls=settings.parallel_tool_calls,
-            ai_critic_service=ai_critic_service,
         ),
-        provider_registry=get_langgraph_provider_registry(),
+        provider_registry=provider_registry,
+        shadow_evaluation_runner=shadow_runner,
     )
 
 
