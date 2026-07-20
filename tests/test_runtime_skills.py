@@ -188,7 +188,12 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert result.get("error") is not True
     assert result.get("summary") == "Learning fact citation skill"
     assert "protocol_markdown" in result
-    assert "[ref:" in result["protocol_markdown"]
+    assert "[value:e_a1b2c3d4e5f60718293a]" in result["protocol_markdown"]
+    assert (
+        "[cite:e_a1b2c3d4e5f60718293a,e_b1c2d3e4f5061728394a]"
+        in result["protocol_markdown"]
+    )
+    assert "globally unique evidence IDs" in result["protocol_markdown"]
 
 
 @pytest.mark.asyncio
@@ -227,9 +232,9 @@ async def test_skill_tool_loads_travel_budget() -> None:
     assert (skill_root / "workflow.md").is_file()
     assert (skill_root / "output-contract.md").is_file()
     assert (skill_root / "validation-checklist.md").is_file()
-    assert "A travel financial plan is incomplete until" not in result[
-        "protocol_markdown"
-    ]
+    assert (
+        "A travel financial plan is incomplete until" not in result["protocol_markdown"]
+    )
     assert len(state.invoked_skills) == 1
     assert state.invoked_skills[0].get("skill_id") == "travel-budget"
     assert "allowed_tools" not in state.invoked_skills[0]

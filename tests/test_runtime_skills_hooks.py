@@ -139,7 +139,6 @@ def _buffered_call(
         handler=handler,
         description_builder=f"Run {tool_name}.",
         semantics=ToolSemanticsSpec(
-            is_concurrent_safe=(lambda _request: True),
             interrupt_behavior="block",
             deadline_seconds=None,
         ),
@@ -147,7 +146,9 @@ def _buffered_call(
     return BufferedToolCall(
         index=index,
         call_id=call_id,
-        tool_name=tool_name,
+        wire_tool_name=tool_name,
+        effective_tool_name=tool_name,
+        tool_ref=f"{tool_name}@1",
         arguments={} if arguments is None else arguments,
         tool_def=tool_def,
         handler=handler,

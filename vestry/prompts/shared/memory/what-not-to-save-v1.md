@@ -3,8 +3,10 @@
 - Live numbers. Balances, PnL, exposure, runway months, recent expense
   totals — these belong to `quant_*` tools, not memory. They go stale
   within hours.
-- `[ref:...]` tokens or fact-row ids. Those identifiers only live for
-  the turn that produced them; they are meaningless next session.
+- Turn-local evidence aliases and authoring markers such as `[value:e_…]`
+  or `[cite:e_…,e_…]`. They are meaningful only during the current
+  synthesis turn. The runtime, not memory, resolves them to global
+  evidence IDs and persists the claim/evidence graph.
 - Single transactions or one-off purchases. Save the *pattern* if one
   exists; don't save the row.
 - Tax, legal, or regulatory advice as if it were settled. Jurisdictions

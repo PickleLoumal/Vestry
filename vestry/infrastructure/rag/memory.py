@@ -12,10 +12,16 @@ import json
 import uuid
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributedAnswer,
+    AttributionGraphSnapshot,
+)
 from vestry.config import get_settings
 from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
 from vestry.infrastructure.rag.models import (
@@ -27,10 +33,15 @@ from vestry.infrastructure.rag.models import (
 )
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
-from vestry.runtime.answer_parts import normalize_analysis_parts_json
 from vestry.runtime.chat_run_events import ATTENTION_RUNTIME_EVENTS
 
 if TYPE_CHECKING:
+    from vestry.attribution.evaluation import ShadowEvaluationResult
+    from vestry.attribution.observability import (
+        AttributionEvaluationAggregate,
+        AttributionEvaluationPage,
+        AttributionEvaluationRecord,
+    )
     from vestry.infrastructure.rag.curated import CuratedMemoryService
 
 logger = get_logger(__name__)
@@ -249,16 +260,15 @@ class MemoryService:
                 response_summary TEXT NOT NULL,
                 tools_used TEXT[] DEFAULT '{{}}',
                 output_schema TEXT,
-                markdown TEXT,
-                source_urls TEXT[],
+                answer_plain_text TEXT,
                 thinking_steps JSONB,
                 thinking_start_ms BIGINT,
                 interaction_kind TEXT,
                 interaction_metadata JSONB,
                 approvals JSONB,
                 tool_permissions JSONB,
-                parts JSONB,
-                verified_claims JSONB,
+                document JSONB,
+                attribution JSONB,
                 embedding vector({self._embedding_dim}),
                 success BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
@@ -269,70 +279,31 @@ class MemoryService:
             ADD COLUMN IF NOT EXISTS user_id TEXT
         """)
 
-        # Migration: Add markdown column
+        # Search projection derived from AnswerDocument.plain_text.
         await conn.execute("""
-            ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS markdown TEXT
-        """)
-
-        # Migration: Add source_urls column
-        await conn.execute("""
-            ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS source_urls TEXT[]
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS answer_plain_text TEXT
         """)
 
         # Migration: Add thinking_steps column
         await conn.execute("""
-            ALTER TABLE rag_conversations 
+            ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS thinking_steps JSONB
         """)
 
         # Migration: Add thinking_start_ms column
         await conn.execute("""
-            ALTER TABLE rag_conversations 
+            ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS thinking_start_ms BIGINT
         """)
 
-        # Migration: Add references column for citation provenance
-        # Note: "references" must be quoted as it's a PostgreSQL reserved keyword
-        await conn.execute("""
-            ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS "references" JSONB
-        """)
-
-        # Migration: Add formulas column for Quant calculations
-        await conn.execute("""
-            ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS formulas JSONB
-        """)
-
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS parts JSONB
-        """)
         await conn.execute("""
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS document JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS facts JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS verified_claims JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS formula_fact_ids JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS stream_version TEXT
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS markdown_compat TEXT
+            ADD COLUMN IF NOT EXISTS attribution JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_conversations
@@ -365,6 +336,83 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS branch_origin_id TEXT
+        """)
+
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+                DROP CONSTRAINT IF EXISTS rag_conversations_attribution_pair,
+                DROP CONSTRAINT IF EXISTS rag_conversations_successful_answer
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+                ADD CONSTRAINT rag_conversations_attribution_pair CHECK (
+                    (document IS NULL) = (attribution IS NULL)
+                    AND (
+                        document IS NULL
+                        OR (
+                            document @> '{"schema_version": 1}'::jsonb
+                            AND attribution @> '{"schema_version": 1}'::jsonb
+                            AND document->>'document_id' = attribution->>'document_id'
+                            AND document->>'revision' = attribution->>'revision'
+                        )
+                    )
+                ),
+                ADD CONSTRAINT rag_conversations_successful_answer CHECK (
+                    success IS NOT TRUE
+                    OR COALESCE(interaction_kind, 'chat_turn') <> 'chat_turn'
+                    OR (document IS NOT NULL AND attribution IS NOT NULL)
+                )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_attribution_evaluations (
+                result_id TEXT PRIMARY KEY,
+                graph_id TEXT NOT NULL,
+                graph_hash TEXT NOT NULL,
+                run_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                document_id TEXT NOT NULL,
+                document_revision INTEGER NOT NULL,
+                evaluator_version TEXT NOT NULL,
+                checker_version TEXT,
+                payload JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CONSTRAINT rag_attribution_evaluations_payload_shape CHECK (
+                    payload @> '{"schema_version": 1}'::jsonb
+                    AND payload->>'result_id' = result_id
+                    AND payload->>'graph_id' = graph_id
+                    AND payload->>'graph_hash' = graph_hash
+                    AND payload->>'run_id' = run_id
+                    AND payload->>'session_id' = session_id
+                    AND payload->>'document_id' = document_id
+                )
+            )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_attribution_evaluations
+                DROP CONSTRAINT IF EXISTS
+                    rag_attribution_evaluations_payload_shape,
+                ADD CONSTRAINT rag_attribution_evaluations_payload_shape CHECK (
+                    payload @> '{"schema_version": 1}'::jsonb
+                    AND payload->>'result_id' = result_id
+                    AND payload->>'graph_id' = graph_id
+                    AND payload->>'graph_hash' = graph_hash
+                    AND payload->>'run_id' = run_id
+                    AND payload->>'session_id' = session_id
+                    AND payload->>'document_id' = document_id
+                )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_attribution_evaluations_run
+            ON rag_attribution_evaluations (run_id, created_at DESC)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_attribution_evaluations_graph
+            ON rag_attribution_evaluations (graph_hash, created_at DESC)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_attribution_evaluations_session
+            ON rag_attribution_evaluations (session_id, created_at DESC)
         """)
 
         # Create indexes
@@ -769,18 +817,15 @@ class MemoryService:
                 response_summary TEXT NOT NULL,
                 tools_used TEXT[] DEFAULT '{{}}',
                 output_schema TEXT,
-                markdown TEXT,
-                source_urls TEXT[],
+                answer_plain_text TEXT,
                 thinking_steps JSONB,
                 thinking_start_ms BIGINT,
                 interaction_kind TEXT,
                 interaction_metadata JSONB,
                 approvals JSONB,
                 tool_permissions JSONB,
-                "references" JSONB,
-                formulas JSONB,
-                parts JSONB,
-                verified_claims JSONB,
+                document JSONB,
+                attribution JSONB,
                 embedding vector({dim}),
                 success BOOLEAN DEFAULT TRUE,
                 importance_weight REAL DEFAULT 1.0,
@@ -914,31 +959,36 @@ class MemoryService:
 
         await conn.execute("""
             ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS parts JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_memory_short
             ADD COLUMN IF NOT EXISTS document JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS facts JSONB
+            ADD COLUMN IF NOT EXISTS attribution JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS verified_claims JSONB
+                DROP CONSTRAINT IF EXISTS rag_memory_short_attribution_pair,
+                DROP CONSTRAINT IF EXISTS rag_memory_short_successful_answer
         """)
         await conn.execute("""
             ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS formula_fact_ids JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS stream_version TEXT
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS markdown_compat TEXT
+                ADD CONSTRAINT rag_memory_short_attribution_pair CHECK (
+                    (document IS NULL) = (attribution IS NULL)
+                    AND (
+                        document IS NULL
+                        OR (
+                            document @> '{"schema_version": 1}'::jsonb
+                            AND attribution @> '{"schema_version": 1}'::jsonb
+                            AND document->>'document_id' = attribution->>'document_id'
+                            AND document->>'revision' = attribution->>'revision'
+                        )
+                    )
+                ),
+                ADD CONSTRAINT rag_memory_short_successful_answer CHECK (
+                    success IS NOT TRUE
+                    OR COALESCE(interaction_kind, 'chat_turn') <> 'chat_turn'
+                    OR (document IS NOT NULL AND attribution IS NOT NULL)
+                )
         """)
 
         if self._use_curated:
@@ -1078,154 +1128,26 @@ class MemoryService:
         return None
 
     @staticmethod
-    def _document_from_jsonb(value: Any) -> dict[str, Any] | list[dict[str, Any]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        if isinstance(raw, dict):
-            return raw
-        if isinstance(raw, list):
-            out = [x for x in raw if isinstance(x, dict)]
-            return out
-        return None
-
-    @staticmethod
-    def _parts_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        return normalize_analysis_parts_json(raw)
-
-    @staticmethod
-    def _legacy_document_to_parts(value: Any) -> list[dict[str, Any]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        if not isinstance(raw, dict):
-            return None
-
-        blocks = raw.get("blocks")
-        if not isinstance(blocks, list):
-            return None
-
-        parts: list[dict[str, Any]] = []
-        previous_block_type: str | None = None
-
-        for block in blocks:
-            if not isinstance(block, dict):
-                continue
-
-            block_parts = block.get("parts")
-            if not isinstance(block_parts, list):
-                continue
-
-            block_type = block.get("type")
-            next_parts: list[dict[str, Any]] = []
-
-            if block_type == "heading":
-                next_parts.append({"type": "text", "text": "## "})
-            elif block_type == "bullet_item":
-                next_parts.append({"type": "text", "text": "- "})
-
-            for part in block_parts:
-                if not isinstance(part, dict):
-                    continue
-
-                if part.get("kind") == "text" and isinstance(part.get("text"), str):
-                    next_parts.append({"type": "text", "text": part["text"]})
-                    continue
-
-                if part.get("kind") == "fact_ref" and isinstance(part.get("fact_id"), str):
-                    fact_id = part["fact_id"].strip()
-                    if fact_id:
-                        next_parts.append({"type": "ref", "fact_id": fact_id})
-
-            if not next_parts:
-                continue
-
-            if parts:
-                separator = "\n" if block_type == "bullet_item" and previous_block_type == "bullet_item" else "\n\n"
-                parts.append({"type": "text", "text": separator})
-
-            parts.extend(next_parts)
-            previous_block_type = str(block_type) if isinstance(block_type, str) else None
-
-        return MemoryService._parts_list_from_jsonb(parts)
-
-    @staticmethod
-    def _canonical_parts(
+    def _attributed_answer_from_jsonb(
         *,
-        parts: Any,
-        document: Any,
-        markdown_compat: str | None,
-        markdown: str | None,
-    ) -> list[dict[str, Any]]:
-        canonical_parts = MemoryService._parts_list_from_jsonb(parts)
-        if canonical_parts is not None:
-            return canonical_parts
-
-        document_parts = MemoryService._parts_list_from_jsonb(document)
-        if document_parts is not None:
-            return document_parts
-
-        legacy_document_parts = MemoryService._legacy_document_to_parts(document)
-        if legacy_document_parts is not None:
-            return legacy_document_parts
-
-        text = markdown_compat if isinstance(markdown_compat, str) and markdown_compat.strip() else markdown
-        if isinstance(text, str) and text.strip():
-            return [{"type": "text", "text": text}]
-
-        return []
-
-    @staticmethod
-    def _facts_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        if raw is None:
+        document_value: Any,
+        attribution_value: Any,
+    ) -> AttributedAnswer | None:
+        raw_document = MemoryService._parse_jsonb(document_value)
+        raw_attribution = MemoryService._parse_jsonb(attribution_value)
+        if raw_document is None and raw_attribution is None:
             return None
-        if not isinstance(raw, list):
-            return None
-        out = [x for x in raw if isinstance(x, dict)]
-        return out
-
-    @staticmethod
-    def _verified_claims_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        if raw is None:
-            return None
-        if not isinstance(raw, list):
-            return None
-        return [x for x in raw if isinstance(x, dict)]
-
-    @staticmethod
-    def _formula_fact_ids_from_jsonb(value: Any) -> dict[str, list[str]] | None:
-        raw = MemoryService._parse_jsonb(value)
-        if raw is None or not isinstance(raw, dict):
-            return None
-        out: dict[str, list[str]] = {}
-        for k, v in raw.items():
-            if isinstance(v, list):
-                out[str(k)] = [str(x) for x in v]
-            else:
-                out[str(k)] = []
-        return out
-
-    async def _maybe_backfill_parts(
-        self,
-        conn: asyncpg.Connection,
-        *,
-        table_name: str,
-        interaction_id: str,
-        existing_parts: Any,
-        canonical_parts: list[dict[str, Any]],
-    ) -> None:
-        if existing_parts is not None:
-            return
-
-        import json as json_lib
-
-        await conn.execute(
-            f"""
-            UPDATE {table_name}
-            SET parts = $2::jsonb
-            WHERE id = $1 AND parts IS NULL
-            """,
-            interaction_id,
-            json_lib.dumps(canonical_parts),
+        if raw_document is None or raw_attribution is None:
+            raise ValueError(
+                "Persisted document and attribution must be present together"
+            )
+        return AttributedAnswer(
+            document=AnswerDocument.model_validate_json(
+                json.dumps(raw_document, ensure_ascii=False)
+            ),
+            attribution=AttributionGraphSnapshot.model_validate_json(
+                json.dumps(raw_attribution, ensure_ascii=False)
+            ),
         )
 
     async def _ensure_legacy_branch_links(
@@ -1276,16 +1198,12 @@ class MemoryService:
     ) -> Interaction:
         """Build Interaction from a rag_conversations row (shared read shape)."""
         thinking_steps = self._parse_jsonb(row["thinking_steps"])
-        references = self._parse_jsonb(row["references"])
-        formulas = self._parse_jsonb(row["formulas"])
         approvals = self._parse_jsonb(row.get("approvals"))
         tool_permissions = self._parse_jsonb(row.get("tool_permissions"))
         interaction_metadata = self._parse_jsonb(row.get("interaction_metadata"))
-        parts = self._canonical_parts(
-            parts=row.get("parts"),
-            document=row.get("document"),
-            markdown_compat=row.get("markdown_compat"),
-            markdown=row.get("markdown"),
+        answer = self._attributed_answer_from_jsonb(
+            document_value=row.get("document"),
+            attribution_value=row.get("attribution"),
         )
         return Interaction(
             interaction_id=row["id"],
@@ -1297,8 +1215,6 @@ class MemoryService:
             response_summary=row["response_summary"],
             tools_used=row["tools_used"] or [],
             output_schema=row["output_schema"],
-            markdown=row.get("markdown"),
-            source_urls=row.get("source_urls") or [],
             thinking_steps=thinking_steps,
             thinking_start_ms=row.get("thinking_start_ms"),
             reasoning_text=row.get("reasoning_text"),
@@ -1306,19 +1222,8 @@ class MemoryService:
             interaction_metadata=interaction_metadata,
             approvals=approvals,
             tool_permissions=tool_permissions,
-            references=references,
-            formulas=formulas,
-            parts=parts,
-            document=self._document_from_jsonb(row.get("document")),
-            facts=self._facts_list_from_jsonb(row.get("facts")),
-            verified_claims=self._verified_claims_list_from_jsonb(
-                row.get("verified_claims")
-            ),
-            formula_fact_ids=self._formula_fact_ids_from_jsonb(
-                row.get("formula_fact_ids")
-            ),
-            stream_version=row.get("stream_version"),
-            markdown_compat=row.get("markdown_compat"),
+            document=answer.document if answer is not None else None,
+            attribution=answer.attribution if answer is not None else None,
             success=row["success"],
             feedback_vote=row.get("feedback_vote"),
             created_at=row["created_at"],
@@ -1334,10 +1239,202 @@ class MemoryService:
         embedding = (await asyncio.to_thread(self._embedder, [text]))[0]
         return f"[{','.join(str(x) for x in embedding)}]"
 
+    async def save_attribution_evaluation(
+        self,
+        result: ShadowEvaluationResult,
+    ) -> None:
+        """Persist one immutable shadow result without touching the answer graph."""
+
+        payload = result.model_dump(mode="json")
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_attribution_evaluations (
+                    result_id, graph_id, graph_hash, run_id, session_id,
+                    document_id, document_revision, evaluator_version,
+                    checker_version, payload
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+                ON CONFLICT (result_id) DO NOTHING
+                """,
+                result.result_id,
+                result.graph_id,
+                result.graph_hash,
+                result.run_id,
+                result.session_id,
+                result.document_id,
+                result.document_revision,
+                result.evaluator_version,
+                result.checker_version,
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            )
+
+    @staticmethod
+    def _attribution_evaluation_record_from_row(
+        row: Mapping[str, Any],
+    ) -> AttributionEvaluationRecord:
+        from vestry.attribution.evaluation import ShadowEvaluationResult
+        from vestry.attribution.observability import AttributionEvaluationRecord
+
+        payload = MemoryService._parse_jsonb(row["payload"])
+        if not isinstance(payload, dict):
+            raise ValueError("Persisted attribution evaluation payload is invalid")
+        created_at = row["created_at"]
+        if not isinstance(created_at, datetime):
+            raise ValueError("Persisted attribution evaluation timestamp is invalid")
+        result = ShadowEvaluationResult.model_validate(payload)
+        return AttributionEvaluationRecord.from_result(
+            result,
+            created_at=created_at,
+        )
+
+    async def get_attribution_evaluation_for_run(
+        self,
+        *,
+        run_id: str,
+        user_id: str | None = None,
+    ) -> AttributionEvaluationRecord | None:
+        """Return the newest evaluation for one run owned by the caller."""
+
+        owner = user_id or self._default_user_id
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT evaluation.payload, evaluation.created_at
+                FROM rag_attribution_evaluations AS evaluation
+                WHERE evaluation.run_id = $1
+                  AND EXISTS (
+                      SELECT 1
+                      FROM rag_session_meta AS session
+                      WHERE session.session_id = evaluation.session_id
+                        AND session.user_id = $2
+                  )
+                ORDER BY evaluation.created_at DESC, evaluation.result_id DESC
+                LIMIT 1
+                """,
+                run_id,
+                owner,
+            )
+        if row is None:
+            return None
+        return self._attribution_evaluation_record_from_row(row)
+
+    async def list_attribution_evaluations(
+        self,
+        *,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        evaluator_version: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> AttributionEvaluationPage:
+        """List immutable evaluation results within the caller's sessions."""
+
+        from vestry.attribution.observability import AttributionEvaluationPage
+
+        if not 1 <= limit <= 200:
+            raise ValueError("limit must be between 1 and 200")
+        if offset < 0:
+            raise ValueError("offset must be non-negative")
+        if since is not None and until is not None and since >= until:
+            raise ValueError("since must be earlier than until")
+        owner = user_id or self._default_user_id
+        predicate = """
+            EXISTS (
+                SELECT 1
+                FROM rag_session_meta AS session
+                WHERE session.session_id = evaluation.session_id
+                  AND session.user_id = $1
+            )
+            AND ($2::text IS NULL OR evaluation.session_id = $2)
+            AND ($3::text IS NULL OR evaluation.evaluator_version = $3)
+            AND ($4::timestamptz IS NULL OR evaluation.created_at >= $4)
+            AND ($5::timestamptz IS NULL OR evaluation.created_at < $5)
+        """
+        params = (owner, session_id, evaluator_version, since, until)
+        async with self._connection() as conn:
+            total = await conn.fetchval(
+                f"""
+                SELECT COUNT(*)
+                FROM rag_attribution_evaluations AS evaluation
+                WHERE {predicate}
+                """,
+                *params,
+            )
+            rows = await conn.fetch(
+                f"""
+                SELECT evaluation.payload, evaluation.created_at
+                FROM rag_attribution_evaluations AS evaluation
+                WHERE {predicate}
+                ORDER BY evaluation.created_at DESC, evaluation.result_id DESC
+                LIMIT $6 OFFSET $7
+                """,
+                *params,
+                limit,
+                offset,
+            )
+        return AttributionEvaluationPage(
+            items=tuple(
+                self._attribution_evaluation_record_from_row(row) for row in rows
+            ),
+            total=int(total or 0),
+            limit=limit,
+            offset=offset,
+        )
+
+    async def aggregate_attribution_evaluations(
+        self,
+        *,
+        user_id: str | None = None,
+        session_id: str | None = None,
+        evaluator_version: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+    ) -> AttributionEvaluationAggregate:
+        """Aggregate all matching results exactly; no sampling or zero filling."""
+
+        from vestry.attribution.observability import (
+            AttributionEvaluationAccumulator,
+        )
+
+        if since is not None and until is not None and since >= until:
+            raise ValueError("since must be earlier than until")
+        owner = user_id or self._default_user_id
+        accumulator = AttributionEvaluationAccumulator()
+        async with self._connection() as conn, conn.transaction():
+            rows = conn.cursor(
+                """
+                SELECT evaluation.payload, evaluation.created_at
+                FROM rag_attribution_evaluations AS evaluation
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM rag_session_meta AS session
+                    WHERE session.session_id = evaluation.session_id
+                      AND session.user_id = $1
+                )
+                  AND ($2::text IS NULL OR evaluation.session_id = $2)
+                  AND ($3::text IS NULL OR evaluation.evaluator_version = $3)
+                  AND ($4::timestamptz IS NULL OR evaluation.created_at >= $4)
+                  AND ($5::timestamptz IS NULL OR evaluation.created_at < $5)
+                ORDER BY evaluation.created_at DESC, evaluation.result_id DESC
+                """,
+                owner,
+                session_id,
+                evaluator_version,
+                since,
+                until,
+                prefetch=100,
+            )
+            async for row in rows:
+                accumulator.record(self._attribution_evaluation_record_from_row(row))
+        return accumulator.snapshot()
+
     async def store_interaction(self, interaction: Interaction) -> None:
         """
-        Store an interaction. Dual-write mode when tiered memory is enabled:
-        writes to both rag_memory_short and rag_conversations for backward compat.
+        Store an interaction in canonical history and, when enabled, the
+        expiring short-term retrieval tier.
         """
         user_id = self._memory_owner_user_id(interaction)
         if self._use_tiered:
@@ -1780,46 +1877,27 @@ class MemoryService:
         *,
         user_id: str | None = None,
     ) -> None:
-        """Legacy write path: store to rag_conversations."""
+        """Store one interaction in the canonical conversation table."""
         import json as json_lib
 
         emb_str = await self._generate_embedding(interaction.query)
+        answer_plain_text = (
+            interaction.document.plain_text if interaction.document is not None else ""
+        )
 
         thinking_steps_json = (
             json_lib.dumps(interaction.thinking_steps)
             if interaction.thinking_steps
             else None
         )
-        references_json = (
-            json_lib.dumps(interaction.references)
-            if interaction.references
+        document_json = (
+            json_lib.dumps(interaction.document.model_dump(mode="json"))
+            if interaction.document is not None
             else None
         )
-        formulas_json = (
-            json_lib.dumps(interaction.formulas)
-            if interaction.formulas
-            else None
-        )
-        canonical_parts = self._canonical_parts(
-            parts=interaction.parts,
-            document=interaction.document,
-            markdown_compat=interaction.markdown_compat,
-            markdown=interaction.markdown,
-        )
-        parts_json = json_lib.dumps(canonical_parts)
-        facts_json = (
-            json_lib.dumps(interaction.facts)
-            if interaction.facts
-            else None
-        )
-        verified_claims_json = (
-            json_lib.dumps(interaction.verified_claims)
-            if interaction.verified_claims
-            else None
-        )
-        formula_fact_ids_json = (
-            json_lib.dumps(interaction.formula_fact_ids)
-            if interaction.formula_fact_ids
+        attribution_json = (
+            json_lib.dumps(interaction.attribution.model_dump(mode="json"))
+            if interaction.attribution is not None
             else None
         )
         approvals_json = (
@@ -1894,15 +1972,14 @@ class MemoryService:
                     INSERT INTO rag_conversations
                     (id, session_id, parent_interaction_id, branch_id, branch_origin_id,
                      user_id, query, response_summary, tools_used, output_schema,
-                     markdown, source_urls, thinking_steps, thinking_start_ms,
+                     answer_plain_text, thinking_steps, thinking_start_ms,
                      reasoning_text, interaction_kind, interaction_metadata,
-                     approvals, tool_permissions, "references", formulas, parts, document, facts,
-                     verified_claims, formula_fact_ids, stream_version, markdown_compat, embedding,
-                     success, created_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb,
-                            $14, $15, $16, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb,
-                            $21::jsonb, $22::jsonb, NULL, $23::jsonb, $24::jsonb, $25::jsonb,
-                            $26, $27, $28::vector, $29, $30)
+                     approvals, tool_permissions, document, attribution,
+                     embedding, success, created_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                            $12::jsonb, $13, $14, $15, $16::jsonb, $17::jsonb,
+                            $18::jsonb, $19::jsonb, $20::jsonb, $21::vector,
+                            $22, $23)
                     ON CONFLICT (id) DO UPDATE SET
                         user_id = EXCLUDED.user_id,
                         parent_interaction_id = EXCLUDED.parent_interaction_id,
@@ -1911,8 +1988,7 @@ class MemoryService:
                         response_summary = EXCLUDED.response_summary,
                         tools_used = EXCLUDED.tools_used,
                         output_schema = EXCLUDED.output_schema,
-                        markdown = EXCLUDED.markdown,
-                        source_urls = EXCLUDED.source_urls,
+                        answer_plain_text = EXCLUDED.answer_plain_text,
                         thinking_steps = EXCLUDED.thinking_steps,
                         thinking_start_ms = EXCLUDED.thinking_start_ms,
                         reasoning_text = EXCLUDED.reasoning_text,
@@ -1920,15 +1996,8 @@ class MemoryService:
                         interaction_metadata = EXCLUDED.interaction_metadata,
                         approvals = EXCLUDED.approvals,
                         tool_permissions = EXCLUDED.tool_permissions,
-                        "references" = EXCLUDED."references",
-                        formulas = EXCLUDED.formulas,
-                        parts = EXCLUDED.parts,
                         document = EXCLUDED.document,
-                        facts = EXCLUDED.facts,
-                        verified_claims = EXCLUDED.verified_claims,
-                        formula_fact_ids = EXCLUDED.formula_fact_ids,
-                        stream_version = EXCLUDED.stream_version,
-                        markdown_compat = EXCLUDED.markdown_compat,
+                        attribution = EXCLUDED.attribution,
                         success = EXCLUDED.success
                     """,
                     interaction.interaction_id,
@@ -1938,11 +2007,10 @@ class MemoryService:
                     interaction.branch_origin_id,
                     owner,
                     interaction.query,
-                    interaction.response_summary,
+                    answer_plain_text,
                     interaction.tools_used,
                     interaction.output_schema,
-                    interaction.markdown,
-                    interaction.source_urls,
+                    answer_plain_text,
                     thinking_steps_json,
                     interaction.thinking_start_ms,
                     interaction.reasoning_text,
@@ -1950,14 +2018,8 @@ class MemoryService:
                     interaction_metadata_json,
                     approvals_json,
                     tool_permissions_json,
-                    references_json,
-                    formulas_json,
-                    parts_json,
-                    facts_json,
-                    verified_claims_json,
-                    formula_fact_ids_json,
-                    interaction.stream_version,
-                    None,
+                    document_json,
+                    attribution_json,
                     emb_str,
                     interaction.success,
                     interaction.created_at,
@@ -1987,7 +2049,7 @@ class MemoryService:
             interaction_id=interaction.interaction_id,
             session_id=interaction.session_id,
             tools_used=interaction.tools_used,
-            markdown_len=len(interaction.markdown or ""),
+            answer_text_len=len(answer_plain_text),
         )
 
     # ------------------------------------------------------------------
@@ -2005,42 +2067,23 @@ class MemoryService:
 
         emb_str = await self._generate_embedding(interaction.query)
         owner = user_id or self._memory_owner_user_id(interaction)
+        answer_plain_text = (
+            interaction.document.plain_text if interaction.document is not None else ""
+        )
 
         thinking_steps_json = (
             json_lib.dumps(interaction.thinking_steps)
             if interaction.thinking_steps
             else None
         )
-        references_json = (
-            json_lib.dumps(interaction.references)
-            if interaction.references
+        document_json = (
+            json_lib.dumps(interaction.document.model_dump(mode="json"))
+            if interaction.document is not None
             else None
         )
-        formulas_json = (
-            json_lib.dumps(interaction.formulas)
-            if interaction.formulas
-            else None
-        )
-        canonical_parts = self._canonical_parts(
-            parts=interaction.parts,
-            document=interaction.document,
-            markdown_compat=interaction.markdown_compat,
-            markdown=interaction.markdown,
-        )
-        parts_json = json_lib.dumps(canonical_parts)
-        facts_json = (
-            json_lib.dumps(interaction.facts)
-            if interaction.facts
-            else None
-        )
-        verified_claims_json = (
-            json_lib.dumps(interaction.verified_claims)
-            if interaction.verified_claims
-            else None
-        )
-        formula_fact_ids_json = (
-            json_lib.dumps(interaction.formula_fact_ids)
-            if interaction.formula_fact_ids
+        attribution_json = (
+            json_lib.dumps(interaction.attribution.model_dump(mode="json"))
+            if interaction.attribution is not None
             else None
         )
         approvals_json = (
@@ -2073,22 +2116,19 @@ class MemoryService:
                 """
                 INSERT INTO rag_memory_short
                 (id, session_id, query, response_summary, tools_used, output_schema,
-                 markdown, source_urls, thinking_steps, thinking_start_ms,
+                 answer_plain_text, thinking_steps, thinking_start_ms,
                  reasoning_text, interaction_kind, interaction_metadata,
-                 approvals, tool_permissions, "references", formulas, parts, document, facts,
-                 verified_claims, formula_fact_ids, stream_version, markdown_compat, embedding,
-                 success, importance_weight, created_at, expires_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11,
-                        $12, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb,
-                        $18::jsonb, NULL, $19::jsonb, $20::jsonb, $21::jsonb, $22, $23,
-                        $24::vector, $25, $26, $27::timestamptz,
-                        $27::timestamptz + INTERVAL '7 days')
+                 approvals, tool_permissions, document, attribution,
+                 embedding, success, importance_weight, created_at, expires_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10,
+                        $11, $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb,
+                        $16::jsonb, $17::vector, $18, $19, $20::timestamptz,
+                        $20::timestamptz + INTERVAL '7 days')
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
                     output_schema = EXCLUDED.output_schema,
-                    markdown = EXCLUDED.markdown,
-                    source_urls = EXCLUDED.source_urls,
+                    answer_plain_text = EXCLUDED.answer_plain_text,
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
                     reasoning_text = EXCLUDED.reasoning_text,
@@ -2096,25 +2136,17 @@ class MemoryService:
                     interaction_metadata = EXCLUDED.interaction_metadata,
                     approvals = EXCLUDED.approvals,
                     tool_permissions = EXCLUDED.tool_permissions,
-                    "references" = EXCLUDED."references",
-                    formulas = EXCLUDED.formulas,
-                    parts = EXCLUDED.parts,
                     document = EXCLUDED.document,
-                    facts = EXCLUDED.facts,
-                    verified_claims = EXCLUDED.verified_claims,
-                    formula_fact_ids = EXCLUDED.formula_fact_ids,
-                    stream_version = EXCLUDED.stream_version,
-                    markdown_compat = EXCLUDED.markdown_compat,
+                    attribution = EXCLUDED.attribution,
                     success = EXCLUDED.success
                 """,
                 interaction.interaction_id,
                 interaction.session_id,
                 interaction.query,
-                interaction.response_summary,
+                answer_plain_text,
                 interaction.tools_used,
                 interaction.output_schema,
-                interaction.markdown,
-                interaction.source_urls,
+                answer_plain_text,
                 thinking_steps_json,
                 interaction.thinking_start_ms,
                 interaction.reasoning_text,
@@ -2122,14 +2154,8 @@ class MemoryService:
                 interaction_metadata_json,
                 approvals_json,
                 tool_permissions_json,
-                references_json,
-                formulas_json,
-                parts_json,
-                facts_json,
-                verified_claims_json,
-                formula_fact_ids_json,
-                interaction.stream_version,
-                None,
+                document_json,
+                attribution_json,
                 emb_str,
                 interaction.success,
                 1.0,
@@ -2353,17 +2379,9 @@ class MemoryService:
                 owner,
             )
 
-            interactions = []
-            for row in rows:
-                interaction = self._interaction_from_rag_conversation_row(row)
-                await self._maybe_backfill_parts(
-                    conn,
-                    table_name="rag_conversations",
-                    interaction_id=interaction.interaction_id,
-                    existing_parts=row.get("parts"),
-                    canonical_parts=interaction.parts or [],
-                )
-                interactions.append(interaction)
+            interactions = [
+                self._interaction_from_rag_conversation_row(row) for row in rows
+            ]
 
         logger.debug(
             "session_history_retrieved",
@@ -2471,17 +2489,9 @@ class MemoryService:
                     user_id=owner,
                 )
 
-            interactions = []
-            for row in rows:
-                interaction = self._interaction_from_rag_conversation_row(row)
-                await self._maybe_backfill_parts(
-                    conn,
-                    table_name="rag_conversations",
-                    interaction_id=interaction.interaction_id,
-                    existing_parts=row.get("parts"),
-                    canonical_parts=interaction.parts or [],
-                )
-                interactions.append(interaction)
+            interactions = [
+                self._interaction_from_rag_conversation_row(row) for row in rows
+            ]
 
         logger.debug(
             "active_session_history_retrieved",
@@ -2613,15 +2623,7 @@ class MemoryService:
             )
             if row is None:
                 raise KeyError(interaction_id)
-            interaction = self._interaction_from_rag_conversation_row(row)
-            await self._maybe_backfill_parts(
-                conn,
-                table_name="rag_conversations",
-                interaction_id=interaction.interaction_id,
-                existing_parts=row.get("parts"),
-                canonical_parts=interaction.parts or [],
-            )
-            return interaction
+            return self._interaction_from_rag_conversation_row(row)
 
     async def get_active_tip_interaction_id(
         self, session_id: str, *, user_id: str | None = None
@@ -2730,20 +2732,13 @@ class MemoryService:
                     owner,
                 )
 
-            interactions = []
-            for row in rows:
-                interaction = self._interaction_from_rag_conversation_row(
+            interactions = [
+                self._interaction_from_rag_conversation_row(
                     row,
                     similarity=float(row["similarity"]),
                 )
-                await self._maybe_backfill_parts(
-                    conn,
-                    table_name="rag_conversations",
-                    interaction_id=interaction.interaction_id,
-                    existing_parts=row.get("parts"),
-                    canonical_parts=interaction.parts or [],
-                )
-                interactions.append(interaction)
+                for row in rows
+            ]
 
         logger.debug(
             "similar_interactions_retrieved",
@@ -2858,12 +2853,11 @@ class MemoryService:
             rows = await conn.fetch(
                 f"""
                 SELECT id, session_id, query, response_summary, tools_used,
-                       output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, reasoning_text, interaction_kind, interaction_metadata,
+                       output_schema, answer_plain_text, thinking_steps,
+                       thinking_start_ms, reasoning_text, interaction_kind,
+                       interaction_metadata,
                        approvals, tool_permissions,
-                       "references", formulas,
-                       parts, document, facts, verified_claims, formula_fact_ids,
-                       stream_version, markdown_compat, success, created_at
+                       document, attribution, success, created_at
                 FROM rag_memory_short
                 WHERE session_id = $1
                   AND expires_at > NOW()
@@ -2877,53 +2871,7 @@ class MemoryService:
 
             interactions = []
             for row in rows:
-                interaction = Interaction(
-                    interaction_id=row["id"],
-                    session_id=row["session_id"],
-                    query=row["query"],
-                    response_summary=row["response_summary"],
-                    tools_used=row["tools_used"] or [],
-                    output_schema=row["output_schema"],
-                    markdown=row.get("markdown"),
-                    source_urls=row.get("source_urls") or [],
-                    thinking_steps=self._parse_jsonb(row["thinking_steps"]),
-                    thinking_start_ms=row.get("thinking_start_ms"),
-                    reasoning_text=row.get("reasoning_text"),
-                    interaction_kind=row.get("interaction_kind"),
-                    interaction_metadata=self._parse_jsonb(
-                        row.get("interaction_metadata")
-                    ),
-                    approvals=self._parse_jsonb(row.get("approvals")),
-                    tool_permissions=self._parse_jsonb(row.get("tool_permissions")),
-                    references=self._parse_jsonb(row["references"]),
-                    formulas=self._parse_jsonb(row["formulas"]),
-                    parts=self._canonical_parts(
-                        parts=row.get("parts"),
-                        document=row.get("document"),
-                        markdown_compat=row.get("markdown_compat"),
-                        markdown=row.get("markdown"),
-                    ),
-                    document=self._document_from_jsonb(row.get("document")),
-                    facts=self._facts_list_from_jsonb(row.get("facts")),
-                    verified_claims=self._verified_claims_list_from_jsonb(
-                        row.get("verified_claims")
-                    ),
-                    formula_fact_ids=self._formula_fact_ids_from_jsonb(
-                        row.get("formula_fact_ids")
-                    ),
-                    stream_version=row.get("stream_version"),
-                    markdown_compat=row.get("markdown_compat"),
-                    success=row["success"],
-                    created_at=row["created_at"],
-                )
-                await self._maybe_backfill_parts(
-                    conn,
-                    table_name="rag_memory_short",
-                    interaction_id=interaction.interaction_id,
-                    existing_parts=row.get("parts"),
-                    canonical_parts=interaction.parts or [],
-                )
-                interactions.append(interaction)
+                interactions.append(self._interaction_from_rag_conversation_row(row))
         return interactions
 
     async def retrieve_digests(
@@ -4116,7 +4064,7 @@ class MemoryService:
                         c.query AS first_user_query,
                         COALESCE(
                             c.response_summary,
-                            c.markdown,
+                            c.answer_plain_text,
                             ''
                         ) AS assistant_response_excerpt
                     FROM rag_conversations AS c

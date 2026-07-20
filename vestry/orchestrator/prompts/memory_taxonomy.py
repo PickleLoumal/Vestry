@@ -15,8 +15,8 @@ prompt and the AI critic. They encode three things:
 1. ``MEMORY_TAXONOMY_SECTION`` — what each memory type is, when to write
    it, how to use it, and a few worked examples in financial language.
 2. ``WHAT_NOT_TO_SAVE_SECTION`` — anti-patterns specific to a financial
-   assistant (no `[ref:...]` tokens, no live numbers, no tax/legal
-   conclusions).
+   assistant (no turn-local evidence aliases/markers, no live numbers,
+   no tax/legal conclusions).
 3. ``TRUSTING_RECALL_SECTION`` — once a memory is recalled, treat it as a
    point-in-time observation and re-verify against ledger/market tools
    before quoting numbers in the user-facing answer.

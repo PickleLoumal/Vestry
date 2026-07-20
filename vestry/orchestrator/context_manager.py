@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import re
+import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -10,12 +10,12 @@ from vestry.runtime.chat_run_events import (
     ITEM_KIND_EMITTED_EVENT,
     ITEM_KIND_RESPONSE_ITEM,
 )
+from vestry.runtime.contracts import RunOutput
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     ModelResponseItem,
     ModelRolloutItem,
     provider_input_from_response_items,
-    response_item_from_message,
     validate_response_item,
 )
 
@@ -23,20 +23,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 logger = get_logger(__name__)
-
-_FACT_TOKEN_RE = re.compile(r"\{\{FACT:([A-Za-z0-9_:-]+)\}\}")
-
-
-def _sanitize_assistant_history_content(content: str) -> str:
-    """Rewrite persisted `{{FACT:id}}` render tokens to `[ref:id]` citations.
-
-    Final answers are stored with frontend render tokens. Replaying them
-    verbatim teaches the model that raw `{{FACT:...}}` markup is valid answer
-    text, which it then copies into later turns (bypassing the citation
-    normalizer). Rewriting to the `[ref:id]` syntax the system prompt teaches
-    keeps the id linkage while staying inside the sanctioned citation channel.
-    """
-    return _FACT_TOKEN_RE.sub(r"[ref:\1]", content)
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,49 +54,39 @@ class ContextManager:
         self.token_info: Any | None = None      # ③ 预留,未实现
         self.checkpoint: Any | None = None       # ③ 预留,未实现
 
-    def build_loop_input(
-        self,
-        *,
-        is_revise: bool = False,
-        revise_block: str | None = None,
-    ) -> list[dict[str, Any]]:
+    def build_loop_input(self) -> list[dict[str, Any]]:
         loop_input: list[dict[str, Any]] = [
             {"role": "system", "content": self._system_prompt}
         ]
-        if not is_revise:
-            history_messages = self._history_messages()
-            for message in history_messages:
-                item_type = message.get("type")
-                if item_type == "function_call":
-                    if all(
-                        isinstance(message.get(key), str) and message.get(key)
-                        for key in ("call_id", "name", "arguments")
-                    ):
-                        loop_input.append(dict(message))
-                    continue
-                if item_type == "function_call_output":
-                    if all(
-                        isinstance(message.get(key), str) and message.get(key)
-                        for key in ("call_id", "output")
-                    ):
-                        loop_input.append(dict(message))
-                    continue
-                role = (message.get("role") or "").strip()
-                content = message.get("content") or ""
-                if role not in {"system", "user", "assistant"} or not content:
-                    continue
-                if role == "assistant" and isinstance(content, str):
-                    content = _sanitize_assistant_history_content(content)
-                normalized: dict[str, Any] = {"role": role, "content": content}
-                if role == "assistant" and message.get("phase") in {
-                    "commentary",
-                    "final_answer",
-                }:
-                    normalized["phase"] = message["phase"]
-                loop_input.append(normalized)
+        history_messages = self._history_messages()
+        for message in history_messages:
+            item_type = message.get("type")
+            if item_type == "function_call":
+                if all(
+                    isinstance(message.get(key), str) and message.get(key)
+                    for key in ("call_id", "name", "arguments")
+                ):
+                    loop_input.append(dict(message))
+                continue
+            if item_type == "function_call_output":
+                if all(
+                    isinstance(message.get(key), str) and message.get(key)
+                    for key in ("call_id", "output")
+                ):
+                    loop_input.append(dict(message))
+                continue
+            role = (message.get("role") or "").strip()
+            content = message.get("content") or ""
+            if role not in {"system", "user", "assistant"} or not content:
+                continue
+            normalized: dict[str, Any] = {"role": role, "content": content}
+            if role == "assistant" and message.get("phase") in {
+                "commentary",
+                "final_answer",
+            }:
+                normalized["phase"] = message["phase"]
+            loop_input.append(normalized)
         loop_input.append({"role": "user", "content": self._query})
-        if is_revise and revise_block:
-            loop_input.append({"role": "system", "content": revise_block})
         return loop_input
 
     def _history_messages(self) -> list[dict[str, Any]]:
@@ -125,38 +101,6 @@ class ContextManager:
             messages.append({"role": "user", "content": turn.user})
             messages.append({"role": "assistant", "content": turn.assistant})
         return messages
-
-
-@dataclass(frozen=True, slots=True)
-class RagRetrievalTranscriptStore:
-    """Interim 适配器:从已检索的 retrieval_state 投影历史 pairs(无新增 DB 调用)。
-
-    Phase 1.5 将以 chat_run_events 适配器替换,ContextManager 零改写。
-    """
-
-    selected_items: tuple[Any, ...] = ()
-
-    def history_pairs(self) -> list[ConversationTurn]:
-        rows: list[tuple[str, str, str]] = []
-        for item in self.selected_items:
-            if getattr(item, "source", None) != "memory":
-                continue
-            if getattr(item, "item_kind", None) != "session_interaction":
-                continue
-            user_q = (getattr(item, "title", "") or "").strip()
-            assistant_a = (getattr(item, "content", "") or "").strip()
-            if not user_q or not assistant_a:
-                continue
-            created_iso = ""
-            meta = getattr(item, "metadata", None) or {}
-            canonical = meta.get("canonical") if isinstance(meta, dict) else None
-            if isinstance(canonical, dict) and isinstance(
-                canonical.get("created_at"), str
-            ):
-                created_iso = canonical["created_at"]
-            rows.append((created_iso, user_q, assistant_a))
-        rows.sort(key=lambda t: t[0])
-        return [ConversationTurn(user=u, assistant=a) for _, u, a in rows]
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,70 +121,6 @@ class MessageTranscriptStore:
         return _items_to_turns(items)
 
 
-def _rollout_turns(records: Sequence[Any]) -> list[ConversationTurn]:
-    """Rollout reconstruction over chat_run_events rows (VES-160 Phase 1.5).
-
-    Mirrors Codex rollout replay: **reverse-scan** for the newest
-    ``context_checkpoint`` (Codex ``Compacted``) record, then **forward-replay
-    the suffix** after it. Sessions below the compaction threshold simply have
-    no checkpoint and therefore use full forward replay.
-
-    Within the replayed suffix, each chat run contributes one
-    ``ConversationTurn``: the ``run_started`` event carries the user input and
-    the matching ``run_completed`` event carries the user-visible assistant
-    answer. Runs are emitted in ``run_started`` (chronological ``global_seq``)
-    order. ``response_item`` rows are handled by the response-item rollout
-    reconstruction path below.
-    """
-    start = 0
-    for index in range(len(records) - 1, -1, -1):
-        if getattr(records[index], "item_kind", None) == ITEM_KIND_CONTEXT_CHECKPOINT:
-            start = index + 1
-            break
-
-    user_by_run: dict[str, str] = {}
-    assistant_by_run: dict[str, str] = {}
-    order: list[str] = []
-    for record in records[start:]:
-        if getattr(record, "item_kind", None) != ITEM_KIND_EMITTED_EVENT:
-            continue
-        event = getattr(record, "event", None)
-        if not isinstance(event, dict):
-            continue
-        run_id = str(getattr(record, "run_id", "") or "")
-        if not run_id:
-            continue
-        name = event.get("event")
-        if name == "run_started":
-            text = (event.get("input") or "").strip()
-            if not text:
-                continue
-            if run_id not in order:
-                order.append(run_id)
-            user_by_run[run_id] = text
-        elif name == "run_completed":
-            output = event.get("output")
-            answer = output.get("answer") if isinstance(output, dict) else None
-            if not isinstance(answer, dict):
-                continue
-            if answer.get("visibility", "user") != "user":
-                continue
-            text = (answer.get("text") or "").strip()
-            if not text:
-                continue
-            if run_id not in order:
-                order.append(run_id)
-            assistant_by_run[run_id] = text
-
-    pairs: list[ConversationTurn] = []
-    for run_id in order:
-        user = user_by_run.get(run_id, "")
-        assistant = assistant_by_run.get(run_id, "")
-        if user and assistant:
-            pairs.append(ConversationTurn(user=user, assistant=assistant))
-    return pairs
-
-
 def _items_to_turns(items: list[ModelRolloutItem]) -> list[ConversationTurn]:
     pairs: list[ConversationTurn] = []
     pending_user: str | None = None
@@ -250,27 +130,145 @@ def _items_to_turns(items: list[ModelRolloutItem]) -> list[ConversationTurn]:
         if item.role == "user":
             pending_user = item.content
             continue
-        if item.role == "assistant" and pending_user:
+        if (
+            item.role == "assistant"
+            and item.phase != "commentary"
+            and pending_user
+        ):
             pairs.append(ConversationTurn(user=pending_user, assistant=item.content))
             pending_user = None
     return pairs
 
 
-def _legacy_response_items(records: Sequence[Any]) -> list[ModelResponseItem]:
-    run_id = getattr(records[0], "run_id", None) if records else None
-    items: list[ModelResponseItem] = []
-    for turn in _rollout_turns(records):
-        items.append(
-            response_item_from_message(role="user", content=turn.user, run_id=run_id)
-        )
-        items.append(
-            response_item_from_message(
-                role="assistant",
-                content=turn.assistant,
+def _validated_completed_output(
+    run_id: str,
+    records: Sequence[Any],
+) -> RunOutput | None:
+    completions = []
+    for record in records:
+        if getattr(record, "item_kind", None) != ITEM_KIND_EMITTED_EVENT:
+            continue
+        event = getattr(record, "event", None)
+        if isinstance(event, dict) and event.get("event") == "run_completed":
+            completions.append(event)
+
+    if len(completions) != 1:
+        if completions:
+            logger.warning(
+                "chat_run_events_completion_count_invalid",
                 run_id=run_id,
+                completion_count=len(completions),
+            )
+        return None
+
+    output_payload = completions[0].get("output")
+    if not isinstance(output_payload, dict):
+        logger.warning(
+            "chat_run_events_completed_output_missing",
+            run_id=run_id,
+        )
+        return None
+    try:
+        output = RunOutput.model_validate_json(
+            json.dumps(
+                output_payload,
+                ensure_ascii=False,
+                separators=(",", ":"),
             )
         )
-    return items
+    except Exception as exc:
+        logger.warning(
+            "chat_run_events_completed_output_invalid",
+            run_id=run_id,
+            error=str(exc),
+        )
+        return None
+    if output.attribution.run_id != run_id:
+        logger.warning(
+            "chat_run_events_completed_output_run_mismatch",
+            run_id=run_id,
+            attribution_run_id=output.attribution.run_id,
+        )
+        return None
+    return output
+
+
+def _validated_response_items_for_run(
+    run_id: str,
+    records: Sequence[Any],
+) -> list[ModelRolloutItem]:
+    output = _validated_completed_output(run_id, records)
+    if output is None:
+        return []
+    document = output.document
+    canonical_answer = document.plain_text.strip()
+    if document.visibility != "user" or not canonical_answer:
+        return []
+
+    response_items: list[ModelRolloutItem] = []
+    for record in records:
+        if getattr(record, "item_kind", None) != ITEM_KIND_RESPONSE_ITEM:
+            continue
+        event = getattr(record, "event", None)
+        if not isinstance(event, dict):
+            logger.warning(
+                "chat_run_events_response_item_invalid",
+                run_id=run_id,
+                error="response_item payload must be an object",
+            )
+            return []
+        try:
+            item = validate_response_item(event)
+        except Exception as exc:
+            logger.warning(
+                "chat_run_events_response_item_invalid",
+                run_id=run_id,
+                error=str(exc),
+            )
+            return []
+        if item.run_id is not None and item.run_id != run_id:
+            logger.warning(
+                "chat_run_events_response_item_run_mismatch",
+                run_id=run_id,
+                item_run_id=item.run_id,
+            )
+            return []
+        response_items.append(item)
+
+    final_items = [
+        item
+        for item in response_items
+        if isinstance(item, ModelResponseItem)
+        and item.role == "assistant"
+        and item.phase == "final_answer"
+    ]
+    user_items = [
+        item
+        for item in response_items
+        if isinstance(item, ModelResponseItem) and item.role == "user"
+    ]
+    has_canonical_envelope = (
+        len(user_items) == 1
+        and bool(response_items)
+        and response_items[0] is user_items[0]
+        and len(final_items) == 1
+        and response_items[-1] is final_items[0]
+    )
+    if not has_canonical_envelope:
+        logger.warning(
+            "chat_run_events_response_items_incomplete",
+            run_id=run_id,
+            final_answer_count=len(final_items),
+            user_message_count=len(user_items),
+        )
+        return []
+    if final_items[0].content != canonical_answer:
+        logger.warning(
+            "chat_run_events_answer_document_mismatch",
+            run_id=run_id,
+        )
+        return []
+    return response_items
 
 
 def _run_grouped_response_items(records: Sequence[Any]) -> list[ModelRolloutItem]:
@@ -285,36 +283,13 @@ def _run_grouped_response_items(records: Sequence[Any]) -> list[ModelRolloutItem
 
     items: list[ModelRolloutItem] = []
     for run_id in order:
-        run_records = grouped[run_id]
-        has_completed_commit = any(
-            getattr(record, "item_kind", None) == ITEM_KIND_EMITTED_EVENT
-            and isinstance(getattr(record, "event", None), dict)
-            and record.event.get("event") == "run_completed"
-            for record in run_records
-        )
-        response_items: list[ModelRolloutItem] = []
-        for record in run_records:
-            if getattr(record, "item_kind", None) != ITEM_KIND_RESPONSE_ITEM:
-                continue
-            event = getattr(record, "event", None)
-            if not isinstance(event, dict):
-                continue
-            try:
-                response_items.append(validate_response_item(event))
-            except Exception as exc:
-                logger.warning(
-                    "chat_run_events_response_item_invalid",
-                    run_id=getattr(record, "run_id", None),
-                    error=str(exc),
-                )
-        if response_items and has_completed_commit:
-            items.extend(response_items)
-        else:
-            items.extend(_legacy_response_items(run_records))
+        if not run_id:
+            continue
+        items.extend(_validated_response_items_for_run(run_id, grouped[run_id]))
     return items
 
 
-def _rollout_response_items(records: Sequence[Any]) -> list[ModelRolloutItem] | None:
+def _rollout_response_items(records: Sequence[Any]) -> list[ModelRolloutItem]:
     """Codex-style replay over response_item plus replacement-history checkpoints."""
 
     start = 0
@@ -343,31 +318,17 @@ def _rollout_response_items(records: Sequence[Any]) -> list[ModelRolloutItem] | 
         break
 
     suffix_items = _run_grouped_response_items(records[start:])
-    items = [*base, *suffix_items]
-    saw_response_item = bool(base) or any(
-        getattr(record, "item_kind", None) == ITEM_KIND_RESPONSE_ITEM
-        for record in records[start:]
-    )
-
-    return items if saw_response_item else None
+    return [*base, *suffix_items]
 
 
 @dataclass(frozen=True, slots=True)
 class ChatRunEventsTranscriptStore:
-    """chat_run_events-backed ``TranscriptStore`` (VES-168 event source).
+    """Strict typed transcript projected from committed chat run events.
 
-    The single transcript truth for ContextManager as of Phase 1.5, replacing
-    the interim :class:`RagRetrievalTranscriptStore`. Holds **pre-fetched**
-    rollout records (duck-typed: each exposes ``run_id`` / ``item_kind`` /
-    ``event``) so :meth:`history_pairs` stays synchronous and ContextManager is
-    zero-change. Construct it with :meth:`from_event_store`, which performs the
-    async fetch and applies rollout reconstruction.
-
-    Coexistence contract (Phase 1.5 decision (a)): ``rag_conversations`` stays
-    the curated final-interaction store (retrieval / UI / memory);
-    ``chat_run_events`` is the event + transcript truth read here. The session
-    actor is the single writer of both, which locks the drift the Phase warns
-    about.
+    A run is replayable only when its terminal event contains a valid
+    :class:`RunOutput` and its typed response items close with the exact
+    user-visible ``AnswerDocument.plain_text``. Legacy or malformed successful
+    rows are excluded rather than being reconstructed from presentation text.
     """
 
     records: tuple[Any, ...] = ()
@@ -405,17 +366,9 @@ class ChatRunEventsTranscriptStore:
         return cls(records=tuple(records))
 
     def history_pairs(self) -> list[ConversationTurn]:
-        response_items = _rollout_response_items(self.records)
-        if response_items is not None:
-            return _items_to_turns(response_items)
-        return _rollout_turns(self.records)
+        return _items_to_turns(_rollout_response_items(self.records))
 
     def history_messages(self) -> list[dict[str, Any]]:
-        response_items = _rollout_response_items(self.records)
-        if response_items is not None:
-            return provider_input_from_response_items(response_items)
-        messages: list[dict[str, Any]] = []
-        for turn in _rollout_turns(self.records):
-            messages.append({"role": "user", "content": turn.user})
-            messages.append({"role": "assistant", "content": turn.assistant})
-        return messages
+        return provider_input_from_response_items(
+            _rollout_response_items(self.records)
+        )

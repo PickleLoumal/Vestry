@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.infrastructure.rag.models import Interaction
 from vestry.infrastructure.rag.store import RagStore
 
@@ -14,12 +15,20 @@ from vestry.infrastructure.rag.store import RagStore
 async def test_feedback_success_case_is_persisted_as_private_user_data() -> None:
     store = object.__new__(RagStore)
     store.upsert = AsyncMock()
+    answer = AnswerAttributor.compile(
+        raw_markdown="Demo User, the trip is affordable.",
+        evidence=AttributionRun.open(
+            run_id="interaction-1",
+            session_id="session-1",
+        ).freeze(),
+    )
     interaction = Interaction(
         interaction_id="interaction-1",
         session_id="session-1",
         query="Can I afford this trip?",
-        response_summary="The trip is affordable.",
-        markdown="Demo User, the trip is affordable.",
+        response_summary="This caller-supplied mirror must not be used.",
+        document=answer.document,
+        attribution=answer.attribution,
         tools_used=["travel_budget_builder"],
         created_at=datetime.now(timezone.utc),
         feedback_vote=1,
@@ -30,6 +39,27 @@ async def test_feedback_success_case_is_persisted_as_private_user_data() -> None
     metadata = store.upsert.await_args.kwargs["metadatas"][0]
     assert metadata["owner_user_id"] == "demo-user"
     assert metadata["visibility_scope"] == "private"
+    stored_document = store.upsert.await_args.kwargs["documents"][0]
+    assert "Answer: Demo User, the trip is affordable." in stored_document
+    assert "caller-supplied mirror" not in stored_document
+
+
+@pytest.mark.asyncio
+async def test_feedback_success_case_rejects_non_answer_interaction() -> None:
+    store = object.__new__(RagStore)
+    store.upsert = AsyncMock()
+    interaction = Interaction(
+        interaction_id="permission-1",
+        session_id="session-1",
+        query="Approve this tool?",
+        response_summary="Approved.",
+        interaction_kind="tool_permission_decision",
+    )
+
+    with pytest.raises(ValueError, match="canonical answer document"):
+        await store.upsert_validated_success_case(interaction, user_id="demo-user")
+
+    store.upsert.assert_not_awaited()
 
 
 @pytest.mark.asyncio

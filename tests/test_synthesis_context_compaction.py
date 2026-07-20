@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vestry.orchestrator.context_manager import ChatRunEventsTranscriptStore
+from vestry.orchestrator.context_manager import MessageTranscriptStore
 from vestry.orchestrator.langgraph.types import (
     GraphNodeContext,
     GraphPhase,
@@ -14,7 +14,6 @@ from vestry.orchestrator.langgraph.types import (
     ProviderName,
     ResolvedProvider,
 )
-from vestry.runtime.transcript_items import response_item_from_message
 
 
 class _FakeProviderClient:
@@ -71,10 +70,11 @@ def _context() -> GraphNodeContext:
         events=(),
         context={},
         provenance=(),
-        evidence=(),
         artifacts=(),
-        answer_chunks=(),
-        final_answer=None,
+        draft_markdown=None,
+        draft_visibility="user",
+        attribution_snapshot=None,
+        attributed_answer=None,
         usage=None,
         output=None,
         error=None,
@@ -114,37 +114,16 @@ async def test_synthesis_compacts_rollout_history_before_provider_input(
 
     async def _fake_build_transcript_store(**kwargs):
         del kwargs
-        return ChatRunEventsTranscriptStore(
-            records=(
-                SimpleNamespace(
-                    run_id="r1",
-                    item_kind="response_item",
-                    event=response_item_from_message(
-                        role="user",
-                        content="那我最近有点财务焦虑怎么办",
-                        run_id="r1",
-                    ).model_dump(mode="json", exclude_none=True),
-                ),
-                SimpleNamespace(
-                    run_id="r1",
-                    item_kind="response_item",
-                    event=response_item_from_message(
-                        role="assistant",
-                        content="先拆现金流和缓冲金。",
-                        run_id="r1",
-                    ).model_dump(mode="json", exclude_none=True),
-                ),
-                SimpleNamespace(
-                    run_id="r2",
-                    item_kind="response_item",
-                    event=response_item_from_message(
-                        role="user",
-                        content=(
-                            "很好 现在再结合我的真实历史开支 给我一份合理的六月预算"
-                        ),
-                        run_id="r2",
-                    ).model_dump(mode="json", exclude_none=True),
-                ),
+        return MessageTranscriptStore(
+            messages=(
+                {"role": "user", "content": "那我最近有点财务焦虑怎么办"},
+                {"role": "assistant", "content": "先拆现金流和缓冲金。"},
+                {
+                    "role": "user",
+                    "content": (
+                        "很好 现在再结合我的真实历史开支 给我一份合理的六月预算"
+                    ),
+                },
             )
         )
 

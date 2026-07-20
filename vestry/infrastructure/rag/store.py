@@ -15,6 +15,7 @@ import asyncpg
 from vestry.config import get_settings
 from vestry.infrastructure.rag.collections import DEFAULT_COLLECTIONS
 from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
+from vestry.infrastructure.rag.models import Interaction
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -139,7 +140,7 @@ class RagStore:
 
             # Create vector index (IVFFlat for approximate search)
             # Note: This index becomes effective after ~1000 vectors
-            await conn.execute(f"""
+            await conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_rag_documents_embedding
                 ON rag_documents
                 USING ivfflat (embedding vector_cosine_ops)
@@ -147,99 +148,6 @@ class RagStore:
             """)
 
             logger.info("rag_tables_created")
-
-        # Create conversations table for memory system
-        await self._create_conversations_table()
-
-    async def _create_conversations_table(self) -> None:
-        """
-        Create the rag_conversations table for conversation memory.
-
-        This is a separate table from rag_documents, optimized for:
-        1. Session-based retrieval (WHERE session_id = $1)
-        2. Cross-session semantic search (ORDER BY embedding <=> $1)
-        3. Temporal queries (ORDER BY created_at DESC)
-        """
-        async with self._connection() as conn:
-            # Create conversations table
-            await conn.execute(f"""
-                CREATE TABLE IF NOT EXISTS rag_conversations (
-                    id TEXT PRIMARY KEY,
-                    session_id TEXT NOT NULL,
-                    query TEXT NOT NULL,
-                    response_summary TEXT NOT NULL,
-                    tools_used TEXT[] DEFAULT '{{}}',
-                    output_schema TEXT,
-                    markdown TEXT,
-                    source_urls TEXT[],
-                    thinking_steps JSONB,
-                    thinking_start_ms BIGINT,
-                    embedding vector({self._embedding_dim}),
-                    success BOOLEAN DEFAULT TRUE,
-                    created_at TIMESTAMPTZ DEFAULT NOW()
-                )
-            """)
-
-            # Ensure new columns exist for backward-compatible migrations
-            await conn.execute("""
-                ALTER TABLE rag_conversations 
-                ADD COLUMN IF NOT EXISTS markdown TEXT
-            """)
-
-            await conn.execute("""
-                ALTER TABLE rag_conversations 
-                ADD COLUMN IF NOT EXISTS source_urls TEXT[]
-            """)
-
-            await conn.execute("""
-                ALTER TABLE rag_conversations 
-                ADD COLUMN IF NOT EXISTS thinking_steps JSONB
-            """)
-
-            await conn.execute("""
-                ALTER TABLE rag_conversations 
-                ADD COLUMN IF NOT EXISTS thinking_start_ms BIGINT
-            """)
-
-            # Note: "references" must be quoted as it's a PostgreSQL reserved keyword
-            await conn.execute("""
-                ALTER TABLE rag_conversations 
-                ADD COLUMN IF NOT EXISTS "references" JSONB
-            """)
-
-            await conn.execute("""
-                ALTER TABLE rag_conversations 
-                ADD COLUMN IF NOT EXISTS formulas JSONB
-            """)
-
-            # Index for session-based retrieval (most common query pattern)
-            await conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_conversations_session
-                ON rag_conversations (session_id)
-            """)
-
-            # Index for temporal ordering within sessions
-            await conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_conversations_created
-                ON rag_conversations (created_at DESC)
-            """)
-
-            # Vector index for semantic search across sessions
-            # IVFFlat becomes effective after ~1000 vectors
-            await conn.execute(f"""
-                CREATE INDEX IF NOT EXISTS idx_conversations_embedding
-                ON rag_conversations
-                USING ivfflat (embedding vector_cosine_ops)
-                WITH (lists = 100)
-            """)
-
-            # Composite index for session + temporal queries
-            await conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_conversations_session_created
-                ON rag_conversations (session_id, created_at DESC)
-            """)
-
-            logger.info("rag_conversations_table_created")
 
     async def upsert(
         self,
@@ -299,23 +207,23 @@ class RagStore:
 
     async def upsert_validated_success_case(
         self,
-        interaction: Any,
+        interaction: Interaction,
         *,
         user_id: str,
     ) -> None:
         """Materialize a thumbs-up assistant turn as a user-validated success case."""
-        answer = (
-            getattr(interaction, "markdown", None)
-            or getattr(interaction, "response_summary", "")
-            or ""
-        ).strip()
-        tools_used = list(getattr(interaction, "tools_used", []) or [])
+        if interaction.document is None:
+            raise ValueError(
+                "a validated success case requires a canonical answer document"
+            )
+        answer = interaction.document.plain_text.strip()
+        tools_used = list(interaction.tools_used)
         document = "\n".join(
             [
                 f"Query: {interaction.query}",
                 f"Tools: {', '.join(tools_used) if tools_used else 'none'}",
                 "Validated by user feedback: thumbs_up",
-                f"Answer: {answer or interaction.response_summary}",
+                f"Answer: {answer}",
             ]
         )
         await self.upsert(

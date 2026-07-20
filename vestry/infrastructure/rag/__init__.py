@@ -3,6 +3,9 @@ RAG infrastructure layer.
 """
 
 from vestry.infrastructure.rag.collections import DEFAULT_COLLECTIONS, RagCollections
+from vestry.infrastructure.rag.attribution_evaluations import (
+    RagAttributionEvaluationStore,
+)
 from vestry.infrastructure.rag.curated import CuratedMemoryService
 from vestry.infrastructure.rag.digest import SessionDigestService
 from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
@@ -27,6 +30,7 @@ __all__ = [
     "MemoryEntity",
     "MemoryService",
     "RagCollections",
+    "RagAttributionEvaluationStore",
     "RagStore",
     "SessionDigest",
     "SessionDigestService",

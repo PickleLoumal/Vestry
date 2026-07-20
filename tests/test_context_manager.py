@@ -4,17 +4,18 @@ from types import SimpleNamespace
 
 import pytest
 
+from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.orchestrator.context_manager import (
     ChatRunEventsTranscriptStore,
     ContextManager,
     ConversationTurn,
-    RagRetrievalTranscriptStore,
 )
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_CONTEXT_CHECKPOINT,
     ITEM_KIND_EMITTED_EVENT,
     ITEM_KIND_RESPONSE_ITEM,
 )
+from vestry.runtime.contracts import RunOutput
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     response_item_from_function_call,
@@ -51,67 +52,10 @@ def test_context_manager_assembles_system_history_query():
     ]
 
 
-def test_context_manager_revise_appends_revise_block_and_no_history_dup():
-    cm = ContextManager(system_prompt="SYS", query="Q", transcript_store=_FakeStore([]))
-    li = cm.build_loop_input(is_revise=True, revise_block="REVISE")
-    assert li[0] == {"role": "system", "content": "SYS"}
-    assert li[-1] == {"role": "system", "content": "REVISE"}
-    # revise 路径不注入历史 pairs(与现状一致)
-    assert all(x["role"] != "assistant" for x in li)
-
-
 def test_reserved_seams_default_none():
     cm = ContextManager(system_prompt="SYS", query="Q", transcript_store=_FakeStore([]))
     assert cm.token_info is None
     assert cm.checkpoint is None
-
-
-def _mem_item(
-    *,
-    title,
-    content,
-    created_at,
-    source="memory",
-    item_kind="session_interaction",
-):
-    return SimpleNamespace(
-        source=source,
-        item_kind=item_kind,
-        title=title,
-        content=content,
-        metadata={"canonical": {"created_at": created_at}},
-    )
-
-
-def test_rag_store_projection_filters_orders_and_drops_incomplete():
-    items = (
-        # non-memory item -> skipped
-        _mem_item(
-            title="x",
-            content="y",
-            created_at="2026-01-01T00:00:00Z",
-            source="rag",
-        ),
-        # non-session_interaction item -> skipped
-        _mem_item(
-            title="x",
-            content="y",
-            created_at="2026-01-01T00:00:00Z",
-            item_kind="fact",
-        ),
-        # missing assistant text -> dropped
-        _mem_item(title="u-empty", content="   ", created_at="2026-01-01T00:00:00Z"),
-        # valid, later timestamp
-        _mem_item(title="u2", content="a2", created_at="2026-01-03T00:00:00Z"),
-        # valid, earlier timestamp
-        _mem_item(title="u1", content="a1", created_at="2026-01-02T00:00:00Z"),
-    )
-    store = RagRetrievalTranscriptStore(selected_items=items)
-    pairs = store.history_pairs()
-    assert pairs == [
-        ConversationTurn(user="u1", assistant="a1"),
-        ConversationTurn(user="u2", assistant="a2"),
-    ]
 
 
 def _rec(run_id, item_kind, event):
@@ -126,6 +70,7 @@ def _response_item(run_id: str, role: str, content: str):
             role=role,  # type: ignore[arg-type]
             content=content,
             run_id=run_id,
+            phase="final_answer" if role == "assistant" else None,
         ).model_dump(mode="json", exclude_none=True),
     )
 
@@ -152,24 +97,47 @@ def _started(run_id, text):
 
 
 def _completed(run_id, text, visibility="user"):
+    attribution_run = AttributionRun.open(
+        run_id=run_id,
+        session_id="session-context",
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=text,
+        evidence=attribution_run.freeze(),
+        visibility=visibility,
+    )
     return _rec(
         run_id,
         ITEM_KIND_EMITTED_EVENT,
         {
             "event": "run_completed",
-            "output": {"answer": {"text": text, "visibility": visibility}},
+            "output": RunOutput(
+                document=answer.document,
+                attribution=answer.attribution,
+            ).model_dump(mode="json"),
         },
     )
+
+
+def _committed(run_id: str, user: str, assistant: str, visibility="user"):
+    records = [_started(run_id, user)]
+    if visibility == "user":
+        records.extend(
+            (
+                _response_item(run_id, "user", user),
+                _response_item(run_id, "assistant", assistant),
+            )
+        )
+    records.append(_completed(run_id, assistant, visibility=visibility))
+    return tuple(records)
 
 
 def test_chat_run_events_store_pairs_runs_in_order():
     store = ChatRunEventsTranscriptStore(
         records=(
-            _started("r1", "u1"),
+            *_committed("r1", "u1", "a1"),
             _rec("r1", ITEM_KIND_EMITTED_EVENT, {"event": "phase"}),
-            _completed("r1", "a1"),
-            _started("r2", "u2"),
-            _completed("r2", "a2"),
+            *_committed("r2", "u2", "a2"),
         )
     )
     assert store.history_pairs() == [
@@ -182,11 +150,9 @@ def test_chat_run_events_store_drops_incomplete_and_transient():
     store = ChatRunEventsTranscriptStore(
         records=(
             # complete, user-visible
-            _started("r1", "u1"),
-            _completed("r1", "a1"),
+            *_committed("r1", "u1", "a1"),
             # transient answer -> dropped
-            _started("r2", "u2"),
-            _completed("r2", "a2", visibility="transient"),
+            *_committed("r2", "u2", "a2", visibility="transient"),
             # no completion -> dropped (in-flight)
             _started("r3", "u3"),
         )
@@ -203,13 +169,9 @@ def test_chat_run_events_store_reverse_scans_checkpoint():
     ]
     store = ChatRunEventsTranscriptStore(
         records=(
-            _started("r0", "old-u"),
-            _completed("r0", "old-a"),
+            *_committed("r0", "old-u", "old-a"),
             _checkpoint("ckpt", replacement),
-            _started("r1", "u1"),
-            _completed("r1", "a1"),
-            _response_item("r1", "user", "u1"),
-            _response_item("r1", "assistant", "a1"),
+            *_committed("r1", "u1", "a1"),
         )
     )
     assert store.history_pairs() == [
@@ -221,10 +183,10 @@ def test_chat_run_events_store_reverse_scans_checkpoint():
 def test_chat_run_events_store_prefers_response_item_rollout():
     store = ChatRunEventsTranscriptStore(
         records=(
-            _started("r1", "legacy-u"),
-            _completed("r1", "legacy-a"),
+            _started("r1", "ignored-emitted-user"),
             _response_item("r1", "user", "response-u"),
             _response_item("r1", "assistant", "response-a"),
+            _completed("r1", "response-a"),
         )
     )
     assert store.history_pairs() == [
@@ -243,22 +205,52 @@ def test_chat_run_events_store_ignores_uncommitted_response_items():
     assert store.history_pairs() == []
 
 
-def test_chat_run_events_store_mixes_legacy_runs_with_response_item_runs():
+def test_chat_run_events_store_drops_legacy_runs_without_typed_items():
     store = ChatRunEventsTranscriptStore(
         records=(
             _started("legacy-run", "legacy-u"),
-            _completed("legacy-run", "legacy-a"),
-            _started("new-run", "legacy-new-u"),
-            _completed("new-run", "legacy-new-a"),
-            _response_item("new-run", "user", "response-u"),
-            _response_item("new-run", "assistant", "response-a"),
+            _rec(
+                "legacy-run",
+                ITEM_KIND_EMITTED_EVENT,
+                {
+                    "event": "run_completed",
+                    "output": {
+                        "answer": {"text": "legacy-a", "visibility": "user"}
+                    },
+                },
+            ),
+            *_committed("new-run", "response-u", "response-a"),
         )
     )
 
     assert store.history_pairs() == [
-        ConversationTurn(user="legacy-u", assistant="legacy-a"),
         ConversationTurn(user="response-u", assistant="response-a"),
     ]
+
+
+def test_chat_run_events_store_drops_typed_answer_that_disagrees_with_document():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _response_item("r1", "user", "u1"),
+            _response_item("r1", "assistant", "fabricated answer"),
+            _completed("r1", "canonical answer"),
+        )
+    )
+
+    assert store.history_messages() == []
+
+
+def test_chat_run_events_store_drops_malformed_typed_item_as_a_whole_run():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _response_item("r1", "user", "u1"),
+            _rec("r1", ITEM_KIND_RESPONSE_ITEM, {"type": "message"}),
+            _response_item("r1", "assistant", "a1"),
+            _completed("r1", "a1"),
+        )
+    )
+
+    assert store.history_messages() == []
 
 
 def test_context_manager_keeps_financial_anxiety_context_for_budget_follow_up():
@@ -288,6 +280,7 @@ def test_context_manager_keeps_financial_anxiety_context_for_budget_follow_up():
         {
             "role": "assistant",
             "content": "先把财务焦虑拆成现金流、固定支出、缓冲金和可控消费。",
+            "phase": "final_answer",
         },
         {
             "role": "user",
@@ -305,7 +298,9 @@ def test_context_manager_replays_typed_tool_history_in_provider_order() -> None:
         ),
         response_item_from_function_call(
             call_id="call-1",
-            tool_name="transaction_match",
+            wire_tool_name="transaction_match",
+            effective_tool_name="transaction_match",
+            tool_ref="transaction_match@1",
             arguments='{"amount":128}',
             run_id="r1",
             item_id="fc-1",
@@ -377,12 +372,25 @@ def test_chat_run_events_store_dedups_when_completion_precedes_start():
         records=(
             _completed("r1", "a1"),
             _started("r1", "u1"),
+            _response_item("r1", "user", "u1"),
+            _response_item("r1", "assistant", "a1"),
         )
     )
     assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
 
 
-def test_chat_run_events_store_drops_completion_without_start():
+def test_chat_run_events_store_replays_typed_run_without_emitted_start():
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _response_item("r1", "user", "u1"),
+            _response_item("r1", "assistant", "a1"),
+            _completed("r1", "a1"),
+        )
+    )
+    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+
+
+def test_chat_run_events_store_drops_completion_without_typed_items():
     store = ChatRunEventsTranscriptStore(records=(_completed("r1", "a1"),))
     assert store.history_pairs() == []
 
@@ -415,8 +423,7 @@ class _FakeEventStore:
 async def test_from_event_store_excludes_in_flight_run():
     fake = _FakeEventStore(
         [
-            _started("r1", "u1"),
-            _completed("r1", "a1"),
+            *_committed("r1", "u1", "a1"),
             # in-flight current run: started persisted, no completion yet
             _started("current", "current-q"),
         ]
@@ -430,7 +437,7 @@ async def test_from_event_store_excludes_in_flight_run():
 
 @pytest.mark.asyncio
 async def test_from_event_store_no_session_id_returns_empty():
-    fake = _FakeEventStore([_started("r1", "u1"), _completed("r1", "a1")])
+    fake = _FakeEventStore(list(_committed("r1", "u1", "a1")))
     store = await ChatRunEventsTranscriptStore.from_event_store(fake, None)
     assert fake.calls == []
     assert store.history_pairs() == []

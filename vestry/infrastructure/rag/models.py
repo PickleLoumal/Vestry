@@ -8,7 +8,13 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributedAnswer,
+    AttributionGraphSnapshot,
+)
 
 
 class KnowledgeEntry(BaseModel):
@@ -65,14 +71,6 @@ class Interaction(BaseModel):
         default=None,
         description="Output schema type if applicable (legacy routing)",
     )
-    markdown: str | None = Field(
-        default=None,
-        description="Full markdown response for UI restoration",
-    )
-    source_urls: list[str] = Field(
-        default_factory=list,
-        description="Source URLs associated with the response",
-    )
     thinking_steps: list[dict[str, Any]] | None = Field(
         default=None,
         description="Serialized LogChunk list for thinking chain restoration",
@@ -85,33 +83,13 @@ class Interaction(BaseModel):
         default=None,
         description="Accumulated model reasoning/thinking text for UI replay",
     )
-    references: list[dict[str, Any]] | None = Field(
+    document: AnswerDocument | None = Field(
         default=None,
-        description="DataReference list for citation provenance tracking",
+        description="Canonical typed answer document",
     )
-    formulas: dict[str, str] | None = Field(
+    attribution: AttributionGraphSnapshot | None = Field(
         default=None,
-        description="LaTeX formulas from Quant calculations",
-    )
-    parts: list[dict[str, Any]] | None = Field(
-        default=None,
-        description="Canonical flat analysis parts used for structured replay",
-    )
-    document: dict[str, Any] | list[dict[str, Any]] | None = Field(
-        default=None,
-        description="Legacy structured analysis artifact kept for lazy backfill",
-    )
-    facts: list[dict[str, Any]] | None = Field(
-        default=None,
-        description="Serialized FactRow payloads for structured replay",
-    )
-    verified_claims: list[dict[str, Any]] | None = Field(
-        default=None,
-        description="Serialized VerifiedClaim payloads for structured replay",
-    )
-    formula_fact_ids: dict[str, list[str]] | None = Field(
-        default=None,
-        description="Maps Quant formula keys to fact ids used in their derivation",
+        description="Canonical claim-evidence attribution graph",
     )
     interaction_kind: str | None = Field(
         default=None,
@@ -128,14 +106,6 @@ class Interaction(BaseModel):
     tool_permissions: list[dict[str, Any]] | None = Field(
         default=None,
         description="Serialized tool permission cards emitted during the interaction",
-    )
-    stream_version: str | None = Field(
-        default=None,
-        description="Stream or persistence contract version (e.g. ndjson_v1)",
-    )
-    markdown_compat: str | None = Field(
-        default=None,
-        description="Legacy markdown mirror kept for historical rows only",
     )
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
@@ -156,7 +126,26 @@ class Interaction(BaseModel):
         description="Similarity score when retrieved via semantic search (0-1)",
     )
 
-    model_config = {"frozen": False}
+    model_config = ConfigDict(extra="forbid", frozen=False)
+
+    @model_validator(mode="after")
+    def validate_attributed_answer(self) -> Interaction:
+        if (self.document is None) != (self.attribution is None):
+            raise ValueError("document and attribution must be stored together")
+
+        is_chat_turn = self.interaction_kind in {None, "", "chat_turn"}
+        if self.success and is_chat_turn and self.document is None:
+            raise ValueError("a successful chat turn requires an attributed answer")
+
+        if self.document is not None and self.attribution is not None:
+            AttributedAnswer(
+                document=self.document,
+                attribution=self.attribution,
+            )
+            # Search text is a projection only. Source identity remains owned
+            # exclusively by the canonical attribution graph.
+            self.response_summary = self.document.plain_text
+        return self
 
 
 # ---------------------------------------------------------------------------
