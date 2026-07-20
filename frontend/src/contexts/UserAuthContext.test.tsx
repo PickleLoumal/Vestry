@@ -58,6 +58,7 @@ function meResponse() {
     display_name: 'J',
     avatar_url: null,
     is_admin: false,
+    timezone: 'Asia/Hong_Kong',
     expires_in_seconds: null,
   }
 }
@@ -70,6 +71,7 @@ function meResponseFor(id: string, username: string, displayName = username) {
     display_name: displayName,
     avatar_url: null,
     is_admin: false,
+    timezone: 'Asia/Hong_Kong',
     expires_in_seconds: null,
   }
 }

@@ -1,8 +1,9 @@
 import { useUserAuth } from '@/contexts/UserAuthContext'
-import { DEFAULT_PROFILE_TIMEZONE } from '@/hooks/useLocalDateKey'
 
-/** Actor profile IANA timezone for calendar "today" (falls back to default). */
+/** Actor profile IANA timezone — the only client-side business-time source. */
 export function useProfileTimezone(): string {
   const { me } = useUserAuth()
-  return me?.timezone?.trim() || DEFAULT_PROFILE_TIMEZONE
+  const timezone = me?.timezone?.trim()
+  if (!timezone) throw new Error('Authenticated user profile is missing a timezone')
+  return timezone
 }

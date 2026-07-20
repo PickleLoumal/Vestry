@@ -2,6 +2,7 @@ import { getSupabaseClient } from '@/lib/supabaseClient'
 import { captureTelemetryError, captureTelemetryEvent } from '@/lib/telemetry'
 import { UserApiError, onUserUnauthorized, userClient } from '@/lib/userClient'
 import { isLocalAppMode } from '@/shared/api/runtime'
+import { setActiveProfileTimezone } from '@/shared/profileTimezone'
 import {
   type ReactNode,
   createContext,
@@ -38,13 +39,13 @@ interface UserMeResponse {
   display_name?: string | null
   avatar_url?: string | null
   is_admin: boolean
-  timezone?: string | null
+  timezone: string
   expires_in_seconds?: number | null
 }
 
-const DEFAULT_USER_TIMEZONE = 'Asia/Hong_Kong'
-
 function toUserMe(response: UserMeResponse): UserMe {
+  const timezone = response.timezone.trim()
+  if (!timezone) throw new Error('User profile is missing a timezone')
   return {
     authenticated: response.authenticated,
     id: response.id,
@@ -52,7 +53,7 @@ function toUserMe(response: UserMeResponse): UserMe {
     displayName: response.display_name,
     avatarUrl: response.avatar_url,
     isAdmin: response.is_admin,
-    timezone: response.timezone?.trim() || DEFAULT_USER_TIMEZONE,
+    timezone,
     expiresInSeconds: response.expires_in_seconds,
   }
 }
@@ -132,6 +133,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const applyRefreshSuccess = useCallback((data: UserMe) => {
+    setActiveProfileTimezone(data.authenticated ? data.timezone : null)
     setMe(data)
     setStatus(data.authenticated ? 'authed' : 'unauthed')
     setError(null)
@@ -140,12 +142,14 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   const applyRefreshFailure = useCallback((err: unknown) => {
     if (isUnauthorizedSessionError(err)) {
       setMe(null)
+      setActiveProfileTimezone(null)
       setStatus('unauthed')
       setError(null)
       return
     }
     if (err instanceof UserApiError && err.status === 409) {
       setMe(null)
+      setActiveProfileTimezone(null)
       setStatus('unauthed')
       setError(sessionLoadErrorMessage(err))
       return
@@ -214,6 +218,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
           clearPausedOnboardingSessions()
           bumpAuthEpoch()
           setMe(null)
+          setActiveProfileTimezone(null)
           setStatus('unauthed')
           setError(null)
           return
@@ -244,6 +249,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
       if (!mountedRef.current) return
       bumpAuthEpoch()
       setMe(null)
+      setActiveProfileTimezone(null)
       setStatus('expired')
     })
   }, [bumpAuthEpoch])
@@ -285,6 +291,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     } catch {}
     if (!mountedRef.current) return
     setMe(null)
+    setActiveProfileTimezone(null)
     setStatus('unauthed')
     setError(null)
   }, [bumpAuthEpoch])
@@ -301,6 +308,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         })
       )
       if (mountedRef.current) {
+        setActiveProfileTimezone(data.timezone)
         setMe(data)
         setStatus('authed')
       }
@@ -320,6 +328,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
       body.append('file', file)
       const data = toUserMe(await userClient.postForm<UserMeResponse>('/auth/me/avatar', body))
       if (mountedRef.current) {
+        setActiveProfileTimezone(data.timezone)
         setMe(data)
         setStatus('authed')
       }

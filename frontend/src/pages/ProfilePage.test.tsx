@@ -10,6 +10,10 @@ const authMocks = vi.hoisted(() => ({
   uploadAvatar: vi.fn(),
 }))
 
+const toastMocks = vi.hoisted(() => ({
+  success: vi.fn(),
+}))
+
 const apiMocks = vi.hoisted(() => ({
   useListLedgersLedgersGet: vi.fn(),
   useListAccountsAccountsGet: vi.fn(),
@@ -22,10 +26,15 @@ vi.mock('@/contexts/UserAuthContext', () => ({
       username: 'homemini',
       displayName: 'Home Mini',
       avatarUrl: '',
+      timezone: 'Asia/Hong_Kong',
     },
     updateProfile: authMocks.updateProfile,
     uploadAvatar: authMocks.uploadAvatar,
   }),
+}))
+
+vi.mock('sonner', () => ({
+  toast: { success: toastMocks.success },
 }))
 
 vi.mock('@/shared/api', () => ({
@@ -55,6 +64,7 @@ describe('ProfilePage', () => {
   beforeEach(() => {
     authMocks.updateProfile.mockReset().mockResolvedValue(undefined)
     authMocks.uploadAvatar.mockReset()
+    toastMocks.success.mockReset()
     apiMocks.useListLedgersLedgersGet.mockReset()
     apiMocks.useListAccountsAccountsGet.mockReset()
     apiMocks.mutateAsync.mockReset()
@@ -90,16 +100,16 @@ describe('ProfilePage', () => {
     expect(currencyPicker).toHaveTextContent('HKD')
     await userEvent.click(screen.getByRole('combobox'))
 
-    expect(screen.getByText('Your currency')).toBeInTheDocument()
-    const hkdOption = screen.getByRole('option', { name: 'HKD' })
+    expect(screen.queryByText('Your currency')).not.toBeInTheDocument()
+    const hkdOption = screen.getByRole('button', { name: 'HKD' })
     expect(hkdOption).toBeInTheDocument()
-    expect(hkdOption.querySelector('[data-currency-flag-variant="default"] img')).toHaveAttribute(
+    expect(hkdOption.querySelector('[data-currency-flag-variant="small"] img')).toHaveAttribute(
       'src',
       'https://flagcdn.com/w80/hk.png'
     )
-    expect(screen.getByRole('option', { name: 'CNY' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'USD' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'EUR' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'CNY' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'USD' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'EUR' })).toBeInTheDocument()
   })
 
   it('invalidates ledger-derived queries after saving reporting currency', async () => {
@@ -128,7 +138,7 @@ describe('ProfilePage', () => {
     renderProfilePage()
 
     await userEvent.click(screen.getByRole('combobox'))
-    await userEvent.click(screen.getByRole('option', { name: 'USD' }))
+    await userEvent.click(screen.getByRole('button', { name: 'USD' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() => {
@@ -149,6 +159,27 @@ describe('ProfilePage', () => {
     expect(invalidatedKeys).toContainEqual(['goals'])
 
     invalidateSpy.mockRestore()
+  })
+
+  it('opens the map timezone selector from the profile field', async () => {
+    apiMocks.useListLedgersLedgersGet.mockReturnValue({ data: { items: [] } })
+
+    renderProfilePage()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Timezone' }))
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByText('Select a new time zone')).toBeInTheDocument()
+    expect(screen.getByText(/select its time zone on the world map/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Closest city' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('bg-background', 'h-7')
+    expect(screen.getByRole('button', { name: 'Use time zone' })).toHaveClass('bg-primary')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Closest city' }))
+    const search = screen.getByRole('textbox', { name: 'Search time zones' })
+    expect(search).toHaveFocus()
+    await userEvent.type(search, 'Tokyo')
+    expect(screen.getByRole('button', { name: /Japan \/ Tokyo.*UTC\+09:00/i })).toBeInTheDocument()
   })
 
   it('saves profile changes from the shared page footer', async () => {
@@ -183,7 +214,10 @@ describe('ProfilePage', () => {
         username: 'homemini',
         displayName: 'Updated Name',
         avatarUrl: null,
+        timezone: 'Asia/Hong_Kong',
       })
     })
+    expect(toastMocks.success).toHaveBeenCalledWith('Profile updated')
+    expect(screen.queryByText('Profile updated.')).not.toBeInTheDocument()
   })
 })

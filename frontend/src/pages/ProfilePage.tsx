@@ -1,7 +1,11 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import { TimezoneMapSelectDialog } from '@/components/profile/TimezoneMapSelectDialog'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
+import { formatTimezoneLabel } from '@/components/transactions/PeriodSelector'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -9,9 +13,7 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { UserApiError } from '@/lib/userClient'
 import {
   type AccountResponse,
-  type LedgerResponse,
   useListAccountsAccountsGet,
-  useListLedgersLedgersGet,
   useUpdateLedgerLedgersLedgerIdPatch,
 } from '@/shared/api'
 import currencyCodes from '@/shared/currency-codes.json'
@@ -21,24 +23,11 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import gsap from 'gsap'
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
 const ISO_CURRENCY_CODES = currencyCodes as string[]
 
 gsap.registerPlugin(useGSAP)
-
-function getLedgerCreatedAtMs(createdAt: string | null | undefined): number {
-  const timestamp = Date.parse(createdAt ?? '')
-  return Number.isNaN(timestamp) ? Number.POSITIVE_INFINITY : timestamp
-}
-
-function getCanonicalLedger(ledgers: LedgerResponse[]): LedgerResponse | null {
-  return ledgers.reduce<LedgerResponse | null>((canonical, ledger) => {
-    if (canonical === null) return ledger
-    return getLedgerCreatedAtMs(ledger.created_at) < getLedgerCreatedAtMs(canonical.created_at)
-      ? ledger
-      : canonical
-  }, null)
-}
 
 function getAccountCurrencyCodes(
   accounts: AccountResponse[],
@@ -194,36 +183,20 @@ export function ProfilePage() {
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
-  const [timezone, setTimezone] = useState('Asia/Hong_Kong')
-  const [reportingCurrency, setReportingCurrency] = useState('HKD')
-  const timezoneOptions = useMemo(() => {
-    try {
-      if (typeof Intl !== 'undefined' && 'supportedValuesOf' in Intl) {
-        return (Intl as typeof Intl & { supportedValuesOf: (key: string) => string[] }).supportedValuesOf(
-          'timeZone'
-        )
-      }
-    } catch {
-      /* fall through */
-    }
-    return ['Asia/Hong_Kong', 'UTC', 'America/New_York', 'Europe/London', 'Asia/Tokyo']
-  }, [])
+  const [timezone, setTimezone] = useState('')
+  const [timezonePickerOpen, setTimezonePickerOpen] = useState(false)
+  const [reportingCurrency, setReportingCurrency] = useState('')
   const [saving, setSaving] = useState(false)
   const [savingFinancialPreferences, setSavingFinancialPreferences] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
-  const [message, setMessage] = useState<string | null>(null)
-  const [financialMessage, setFinancialMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [financialError, setFinancialError] = useState<string | null>(null)
 
   useProfileMotion(profileRootRef)
 
-  const { data: ledgersRes } = useListLedgersLedgersGet()
+  const { currency: savedReportingCurrency, ledger: canonicalLedger } = useReportingCurrency()
   const { data: accountsRes } = useListAccountsAccountsGet()
   const updateLedger = useUpdateLedgerLedgersLedgerIdPatch()
-  const ledgers: LedgerResponse[] =
-    ledgersRes && 'items' in ledgersRes && Array.isArray(ledgersRes.items) ? ledgersRes.items : []
-  const canonicalLedger = useMemo(() => getCanonicalLedger(ledgers), [ledgers])
   const accounts: AccountResponse[] =
     accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
 
@@ -231,25 +204,24 @@ export function ProfilePage() {
     setUsername(me?.username ?? '')
     setDisplayName(me?.displayName ?? '')
     setAvatarUrl(me?.avatarUrl ?? '')
-    setTimezone(me?.timezone ?? 'Asia/Hong_Kong')
+    setTimezone(me?.timezone ?? '')
   }, [me?.username, me?.displayName, me?.avatarUrl, me?.timezone])
 
   useEffect(() => {
-    setReportingCurrency(canonicalLedger?.reporting_currency ?? 'HKD')
-  }, [canonicalLedger?.reporting_currency])
+    if (savedReportingCurrency) setReportingCurrency(savedReportingCurrency)
+  }, [savedReportingCurrency])
 
   async function saveProfileChanges() {
     setSaving(true)
-    setMessage(null)
     setError(null)
     try {
       await updateProfile({
         username,
         displayName: displayName || null,
         avatarUrl: avatarUrl || null,
-        timezone: timezone.trim() || 'Asia/Hong_Kong',
+        timezone: timezone.trim(),
       })
-      setMessage('Profile updated.')
+      toast.success('Profile updated')
     } catch (err) {
       const detail =
         err instanceof UserApiError
@@ -267,13 +239,12 @@ export function ProfilePage() {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    setMessage(null)
     setError(null)
     setUploadingAvatar(true)
     try {
       const data = await uploadAvatar(file)
       setAvatarUrl(data.avatarUrl ?? '')
-      setMessage('Photo uploaded.')
+      toast.success('Photo uploaded')
     } catch (err) {
       const detail =
         err instanceof UserApiError
@@ -291,7 +262,6 @@ export function ProfilePage() {
     if (!canonicalLedger) return
     const normalized = normalizeCurrencyCode(reportingCurrency)
     setSavingFinancialPreferences(true)
-    setFinancialMessage(null)
     setFinancialError(null)
     try {
       await updateLedger.mutateAsync({
@@ -304,7 +274,7 @@ export function ProfilePage() {
         invalidateLedgerDerivedQueries(queryClient),
         queryClient.invalidateQueries({ queryKey: ['goals'] }),
       ])
-      setFinancialMessage('Financial preferences updated.')
+      toast.success('Financial preferences updated')
     } catch (err) {
       const detail =
         err instanceof Error && err.message.trim()
@@ -330,7 +300,7 @@ export function ProfilePage() {
     username !== (me?.username ?? '') ||
     displayName !== (me?.displayName ?? '') ||
     avatarUrl !== (me?.avatarUrl ?? '') ||
-    timezone !== (me?.timezone ?? 'Asia/Hong_Kong')
+    timezone !== (me?.timezone ?? '')
   const financialPreferencesChanged = Boolean(
     canonicalLedger && normalizedReportingCurrency !== canonicalLedger.reporting_currency
   )
@@ -338,7 +308,7 @@ export function ProfilePage() {
   const isSavingChanges = saving || savingFinancialPreferences
   const canSaveChanges =
     hasUnsavedChanges &&
-    Boolean(username.trim()) &&
+    Boolean(username.trim() && timezone.trim()) &&
     (!financialPreferencesChanged || reportingCurrencySupported)
   const userCurrencyCodes = useMemo(
     () => getAccountCurrencyCodes(accounts, canonicalLedger?.reporting_currency),
@@ -427,25 +397,25 @@ export function ProfilePage() {
                     </p>
                   </div>
                   <div>
-                    <Input
+                    <button
+                      type="button"
                       id="profile-timezone"
-                      list="profile-timezone-options"
-                      value={timezone}
-                      onChange={(event) => setTimezone(event.target.value)}
-                      maxLength={64}
-                      placeholder="Asia/Hong_Kong"
-                      className="focus-visible:border-zinc-400 focus-visible:ring-0 focus-visible:ring-offset-0"
-                    />
-                    <datalist id="profile-timezone-options">
-                      {timezoneOptions.map((option) => (
-                        <option key={option} value={option} />
-                      ))}
-                    </datalist>
+                      onClick={() => setTimezonePickerOpen(true)}
+                      className="flex h-10 w-full items-center justify-between gap-3 rounded-md border border-zinc-200 bg-white px-3 text-left text-sm text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                    >
+                      <span className="min-w-0 truncate">{formatTimezoneLabel(timezone)}</span>
+                      <HugeiconsIcon
+                        icon={ArrowDown01Icon}
+                        size={14}
+                        strokeWidth={1.7}
+                        className="shrink-0 text-zinc-400"
+                        aria-hidden
+                      />
+                    </button>
                   </div>
                 </div>
               </div>
 
-              {message ? <p className="w-full text-sm text-zinc-700">{message}</p> : null}
               {error ? <p className="w-full text-sm text-red-600">{error}</p> : null}
             </section>
 
@@ -481,9 +451,6 @@ export function ProfilePage() {
                     Enter a supported ISO 4217 currency code.
                   </p>
                 ) : null}
-                {financialMessage ? (
-                  <p className="text-sm text-zinc-700">{financialMessage}</p>
-                ) : null}
                 {financialError ? <p className="text-sm text-red-600">{financialError}</p> : null}
               </div>
             </Card>
@@ -498,6 +465,13 @@ export function ProfilePage() {
           </div>
         </footer>
       </form>
+
+      <TimezoneMapSelectDialog
+        open={timezonePickerOpen}
+        value={timezone}
+        onOpenChange={setTimezonePickerOpen}
+        onValueChange={setTimezone}
+      />
     </div>
   )
 }

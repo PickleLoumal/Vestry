@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 
-const DEFAULT_TIME_ZONE = 'Asia/Hong_Kong'
-
 function partsInTimeZone(date: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
@@ -15,19 +13,13 @@ function partsInTimeZone(date: Date, timeZone: string) {
   return { year, month, day }
 }
 
-export function getLocalDateKey(
-  date = new Date(),
-  timeZone: string = DEFAULT_TIME_ZONE
-): string {
-  const { year, month, day } = partsInTimeZone(date, timeZone || DEFAULT_TIME_ZONE)
+export function getLocalDateKey(date: Date, timeZone: string): string {
+  const { year, month, day } = partsInTimeZone(date, timeZone)
   return `${year}-${month}-${day}`
 }
 
-export function getLocalMonthKey(
-  date = new Date(),
-  timeZone: string = DEFAULT_TIME_ZONE
-): string {
-  const { year, month } = partsInTimeZone(date, timeZone || DEFAULT_TIME_ZONE)
+export function getLocalMonthKey(date: Date, timeZone: string): string {
+  const { year, month } = partsInTimeZone(date, timeZone)
   return `${year}-${month}`
 }
 
@@ -36,12 +28,17 @@ export function dateFromLocalDateKey(dateKey: string): Date {
   return new Date(Number(year), Number(month) - 1, Number(day))
 }
 
-export function formatLongLocalDate(
-  date = new Date(),
-  timeZone: string = DEFAULT_TIME_ZONE
-): string {
+/** Serialize a calendar-widget Date without treating the browser zone as policy. */
+export function formatCalendarDateKey(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+export function formatLongLocalDate(date: Date, timeZone: string): string {
   return date.toLocaleDateString('en-US', {
-    timeZone: timeZone || DEFAULT_TIME_ZONE,
+    timeZone,
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -49,18 +46,22 @@ export function formatLongLocalDate(
   })
 }
 
-export function formatLongLocalDateKey(
-  dateKey: string,
-  timeZone: string = DEFAULT_TIME_ZONE
-): string {
-  return formatLongLocalDate(dateFromLocalDateKey(dateKey), timeZone)
+export function formatLongLocalDateKey(dateKey: string): string {
+  const [year = '1970', month = '01', day = '01'] = dateKey.split('-')
+  return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).toLocaleDateString(
+    'en-US',
+    {
+      timeZone: 'UTC',
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }
+  )
 }
 
-export function msUntilNextLocalDate(
-  date = new Date(),
-  timeZone: string = DEFAULT_TIME_ZONE
-): number {
-  const zone = timeZone || DEFAULT_TIME_ZONE
+export function msUntilNextLocalDate(date: Date, timeZone: string): number {
+  const zone = timeZone
   const { year, month, day } = partsInTimeZone(date, zone)
   // Approximate next midnight in zone via probing UTC hours around the boundary.
   const probe = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), 12))
@@ -74,8 +75,8 @@ export function msUntilNextLocalDate(
   return 60_000
 }
 
-export function useLocalDateKey(timeZone: string = DEFAULT_TIME_ZONE): string {
-  const zone = timeZone || DEFAULT_TIME_ZONE
+export function useLocalDateKey(timeZone: string): string {
+  const zone = timeZone
   const [dateKey, setDateKey] = useState(() => getLocalDateKey(new Date(), zone))
 
   useEffect(() => {
@@ -92,10 +93,13 @@ export function useLocalDateKey(timeZone: string = DEFAULT_TIME_ZONE): string {
       if (timeoutId != null) {
         clearTimeout(timeoutId)
       }
-      timeoutId = setTimeout(() => {
-        syncDateKey()
-        scheduleNextRollover()
-      }, msUntilNextLocalDate(new Date(), zone))
+      timeoutId = setTimeout(
+        () => {
+          syncDateKey()
+          scheduleNextRollover()
+        },
+        msUntilNextLocalDate(new Date(), zone)
+      )
     }
 
     const handleResume = () => {
@@ -125,5 +129,3 @@ export function useLocalDateKey(timeZone: string = DEFAULT_TIME_ZONE): string {
 
   return dateKey
 }
-
-export { DEFAULT_TIME_ZONE as DEFAULT_PROFILE_TIMEZONE }
