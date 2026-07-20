@@ -115,12 +115,13 @@ Five interlocking subsystems (all implemented in repo) make the above trustworth
    liquidity scoring). Multi-currency/FX, credit-card statement cycles, installments, subscriptions,
    budgets, piggy banks, reconciliation.
 2. **Probabilistic layer** — LangGraph pipeline: bootstrap → planning → retrieval → tool execution →
-   synthesis (Strategist) → verification → [AI critic] → finalize. ScoutAgent (web/x search, market
+   synthesis (Strategist) → deterministic attribution verification → finalize. ScoutAgent (web/x search, market
    data) + QuantAgent + Strategist. **86 skill playbooks** loaded on demand (institutional finance
    research, investing, personal finance, behavioral/psychology, travel).
-3. **Trust layer** — every quant/scout output materializes a `FactRow` with a stable ID; Guardian
-   deterministically matches numeric claims against facts and flags unsupported ones; optional LLM
-   AI-critic; all ledger mutations are **proposal + human-approval gated** (agent proposes, user
+3. **Trust layer** — every quant/scout output materializes run-scoped, revisioned evidence; the
+   compiler binds atomic answer claims and exact spans to that evidence, and Guardian validates
+   quantities, dimensions, source revisions, spans, formulas, and coverage without fuzzy matching;
+   an optional asynchronous semantic evaluator measures support without delaying delivery; all ledger mutations are **proposal + human-approval gated** (agent proposes, user
    approves, only then the journal is written).
 4. **Personalization flywheel** — curated typed memory (4 types: user_profile, feedback,
    financial_state, playbook) + **Dream** overnight consolidation that maintains a 5-section
@@ -141,7 +142,7 @@ verification are why its numbers can be trusted. Keep architecture as the "why t
 **Accuracy guardrails (do NOT overclaim — from code review):**
 - Goal re-scoring is **on-demand** (API/UI button), not yet a nightly cron. Dream IS a nightly loop.
 - CSV import today = admin/CLI "Cookie" format, not universal bank-feed ingestion. No live bank link.
-- AI critic defaults OFF; deterministic Guardian is always on.
+- Asynchronous semantic attribution checking defaults OFF; deterministic Guardian is always on.
 - No native mobile/desktop client in repo (web SPA + CLI). App Store code is only for sub icons.
 - Stage = technical MVP entering validation. No proven paid demand yet.
 
@@ -581,8 +582,8 @@ Vestry 不是对话套壳，也不是账户聚合仪表盘，而是一套分层�
 - Bookkeeping flow: natural language → structured, validated, double-entry ledger entries; micro-
   questions before committing; installments → 12-month schedule from one sentence; subscriptions →
   billing cycle/card/posting rules locked to balance sheet.
-- The "watch the team work" flow: ledger queries, web searches, skill loads streamed live; numbers
-  underlined + cited; Guardian re-checks before answer ships.
+- The "watch the team work" flow: ledger queries, web searches, skill loads streamed live; the final
+  typed answer and claim-evidence graph ship only after deterministic Guardian validation.
 
 ✅ SKIPPED (founder): M6 demo will be a recorded screen capture, produced later by founder. No BP prose
 needed now. (Keep the worked examples above as reference for what to record.)
@@ -740,7 +741,7 @@ tone). Entry-automation = enabler of M1 + contributor to M3 (NOT a standalone mo
 
   2. **零信任的核验与安全架构（The Harness）：**
      - **双核架构（Dual-Core）：** 确定性的 headless 双核账本（Core A）确保 100% 数据完整性；概率性的大模型（Core B）只负责推理和意图识别，**严禁大模型直接进行数学计算或凭空产生数字**。
-     - **对抗式审计（Guardian Layer）：** 每一个呈现给用户的数字，必须由 Guardian 代理在沙盒中运行确定性 Python 代码（如 Quant 代理生成的计算脚本）进行独立复核。只有当 `abs(claim - fact) < epsilon` 时，数据才允许被渲染。
+     - **确定性归因审计（Guardian Layer）：** 每一个可验证声明都绑定到运行级、版本化证据；Guardian 严格核验实体、时间、币种、单位、数值身份、来源定位、公式输入与 answer span。系统不再用 `claim ≈ fact` 容差猜测归因，契约不完整时直接拒绝交付。
      - **数据主权与隐私脱敏：** 采用 Microsoft Presidio 等脱敏管道对敏感 PII（个人身份信息）进行本地红线拦截，确保高净值用户的真实账本数据绝不泄露给公有云大模型用于训练。
 
   **为什么这是最难复制的护城河？**
@@ -812,8 +813,8 @@ Support」，首次以法律形式允许机构对“具有共同特征的人群�
    （欧盟 AI Act 对金融场景高风险 AI 的要求即是先声）。Vestry 把这些要求**从第一天就硬编码进了架构**：
    - **大模型不产生数字**：大模型（Core B）只做意图识别与推理，所有数字由确定性精算/优化引擎（Core A）
      算出，AI 只能“引用”不能“发明”→ 天生满足准确性 / 无幻觉要求。
-   - **对抗式核验（Guardian Layer）**：每个呈现给用户的数字都经 `abs(claim − fact) < epsilon` 核验，
-     报告与底层账本 100% 一致 → 天生满足可审计 / 可解释。
+   - **确定性归因核验（Guardian Layer）**：每个可验证声明都经 claim/span/evidence/formula 图核验，
+     币种、单位、时间、实体、来源版本和派生输入必须严格一致 → 天生满足可审计 / 可解释。
    - **人机协同（Human-in-the-Loop）**：所有账本写入走“提案-审批”卡片（ToolPermissionCard），用户手动
      确认，AI 无自主写入或改史权限 → 天生满足人类可推翻。
    - 结论：当监管收紧时，它**淘汰的是 GPT 套壳的浅层竞品**（过不了审计/可解释关），反而**追认了 Vestry

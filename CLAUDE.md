@@ -79,31 +79,27 @@ packages/
 
 **Dependency rule**: Domain ← Application ← Infrastructure ← Presentation. Never import upward.
 
-### The 4-Agent Pipeline
-`User Query → Orchestrator → [Scout + Quant + Guardian] → Strategist → SSE stream to frontend`
+### Typed attribution pipeline (LangGraph)
 
-1. **Scout**: Market research via x.ai Agent Tools + DuckDuckGo + pgvector RAG
-2. **Quant**: Ledger queries (burn rate, net worth, Monte Carlo), Riskfolio-Lib, Cashflower
-3. **Guardian**: Adversarial verifier — independently re-queries ledger to check Strategist's claims
-4. **Strategist**: Synthesizes all outputs into formatted response; extract to `formatters.py` when `agent.py` exceeds ~300 lines
+`bootstrap → planning → retrieval → tool execution → synthesis → verification → finalize`
 
-### Dual-layer verification with delayed answer output (LangGraph)
-
-The LangGraph pipeline runs verification in two layers and **buffers the answer text** until both pass (or the revision budget is exhausted). User-visible SSE order is:
-
-```
-phase events → reasoning_delta → tool_call/tool_result
-            → verification (guardian) → verification (ai_critic)
-            → answer_delta × N (burst) → run_completed
-```
-
-- **Guardian** (deterministic, free): cheap pre-check — orphan FACT tokens, bare-number matching against `collected_facts`. Flags only, never blocks.
-- **AI Critic** (LLM, `grok-4-1-fast-reasoning`): semantic audit — every standalone number must be attributable to a fact row. Strict on numeric misuse, lenient on tone. Can route back to `synthesis` with `critic_feedback`; capped by `ai_critic_max_revisions` (default 1).
-- **Synthesis** (re-entry mode): when `revise_count > 0`, the rewrite uses `tool_choice="none"` and reuses `collected_facts` — no extra tool calls.
-- **Streaming**: `SynthesisNodeService` writes to `state.pending_answer_chunks` instead of emitting `AnswerDeltaEvent`. Only `_finalize_node` bursts those chunks (in original order) immediately before `RunCompletedEvent`.
-- **Failsafe**: any critic LLM failure → flagged-pass with a warning; the answer always ships.
-
-Disable with `settings.ai_critic_enabled = False` to revert to legacy `synthesis → guardian → finalize`. Spec: [docs/superpowers/specs/2026-04-19-ai-critic-verification-node-design.md](docs/superpowers/specs/2026-04-19-ai-critic-verification-node-design.md).
+1. **Tools** publish run-scoped `EvidenceObservation` records with revisioned
+   sources and exact `Decimal` quantity identities.
+2. **Synthesis** may call Scout, Quant, ledger, market, and proposal tools. It
+   buffers the final model text while reasoning, commentary, and tool lifecycle
+   events continue streaming.
+3. **Compilation** resolves current-turn value/citation aliases into one typed
+   `AnswerDocument + AttributionGraphSnapshot`, including atomic claims, answer
+   spans, evidence edges, and formula provenance.
+4. **Guardian** deterministically validates identity, source revision, spans,
+   quantities, formulas, and coverage. Invalid attribution fails closed; it does
+   not guess provenance from similar values.
+5. **Finalize** emits one complete `AnswerDocumentEvent`, followed by
+   `RunCompletedEvent`. `RunOutput` persists the same document/attribution pair;
+   there is no markdown, fact-row, or answer-delta mirror.
+6. **Semantic checking** runs only in the asynchronous shadow evaluator. It
+   measures claim support, contradiction, citation necessity, coverage, and
+   retrieval quality without mutating the live answer graph or delaying delivery.
 
 ### Frontend Layers (Feature-Sliced Design)
 
