@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import {
   ChevronLeft,
@@ -102,6 +103,7 @@ function BloombergTicker({
 }
 
 export function BloombergShell({ marketData, marketLoading, children }: BloombergShellProps) {
+  const { currency: reportingCurrency } = useReportingCurrency()
   const location = useLocation()
 
   return (
@@ -136,7 +138,7 @@ export function BloombergShell({ marketData, marketLoading, children }: Bloomber
             <div className="flex min-w-0 items-center gap-2">
               <span className="shrink-0 text-[#c28a2c]">Loaded Security</span>
               <span className="truncate text-[#d8d4c7]">
-                VES LEDGER HKD Private Capital Monitor
+                VES LEDGER {reportingCurrency ?? '—'} Private Capital Monitor
               </span>
               <span className="hidden shrink-0 text-[#777264] md:inline">
                 Panel 1 / Function OVR

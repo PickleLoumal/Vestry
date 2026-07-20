@@ -1,4 +1,5 @@
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { Clock03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -18,9 +19,13 @@ interface PeriodSelectorProps {
   value: Period
   onChange: (period: Period) => void
   onCustomRequest: () => void
+  /** Preset family, named for its temporal semantics rather than its host page. */
+  variant?: 'rolling-calendar'
   /** Resolved YYYY-MM-DD bounds for the active period (preset or custom). */
   startDate?: string
   endDate?: string
+  /** IANA timezone used to resolve the period bounds and label the clock tooltip. */
+  timezone: string
   className?: string
   /** Accessible name for the control group. */
   'aria-label'?: string
@@ -43,21 +48,47 @@ export function formatPeriodRangeLabel(startDate?: string, endDate?: string): st
   return `${fmt(startDate)} - ${fmt(endDate)}`
 }
 
+export function formatTimezoneLabel(timezone: string, date = new Date()): string {
+  const region = timezone.split('/').at(-1)?.replaceAll('_', ' ') || timezone
+  try {
+    const offsetPart = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      timeZoneName: 'longOffset',
+    })
+      .formatToParts(date)
+      .find((part) => part.type === 'timeZoneName')?.value
+    const offsetMatch = (offsetPart ?? 'GMT').match(/^GMT(?:([+-])(\d{2}):?(\d{2})?)?$/)
+    const offset = offsetMatch?.[1]
+      ? `UTC${offsetMatch[1]}${Number(offsetMatch[2])}${offsetMatch[3] && offsetMatch[3] !== '00' ? `:${offsetMatch[3]}` : ''}`
+      : 'UTC+0'
+    return `${region} · ${offset}`
+  } catch {
+    return region
+  }
+}
+
 export function PeriodSelector({
   value,
   onChange,
   onCustomRequest,
+  variant = 'rolling-calendar',
   startDate,
   endDate,
+  timezone,
   className,
   'aria-label': ariaLabel = 'Date range',
 }: PeriodSelectorProps) {
   const rangeLabel = formatPeriodRangeLabel(startDate, endDate)
+  const timezoneLabel = formatTimezoneLabel(timezone)
 
   return (
-    <div
-      className={cn('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2', className)}
-      role="group"
+    <fieldset
+      className={cn(
+        'vestry-period-selector m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-0 p-0',
+        variant === 'rolling-calendar' && 'vestry-period-selector--rolling-calendar',
+        className
+      )}
+      data-period-variant={variant}
       aria-label={ariaLabel}
     >
       <button
@@ -83,13 +114,20 @@ export function PeriodSelector({
       </button>
 
       <div className="flex min-w-0 items-center gap-1">
-        <HugeiconsIcon
-          icon={Clock03Icon}
-          size={14}
-          strokeWidth={1.7}
-          className="mr-0.5 shrink-0 text-zinc-400"
-          aria-hidden
-        />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Time zone: ${timezoneLabel}`}
+              className="mr-0.5 inline-flex shrink-0 cursor-help rounded-sm border-0 bg-transparent p-0 text-zinc-400 outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+            >
+              <HugeiconsIcon icon={Clock03Icon} size={14} strokeWidth={1.7} aria-hidden />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="px-2 py-1 text-[11px]">
+            {timezoneLabel}
+          </TooltipContent>
+        </Tooltip>
         {PRESET_OPTIONS.map((option) => {
           const active = value === option.value
           return (
@@ -101,9 +139,7 @@ export function PeriodSelector({
               className={cn(
                 'rounded-full px-2.5 py-1 text-[12px] font-medium tracking-[-0.01em] transition-colors',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
-                active
-                  ? 'bg-zinc-100 text-zinc-900'
-                  : 'text-zinc-600 hover:text-zinc-900'
+                active ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-600 hover:text-zinc-900'
               )}
             >
               {option.label}
@@ -111,6 +147,6 @@ export function PeriodSelector({
           )
         })}
       </div>
-    </div>
+    </fieldset>
   )
 }

@@ -23,7 +23,7 @@ export type TerminalMarketQuote = {
   trend: string
 }
 
-export function formatTerminalMoney(amount: number, currency = 'HKD'): TerminalMoneyParts {
+export function formatTerminalMoney(amount: number, currency: string): TerminalMoneyParts {
   const normalized = Object.is(amount, -0) ? 0 : amount
   const formatted = new Intl.NumberFormat('en-HK', {
     style: 'currency',
@@ -55,8 +55,7 @@ export function terminalToneForDelta(
 }
 
 export function formatMarketQuoteForTerminal(quote: TerminalMarketQuoteInput): TerminalMarketQuote {
-  const price =
-    typeof quote.price === 'number' && Number.isFinite(quote.price) ? quote.price : null
+  const price = typeof quote.price === 'number' && Number.isFinite(quote.price) ? quote.price : null
   const change =
     typeof quote.change_percent === 'number' && Number.isFinite(quote.change_percent)
       ? quote.change_percent

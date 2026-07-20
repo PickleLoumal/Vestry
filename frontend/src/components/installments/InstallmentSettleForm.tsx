@@ -1,7 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/Button'
-import { Combobox } from '@/components/ui/Combobox'
 import { Input } from '@/components/ui/Input'
 import {
   Select,
@@ -23,6 +22,7 @@ import {
   FieldSet,
 } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
+import { VestrySearchableSelection } from '@/components/ui/vestry-selection-menu'
 import {
   WorkspaceFormDialog,
   workspaceFormControlClassName,
@@ -34,6 +34,7 @@ import currencyCodes from '@/shared/currency-codes.json'
 
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import type { InstallmentSettleRequestInput } from './api'
 import {
   INSTALLMENT_TENOR_OPTIONS,
@@ -109,7 +110,8 @@ function resolveFeeMode(
 
 function buildInitialState(
   initialValue: Partial<InstallmentSettleRequestInput> | null | undefined,
-  timeZone: string
+  timeZone: string,
+  reportingCurrency: string | null
 ): InstallmentSettleFormState {
   const settleDate = initialValue?.settle_date ?? todayISO(timeZone)
   const frequency = (initialValue?.frequency ?? 'monthly') as InstallmentFrequency
@@ -120,7 +122,7 @@ function buildInitialState(
     totalAmount: initialValue?.total_amount != null ? String(initialValue.total_amount) : '',
     originalAmount:
       initialValue?.original_amount != null ? String(initialValue.original_amount) : '',
-    currency: initialValue?.currency ?? 'HKD',
+    currency: initialValue?.currency ?? reportingCurrency ?? '',
     frequency,
     installmentsTotal:
       initialValue?.installments_total != null ? String(initialValue.installments_total) : '12',
@@ -168,8 +170,9 @@ export function InstallmentSettleForm({
   onPreview,
 }: InstallmentSettleFormProps) {
   const timezone = useProfileTimezone()
+  const { currency: reportingCurrency } = useReportingCurrency()
   const [form, setForm] = useState<InstallmentSettleFormState>(() =>
-    buildInitialState(initialValue, timezone)
+    buildInitialState(initialValue, timezone, reportingCurrency)
   )
   const [firstDueDateTouched, setFirstDueDateTouched] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
@@ -245,10 +248,10 @@ export function InstallmentSettleForm({
 
   useEffect(() => {
     if (!open) return
-    setForm(buildInitialState(initialValue, timezone))
+    setForm(buildInitialState(initialValue, timezone, reportingCurrency))
     setFirstDueDateTouched(Boolean(initialValue?.first_due_date))
     setLocalError(null)
-  }, [open, initialValue, timezone])
+  }, [open, initialValue, reportingCurrency, timezone])
 
   useEffect(() => {
     if (eligibleAccounts.some((account) => account.id === form.accountId)) return
@@ -796,7 +799,7 @@ export function InstallmentSettleForm({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <Field>
                 <FieldLabel>Liability account</FieldLabel>
-                <Combobox
+                <VestrySearchableSelection
                   value={effectiveAccountId || undefined}
                   onValueChange={(value) => updateField('accountId', value)}
                   options={accountOptions}
@@ -813,7 +816,7 @@ export function InstallmentSettleForm({
               </Field>
               <Field>
                 <FieldLabel>Category</FieldLabel>
-                <Combobox
+                <VestrySearchableSelection
                   value={form.categoryId || NO_CATEGORY_VALUE}
                   onValueChange={(value) =>
                     updateField('categoryId', value === NO_CATEGORY_VALUE ? '' : value)

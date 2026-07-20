@@ -21,6 +21,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { ArrowRight, DatabaseZap, RadioTower, ShieldAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useMemo, useRef } from 'react'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { Line } from 'react-chartjs-2'
 import { Link } from 'react-router-dom'
 import { BloombergShell } from './BloombergShell'
@@ -255,13 +256,14 @@ function NetWorthCommandDeck({
   savingsKpi: SavingsGoalKpi
   isLoading: boolean
 }) {
+  const { currency: savedReportingCurrency } = useReportingCurrency()
   const metrics = report?.metrics as ExtendedQuantMetrics | undefined
   const netWorth = metrics?.net_worth
   const cashFlow = sortCashFlow(metrics?.cash_flow)
   const snapshots = [...(metrics?.monthly_snapshots ?? [])].sort((a, b) =>
     a.month.localeCompare(b.month)
   )
-  const reportingCurrency = netWorth?.reporting_currency ?? 'HKD'
+  const reportingCurrency = savedReportingCurrency ?? ''
   const lastCashFlow = cashFlow[cashFlow.length - 1]
   const incomeMtd = metrics?.income_mtd_month?.current_mtd_income
   const expenseMtd = metrics?.expense_mtd_month?.current_mtd_expense
@@ -741,6 +743,7 @@ function BloombergOverviewScreen({
 }: {
   marketData?: MarketDataResponse | null
 }) {
+  const { currency: savedReportingCurrency } = useReportingCurrency()
   const rootRef = useRef<HTMLDivElement>(null)
   const { data: quantReport, isLoading: quantLoading } = useQuantDeepscan(BLOOMBERG_CASHFLOW_MONTHS)
   const { data: goalsData, isLoading: goalsLoading } = useGoals(false)
@@ -792,7 +795,7 @@ function BloombergOverviewScreen({
   )
 
   const metrics = quantReport?.metrics as ExtendedQuantMetrics | undefined
-  const reportingCurrency = metrics?.net_worth?.reporting_currency ?? 'HKD'
+  const reportingCurrency = savedReportingCurrency ?? ''
   const savingsKpi = useMemo(
     () => aggregateSavingsGoalKpi(goalsData?.goals, reportingCurrency),
     [goalsData?.goals, reportingCurrency]

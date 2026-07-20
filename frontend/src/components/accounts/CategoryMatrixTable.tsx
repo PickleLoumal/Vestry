@@ -166,6 +166,7 @@ function flattenTree(
 
 export interface CategoryMatrixTableProps {
   data: CategoryMatrixResponse | null | undefined
+  reportingCurrency: string
   isLoading: boolean
   isError: boolean
   selectedCell: { categoryId: string | null; period: string } | null
@@ -174,13 +175,14 @@ export interface CategoryMatrixTableProps {
 
 export function CategoryMatrixTable({
   data,
+  reportingCurrency,
   isLoading,
   isError,
   selectedCell,
   onSelectCell,
 }: CategoryMatrixTableProps) {
   const months = data?.months ?? []
-  const currency = data?.currency ?? 'HKD'
+  const currency = reportingCurrency
   const rows = data?.rows ?? []
 
   const incomeTree = useMemo(() => buildSectionTree(rows, 'income'), [rows])

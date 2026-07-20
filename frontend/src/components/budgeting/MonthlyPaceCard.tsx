@@ -417,11 +417,11 @@ function MonthlyPaceCompactBottomMeta({
 /** Empty / no-budget pace card: full geometry, muted body, chat CTA to set a budget. */
 export function MonthlyPaceCompactEmptyCard({
   spent = 0,
-  currency = 'HKD',
+  currency,
   className,
 }: {
   spent?: number
-  currency?: string
+  currency: string
   className?: string
 }) {
   return (

@@ -9,17 +9,21 @@
 
 import type { MonetaryAmount, StrategicSimulationMatrix } from '@/shared/api/types'
 import type React from 'react'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 
 export type SimulationMatrixProps = StrategicSimulationMatrix
 
-const formatAmount = (amount: MonetaryAmount | null | undefined): string => {
+const formatAmount = (
+  amount: MonetaryAmount | null | undefined,
+  reportingCurrency: string
+): string => {
   if (!amount || amount.amount === null || amount.amount === undefined) return '—'
   const numericAmount =
     typeof amount.amount === 'string' ? Number.parseFloat(amount.amount) : amount.amount
   if (isNaN(numericAmount)) return '—'
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
-    currency: amount.currency || 'HKD',
+    currency: amount.currency || reportingCurrency,
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(numericAmount)
@@ -33,6 +37,7 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
   sensitivity_analysis,
   monte_carlo_iterations,
 }) => {
+  const { currency: reportingCurrency } = useReportingCurrency()
   return (
     <div className="flex flex-col gap-6 w-full">
       {/* Header - inline with content flow */}
@@ -73,7 +78,9 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
                 <div>
                   <div className="text-[11px] font-medium text-zinc-500 mb-1">Net Worth</div>
                   <div className="text-xl font-medium text-zinc-900 tabular-nums">
-                    {formatAmount(scenario.outcome.net_worth_outcome)}
+                    {reportingCurrency
+                      ? formatAmount(scenario.outcome.net_worth_outcome, reportingCurrency)
+                      : '—'}
                   </div>
                 </div>
 

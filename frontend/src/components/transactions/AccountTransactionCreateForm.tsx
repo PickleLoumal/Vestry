@@ -32,8 +32,13 @@ import {
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
 import type { CategoryRecord } from '@/features/categories/types'
-import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import {
+  dateFromLocalDateKey,
+  formatCalendarDateKey,
+  getLocalDateKey,
+} from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import type { MarketQuote } from '@/shared/api/generated/model'
 import {
@@ -116,8 +121,16 @@ function editableTransactionAmount(transaction: TransactionResponse): number {
   return transaction.original_amount ?? transaction.amount
 }
 
-function editableTransactionCurrency(transaction: TransactionResponse): string {
-  return (transaction.original_currency || transaction.currency || 'HKD').toUpperCase()
+function editableTransactionCurrency(
+  transaction: TransactionResponse,
+  reportingCurrency: string | null
+): string {
+  return (
+    transaction.original_currency ||
+    transaction.currency ||
+    reportingCurrency ||
+    ''
+  ).toUpperCase()
 }
 
 const SOURCE_LINKED_ENTRY_KINDS = new Set([
@@ -172,21 +185,22 @@ function updateDecimalInput(value: string, update: (next: string) => void) {
   if (normalized === '' || /^\d*\.?\d*$/.test(normalized)) update(normalized)
 }
 
-function formatDateChipLabel(value: string, timeZone?: string): string {
-  if (value === getLocalDateKey(new Date(), timeZone)) return 'Today'
+function formatDateChipLabel(value: string, timeZone: string): string {
+  const todayKey = getLocalDateKey(new Date(), timeZone)
+  if (value === todayKey) return 'Today'
   const [year, month, day] = value.split('-').map(Number)
   if (!year || !month || !day) return 'Date'
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
-    year: year === new Date().getFullYear() ? undefined : 'numeric',
+    year: year === Number(todayKey.slice(0, 4)) ? undefined : 'numeric',
   }).format(new Date(year, month - 1, day))
 }
 
 function parseLocalDateKey(value: string): Date | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
   const date = dateFromLocalDateKey(value)
-  return getLocalDateKey(date) === value ? date : undefined
+  return formatCalendarDateKey(date) === value ? date : undefined
 }
 
 function validLocalDate(year: number, month: number, day: number): Date | undefined {
@@ -231,10 +245,10 @@ export function parseTransactionDateInput(value: string): Date | undefined {
   return undefined
 }
 
-function getRelativeLocalDateKey(dayOffset: number, timeZone?: string): string {
+function getRelativeLocalDateKey(dayOffset: number, timeZone: string): string {
   const today = dateFromLocalDateKey(getLocalDateKey(new Date(), timeZone))
   today.setDate(today.getDate() + dayOffset)
-  return getLocalDateKey(today)
+  return formatCalendarDateKey(today)
 }
 
 function formatDateMenuLabel(value: string): string {
@@ -595,7 +609,9 @@ export function AccountPicker({
             className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide"
           >
             {accounts.length === 0 ? (
-              <p className="px-0.5 py-3 text-[12px] text-zinc-400">No accounts found.</p>
+              <p className="px-0.5 py-1.5 text-center text-[12px] text-zinc-400">
+                No accounts found.
+              </p>
             ) : (
               accounts.map((account) => {
                 const accountDisabled = account.id === disabledAccountId
@@ -983,7 +999,7 @@ export function DatePickerChip({
 
   const saveCustomDate = () => {
     if (!parsedDraftDate) return
-    onValueChange(getLocalDateKey(parsedDraftDate))
+    onValueChange(formatCalendarDateKey(parsedDraftDate))
     setCustomOpen(false)
   }
 
@@ -1118,7 +1134,7 @@ export function DatePickerChip({
                 onMonthChange={setCalendarMonth}
                 selected={parsedDraftDate}
                 onSelect={(nextDate) => {
-                  if (nextDate) setDraftInput(getLocalDateKey(nextDate))
+                  if (nextDate) setDraftInput(formatCalendarDateKey(nextDate))
                 }}
                 numberOfMonths={2}
                 weekStartsOn={1}
@@ -1190,6 +1206,7 @@ export function AccountTransactionCreateForm({
   presentation = 'dialog',
 }: AccountTransactionCreateFormProps) {
   const timezone = useProfileTimezone()
+  const { currency: reportingCurrency } = useReportingCurrency()
   const isPanel = presentation === 'panel'
   const isEdit = transaction != null
   const prefersReducedMotion = useReducedMotion()
@@ -1219,7 +1236,9 @@ export function AccountTransactionCreateForm({
     transaction ? String(editableTransactionAmount(transaction)) : ''
   )
   const [currency, setCurrency] = useState(() =>
-    transaction ? editableTransactionCurrency(transaction) : 'HKD'
+    transaction
+      ? editableTransactionCurrency(transaction, reportingCurrency)
+      : reportingCurrency || ''
   )
   const [currencyTouched, setCurrencyTouched] = useState(isEdit)
   const [description, setDescription] = useState(() => transaction?.description ?? '')
@@ -1249,8 +1268,7 @@ export function AccountTransactionCreateForm({
 
   const suggestionAmount = isPositiveAmount(amount) ? Number(amount) : null
   const trimmedDescription = description.trim()
-  const headerTitle =
-    trimmedDescription || (isEdit ? 'Edit transaction' : 'New transaction')
+  const headerTitle = trimmedDescription || (isEdit ? 'Edit transaction' : 'New transaction')
   const suggestionInputKey =
     type !== 'transfer' && suggestionAmount != null && trimmedDescription.length >= 2
       ? JSON.stringify([type, suggestionAmount, trimmedDescription])
@@ -1291,6 +1309,11 @@ export function AccountTransactionCreateForm({
     () => categories.filter((category) => categoryMatchesType(category, type)),
     [categories, type]
   )
+
+  useEffect(() => {
+    if (transaction || currencyTouched || !reportingCurrency) return
+    setCurrency(reportingCurrency)
+  }, [currencyTouched, reportingCurrency, transaction])
 
   useEffect(() => {
     if (!transaction || type !== transactionType) return
@@ -1444,7 +1467,7 @@ export function AccountTransactionCreateForm({
     setReceivedAmountTouched(false)
     setCategoryId('')
     setSubmitError(null)
-    setCurrency('HKD')
+    setCurrency(reportingCurrency || '')
     setCurrencyTouched(false)
     setSourceTouched(false)
     setCategoryTouched(false)
@@ -1548,7 +1571,9 @@ export function AccountTransactionCreateForm({
       }
 
       const initialAmount = transaction ? editableTransactionAmount(transaction) : numericAmount
-      const initialCurrency = transaction ? editableTransactionCurrency(transaction) : currency
+      const initialCurrency = transaction
+        ? editableTransactionCurrency(transaction, reportingCurrency)
+        : currency
       const originalMoneyChanged =
         transaction != null &&
         (Math.abs(numericAmount - initialAmount) > 0.000001 || currency !== initialCurrency)
@@ -1623,10 +1648,7 @@ export function AccountTransactionCreateForm({
 
   const chipRow: ReactNode = (
     <LayoutGroup id="transaction-details-chips">
-      <div
-        className="flex w-full flex-nowrap items-center gap-2"
-        aria-label="Transaction details"
-      >
+      <div className="flex w-full flex-nowrap items-center gap-2" aria-label="Transaction details">
         <DetailsChipSlot prefersReducedMotion={prefersReducedMotion}>
           <TypePicker value={type} onValueChange={selectType} disabled={transactionPending} />
         </DetailsChipSlot>
@@ -1764,262 +1786,262 @@ export function AccountTransactionCreateForm({
 
   return (
     <>
-    <form
-      onSubmit={(event) => void handleSubmit(event)}
-      noValidate
-      className={cn(
-        'flex min-h-0 flex-1 flex-col text-[16px] font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]',
-        // Dialog host is overflow-visible (so the status pill can sit below the
-        // card); the form itself re-clips content to the card radius.
-        !isPanel && 'overflow-hidden rounded-[18px]'
-      )}
-      data-testid={isEdit ? 'transaction-edit-form' : 'transaction-create-form'}
-      data-mode={isEdit ? 'edit' : 'create'}
-      data-transaction-type={type}
-    >
-      <header
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
+        noValidate
         className={cn(
-          'flex h-14 shrink-0 items-center px-5',
-          isPanel ? 'justify-start border-b border-zinc-100' : 'justify-between'
+          'flex min-h-0 flex-1 flex-col text-[16px] font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]',
+          // Dialog host is overflow-visible (so the status pill can sit below the
+          // card); the form itself re-clips content to the card radius.
+          !isPanel && 'overflow-hidden rounded-[18px]'
         )}
+        data-testid={isEdit ? 'transaction-edit-form' : 'transaction-create-form'}
+        data-mode={isEdit ? 'edit' : 'create'}
+        data-transaction-type={type}
       >
-        <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
-          {isPanel ? (
-            <>
-              <h2 className="truncate text-[15px] font-medium leading-none tracking-[-0.015em] text-zinc-900">
-                {headerTitle}
-              </h2>
-              <p className="sr-only">
-                {isEdit
-                  ? 'Update this expense, income entry, or transfer.'
-                  : 'Add an expense, income entry, or transfer to the ledger.'}
-              </p>
-            </>
-          ) : (
-            <>
-              <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]">
-                <HugeiconsIcon icon={TransactionIcon} size={14} strokeWidth={1.7} aria-hidden />
-                Transactions
-              </span>
-              <HugeiconsIcon
-                icon={ArrowRight01Icon}
-                size={12}
-                strokeWidth={1.8}
-                className="shrink-0 text-zinc-300"
-                aria-hidden
-              />
-              {suggestedTitle ? (
-                <>
-                  <DialogTitle className="sr-only">{headerTitle}</DialogTitle>
-                  <TitleSuggestionPill
-                    title={suggestedTitle}
-                    disabled={transactionPending}
-                    onAccept={() => {
-                      setDescription(suggestedTitle)
-                      setTitleSuggestionDismissedKey(suggestionInputKey)
-                      setSubmitError(null)
-                    }}
-                    onDismiss={() => setTitleSuggestionDismissedKey(suggestionInputKey)}
-                  />
-                </>
-              ) : (
-                <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
+        <header
+          className={cn(
+            'flex h-14 shrink-0 items-center px-5',
+            isPanel ? 'justify-start border-b border-zinc-100' : 'justify-between'
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
+            {isPanel ? (
+              <>
+                <h2 className="truncate text-[15px] font-medium leading-none tracking-[-0.015em] text-zinc-900">
                   {headerTitle}
-                </DialogTitle>
-              )}
-              <DialogDescription className="sr-only">
-                {isEdit
-                  ? 'Update this expense, income entry, or transfer.'
-                  : 'Add an expense, income entry, or transfer to the ledger.'}
-              </DialogDescription>
-            </>
-          )}
-        </div>
-        {isPanel ? null : (
-          <button
-            type="button"
-            onClick={onCancel}
-            aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
-            disabled={transactionPending}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
-          </button>
-        )}
-      </header>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-3 sm:pb-4">
-        <div className="flex min-h-0 flex-1 flex-col pt-3">
-          {type === 'transfer' ? (
-            <TransferMoneyPanel
-              amount={amount}
-              amountInputRef={amountRef}
-              amountInvalid={submitAttempted && amountInvalid}
-              receivedAmount={receivedAmount}
-              receivedAmountInvalid={submitAttempted && receivedAmountInvalid}
-              sourceCurrency={sourceCurrency}
-              destinationCurrency={destinationCurrency}
-              destinationAccount={selectedDestinationAccount}
-              sourceAccounts={sourceAccounts}
-              destinationAccounts={destinationAccounts}
-              sourceAccountId={sourceAccountId}
-              destinationAccountId={destinationAccountId}
-              accountsLoading={accountsLoading}
-              disabled={transactionPending}
-              crossCurrency={isCrossCurrencyTransfer}
-              marketExchangeRate={marketExchangeRate}
-              fxRatesLoading={fxRatesLoading}
-              canSwap={canSwapTransferAccounts}
-              onAmountChange={(value) => {
-                updateDecimalInput(value, setAmount)
-                setSubmitError(null)
-              }}
-              onReceivedAmountChange={(value) => {
-                updateDecimalInput(value, setReceivedAmount)
-                setReceivedAmountTouched(true)
-                setSubmitError(null)
-              }}
-              onSourceAccountChange={selectSourceAccount}
-              onDestinationAccountChange={selectDestinationAccount}
-              onSwap={swapTransferAccounts}
-            />
-          ) : (
-            <CurrencyAmountInput
-              id="new-transaction"
-              currency={currency}
-              currencyOptions={currencyOptions}
-              userCurrencyCodes={userCurrencyCodes}
-              amount={amount}
-              amountInputRef={amountRef}
-              amountAriaInvalid={submitAttempted && amountInvalid}
-              amountInputClassName="text-[22px] font-light tracking-[-0.02em] [font-family:var(--font-family-sans)] sm:text-[24px]"
-              currencyLabelClassName="text-[15px] font-light tracking-[-0.01em] [font-family:var(--font-family-sans)] sm:text-[16px]"
-              onCurrencyChange={(value) => {
-                setCurrency(value)
-                setCurrencyTouched(true)
-                setSubmitError(null)
-              }}
-              onAmountChange={(value) => {
-                updateDecimalInput(value, setAmount)
-                setSubmitError(null)
-              }}
-              disabled={transactionPending}
-              required
-              className={cn(
-                'h-14 shrink-0 rounded-full border-zinc-100 py-0 pl-2 pr-4 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]',
-                submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
-              )}
-            />
-          )}
-          <textarea
-            aria-label="Description"
-            aria-invalid={submitAttempted && descriptionInvalid}
-            value={description}
-            onChange={(event) => {
-              setDescription(event.target.value)
-              setSubmitError(null)
-            }}
-            placeholder="What is this transaction for?"
-            maxLength={500}
-            disabled={transactionPending}
-            className={cn(
-              'w-full min-h-16 flex-1 resize-none rounded-[16px] border-0 bg-gradient-to-b from-zinc-50/80 to-white px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-400',
-              'transition-[opacity] disabled:opacity-50',
-              'focus:from-zinc-50/90 focus:to-white',
-              submitAttempted &&
-                descriptionInvalid &&
-                'from-red-50/60 to-white focus:from-red-50/70 focus:to-white',
-              type === 'transfer' ? 'mt-4' : 'mt-6'
-            )}
-          />
-        </div>
-
-        <div className="shrink-0 pt-4">
-          <div className="mb-3 flex min-h-[26px] flex-wrap items-center gap-2 text-[12px]">
-            <span
-              data-testid="vestry-intelligence-logo"
-              data-matching={suggestionsMatching ? 'true' : 'false'}
-              className="inline-flex size-[14px] shrink-0 items-center justify-center overflow-visible text-zinc-400"
-              aria-hidden
-            >
-              {suggestionsMatching ? (
-                <VestryThinkingLogo
-                  className="size-[20px] max-w-none shrink-0 text-zinc-300"
-                  ariaLabel="Quick suggestions matching"
-                />
-              ) : (
-                <VestryLogo
-                  variant="muted"
-                  className="size-full"
-                  imageClassName="origin-center -translate-x-[3%] scale-[1.42]"
-                />
-              )}
-            </span>
-            {suggestionsMatching ? (
-              <Shimmer
-                as="span"
-                duration={1.8}
-                spread={1.6}
-                textSwapOnChange={false}
-                className="text-[13px] font-normal"
-              >
-                Quick suggestions
-              </Shimmer>
+                </h2>
+                <p className="sr-only">
+                  {isEdit
+                    ? 'Update this expense, income entry, or transfer.'
+                    : 'Add an expense, income entry, or transfer to the ledger.'}
+                </p>
+              </>
             ) : (
-              <span className="text-[13px] font-normal text-zinc-500">Quick suggestions</span>
-            )}
-            {suggestedAccount ? (
-              <SuggestionCandidate
-                label={`Use suggested account: ${suggestedAccount.name}`}
-                onSelect={() => selectSourceAccount(suggestedAccount.id)}
-                disabled={transactionPending}
-              >
-                <AccountCardPill
-                  accountName={suggestedAccount.name}
-                  cardLast4={suggestedAccount.card_last4}
-                  network={suggestedAccount.card_network}
-                  variant="account"
-                  size="sm"
-                  className="max-w-[15rem] border-0 bg-transparent p-0"
-                  textClassName="max-w-[9rem]"
+              <>
+                <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]">
+                  <HugeiconsIcon icon={TransactionIcon} size={14} strokeWidth={1.7} aria-hidden />
+                  Transactions
+                </span>
+                <HugeiconsIcon
+                  icon={ArrowRight01Icon}
+                  size={12}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-300"
+                  aria-hidden
                 />
-              </SuggestionCandidate>
-            ) : null}
-            {suggestedCategory ? (
-              <SuggestionCandidate
-                label={`Use suggested category: ${suggestedCategory.full_path || suggestedCategory.name}`}
-                onSelect={() => {
-                  setCategoryTouched(true)
-                  setCategoryId(suggestedCategory.id)
+                {suggestedTitle ? (
+                  <>
+                    <DialogTitle className="sr-only">{headerTitle}</DialogTitle>
+                    <TitleSuggestionPill
+                      title={suggestedTitle}
+                      disabled={transactionPending}
+                      onAccept={() => {
+                        setDescription(suggestedTitle)
+                        setTitleSuggestionDismissedKey(suggestionInputKey)
+                        setSubmitError(null)
+                      }}
+                      onDismiss={() => setTitleSuggestionDismissedKey(suggestionInputKey)}
+                    />
+                  </>
+                ) : (
+                  <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
+                    {headerTitle}
+                  </DialogTitle>
+                )}
+                <DialogDescription className="sr-only">
+                  {isEdit
+                    ? 'Update this expense, income entry, or transfer.'
+                    : 'Add an expense, income entry, or transfer to the ledger.'}
+                </DialogDescription>
+              </>
+            )}
+          </div>
+          {isPanel ? null : (
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
+              disabled={transactionPending}
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
+            </button>
+          )}
+        </header>
+
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-3 sm:pb-4">
+          <div className="flex min-h-0 flex-1 flex-col pt-3">
+            {type === 'transfer' ? (
+              <TransferMoneyPanel
+                amount={amount}
+                amountInputRef={amountRef}
+                amountInvalid={submitAttempted && amountInvalid}
+                receivedAmount={receivedAmount}
+                receivedAmountInvalid={submitAttempted && receivedAmountInvalid}
+                sourceCurrency={sourceCurrency}
+                destinationCurrency={destinationCurrency}
+                destinationAccount={selectedDestinationAccount}
+                sourceAccounts={sourceAccounts}
+                destinationAccounts={destinationAccounts}
+                sourceAccountId={sourceAccountId}
+                destinationAccountId={destinationAccountId}
+                accountsLoading={accountsLoading}
+                disabled={transactionPending}
+                crossCurrency={isCrossCurrencyTransfer}
+                marketExchangeRate={marketExchangeRate}
+                fxRatesLoading={fxRatesLoading}
+                canSwap={canSwapTransferAccounts}
+                onAmountChange={(value) => {
+                  updateDecimalInput(value, setAmount)
+                  setSubmitError(null)
+                }}
+                onReceivedAmountChange={(value) => {
+                  updateDecimalInput(value, setReceivedAmount)
+                  setReceivedAmountTouched(true)
+                  setSubmitError(null)
+                }}
+                onSourceAccountChange={selectSourceAccount}
+                onDestinationAccountChange={selectDestinationAccount}
+                onSwap={swapTransferAccounts}
+              />
+            ) : (
+              <CurrencyAmountInput
+                id="new-transaction"
+                currency={currency}
+                currencyOptions={currencyOptions}
+                userCurrencyCodes={userCurrencyCodes}
+                amount={amount}
+                amountInputRef={amountRef}
+                amountAriaInvalid={submitAttempted && amountInvalid}
+                amountInputClassName="text-[22px] font-light tracking-[-0.02em] [font-family:var(--font-family-sans)] sm:text-[24px]"
+                currencyLabelClassName="text-[15px] font-light tracking-[-0.01em] [font-family:var(--font-family-sans)] sm:text-[16px]"
+                onCurrencyChange={(value) => {
+                  setCurrency(value)
+                  setCurrencyTouched(true)
+                  setSubmitError(null)
+                }}
+                onAmountChange={(value) => {
+                  updateDecimalInput(value, setAmount)
                   setSubmitError(null)
                 }}
                 disabled={transactionPending}
-              >
-                <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} aria-hidden />
-                <span className="truncate">
-                  {suggestedCategory.full_path || suggestedCategory.name}
-                </span>
-              </SuggestionCandidate>
-            ) : null}
-            {suggestedTag ? (
-              <SuggestionCandidate
-                label={`Use suggested ledger tag: ${shortBusinessTagLabel(suggestedTag)}`}
-                onSelect={() => {
-                  setTagTouched(true)
-                  setFormTag(suggestedTag)
-                }}
-                disabled={transactionPending}
-              >
-                <HugeiconsIcon icon={HashtagIcon} size={14} strokeWidth={1.7} aria-hidden />
-                <span className="truncate">{shortBusinessTagLabel(suggestedTag)}</span>
-              </SuggestionCandidate>
-            ) : null}
+                required
+                className={cn(
+                  'h-14 shrink-0 rounded-full border-zinc-100 py-0 pl-2 pr-4 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]',
+                  submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
+                )}
+              />
+            )}
+            <textarea
+              aria-label="Description"
+              aria-invalid={submitAttempted && descriptionInvalid}
+              value={description}
+              onChange={(event) => {
+                setDescription(event.target.value)
+                setSubmitError(null)
+              }}
+              placeholder="What is this transaction for?"
+              maxLength={500}
+              disabled={transactionPending}
+              className={cn(
+                'w-full min-h-16 flex-1 resize-none rounded-[16px] border-0 bg-gradient-to-b from-zinc-50/80 to-white px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-400',
+                'transition-[opacity] disabled:opacity-50',
+                'focus:from-zinc-50/90 focus:to-white',
+                submitAttempted &&
+                  descriptionInvalid &&
+                  'from-red-50/60 to-white focus:from-red-50/70 focus:to-white',
+                type === 'transfer' ? 'mt-4' : 'mt-6'
+              )}
+            />
           </div>
-          {chipRow}
+
+          <div className="shrink-0 pt-4">
+            <div className="mb-3 flex min-h-[26px] flex-wrap items-center gap-2 text-[12px]">
+              <span
+                data-testid="vestry-intelligence-logo"
+                data-matching={suggestionsMatching ? 'true' : 'false'}
+                className="inline-flex size-[14px] shrink-0 items-center justify-center overflow-visible text-zinc-400"
+                aria-hidden
+              >
+                {suggestionsMatching ? (
+                  <VestryThinkingLogo
+                    className="size-[20px] max-w-none shrink-0 text-zinc-300"
+                    ariaLabel="Quick suggestions matching"
+                  />
+                ) : (
+                  <VestryLogo
+                    variant="muted"
+                    className="size-full"
+                    imageClassName="origin-center -translate-x-[3%] scale-[1.42]"
+                  />
+                )}
+              </span>
+              {suggestionsMatching ? (
+                <Shimmer
+                  as="span"
+                  duration={1.8}
+                  spread={1.6}
+                  textSwapOnChange={false}
+                  className="text-[13px] font-normal"
+                >
+                  Quick suggestions
+                </Shimmer>
+              ) : (
+                <span className="text-[13px] font-normal text-zinc-500">Quick suggestions</span>
+              )}
+              {suggestedAccount ? (
+                <SuggestionCandidate
+                  label={`Use suggested account: ${suggestedAccount.name}`}
+                  onSelect={() => selectSourceAccount(suggestedAccount.id)}
+                  disabled={transactionPending}
+                >
+                  <AccountCardPill
+                    accountName={suggestedAccount.name}
+                    cardLast4={suggestedAccount.card_last4}
+                    network={suggestedAccount.card_network}
+                    variant="account"
+                    size="sm"
+                    className="max-w-[15rem] border-0 bg-transparent p-0"
+                    textClassName="max-w-[9rem]"
+                  />
+                </SuggestionCandidate>
+              ) : null}
+              {suggestedCategory ? (
+                <SuggestionCandidate
+                  label={`Use suggested category: ${suggestedCategory.full_path || suggestedCategory.name}`}
+                  onSelect={() => {
+                    setCategoryTouched(true)
+                    setCategoryId(suggestedCategory.id)
+                    setSubmitError(null)
+                  }}
+                  disabled={transactionPending}
+                >
+                  <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} aria-hidden />
+                  <span className="truncate">
+                    {suggestedCategory.full_path || suggestedCategory.name}
+                  </span>
+                </SuggestionCandidate>
+              ) : null}
+              {suggestedTag ? (
+                <SuggestionCandidate
+                  label={`Use suggested ledger tag: ${shortBusinessTagLabel(suggestedTag)}`}
+                  onSelect={() => {
+                    setTagTouched(true)
+                    setFormTag(suggestedTag)
+                  }}
+                  disabled={transactionPending}
+                >
+                  <HugeiconsIcon icon={HashtagIcon} size={14} strokeWidth={1.7} aria-hidden />
+                  <span className="truncate">{shortBusinessTagLabel(suggestedTag)}</span>
+                </SuggestionCandidate>
+              ) : null}
+            </div>
+            {chipRow}
+          </div>
         </div>
-      </div>
-    </form>
-    {statusPill}
+      </form>
+      {statusPill}
     </>
   )
 }

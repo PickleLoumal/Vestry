@@ -7,7 +7,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { dateFromLocalDateKey, formatCalendarDateKey } from '@/hooks/useLocalDateKey'
 import { cn } from '@/lib/utils'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -25,7 +25,7 @@ interface TransactionDateRangeDialogProps {
 function parseDateKey(value: string): Date | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
   const date = dateFromLocalDateKey(value)
-  return getLocalDateKey(date) === value ? date : undefined
+  return formatCalendarDateKey(date) === value ? date : undefined
 }
 
 function oneMonthBefore(date: Date): Date {
@@ -40,8 +40,8 @@ function seedDraftRange(startDate: string, endDate: string) {
   const initialStart = parseDateKey(startDate) ?? oneMonthBefore(today)
   const initialEnd = parseDateKey(endDate) ?? today
   return {
-    draftStart: getLocalDateKey(initialStart),
-    draftEnd: getLocalDateKey(initialEnd),
+    draftStart: formatCalendarDateKey(initialStart),
+    draftEnd: formatCalendarDateKey(initialEnd),
     calendarMonth: new Date(initialStart.getFullYear(), initialStart.getMonth(), 1),
   }
 }
@@ -158,8 +158,8 @@ export function TransactionDateRangeDialog({
                 onMonthChange={setCalendarMonth}
                 selected={selectedRange}
                 onSelect={(nextRange) => {
-                  setDraftStart(nextRange?.from ? getLocalDateKey(nextRange.from) : '')
-                  setDraftEnd(nextRange?.to ? getLocalDateKey(nextRange.to) : '')
+                  setDraftStart(nextRange?.from ? formatCalendarDateKey(nextRange.from) : '')
+                  setDraftEnd(nextRange?.to ? formatCalendarDateKey(nextRange.to) : '')
                 }}
                 numberOfMonths={2}
                 weekStartsOn={1}

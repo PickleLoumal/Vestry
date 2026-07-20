@@ -264,7 +264,7 @@ export function NetWorthTrendChart({
 
   const period = externalPeriod ?? internalPeriod
   const setPeriod = onPeriodChange ?? setInternalPeriod
-  const baseCurrency = baseCurrencyProp ?? reportingCurrency ?? 'HKD'
+  const baseCurrency = baseCurrencyProp ?? reportingCurrency ?? ''
 
   // Daily series arrive pre-windowed (e.g. current calendar month) — the
   // month-count slice only applies to monthly snapshots.

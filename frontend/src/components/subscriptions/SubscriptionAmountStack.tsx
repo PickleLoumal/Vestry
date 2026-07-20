@@ -18,7 +18,8 @@ export function resolveSubscriptionAmountDisplay(
   baseCurrency: string,
   fxRates: MarketQuote[] | undefined
 ): SubscriptionAmountDisplay {
-  const originalCurrency = normalizeCurrencyCode(subscription.currency) || 'HKD'
+  const originalCurrency = normalizeCurrencyCode(subscription.currency)
+  if (!originalCurrency) throw new Error('Subscription currency is required')
   const mainCurrency = normalizeCurrencyCode(baseCurrency) || originalCurrency
   const isForeign = originalCurrency !== mainCurrency
 

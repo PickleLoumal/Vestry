@@ -10,6 +10,7 @@ import {
   VestrySelectionMenuLabel,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { customFetch } from '@/shared/api'
 import { ChartHistogramIcon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -68,7 +69,7 @@ const FEATURE_NAMES = new Map([
   ['transaction_parse', 'Transaction parsing'],
   ['session_title', 'Session titles'],
   ['context_compaction', 'Context compaction'],
-  ['ai_critic', 'AI critic'],
+  ['attribution_evaluator', 'Attribution evaluator'],
   ['memory_extractor', 'Memory extraction'],
   ['csv_import', 'CSV import AI'],
   ['scout', 'Scout research'],
@@ -166,7 +167,7 @@ function shortDate(value: string): string {
   })
 }
 
-function requestTime(value: string): string {
+function requestTime(value: string, timezone: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return date.toLocaleString('en-US', {
@@ -174,10 +175,13 @@ function requestTime(value: string): string {
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    timeZone: timezone,
   })
 }
 
-export function formatUsageModelLabel(row: Pick<UsageRecentRow, 'model' | 'model_label' | 'reasoning_effort'>): string {
+export function formatUsageModelLabel(
+  row: Pick<UsageRecentRow, 'model' | 'model_label' | 'reasoning_effort'>
+): string {
   if (row.model_label?.trim()) return row.model_label
   if (row.reasoning_effort?.trim()) return `${row.model}-${row.reasoning_effort}`
   return row.model
@@ -336,6 +340,7 @@ function Stat({ label, value, note }: { label: string; value: string; note: stri
 }
 
 export function AiUsagePage() {
+  const timezone = useProfileTimezone()
   const [period, setPeriod] = useState<Period>('30d')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
@@ -348,7 +353,7 @@ export function AiUsagePage() {
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
 
-  const periodDates = useMemo(() => getPeriodDates(period), [period])
+  const periodDates = useMemo(() => getPeriodDates(period, timezone), [period, timezone])
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
   const dateRangeReady = Boolean(startDate && endDate)
@@ -429,6 +434,7 @@ export function AiUsagePage() {
                 onCustomRequest={() => setCustomPickerOpen(true)}
                 startDate={startDate}
                 endDate={endDate}
+                timezone={timezone}
                 aria-label="AI usage date range"
               />
             </div>
@@ -549,7 +555,7 @@ export function AiUsagePage() {
                             return (
                               <tr key={request.id} className="hover:bg-zinc-50/70">
                                 <td className="whitespace-nowrap px-4 py-2.5 font-normal text-zinc-400">
-                                  {requestTime(request.created_at)}
+                                  {requestTime(request.created_at, timezone)}
                                 </td>
                                 <td className="truncate px-4 py-2.5 font-normal text-zinc-700">
                                   {FEATURE_NAMES.get(request.scenario) ?? request.scenario}
@@ -639,9 +645,7 @@ export function AiUsagePage() {
                             type="button"
                             aria-label="Next page"
                             disabled={page >= totalPages}
-                            onClick={() =>
-                              setPage((current) => Math.min(totalPages, current + 1))
-                            }
+                            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
                             className="inline-flex h-7 items-center rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Next

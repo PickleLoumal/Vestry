@@ -4,6 +4,7 @@ import {
 } from '@/components/budgeting/MonthlyPaceCard'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import { getCurrentBudgetMonthValue } from './overviewBudgetPeriod'
@@ -15,7 +16,8 @@ export function OverviewBudgetPaceCard({
   date?: Date
   className?: string
 }) {
-  const month = getCurrentBudgetMonthValue(date)
+  const timezone = useProfileTimezone()
+  const month = getCurrentBudgetMonthValue(timezone, date)
   const { data: plan, isLoading } = useBudgetPlan(month)
 
   if (isLoading && !plan) {

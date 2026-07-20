@@ -28,6 +28,8 @@ import {
 import type { TransactionCategoryBreakdownItem } from '@/components/transactions/types'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import type { CashFlowItem } from '@/shared/api/generated/model/cashFlowItem'
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
@@ -67,7 +69,7 @@ export interface OverviewWealthSpendPanelProps {
   startDate?: string
   endDate?: string
   isLoading: boolean
-  baseCurrency?: string
+  baseCurrency: string
   className?: string
 }
 
@@ -422,12 +424,12 @@ export function resolveDailyNetWorthEndpoint({
   monthlySnapshots,
   endDate,
   liveNetWorth,
-  today = formatLocalDate(new Date()),
+  today,
 }: {
   monthlySnapshots: MonthlySnapshot[] | null | undefined
   endDate?: string
   liveNetWorth?: number | null
-  today?: string
+  today: string
 }): number | null {
   if (endDate && endDate === today && liveNetWorth != null && Number.isFinite(liveNetWorth)) {
     return liveNetWorth
@@ -836,6 +838,8 @@ function WealthTrendCard({
   endDate?: string
   isLoading: boolean
 }) {
+  const timezone = useProfileTimezone()
+  const today = getLocalDateKey(new Date(), timezone)
   const [metric, setMetric] = useState<WealthTrendMetric>('net_worth')
   const hasRange = Boolean(startDate && endDate)
   const daySpan = hasRange ? daySpanInclusive(startDate!, endDate!) : null
@@ -858,6 +862,7 @@ function WealthTrendCard({
           monthlySnapshots,
           endDate,
           liveNetWorth,
+          today,
         }),
         expenseOverview1m,
         incomeOverview1m,
@@ -866,13 +871,7 @@ function WealthTrendCard({
         endDate,
       })
     }
-    return deriveDailyFlowSnapshots(
-      metric,
-      expenseOverview1m,
-      incomeOverview1m,
-      startDate,
-      endDate
-    )
+    return deriveDailyFlowSnapshots(metric, expenseOverview1m, incomeOverview1m, startDate, endDate)
   }, [
     useDaily,
     metric,
@@ -882,6 +881,7 @@ function WealthTrendCard({
     startDate,
     endDate,
     liveNetWorth,
+    today,
   ])
 
   const visibleSnapshots = useMemo(() => {
@@ -1024,10 +1024,7 @@ function SpendingOverviewCard({
         </p>
       </div>
 
-      <CategoryBreakdown
-        categories={spend.categories}
-        baseCurrency={baseCurrency}
-      />
+      <CategoryBreakdown categories={spend.categories} baseCurrency={baseCurrency} />
     </MetricCard>
   )
 }
@@ -1042,7 +1039,7 @@ export function OverviewWealthTrendPanel({
   startDate,
   endDate,
   isLoading,
-  baseCurrency = 'HKD',
+  baseCurrency,
   className,
 }: OverviewWealthTrendPanelProps) {
   return (
@@ -1067,7 +1064,7 @@ export function OverviewSpendingPanel({
   startDate,
   endDate,
   isLoading,
-  baseCurrency = 'HKD',
+  baseCurrency,
   className,
 }: OverviewSpendingPanelProps) {
   const spend = useSpendOverview({ startDate, endDate })
@@ -1099,7 +1096,7 @@ export function OverviewWealthSpendPanel({
   startDate,
   endDate,
   isLoading,
-  baseCurrency = 'HKD',
+  baseCurrency,
   className,
 }: OverviewWealthSpendPanelProps) {
   return (

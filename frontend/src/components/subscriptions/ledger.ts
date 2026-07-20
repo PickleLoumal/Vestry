@@ -1,5 +1,7 @@
 import { useTransactionsList } from '@/components/transactions/api'
 import type { TransactionResponse } from '@/components/transactions/types'
+import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { useMemo } from 'react'
 
@@ -110,11 +112,9 @@ function chargeAmountInSubscriptionCurrency(
   return Math.abs(tx.amount)
 }
 
-function startOfYear(): Date {
-  const d = new Date()
-  d.setMonth(0, 1)
-  d.setHours(0, 0, 0, 0)
-  return d
+function calendarDayOrdinal(dateKey: string): number {
+  const [year = 1970, month = 1, day = 1] = dateKey.split('-').map(Number)
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000)
 }
 
 function classifyDrift(driftPct: number): SubscriptionChargeStats['driftLevel'] {
@@ -127,7 +127,9 @@ function classifyDrift(driftPct: number): SubscriptionChargeStats['driftLevel'] 
 /** Pure compute over a transaction list — easy to unit-test, used by the hook below. */
 export function computeSubscriptionStats(
   subscription: SubscriptionResponse,
-  transactions: TransactionResponse[]
+  transactions: TransactionResponse[],
+  timezone: string,
+  now = new Date()
 ): SubscriptionChargeStats {
   const matched = transactions.filter((tx) => matchesSubscription(tx, subscription))
 
@@ -148,7 +150,8 @@ export function computeSubscriptionStats(
     })
     .sort((a, b) => b.date.localeCompare(a.date))
 
-  const yearStartISO = startOfYear().toISOString().slice(0, 10)
+  const todayKey = getLocalDateKey(now, timezone)
+  const yearStartISO = `${todayKey.slice(0, 4)}-01-01`
   const paidYearToDate = charges
     .filter((c) => c.date >= yearStartISO)
     .reduce((sum, c) => sum + c.amount, 0)
@@ -156,12 +159,7 @@ export function computeSubscriptionStats(
 
   const lastCharge = charges[0] ?? null
   const daysSinceLastCharge = lastCharge
-    ? Math.max(
-        0,
-        Math.round(
-          (Date.now() - new Date(`${lastCharge.date}T00:00:00`).getTime()) / (1000 * 60 * 60 * 24)
-        )
-      )
+    ? Math.max(0, Math.round(calendarDayOrdinal(todayKey) - calendarDayOrdinal(lastCharge.date)))
     : Number.POSITIVE_INFINITY
   const driftLevel = lastCharge ? classifyDrift(lastCharge.driftPct) : 'none'
 
@@ -186,12 +184,13 @@ export function useSubscriptionChargeStats(subscription: SubscriptionResponse | 
   stats: SubscriptionChargeStats | null
   isLoading: boolean
 } {
+  const timezone = useProfileTimezone()
   const { data, isLoading } = useTransactionsList({ limit: 5000 })
 
   const stats = useMemo<SubscriptionChargeStats | null>(() => {
     if (!subscription) return null
-    return computeSubscriptionStats(subscription, data?.transactions ?? [])
-  }, [subscription, data])
+    return computeSubscriptionStats(subscription, data?.transactions ?? [], timezone)
+  }, [subscription, data, timezone])
 
   return { stats, isLoading }
 }
@@ -219,13 +218,18 @@ function looksLikeSubscriptionCharge(tx: TransactionResponse): boolean {
   return tx.description.trim().toLowerCase().startsWith('subscription:')
 }
 
-function isoMonth(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+function offsetMonth(monthKey: string, offset: number): string {
+  const [year = 1970, month = 1] = monthKey.split('-').map(Number)
+  const index = year * 12 + month - 1 + offset
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`
 }
 
-function shortMonthLabel(d: Date, currentYear: number): string {
-  const m = d.toLocaleString('en-US', { month: 'short' })
-  return d.getFullYear() === currentYear ? m : `${m} '${String(d.getFullYear()).slice(-2)}`
+function shortMonthLabel(monthKey: string, currentYear: number): string {
+  const [year = 1970, month = 1] = monthKey.split('-').map(Number)
+  const label = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(year, month - 1, 1))
+  )
+  return year === currentYear ? label : `${label} '${String(year).slice(-2)}`
 }
 
 /**
@@ -235,23 +239,22 @@ function shortMonthLabel(d: Date, currentYear: number): string {
  */
 export function computeMonthlyBurnSeries(
   transactions: TransactionResponse[],
-  months = 6
+  timezone: string,
+  months = 6,
+  now = new Date()
 ): MonthlyBurnPoint[] {
-  const now = new Date()
-  const currentYear = now.getFullYear()
+  const currentMonth = getLocalMonthKey(now, timezone)
+  const currentYear = Number(currentMonth.slice(0, 4))
 
   const buckets = new Map<string, { amount: number; count: number }>()
   for (let i = months - 1; i >= 0; i -= 1) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    buckets.set(isoMonth(d), { amount: 0, count: 0 })
+    buckets.set(offsetMonth(currentMonth, -i), { amount: 0, count: 0 })
   }
 
   for (const tx of transactions) {
     if (!looksLikeSubscriptionCharge(tx)) continue
     if (!tx.date) continue
-    const d = new Date(`${tx.date}T00:00:00`)
-    if (Number.isNaN(d.getTime())) continue
-    const key = isoMonth(d)
+    const key = tx.date.slice(0, 7)
     const bucket = buckets.get(key)
     if (!bucket) continue
     const value =
@@ -263,11 +266,9 @@ export function computeMonthlyBurnSeries(
   }
 
   return Array.from(buckets.entries()).map(([month, b]) => {
-    const [yyyy, mm] = month.split('-').map(Number)
-    const d = new Date(yyyy, (mm ?? 1) - 1, 1)
     return {
       month,
-      label: shortMonthLabel(d, currentYear),
+      label: shortMonthLabel(month, currentYear),
       amount: b.amount,
       count: b.count,
     }
@@ -279,10 +280,11 @@ export function useMonthlyBurnSeries(months = 6): {
   series: MonthlyBurnPoint[]
   isLoading: boolean
 } {
+  const timezone = useProfileTimezone()
   const { data, isLoading } = useTransactionsList({ limit: 5000 })
   const series = useMemo(
-    () => computeMonthlyBurnSeries(data?.transactions ?? [], months),
-    [data, months]
+    () => computeMonthlyBurnSeries(data?.transactions ?? [], timezone, months),
+    [data, timezone, months]
   )
   return { series, isLoading }
 }

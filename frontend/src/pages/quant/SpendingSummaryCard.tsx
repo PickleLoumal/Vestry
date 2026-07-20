@@ -17,6 +17,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ledgerPeriodToUtcMs } from '@/lib/livelineTime'
 import { setSpendingChartHoverIndex } from '@/lib/spendingCrosshairPlugin'
 import { type FormatCurrencyOptions, cn, formatCurrency } from '@/lib/utils'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 
 /** Expense summary card: always show cents for ledger-aligned readability. */
 const SPEND_SUMMARY_CURRENCY: FormatCurrencyOptions = {
@@ -25,6 +26,7 @@ const SPEND_SUMMARY_CURRENCY: FormatCurrencyOptions = {
 }
 import type { IncomeKpiWindow } from '@/pages/quant/OverviewKpiRow'
 import { getLocalIsoDate } from '@/pages/quant/overviewBudgetPeriod'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import type { ExpenseOverviewDayCategory } from '@/shared/api/generated/model/expenseOverviewDayCategory'
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
 import type { IncomeOverviewOneMonth } from '@/shared/api/generated/model/incomeOverviewOneMonth'
@@ -51,6 +53,7 @@ function SpendChartHoverCard({
   categories,
   x,
   y,
+  reportingCurrency,
 }: {
   label: string
   amount: number
@@ -58,6 +61,7 @@ function SpendChartHoverCard({
   categories: ExpenseOverviewDayCategory[]
   x: number
   y: number
+  reportingCurrency: string
 }) {
   const visibleCategories = categories.slice(0, 4)
   return (
@@ -67,7 +71,7 @@ function SpendChartHoverCard({
     >
       <p className="text-[11px] font-normal text-muted-foreground">{label}</p>
       <p className="mt-1 text-lg font-light tabular-nums tracking-tight text-foreground">
-        {formatCurrency(amount, 'HKD', SPEND_SUMMARY_CURRENCY)}
+        {formatCurrency(amount, reportingCurrency, SPEND_SUMMARY_CURRENCY)}
       </p>
       {visibleCategories.length > 0 ? (
         <div className="mt-2 space-y-1">
@@ -80,7 +84,7 @@ function SpendChartHoverCard({
               >
                 <span className="min-w-0 truncate text-muted-foreground">{labelText}</span>
                 <span className="shrink-0 tabular-nums text-foreground/80">
-                  {formatCurrency(category.amount ?? 0, 'HKD', SPEND_SUMMARY_CURRENCY)}
+                  {formatCurrency(category.amount ?? 0, reportingCurrency, SPEND_SUMMARY_CURRENCY)}
                 </span>
               </div>
             )
@@ -312,17 +316,17 @@ const chartPeriodFromKpiWindow = (window: IncomeKpiWindow): TrendPeriod => {
  * Invisible copy of the KPI + dual hover column band so loading/empty states match
  * the vertical space of {@link SpendingSummaryCard} when the chart has data.
  */
-function SpendSummaryChartHeadlineReserve() {
+function SpendSummaryChartHeadlineReserve({ reportingCurrency }: { reportingCurrency: string }) {
   return (
     <div className="pointer-events-none shrink-0 select-none" aria-hidden>
       <div className="invisible flex flex-row flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
         <div className="min-w-0 shrink">
           <p className="text-3xl font-light tabular-nums tracking-tight text-foreground">
-            {formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
+            {formatCurrency(0, reportingCurrency, SPEND_SUMMARY_CURRENCY)}
           </p>
           <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2 text-sm leading-5 tabular-nums">
             <span className="text-emerald-600">
-              +{formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
+              +{formatCurrency(0, reportingCurrency, SPEND_SUMMARY_CURRENCY)}
             </span>
             <span className="text-muted-foreground">(0.0%) vs prior period</span>
           </p>
@@ -331,7 +335,7 @@ function SpendSummaryChartHeadlineReserve() {
           <div className="flex min-w-0 max-w-[220px] flex-col items-start text-left">
             <span className="mb-1 text-xs font-normal text-muted-foreground">Mon, 1 Jan</span>
             <p className="text-xl font-light tabular-nums leading-none tracking-tight text-foreground">
-              {formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
+              {formatCurrency(0, reportingCurrency, SPEND_SUMMARY_CURRENCY)}
             </p>
             <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-start">
               <div className="size-6 shrink-0 rounded-full border border-zinc-200/80 bg-zinc-50 ring-1 ring-white" />
@@ -340,7 +344,7 @@ function SpendSummaryChartHeadlineReserve() {
           <div className="flex min-w-0 max-w-[220px] flex-col items-start text-left">
             <span className="mb-1 text-xs font-normal text-muted-foreground">Mon, 1 Jan</span>
             <p className="text-xl font-light tabular-nums leading-none tracking-tight text-foreground">
-              {formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
+              {formatCurrency(0, reportingCurrency, SPEND_SUMMARY_CURRENCY)}
             </p>
             <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-start">
               <div className="size-6 shrink-0 rounded-full border border-zinc-200/90 bg-zinc-100 ring-1 ring-white" />
@@ -356,14 +360,16 @@ function SpendChartEmptyLayout({
   message,
   topCategoryCaption,
   flowLabel,
+  reportingCurrency,
 }: {
   message: string
   topCategoryCaption: string
   flowLabel: string
+  reportingCurrency: string
 }) {
   return (
     <>
-      <SpendSummaryChartHeadlineReserve />
+      <SpendSummaryChartHeadlineReserve reportingCurrency={reportingCurrency} />
       <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex h-[320px] items-center justify-center rounded-lg border border-dashed border-zinc-200 text-sm text-muted-foreground [text-wrap:pretty]">
@@ -439,9 +445,10 @@ type SpendHoverColumnProps = {
   amount: number
   /** Prior / gray comparison vs current period (semantic foreground). */
   tone: 'current' | 'prior'
+  reportingCurrency: string
 }
 
-function SpendHoverColumn({ dateLabel, amount, tone }: SpendHoverColumnProps) {
+function SpendHoverColumn({ dateLabel, amount, tone, reportingCurrency }: SpendHoverColumnProps) {
   const isPrior = tone === 'prior'
   return (
     <div className="flex min-w-0 max-w-[220px] flex-col items-start text-left">
@@ -460,7 +467,7 @@ function SpendHoverColumn({ dateLabel, amount, tone }: SpendHoverColumnProps) {
           isPrior ? 'text-zinc-500 dark:text-zinc-400' : 'text-foreground'
         )}
       >
-        {formatCurrency(amount, 'HKD', SPEND_SUMMARY_CURRENCY)}
+        {formatCurrency(amount, reportingCurrency, SPEND_SUMMARY_CURRENCY)}
       </p>
     </div>
   )
@@ -554,12 +561,18 @@ export function SpendingSummaryCard({
   spendTagOptions = [],
   className,
 }: SpendingSummaryCardProps) {
+  const timezone = useProfileTimezone()
+  const { currency: savedReportingCurrency } = useReportingCurrency()
+  const reportingCurrency = savedReportingCurrency ?? ''
   const [flowMode, setFlowMode] = useState<SpendFlowMode>('expense')
   const [chartHoverPoint, setChartHoverPoint] = useState<ChartHoverPoint | null>(null)
   const chartHoverActiveRef = useRef(false)
   const suppressChartHoverRef = useRef(false)
   const flowModeIndex = flowMode === 'expense' ? 0 : 1
-  const todayIso = useMemo(() => getLocalIsoDate(periodAnchorDate), [periodAnchorDate])
+  const todayIso = useMemo(
+    () => getLocalIsoDate(periodAnchorDate, timezone),
+    [periodAnchorDate, timezone]
+  )
   const period = chartPeriodFromKpiWindow(kpiWindow)
 
   const chartTheme = flowMode === 'expense' ? CHART_EXPENSE : CHART_INCOME
@@ -870,7 +883,7 @@ export function SpendingSummaryCard({
           color: '#a1a1aa',
           font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
           callback: (value: string | number) =>
-            formatCurrency(Number(value), 'HKD', SPEND_SUMMARY_CURRENCY),
+            formatCurrency(Number(value), reportingCurrency, SPEND_SUMMARY_CURRENCY),
         },
       },
     }),
@@ -986,7 +999,7 @@ export function SpendingSummaryCard({
         <div className="min-w-0 flex flex-col gap-4 px-5 pr-[30px] pt-5">
           {isLoading ? (
             <>
-              <SpendSummaryChartHeadlineReserve />
+              <SpendSummaryChartHeadlineReserve reportingCurrency={reportingCurrency} />
               <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
                 <div className="flex min-w-0 flex-1 flex-col">
                   <Skeleton className="h-[320px] w-full rounded-lg bg-zinc-100" />
@@ -1008,12 +1021,14 @@ export function SpendingSummaryCard({
             </>
           ) : chartPoints.length === 0 ? (
             <SpendChartEmptyLayout
+              reportingCurrency={reportingCurrency}
               message="No cash-flow data yet. Add transactions and run analysis."
               topCategoryCaption={topCategoryCaption}
               flowLabel={flowLabel}
             />
           ) : !hasFlowSignal ? (
             <SpendChartEmptyLayout
+              reportingCurrency={reportingCurrency}
               message={emptyRangeCopy}
               topCategoryCaption={topCategoryCaption}
               flowLabel={flowLabel}
@@ -1024,7 +1039,7 @@ export function SpendingSummaryCard({
                 <div className="flex flex-row flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
                   <div className="min-w-0 shrink">
                     <p className="text-3xl font-light tabular-nums tracking-tight text-foreground">
-                      {formatCurrency(headline.lastV, 'HKD', SPEND_SUMMARY_CURRENCY)}
+                      {formatCurrency(headline.lastV, reportingCurrency, SPEND_SUMMARY_CURRENCY)}
                     </p>
                     <p
                       className="mt-1.5 flex flex-wrap items-baseline gap-x-2 text-sm leading-5 tabular-nums"
@@ -1040,7 +1055,11 @@ export function SpendingSummaryCard({
                             {headline.delta != null ? (
                               <>
                                 {headline.delta >= 0 ? '+' : ''}
-                                {formatCurrency(headline.delta, 'HKD', SPEND_SUMMARY_CURRENCY)}
+                                {formatCurrency(
+                                  headline.delta,
+                                  reportingCurrency,
+                                  SPEND_SUMMARY_CURRENCY
+                                )}
                               </>
                             ) : null}
                             {headline.pct != null ? (
@@ -1056,7 +1075,7 @@ export function SpendingSummaryCard({
                         <span className="text-muted-foreground">{headline.label}</span>
                       ) : (
                         <span className="invisible inline-flex items-baseline gap-x-2">
-                          +{formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
+                          +{formatCurrency(0, reportingCurrency, SPEND_SUMMARY_CURRENCY)}
                           <span className="text-muted-foreground">(0.0%) {headline.label}</span>
                         </span>
                       )}
@@ -1068,6 +1087,7 @@ export function SpendingSummaryCard({
                       aria-live="polite"
                     >
                       <SpendHoverColumn
+                        reportingCurrency={reportingCurrency}
                         tone="current"
                         dateLabel={
                           chartLabels.length > 0 ? (chartLabels[resolvedFocusIndex] ?? '') : ''
@@ -1091,6 +1111,7 @@ export function SpendingSummaryCard({
                   >
                     {chartHoverPoint != null && focusValue != null && hoverLabel ? (
                       <SpendChartHoverCard
+                        reportingCurrency={reportingCurrency}
                         label={hoverLabel}
                         amount={focusValue}
                         flowLabel={flowLabel}
@@ -1134,7 +1155,7 @@ export function SpendingSummaryCard({
                         const money =
                           row.amountDisplay != null
                             ? row.amountDisplay
-                            : formatCurrency(row.amount, 'HKD', SPEND_SUMMARY_CURRENCY)
+                            : formatCurrency(row.amount, reportingCurrency, SPEND_SUMMARY_CURRENCY)
                         return (
                           <li key={row.key}>
                             <div className="flex items-center gap-2.5">

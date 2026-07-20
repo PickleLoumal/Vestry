@@ -58,7 +58,7 @@ describe('computeSubscriptionStats', () => {
   })
 
   it('matches explicit subscription links even when the settled transaction currency differs', () => {
-    const stats = computeSubscriptionStats(buildSubscription(), [buildTransaction()])
+    const stats = computeSubscriptionStats(buildSubscription(), [buildTransaction()], 'Asia/Hong_Kong')
 
     expect(stats.charges).toHaveLength(1)
     expect(stats.charges[0]).toMatchObject({
@@ -74,16 +74,20 @@ describe('computeSubscriptionStats', () => {
   })
 
   it('does not fall back to name matching when a transaction links to another subscription', () => {
-    const stats = computeSubscriptionStats(buildSubscription(), [
-      buildTransaction({
-        id: 'tx_other_subscription',
-        subscription_id: 'sub_other',
-        currency: 'USD',
-        amount: 100,
-        original_amount: null,
-        original_currency: null,
-      }),
-    ])
+    const stats = computeSubscriptionStats(
+      buildSubscription(),
+      [
+        buildTransaction({
+          id: 'tx_other_subscription',
+          subscription_id: 'sub_other',
+          currency: 'USD',
+          amount: 100,
+          original_amount: null,
+          original_currency: null,
+        }),
+      ],
+      'Asia/Hong_Kong'
+    )
 
     expect(stats.charges).toHaveLength(0)
     expect(stats.paidYearToDate).toBe(0)

@@ -1,8 +1,4 @@
-import {
-  currencyInputStep,
-  currencyMinorUnits,
-  currencyQuantum,
-} from '@/shared/currencyMoney'
+import { currencyInputStep, currencyMinorUnits, currencyQuantum } from '@/shared/currencyMoney'
 
 export { currencyInputStep, currencyMinorUnits, currencyQuantum }
 
@@ -17,7 +13,7 @@ type FeeAllocationInput = {
   installmentsTotal: number
   feeTotal: string
   feePerPeriod: string
-  currency?: string
+  currency: string
 }
 
 type FeeAllocationPreview = {
@@ -77,7 +73,7 @@ export function deriveFeeAllocationPreview({
   installmentsTotal,
   feeTotal,
   feePerPeriod,
-  currency = 'HKD',
+  currency,
 }: FeeAllocationInput): FeeAllocationPreview {
   if (!Number.isInteger(installmentsTotal) || installmentsTotal <= 0 || feeMode === 'none') {
     return {

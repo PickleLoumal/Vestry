@@ -1,6 +1,5 @@
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
-import { Combobox } from '@/components/ui/Combobox'
 import { Input } from '@/components/ui/Input'
 import {
   Select,
@@ -23,6 +22,7 @@ import {
 } from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
+import { VestrySearchableSelection } from '@/components/ui/vestry-selection-menu'
 import {
   WorkspaceFormDialog,
   workspaceFormControlClassName,
@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/workspace-form-dialog'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import currencyCodes from '@/shared/currency-codes.json'
@@ -97,11 +98,12 @@ interface SubscriptionFormProps {
 export function SubscriptionForm({ open, editing, onClose, onSuccess }: SubscriptionFormProps) {
   const isEdit = Boolean(editing)
   const timezone = useProfileTimezone()
+  const { currency: reportingCurrency } = useReportingCurrency()
 
   const [name, setName] = useState(editing?.name ?? '')
   const [sourceUrl, setSourceUrl] = useState(editing?.source_url ?? '')
   const [amount, setAmount] = useState(editing?.amount ? String(editing.amount) : '')
-  const [currency, setCurrency] = useState(editing?.currency ?? 'HKD')
+  const [currency, setCurrency] = useState(editing?.currency ?? reportingCurrency ?? '')
   const [frequency, setFrequency] = useState<SubscriptionFrequency>(
     normalizeFrequency(editing?.frequency)
   )
@@ -123,7 +125,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     () =>
       accounts.map((account) => ({
         value: account.id,
-        label: `${account.name} (${account.currency_code === 'HKD' ? 'HK$' : account.currency_code})`,
+        label: `${account.name} (${account.currency_code})`,
         keywords: [account.name, account.currency_code],
       })),
     [accounts]
@@ -140,7 +142,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       setName(editing?.name ?? '')
       setSourceUrl(editing?.source_url ?? '')
       setAmount(editing?.amount ? String(editing.amount) : '')
-      setCurrency(editing?.currency ?? 'HKD')
+      setCurrency(editing?.currency ?? reportingCurrency ?? '')
       setFrequency(normalizeFrequency(editing?.frequency))
       setBillingAnchorDate(editing?.billing_anchor_date ?? todayISO(timezone))
       setAccountId(editing?.account_id ?? '')
@@ -149,7 +151,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       setServerError(null)
       setFieldErrors({})
     }
-  }, [open, editing])
+  }, [open, editing, reportingCurrency, timezone])
 
   const createSubscription = useCreateSubscription()
   const updateSubscription = useUpdateSubscription()
@@ -460,7 +462,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
             Account <span className="text-red-500">*</span>
           </FieldLabel>
           <FieldContent>
-            <Combobox
+            <VestrySearchableSelection
               id="subscription-account"
               value={effectiveAccountId || undefined}
               onValueChange={(value) => {

@@ -9,6 +9,9 @@ vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
   AccountsWorkspaceHeader: () => null,
 }))
 vi.mock('@/shared/api', () => ({ customFetch }))
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
 vi.mock('recharts', () => ({
   Bar: () => null,
   BarChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,

@@ -30,6 +30,10 @@ vi.mock('@/components/transactions/api', () => ({
   useTransactionSummary: dataMocks.useTransactionSummary,
 }))
 
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
 vi.mock('@/components/dashboard/NetWorthTrendChart', async () => {
   const actual = await vi.importActual<typeof import('@/components/dashboard/NetWorthTrendChart')>(
     '@/components/dashboard/NetWorthTrendChart'

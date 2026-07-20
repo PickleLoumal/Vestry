@@ -1,23 +1,21 @@
-import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
 /** Calendar month key in local timezone: YYYY-MM */
-export function getCurrentBudgetMonthValue(date = new Date()): string {
-  const d = date
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+export function getCurrentBudgetMonthValue(timeZone: string, date = new Date()): string {
+  return getLocalMonthKey(date, timeZone)
 }
 
 /** Query params for GET /budgets/comparison — mirrors BudgetingPage's month-derived comparison behavior. */
 export function getExpenseKpiBudgetComparisonParams(
   window: 'month' | 'quarter' | 'year',
+  timeZone: string,
   date = new Date()
 ): {
   period_type: 'month' | 'quarter' | 'year'
   period_value: string
   template_period_value?: string
 } {
-  const d = date
-  const y = d.getFullYear()
-  const m = d.getMonth() + 1
-  const currentMonth = getCurrentBudgetMonthValue(d)
+  const currentMonth = getCurrentBudgetMonthValue(timeZone, date)
+  const [y, m] = currentMonth.split('-').map(Number)
   if (window === 'month') {
     return { period_type: 'month', period_value: currentMonth }
   }
@@ -37,6 +35,6 @@ export function getExpenseKpiBudgetComparisonParams(
 }
 
 /** Local calendar date YYYY-MM-DD (matches transaction summary / chat summary helpers). */
-export function getLocalIsoDate(date = new Date(), timeZone?: string): string {
+export function getLocalIsoDate(date: Date, timeZone: string): string {
   return getLocalDateKey(date, timeZone)
 }

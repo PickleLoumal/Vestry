@@ -67,7 +67,7 @@ import {
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { useCategories } from '@/features/categories/hooks'
-import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
@@ -251,7 +251,7 @@ function isoDateOnly(value: string): string {
   return value.split('T')[0]
 }
 
-function localIsoDate(value: Date, timeZone?: string): string {
+function localIsoDate(value: Date, timeZone: string): string {
   return getLocalDateKey(value, timeZone)
 }
 
@@ -1236,7 +1236,7 @@ export function AccountDetailPage() {
     ) {
       return { pct: null as number | null, label: 'MoM' as const }
     }
-    const now = new Date()
+    const now = dateFromLocalDateKey(getLocalDateKey(new Date(), timezone))
     const prior = impliedBalanceAtMonthStart(
       account.current_balance,
       account.id,
@@ -1249,7 +1249,7 @@ export function AccountDetailPage() {
     }
     const pct = ((account.current_balance - prior) / denom) * 100
     return { pct, label: 'MoM' as const }
-  }, [account, accountTransactions])
+  }, [account, accountTransactions, timezone])
 
   if (!account) {
     return (

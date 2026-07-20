@@ -1,4 +1,6 @@
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import type { InstallmentResponse } from '@/shared/api/generated/model'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 
 import { currencyMinorUnits, roundCurrencyAmount } from './installmentPolicy'
 
@@ -99,9 +101,13 @@ export function startOfDay(date: Date): Date {
   return next
 }
 
-export function daysUntil(targetISO?: string | null): number {
+function activeProfileToday(): Date {
+  return dateFromLocalDateKey(getLocalDateKey(new Date(), getActiveProfileTimezone()))
+}
+
+export function daysUntil(targetISO?: string | null, todayDate = activeProfileToday()): number {
   if (!targetISO) return Number.POSITIVE_INFINITY
-  const today = startOfDay(new Date())
+  const today = startOfDay(todayDate)
   const target = startOfDay(new Date(`${targetISO}T00:00:00`))
   const diffMs = target.getTime() - today.getTime()
   return Math.round(diffMs / (1000 * 60 * 60 * 24))

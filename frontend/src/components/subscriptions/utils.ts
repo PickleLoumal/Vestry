@@ -1,4 +1,6 @@
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 
 export const FREQUENCY_LABEL: Record<string, string> = {
   weekly: 'Weekly',
@@ -68,7 +70,11 @@ export function startOfDay(date: Date): Date {
   return next
 }
 
-export function daysUntil(targetISO: string, todayDate = new Date()): number {
+function activeProfileToday(): Date {
+  return dateFromLocalDateKey(getLocalDateKey(new Date(), getActiveProfileTimezone()))
+}
+
+export function daysUntil(targetISO: string, todayDate = activeProfileToday()): number {
   const today = startOfDay(todayDate)
   const target = startOfDay(new Date(`${targetISO}T00:00:00`))
   const diffMs = target.getTime() - today.getTime()
@@ -160,7 +166,7 @@ function projectBillForward(
 export function collectUpcomingBills(
   subscriptions: SubscriptionResponse[],
   windowDays = 30,
-  todayDate = new Date()
+  todayDate = activeProfileToday()
 ): UpcomingBill[] {
   const bills: UpcomingBill[] = []
   for (const sub of subscriptions) {

@@ -1,6 +1,8 @@
 import { useCategories } from '@/features/categories/hooks'
 import type { CategoryRecord } from '@/features/categories/types'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import type { AccountResponse } from '@/shared/api/generated/model'
 import { FilterMailIcon, PlusSignIcon, TransactionIcon } from '@hugeicons/core-free-icons'
@@ -22,14 +24,9 @@ import { FilteredTransactionsEmpty } from './FilteredTransactionsEmpty'
 import { type Period, PeriodSelector } from './PeriodSelector'
 import { TransactionCard } from './TransactionCard'
 import { TransactionDateRangeDialog } from './TransactionDateRangeDialog'
-import {
-  type TransactionFilterOperator,
-  useTransactionSummary,
-  useTransactionsList,
-} from './api'
+import { type TransactionFilterOperator, useTransactionSummary, useTransactionsList } from './api'
 import {
   daySpanInclusive,
-  formatLocalDate,
   getComparisonSummaryParams,
   getPeriodDates,
   parseLocalYmd,
@@ -235,9 +232,7 @@ function SummaryRowWithDelta({
               ) : (
                 <>
                   {delta.sign != null && (
-                    <span className={cn('tabular-nums', DELTA_TONE[delta.tone])}>
-                      {delta.sign}
-                    </span>
+                    <span className={cn('tabular-nums', DELTA_TONE[delta.tone])}>{delta.sign}</span>
                   )}
                   <NumberFlow
                     value={delta.absRatio}
@@ -304,6 +299,8 @@ export const TransactionList = memo(function TransactionList({
   const [filterCascade, setFilterCascade] = useState<FilterCascade>(null)
   const [categoryGroupId, setCategoryGroupId] = useState<string | null>(null)
   const profileTimezone = useProfileTimezone()
+  const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
+    useReportingCurrency()
 
   const selectedTags = activeTags ?? internalTags
   const selectedCategoryIds = categoryIds ?? internalCategoryIds
@@ -366,10 +363,7 @@ export const TransactionList = memo(function TransactionList({
 
   // Preset windows fit in one page; wide custom ranges paginate.
   const isShortPeriod =
-    period !== 'custom' ||
-    !startDate ||
-    !endDate ||
-    daySpanInclusive(startDate, endDate) <= 62
+    period !== 'custom' || !startDate || !endDate || daySpanInclusive(startDate, endDate) <= 62
   const limit = isShortPeriod ? 500 : 100
 
   // Fetch transaction list for display
@@ -383,7 +377,7 @@ export const TransactionList = memo(function TransactionList({
     tagOperator,
     categoryOperator,
   })
-  const showListSkeleton = isPending && data === undefined
+  const showListSkeleton = (isPending && data === undefined) || reportingCurrencyLoading
 
   const summaryParams = {
     startDate: startDate || undefined,
@@ -395,7 +389,8 @@ export const TransactionList = memo(function TransactionList({
   }
 
   const { data: summaryData, isPending: summaryPending } = useTransactionSummary(summaryParams)
-  const summarySkeleton = summaryPending && summaryData === undefined
+  const summarySkeleton =
+    (summaryPending && summaryData === undefined) || reportingCurrencyLoading || !reportingCurrency
 
   const comparisonSummaryParams = useMemo(
     () => getComparisonSummaryParams(startDate, endDate),
@@ -422,11 +417,7 @@ export const TransactionList = memo(function TransactionList({
   }, [period, selectedTags, selectedCategoryIds])
 
   const summary = summaryData ?? { income: 0, expense: 0, balance: 0, entries: 0 }
-  const summaryCurrency =
-    summaryData?.currency ??
-    priorSummaryData?.currency ??
-    data?.transactions?.[0]?.reporting_currency ??
-    'HKD'
+  const summaryCurrency = reportingCurrency ?? ''
   const entryCount = summaryData?.entries ?? data?.total ?? 0
 
   // Group transactions by date
@@ -445,7 +436,7 @@ export const TransactionList = memo(function TransactionList({
 
     // Sort by date descending
     const sortedDates = Array.from(groups.keys()).sort((a, b) => b.localeCompare(a))
-    const todayKey = formatLocalDate(new Date())
+    const todayKey = getLocalDateKey(new Date(), profileTimezone)
 
     return sortedDates.map((date) => {
       const txs = groups.get(date)!
@@ -468,7 +459,7 @@ export const TransactionList = memo(function TransactionList({
         totalIncome,
       }
     })
-  }, [data?.transactions])
+  }, [data?.transactions, profileTimezone])
 
   const totalPages = data ? Math.ceil(data.total / limit) : 1
   const hasMore = page < totalPages
@@ -483,6 +474,7 @@ export const TransactionList = memo(function TransactionList({
             onChange={setPeriod}
             startDate={startDate}
             endDate={endDate}
+            timezone={profileTimezone}
             onCustomRequest={() => {
               // Open without rewriting custom dates — dialog seeds from
               // `customStartDate || startDate`, avoiding an extra journal
@@ -645,10 +637,10 @@ export const TransactionList = memo(function TransactionList({
                           ) *
                             CATEGORY_CASCADE_ROW_HEIGHT_PX,
                       }}
-                      >
-                        <VestrySelectionMenuLabel>
-                          {activeCategoryGroup.parent.name || activeCategoryGroup.parent.full_path}
-                        </VestrySelectionMenuLabel>
+                    >
+                      <VestrySelectionMenuLabel>
+                        {activeCategoryGroup.parent.name || activeCategoryGroup.parent.full_path}
+                      </VestrySelectionMenuLabel>
                       {activeCategoryGroup.items.map((category) => (
                         <VestrySelectionMenuOption
                           key={category.id}
@@ -783,8 +775,10 @@ export const TransactionList = memo(function TransactionList({
         )}
 
         {/* Empty */}
-        {!showListSkeleton && !isError && groupedTransactions.length === 0 && (
-          filtersActive ? (
+        {!showListSkeleton &&
+          !isError &&
+          groupedTransactions.length === 0 &&
+          (filtersActive ? (
             <FilteredTransactionsEmpty />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
@@ -814,8 +808,7 @@ export const TransactionList = memo(function TransactionList({
                 </button>
               ) : null}
             </div>
-          )
-        )}
+          ))}
 
         {/* List — statement-style day timeline: node, hairline rail, day header, rows */}
         {!showListSkeleton && !isError && groupedTransactions.length > 0 && (

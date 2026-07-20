@@ -1,6 +1,7 @@
 import { useQuantDeepscan, useTransactionSummary } from '@/components/transactions/api'
 import { useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/quant/OverviewKpiRow'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
@@ -41,6 +42,7 @@ function MonthFlowMetric({
 }
 
 export function AppLayoutSpendToolbar({ className }: { className?: string }) {
+  const { currency: reportingCurrency } = useReportingCurrency()
   const today = useLocalDateKey(useProfileTimezone())
   const month = today.slice(0, 7)
 
@@ -54,12 +56,17 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
   const { data: todaySummary } = todaySummaryQuery
 
   const block = useMemo(
-    () => buildExpenseKpiBlock(report ?? null, budgetPlan ?? null),
-    [report, budgetPlan]
+    () =>
+      reportingCurrency
+        ? buildExpenseKpiBlock(report ?? null, budgetPlan ?? null, reportingCurrency)
+        : null,
+    [budgetPlan, report, reportingCurrency]
   )
 
-  const todayCurrency = budgetPlan?.currency ?? block.currency
-  const monthCurrency = report?.metrics?.net_worth?.reporting_currency ?? todayCurrency
+  if (!block || !reportingCurrency) return null
+
+  const todayCurrency = reportingCurrency
+  const monthCurrency = reportingCurrency
   const monthIncome = report?.metrics?.income_mtd_month?.current_mtd_income
   const monthExpense = report?.metrics?.expense_mtd_month?.current_mtd_expense
 

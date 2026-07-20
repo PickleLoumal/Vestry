@@ -42,6 +42,19 @@ vi.mock('sonner', () => ({
   toast: toastMocks,
 }))
 
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({
+    currency: 'HKD',
+    ledger: null,
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
 vi.mock('@/components/ai-elements/shimmer', () => ({
   Shimmer: ({ children, className }: { children: string; className?: string }) => (
     <span className={`bg-clip-text ${className ?? ''}`}>{children}</span>

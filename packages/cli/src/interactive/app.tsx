@@ -6,6 +6,7 @@ import type { ApiClient } from "../api/client";
 import { StatusBar } from "../components/StatusBar";
 import { renderTransactionRows } from "../components/TransactionTable";
 import { theme } from "../theme";
+import { dateKeyInTimezone, type UserTimezoneResponse } from "../timezone";
 
 interface LedgerInfo {
   id: string;
@@ -52,14 +53,6 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { command: "/exit", description: "Exit terminal", template: "/exit" }
 ];
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function isoDate(value: Date): string {
-  return value.toISOString().slice(0, 10);
-}
-
 function extractAmountFromText(text: string): number {
   const matches = text.match(/\d+(?:\.\d+)?/g);
   if (!matches || matches.length === 0) return 0;
@@ -67,22 +60,22 @@ function extractAmountFromText(text: string): number {
   return Number.isFinite(last) ? last : 0;
 }
 
-function computeRange(scope: string): { start: string; end: string; label: string } {
-  const now = new Date();
+function computeRange(scope: string, timezone: string): { start: string; end: string; label: string } {
+  const today = dateKeyInTimezone(new Date(), timezone);
+  const [year, month, day] = today.split("-").map(Number);
+  const now = new Date(Date.UTC(year, month - 1, day));
   const normalized = scope.trim().toLowerCase();
   if (normalized === "today") {
-    const t = isoDate(now);
-    return { start: t, end: t, label: "today" };
+    return { start: today, end: today, label: "today" };
   }
   if (normalized === "week") {
     const monday = new Date(now);
     const day = monday.getDay();
     const diff = day === 0 ? 6 : day - 1;
     monday.setDate(monday.getDate() - diff);
-    return { start: isoDate(monday), end: isoDate(now), label: "week" };
+    return { start: monday.toISOString().slice(0, 10), end: today, label: "week" };
   }
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  return { start: isoDate(monthStart), end: isoDate(now), label: "month" };
+  return { start: `${year}-${String(month).padStart(2, "0")}-01`, end: today, label: "month" };
 }
 
 export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.JSX.Element {
@@ -95,8 +88,9 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
   const [ledgers, setLedgers] = useState<LedgerInfo[]>([]);
   const [ledgerId, setLedgerId] = useState<string | null>(null);
   const [ledgerName, setLedgerName] = useState("Loading...");
-  const [ledgerCurrency, setLedgerCurrency] = useState("HKD");
+  const [ledgerCurrency, setLedgerCurrency] = useState("—");
   const [connected, setConnected] = useState(true);
+  const [profileTimezone, setProfileTimezone] = useState<string | null>(null);
 
   const [needLedgerSelect, setNeedLedgerSelect] = useState(false);
   const [ledgerSelectionIndex, setLedgerSelectionIndex] = useState(0);
@@ -117,7 +111,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
     (ledger: LedgerInfo) => {
       setLedgerId(ledger.id);
       setLedgerName(ledger.name);
-      setLedgerCurrency(ledger.reporting_currency ?? "HKD");
+      setLedgerCurrency(ledger.reporting_currency);
       setNeedLedgerSelect(false);
       appendLine(theme.success(`Using ledger: ${ledger.name}`));
     },
@@ -246,7 +240,11 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
         return;
       }
 
-      const { start, end, label } = computeRange(scopeRaw || "month");
+      if (!profileTimezone) {
+        appendLine(theme.error("User profile timezone is unavailable."));
+        return;
+      }
+      const { start, end, label } = computeRange(scopeRaw || "month", profileTimezone);
       setBusy(true);
       appendLine(theme.muted(`Querying ${label} transactions...`));
 
@@ -301,13 +299,17 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
         setBusy(false);
       }
     },
-    [api, appendLine, ledgerId]
+    [api, appendLine, ledgerId, profileTimezone]
   );
 
   const runBook = useCallback(
     async (text: string) => {
       if (!ledgerId) {
         appendLine(theme.error("Select a ledger first."));
+        return;
+      }
+      if (!profileTimezone) {
+        appendLine(theme.error("User profile timezone is unavailable."));
         return;
       }
 
@@ -374,7 +376,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
           type: parsedType,
           amount: parsedAmount,
           description: parsed.description || text,
-          date: parsed.date || todayIso(),
+          date: parsed.date || dateKeyInTimezone(new Date(), profileTimezone),
           source_account_id: sourceAccountId,
           destination_account_id: destinationAccountId,
           category_name: parsed.category_name || null,
@@ -403,7 +405,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
         setBusy(false);
       }
     },
-    [api, appendLine, ledgerCurrency, ledgerId, ledgerName]
+    [api, appendLine, ledgerCurrency, ledgerId, ledgerName, profileTimezone]
   );
 
   const handleBookingConfirmation = useCallback(
@@ -513,7 +515,14 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
     appendLine(theme.panelTitle("VESTRY TERMINAL"));
     appendLine(theme.muted("Type /help. Press / to open command menu."));
     void loadLedgers();
-  }, [appendLine, loadLedgers]);
+    void api
+      .get("/auth/me")
+      .then((value) => {
+        const timezone = (value as UserTimezoneResponse).timezone?.trim();
+        if (timezone) setProfileTimezone(timezone);
+      })
+      .catch((error) => appendLine(theme.error(`Failed to load profile timezone: ${String(error)}`)));
+  }, [api, appendLine, loadLedgers]);
 
   useEffect(() => {
     if (initialCommand) {
@@ -528,6 +537,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
         currency={ledgerCurrency}
         connected={connected}
         version={version}
+        dateKey={profileTimezone ? dateKeyInTimezone(new Date(), profileTimezone) : "---- -- --"}
       />
 
       <Box borderStyle="single" borderColor={theme.panel} flexDirection="column" marginTop={1} paddingX={1}>
@@ -547,7 +557,7 @@ export function VestryInkApp({ api, initialCommand }: VestryInkAppProps): React.
         >
           <Text>{theme.panelTitle("LEDGER PICKER")}</Text>
           {ledgers.map((ledger, idx) => {
-            const row = `${idx + 1}. ${ledger.name} [${ledger.reporting_currency ?? "HKD"}]`;
+            const row = `${idx + 1}. ${ledger.name} [${ledger.reporting_currency}]`;
             return (
               <Text key={`${ledger.id}-${idx}`}>
                 {idx === ledgerSelectionIndex ? theme.inverse(row) : theme.muted(row)}
