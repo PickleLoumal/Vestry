@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  collectDevProxyPrefixes,
-  collectOpenApiProxyPrefixes,
-} from '../../vite.api-proxy'
+import { collectDevProxyPrefixes, collectOpenApiProxyPrefixes } from '../../vite.api-proxy'
 import openApiContract from '../shared/api/openapi.json'
 
 describe('Vite API proxy', () => {
@@ -22,6 +19,15 @@ describe('Vite API proxy', () => {
 
     expect(openApiContract.paths).toHaveProperty('/ai/usage')
     expect(prefixes).toContain('/ai')
+  })
+
+  it('keeps slash collection roots from swallowing colliding SPA routes', () => {
+    const prefixes = collectOpenApiProxyPrefixes(Object.keys(openApiContract.paths))
+
+    expect(openApiContract.paths).toHaveProperty('/accounts/')
+    expect(openApiContract.paths).not.toHaveProperty('/accounts')
+    expect(prefixes).toContain('/accounts/')
+    expect(prefixes).not.toContain('/accounts')
   })
 
   it('proxies local avatar StaticFiles even though OpenAPI omits /uploads', () => {
