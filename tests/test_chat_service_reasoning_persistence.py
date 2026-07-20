@@ -2,7 +2,7 @@
 Tests for reasoning event persistence in LangGraphChatService.
 
 Verifies:
-- chat streams do not expose ReasoningDeltaEvent or ReasoningEvent entries
+- chat streams expose only the canonical answer document and terminal event
 - thinking_steps filters ReasoningDeltaEvent and ReasoningEvent entries
 - reasoning_text is never populated from raw provider reasoning
 - Zero-token / no-delta runs produce reasoning_text=None
@@ -17,12 +17,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.infrastructure.rag.models import Interaction
 from vestry.orchestrator.langgraph.types import GraphRunResult, GraphRunStatus
 from vestry.runtime import (
-    AnswerDeltaEvent,
-    AnswerPayload,
-    EvidencePayload,
+    AnswerDocumentEvent,
     ReasoningDeltaEvent,
     ReasoningEvent,
     RunCompletedEvent,
@@ -46,6 +45,72 @@ from vestry.runtime.graph_service import GraphStreamUpdate
 
 def _make_run_id() -> str:
     return str(uuid.uuid4())
+
+
+@pytest.fixture(autouse=True)
+def _isolate_runtime_identity_lookups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.chat_service.load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="UTC"),
+    )
+
+
+def _answer_payload(
+    text: str,
+    *,
+    run_id: str,
+) -> tuple[AnswerDocument, AttributionGraphSnapshot]:
+    document = AnswerDocument.create(
+        document_id=f"doc-{run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text=text,
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{run_id}",
+        run_id=run_id,
+        session_id="session-test",
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
+    return document, attribution
+
+
+def _answer_document_event(
+    text: str,
+    *,
+    run_id: str,
+    sequence: int,
+) -> AnswerDocumentEvent:
+    document, attribution = _answer_payload(text, run_id=run_id)
+    return AnswerDocumentEvent(
+        run_id=run_id,
+        sequence=sequence,
+        document=document,
+        attribution=attribution,
+    )
+
+
+def _run_output(text: str, *, run_id: str) -> RunOutput:
+    document, attribution = _answer_payload(text, run_id=run_id)
+    return RunOutput(document=document, attribution=attribution)
 
 
 def test_reasoning_text_from_events_aggregates_deltas_in_order() -> None:
@@ -79,7 +144,7 @@ def test_reasoning_text_from_events_ignores_non_reasoning_events() -> None:
     events = [
         ToolCallEvent(run_id=run_id, sequence=0, call_id="c1", tool_name="search"),
         ReasoningDeltaEvent(run_id=run_id, sequence=1, delta="Think..."),
-        AnswerDeltaEvent(run_id=run_id, sequence=2, delta="Answer text"),
+        _answer_document_event("Answer text", run_id=run_id, sequence=2),
         ReasoningDeltaEvent(run_id=run_id, sequence=3, delta=" more"),
     ]
     result = _reasoning_text_from_events(events)
@@ -214,10 +279,7 @@ def _make_completed_event(run_id: str, sequence: int) -> RunCompletedEvent:
     return RunCompletedEvent(
         run_id=run_id,
         sequence=sequence,
-        output=RunOutput(
-            answer=AnswerPayload(text="The answer."),
-            evidence=EvidencePayload(),
-        ),
+        output=_run_output("The answer.", run_id=run_id),
     )
 
 
@@ -245,10 +307,10 @@ async def test_stream_filters_reasoning_events_before_yielding() -> None:
                         sequence=1,
                         reasoning_tokens=12,
                     ),
-                    AnswerDeltaEvent(
+                    _answer_document_event(
+                        "The answer.",
                         run_id=request.run_id,
                         sequence=2,
-                        delta="The answer.",
                     ),
                     completed,
                 ),
@@ -268,10 +330,10 @@ async def test_stream_filters_reasoning_events_before_yielding() -> None:
                         sequence=1,
                         reasoning_tokens=12,
                     ),
-                    AnswerDeltaEvent(
+                    _answer_document_event(
+                        "The answer.",
                         run_id=request.run_id,
                         sequence=2,
-                        delta="The answer.",
                     ),
                 )
             )
@@ -293,7 +355,7 @@ async def test_stream_filters_reasoning_events_before_yielding() -> None:
         )
     ]
 
-    assert [event.event for event in events] == ["answer_delta", "run_completed"]
+    assert [event.event for event in events] == ["answer_document", "run_completed"]
     assert run_id_holder["run_id"]
 
 
@@ -304,7 +366,7 @@ async def test_persist_interaction_stores_reasoning_events_in_thinking_steps() -
     events = (
         ReasoningDeltaEvent(run_id=run_id, sequence=0, delta="I think..."),
         ReasoningEvent(run_id=run_id, sequence=1, reasoning_tokens=2),
-        AnswerDeltaEvent(run_id=run_id, sequence=2, delta="The answer."),
+        _answer_document_event("The answer.", run_id=run_id, sequence=2),
         _make_completed_event(run_id, sequence=3),
     )
 
@@ -320,12 +382,7 @@ async def test_persist_interaction_stores_reasoning_events_in_thinking_steps() -
 
     mock_result = MagicMock()
     mock_result.status = GraphRunStatus.COMPLETED
-    mock_result.collected_facts = None
-    mock_result.verified_claims = None
-    mock_result.output = RunOutput(
-        answer=AnswerPayload(text="The answer."),
-        evidence=EvidencePayload(),
-    )
+    mock_result.output = _run_output("The answer.", run_id=run_id)
     mock_result.error = None
     mock_result.context = {}
 
@@ -342,7 +399,7 @@ async def test_persist_interaction_stores_reasoning_events_in_thinking_steps() -
     assert len(interaction.thinking_steps) == 2
 
     event_types = [step.get("event") for step in interaction.thinking_steps]
-    assert event_types == ["answer_delta", "run_completed"]
+    assert event_types == ["answer_document", "run_completed"]
     assert all(
         "delta" not in step or step.get("event") != "reasoning_delta"
         for step in interaction.thinking_steps
@@ -372,12 +429,7 @@ async def test_persist_interaction_populates_reasoning_text_from_deltas() -> Non
 
     mock_result = MagicMock()
     mock_result.status = GraphRunStatus.COMPLETED
-    mock_result.collected_facts = None
-    mock_result.verified_claims = None
-    mock_result.output = RunOutput(
-        answer=AnswerPayload(text="The answer."),
-        evidence=EvidencePayload(),
-    )
+    mock_result.output = _run_output("The answer.", run_id=run_id)
     mock_result.error = None
     mock_result.context = {}
 
@@ -400,7 +452,7 @@ async def test_persist_interaction_reasoning_text_is_none_when_no_deltas() -> No
     run_id = _make_run_id()
     events = (
         ReasoningEvent(run_id=run_id, sequence=0, reasoning_tokens=0),
-        AnswerDeltaEvent(run_id=run_id, sequence=1, delta="Direct answer."),
+        _answer_document_event("Direct answer.", run_id=run_id, sequence=1),
         _make_completed_event(run_id, sequence=2),
     )
 
@@ -415,12 +467,7 @@ async def test_persist_interaction_reasoning_text_is_none_when_no_deltas() -> No
 
     mock_result = MagicMock()
     mock_result.status = GraphRunStatus.COMPLETED
-    mock_result.collected_facts = None
-    mock_result.verified_claims = None
-    mock_result.output = RunOutput(
-        answer=AnswerPayload(text="Direct answer."),
-        evidence=EvidencePayload(),
-    )
+    mock_result.output = _run_output("Direct answer.", run_id=run_id)
     mock_result.error = None
     mock_result.context = {}
 
@@ -469,12 +516,7 @@ async def test_persist_interaction_thinking_steps_preserves_event_order() -> Non
 
     mock_result = MagicMock()
     mock_result.status = GraphRunStatus.COMPLETED
-    mock_result.collected_facts = None
-    mock_result.verified_claims = None
-    mock_result.output = RunOutput(
-        answer=AnswerPayload(text="The answer."),
-        evidence=EvidencePayload(),
-    )
+    mock_result.output = _run_output("The answer.", run_id=run_id)
     mock_result.error = None
     mock_result.context = {}
 

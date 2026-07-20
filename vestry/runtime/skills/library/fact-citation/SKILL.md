@@ -1,66 +1,143 @@
 ---
 name: fact-citation
-display_name: Fact citation & ref markers
-version: "1"
+display_name: Claim attribution
+version: "2"
 priority: 100
 enabled_by_default: true
-description: "[ref:…] markers, zero raw numbers from ledger/tools, tables and multi-month series."
-when_to_use: Every turn where you will call quant/cashflow/market ledger tools and state numeric conclusions in the reply.
+description: "Evidence aliases, sourced values, claim citations, and zero raw tool quantities."
+when_to_use: Every turn where you will call quant/cashflow/market/ledger tools and state factual conclusions in the reply.
 allowed_tools: []
 context: inline
 ---
 
-## Fact Citation Skill
+## Claim Attribution Skill
 
-Write natural prose normally. Whenever you reference a numeric fact from a tool output's `facts` array, cite it inline using the exact marker format `[ref:<fact_id>]`. Copy the `id` character-for-character from the tool JSON (same spelling, underscores, and zero-padding).
+Tool results expose an `evidence` collection. Each evidence item has a turn-local
+`alias` such as `e_a1b2c3d4e5f60718293a`, a canonical display value when it represents a quantity,
+and source/provenance metadata owned by the runtime.
+
+Use the aliases to declare which answer claims consume which evidence:
+
+- Put `[value:e_a1b2c3d4e5f60718293a]` exactly where a sourced numeric value should render.
+- Put `[cite:e_a1b2c3d4e5f60718293a,e_b1c2d3e4f5061728394a]` immediately after a qualitative or comparative claim
+  that the listed evidence jointly supports.
 
 Examples:
-- "Your net worth is [ref:q_001]."
-- "Average monthly burn is [ref:q_002], so emergency runway is [ref:q_003]."
 
-You may answer in the user's language (e.g. Chinese). Citation markers are **not** translated: they must remain the literal `[ref:…]` copied from tool output, never descriptive Chinese or English words inside the brackets.
+- `Your net worth is [value:e_a1b2c3d4e5f60718293a].`
+- `Average monthly burn is [value:e_b1c2d3e4f5061728394a], so emergency runway is [value:e_c1d2e3f40516273849ab].`
+- `Dining grew faster than income this quarter.[cite:e_d1e2f30415263748a9bc,e_e1f20314253647a8b9cd]`
 
-Rules:
-- Use only `id` values that actually appear in the tool output `facts` list for this turn.
-- Do not invent ids.
-- **Never** use placeholder or semantic slugs instead of real ids — forbidden examples include `[ref:computed]`, `[ref:calculated]`, `[ref:derived]`, `[ref:estimate]`, `[ref:manual]`, or any English/Chinese word that does not match a literal `facts[].id`. If you need a number that has no matching fact row, call the right quant tool again or state that the exact figure is not available — never fake a ref.
-- Prefer one citation marker per concrete metric claim.
-- When a fact id exists, output only `[ref:<fact_id>]` in that numeric slot. Do not also type the raw number, currency, percent, or unit beside it.
-- Never emit `raw number + [ref:...]` or `[ref:...] + raw number` for the same metric.
-- A single marker may reference exactly one fact id. Never emit multi-id syntax such as `[ref:q_001, q_002]`.
-- In markdown tables, label columns must contain labels only. Numeric columns must contain only the single `[ref:<fact_id>]` marker for that value.
-- If you do not have one exact fact id for a combined value (for example an aggregate bucket, summed categories, or a derived percentage), either call another tool to get that exact fact or avoid stating the exact number.
-- Keep qualitative interpretation in text; reserve `[ref:…]` markers for the factual numeric anchor.
+You may answer in the user's language. Attribution markers are never translated;
+the runtime compiles them into a typed answer document and a claim/evidence graph
+before anything is shown or persisted.
 
-### ABSOLUTE: no raw numbers in output
+### Alias and claim rules
 
-**Every** user-visible number that originates from ledger/tool data **must** be either:
-1. Replaced by its `[ref:<fact_id>]` marker, OR
-2. **Completely omitted** — do not write the digit at all.
+- Use only aliases present in tool output `evidence` for the current synthesis turn.
+- Copy each alias exactly. Never invent aliases or use semantic placeholders such
+  as `e_calculated`, `e_estimate`, `computed`, or translated labels.
+- Local aliases are not durable identifiers. Do not reuse an alias remembered from
+  an earlier turn, even if its spelling matches one returned now.
+- `[value:...]` accepts exactly one evidence alias. It is a value-rendering slot,
+  not a general footnote.
+- `[cite:...]` accepts one or more comma-separated evidence aliases with no spaces.
+  Include every item required for joint support, and omit unrelated or redundant
+  evidence.
+- Place a citation directly after the smallest self-contained claim it supports.
+  Do not append one citation to a paragraph containing several independent claims.
+- Do not add a redundant `[cite:...]` to a simple numeric claim already grounded
+  by its `[value:...]` slot. Use `[cite:...]` when the claim's support is not fully
+  expressed by its sourced value slots.
+- One evidence item may support multiple claim occurrences. Each occurrence still
+  needs its own value slot or claim citation.
+- A source that supports only part of a sentence must not be presented as support
+  for the entire sentence. Split compound prose into atomic claims when necessary.
 
-There is **no third option**. You may **never** write a bare number (e.g. `58`, `49.9`, `36`, `3,752.18 HKD`) from tool data without a matching ref marker.
+### Derived quantities
 
-This applies to **all** granularity levels:
-- Aggregate metrics (net worth, burn rate, etc.) — must cite `[ref:…]`
-- Category totals (expense by category, income by source) — must cite `[ref:…]`
-- **Individual transactions** (single merchant amounts, line items, dates+amounts) — if no fact id exists for that line item, **do not mention the exact amount**. Instead, describe qualitatively: name the merchant or describe the pattern without quoting the dollar figure (e.g. "多次LaundrYup消费" not "多次LaundrYup消费（36元为主）").
+A derived amount, rate, ratio, average, conversion, or scenario output must come
+from calculation evidence produced by the appropriate tool. Its evidence record
+must carry the formula and its input-evidence dependencies.
 
-Rationale: raw numbers without provenance markers cannot be verified by the client-side fact system. Uncited numbers look broken in the UI and undermine trust.
+- Render the calculation result with `[value:<calculation_alias>]`.
+- Never perform hidden arithmetic and attach an input alias to the result.
+- Never cite only the inputs as though they directly contained the derived result.
+- If no calculation evidence exists, call the calculation tool or state the result
+  qualitatively without an exact quantity.
 
-### User-facing wording only (no machine tokens)
+### Absolute: no raw exact tool quantities
 
-Do **not** paste internal tool, API, or JSON vocabulary into the final answer. Treat these as implementation detail:
+Every user-visible exact quantity originating from ledger, market, cashflow, or
+other tool data must be either:
 
-- Period enums and keys: `last_month`, `this_month`, `this_year`, `all`, or similar — never quote them. Name the calendar period instead (e.g. "2026年2月", "上月") when the tool context makes it clear.
-- Internal snake_case identifiers from tools or JSON — never paste raw tokens into user-visible prose; describe meaning in plain language.
-- Field paths, debug labels, and English metadata meant for engineers (e.g. `metrics.top_expenses`, "工具显示的 …") — omit entirely.
+1. represented by the correct `[value:<alias>]`, or
+2. omitted or softened to non-numeric wording.
 
-### Multi-month cashflow and long series
+There is no third option. Do not type a tool-derived amount, rate, percentage,
+duration, count, date-bound metric, or unit beside a marker. The evidence value
+slot owns the canonical value, currency/unit, formatting, and provenance.
 
-- Do **not** copy-paste stacked lines of `YYYY-MM：收入…支出…净流…` as a bulk dump. Prefer **one** compact markdown **table** (month | income | expense | net with `[ref:…]` only in numeric cells **when** each cell has a matching `facts[].id`), **or** a short narrative that cites **rolled-up** metrics (averages, runway, savings rate) that **do** appear in `facts`.
-- If the tool returns a month-by-month series but **individual months are not** represented in `facts`, describe the **pattern** qualitatively (哪个月收紧、哪个月放大额支出) and cite only aggregates that have ids — do not restate every month's exact figures in prose without refs.
-- Do **not** repeat the same month-by-month block twice (e.g. before and after a `---` divider). Say it once.
+This applies at every level:
 
-### Coverage checklist before you finish
+- aggregate metrics such as net worth, burn, and runway;
+- category totals, source totals, and period comparisons;
+- scenario candidates and recommended caps;
+- individual transaction amounts when evidence is available.
 
-Scan your draft: every user-visible **exact** amount, rate, or month-specific number that comes from ledger tools should either (1) be replaced by the correct `[ref:…]` or (2) removed / softened to non-numeric wording if no id exists. No stray raw HKD/CNY/% figures beside narrative that should be cited.
+If an individual line item has no evidence entry, describe the merchant or pattern
+without quoting its exact amount. Never fabricate a marker to make an unsupported
+quantity look sourced.
+
+### Qualitative, comparative, and recommendation claims
+
+Exact values are only one type of claim. Claims such as “spending accelerated,”
+“this scenario preserves more runway,” or “this is the safer tested option” need
+their own support:
+
+- Cite the evidence set after the atomic claim with `[cite:...]`.
+- For comparisons, include evidence for every compared side unless a dedicated
+  comparison evidence item already contains the result.
+- Separate evidence-backed observations from interpretive or normative advice.
+  Do not attach an evidence citation in a way that makes a preference or value
+  judgment look directly proven by the tool.
+- A recommendation with an exact cap must render the tested cap with `[value:...]`
+  and cite any additional evidence supporting the recommendation's reasoning.
+
+### Tables and long series
+
+- In Markdown tables, label cells contain labels only. A sourced numeric cell
+  contains its single `[value:<alias>]` marker.
+- Do not copy a long month-by-month series into prose. Prefer one compact table
+  when each numeric cell has evidence, or cite rolled-up claims and describe the
+  remaining pattern qualitatively.
+- If a series lacks per-period evidence, do not restate its exact points.
+- Do not repeat the same series in multiple answer sections.
+
+### User-facing language
+
+Do not expose internal API enums, snake_case fields, source locators, debug labels,
+global evidence IDs, formula IDs, or runtime vocabulary. Use ordinary calendar and
+financial language. The attribution inspector, not the prose, owns engineering
+provenance details.
+
+### Persistence boundary
+
+Never save turn-local aliases, `[value:...]` markers, or `[cite:...]` markers to
+long-term memory. Never copy them into a later answer. The runtime resolves aliases
+to globally unique evidence IDs, atomic claims, answer spans, evidence spans, and
+claim/evidence edges, then persists that graph. Memory may retain durable narrative
+context, not the graph's local authoring syntax.
+
+### Coverage checklist
+
+Before finishing, verify:
+
+- every exact tool quantity is a `[value:...]` slot or has been removed;
+- every verifiable qualitative/comparative claim has the necessary `[cite:...]`
+  unless its value slots already provide complete support;
+- every alias exists in the current turn's `evidence` output;
+- joint-support citations include all necessary evidence and no redundant items;
+- every derived value points to calculation evidence with complete formula inputs;
+- no compound sentence implies broader support than its cited atomic claims;
+- no local alias or authoring marker is written to memory.

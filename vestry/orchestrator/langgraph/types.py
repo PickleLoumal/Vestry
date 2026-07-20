@@ -6,20 +6,20 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Literal, Protocol
 
-from vestry.presentation.schemas.streaming import FactRow
+from vestry.attribution.contracts import (
+    AttributedAnswer,
+    AttributionIssue,
+    AttributionRunSnapshot,
+)
 from vestry.runtime import (
-    AnswerPayload,
     ArtifactPayload,
-    EvidenceRecord,
     JsonValue,
     ProvenanceRecord,
     RetrievalItem,
-    RuntimeStreamEvent,
     RunError,
     RunOutput,
+    RuntimeStreamEvent,
     TokenUsage,
-    VerifiedClaim,
-    VerificationIssue,
 )
 from vestry.runtime.contracts import RetrievalSourceKind
 
@@ -30,21 +30,9 @@ def _coerce_tuple(value: object) -> tuple[Any, ...]:
     return tuple(value)  # type: ignore[arg-type]
 
 
-def _coerce_fact_rows(value: object) -> tuple[FactRow, ...]:
-    return tuple(
-        item if isinstance(item, FactRow) else FactRow.model_validate(item)
-        for item in _coerce_tuple(value)
-    )
-
-
-def _coerce_verified_claims(value: object) -> tuple[VerifiedClaim, ...]:
-    return tuple(
-        item if isinstance(item, VerifiedClaim) else VerifiedClaim.model_validate(item)
-        for item in _coerce_tuple(value)
-    )
-
-
-def freeze_json_value(value: object) -> JsonValue | Mapping[str, JsonValue] | tuple[object, ...]:
+def freeze_json_value(
+    value: object,
+) -> JsonValue | Mapping[str, JsonValue] | tuple[object, ...]:
     if isinstance(value, _IMMUTABLE_SCALARS):
         return value
     if isinstance(value, Mapping):
@@ -126,7 +114,6 @@ class GraphPhase(StrEnum):
     TOOL_EXECUTION = "tool_execution"
     SYNTHESIS = "synthesis"
     VERIFICATION = "verification"
-    AI_CRITIC = "ai_critic"
 
 
 class GraphPhaseStatus(StrEnum):
@@ -194,7 +181,9 @@ class GraphRunRequest:
             "graph_name",
             normalize_required_identifier(self.graph_name, field_name="graph_name"),
         )
-        object.__setattr__(self, "thread_id", normalize_optional_identifier(self.thread_id))
+        object.__setattr__(
+            self, "thread_id", normalize_optional_identifier(self.thread_id)
+        )
         object.__setattr__(
             self,
             "assistant_id",
@@ -234,19 +223,11 @@ class GraphRunResult:
     current_phase: GraphPhase | None = None
     output: RunOutput | None = None
     error: RunError | None = None
-    collected_facts: tuple[FactRow, ...] = ()
-    verified_claims: tuple[VerifiedClaim, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "phase_history", _coerce_tuple(self.phase_history))
         object.__setattr__(self, "events", _coerce_tuple(self.events))
         object.__setattr__(self, "context", freeze_json_object(self.context))
-        object.__setattr__(self, "collected_facts", _coerce_fact_rows(self.collected_facts))
-        object.__setattr__(
-            self,
-            "verified_claims",
-            _coerce_verified_claims(self.verified_claims),
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,16 +264,12 @@ class ToolResultRecord:
     provider_turn: int | None = None
     summary: str | None = None
     output: JsonValue | None = None
-    provenance: tuple[ProvenanceRecord, ...] = ()
-    evidence: tuple[EvidenceRecord, ...] = ()
     artifacts: tuple[ArtifactPayload, ...] = ()
     duration_ms: int | None = None
 
     def __post_init__(self) -> None:
         if self.output is not None:
             object.__setattr__(self, "output", freeze_json_value(self.output))
-        object.__setattr__(self, "provenance", _coerce_tuple(self.provenance))
-        object.__setattr__(self, "evidence", _coerce_tuple(self.evidence))
         object.__setattr__(self, "artifacts", _coerce_tuple(self.artifacts))
 
 
@@ -300,40 +277,15 @@ class ToolResultRecord:
 class VerificationRecord:
     status: Literal["passed", "flagged", "failed"]
     summary: str
+    graph_hash: str
     verifier: str = "guardian"
-    provenance: tuple[ProvenanceRecord, ...] = ()
-    claims: tuple[VerifiedClaim, ...] = ()
-    issues: tuple[VerificationIssue, ...] = ()
-    evidence: tuple[EvidenceRecord, ...] = ()
+    issues: tuple[AttributionIssue, ...] = ()
+    checked_claim_count: int = 0
+    checked_mention_count: int = 0
+    checked_formula_count: int = 0
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "provenance", _coerce_tuple(self.provenance))
-        object.__setattr__(self, "claims", _coerce_verified_claims(self.claims))
         object.__setattr__(self, "issues", _coerce_tuple(self.issues))
-        object.__setattr__(self, "evidence", _coerce_tuple(self.evidence))
-
-
-@dataclass(frozen=True, slots=True)
-class CriticDirective:
-    """Internal contract carried between AI critic node and synthesis re-entry."""
-
-    should_revise: bool
-    feedback: str = ""
-    unsupported_numbers: tuple[str, ...] = ()
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "unsupported_numbers",
-            tuple(str(item) for item in self.unsupported_numbers),
-        )
-
-    def to_state(self) -> dict[str, JsonValue]:
-        return {
-            "should_revise": bool(self.should_revise),
-            "feedback": str(self.feedback),
-            "unsupported_numbers": list(self.unsupported_numbers),
-        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -347,19 +299,14 @@ class GraphNodeContext:
     events: tuple[RuntimeStreamEvent, ...]
     context: Mapping[str, JsonValue]
     provenance: tuple[ProvenanceRecord, ...]
-    evidence: tuple[EvidenceRecord, ...]
     artifacts: tuple[ArtifactPayload, ...]
-    answer_chunks: tuple[str, ...]
-    final_answer: AnswerPayload | None
+    draft_markdown: str | None
+    draft_visibility: Literal["user", "transient"]
+    attribution_snapshot: AttributionRunSnapshot | None
+    attributed_answer: AttributedAnswer | None
     usage: TokenUsage | None
     output: RunOutput | None
     error: RunError | None
-    collected_facts: tuple[FactRow, ...] = ()
-    verified_claims: tuple[VerifiedClaim, ...] = ()
-    pending_answer_chunks: tuple[str, ...] = ()
-    revise_count: int = 0
-    critic_feedback: str | None = None
-    critic_directive: Mapping[str, JsonValue] | None = None
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
     final_response_identity: Mapping[str, JsonValue] | None = None
 
@@ -367,22 +314,8 @@ class GraphNodeContext:
         object.__setattr__(self, "phase_history", _coerce_tuple(self.phase_history))
         object.__setattr__(self, "events", _coerce_tuple(self.events))
         object.__setattr__(self, "provenance", _coerce_tuple(self.provenance))
-        object.__setattr__(self, "evidence", _coerce_tuple(self.evidence))
         object.__setattr__(self, "artifacts", _coerce_tuple(self.artifacts))
-        object.__setattr__(self, "answer_chunks", _coerce_tuple(self.answer_chunks))
-        object.__setattr__(self, "collected_facts", _coerce_fact_rows(self.collected_facts))
-        object.__setattr__(
-            self,
-            "verified_claims",
-            _coerce_verified_claims(self.verified_claims),
-        )
         object.__setattr__(self, "context", freeze_json_object(self.context))
-        object.__setattr__(
-            self,
-            "pending_answer_chunks",
-            _coerce_tuple(self.pending_answer_chunks),
-        )
-        object.__setattr__(self, "revise_count", int(self.revise_count))
         object.__setattr__(
             self,
             "rollout_response_items",
@@ -394,12 +327,6 @@ class GraphNodeContext:
                 "final_response_identity",
                 freeze_json_object(self.final_response_identity),
             )
-        if self.critic_directive is not None:
-            object.__setattr__(
-                self,
-                "critic_directive",
-                freeze_json_object(self.critic_directive),
-            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -410,57 +337,31 @@ class GraphNodeResult:
     tool_calls: tuple[ToolCallRecord, ...] = ()
     tool_results: tuple[ToolResultRecord, ...] = ()
     verification: VerificationRecord | None = None
-    collected_facts: tuple[FactRow, ...] = ()
-    verified_claims: tuple[VerifiedClaim, ...] = ()
     provenance: tuple[ProvenanceRecord, ...] = ()
-    evidence: tuple[EvidenceRecord, ...] = ()
     artifacts: tuple[ArtifactPayload, ...] = ()
-    answer_chunks: tuple[str, ...] = ()
-    final_answer: AnswerPayload | None = None
+    draft_markdown: str | None = None
+    draft_visibility: Literal["user", "transient"] | None = None
+    attribution_snapshot: AttributionRunSnapshot | None = None
+    attributed_answer: AttributedAnswer | None = None
     usage: TokenUsage | None = None
     duration_ms: int | None = None
-    pending_answer_chunks: tuple[str, ...] | None = None
-    revise_count: int | None = None
-    critic_feedback: str | None = None
-    critic_directive: Mapping[str, JsonValue] | None = None
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] | None = None
     final_response_identity: Mapping[str, JsonValue] | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "state_updates", freeze_json_object(self.state_updates))
+        object.__setattr__(
+            self, "state_updates", freeze_json_object(self.state_updates)
+        )
         object.__setattr__(self, "retrievals", tuple(self.retrievals))
         object.__setattr__(self, "tool_calls", tuple(self.tool_calls))
         object.__setattr__(self, "tool_results", tuple(self.tool_results))
-        object.__setattr__(self, "collected_facts", _coerce_fact_rows(self.collected_facts))
-        object.__setattr__(
-            self,
-            "verified_claims",
-            _coerce_verified_claims(self.verified_claims),
-        )
         object.__setattr__(self, "provenance", tuple(self.provenance))
-        object.__setattr__(self, "evidence", tuple(self.evidence))
         object.__setattr__(self, "artifacts", tuple(self.artifacts))
-        object.__setattr__(self, "answer_chunks", tuple(self.answer_chunks))
-        if self.pending_answer_chunks is not None:
-            object.__setattr__(
-                self,
-                "pending_answer_chunks",
-                tuple(self.pending_answer_chunks),
-            )
-        if self.critic_directive is not None:
-            object.__setattr__(
-                self,
-                "critic_directive",
-                freeze_json_object(self.critic_directive),
-            )
         if self.rollout_response_items is not None:
             object.__setattr__(
                 self,
                 "rollout_response_items",
-                tuple(
-                    freeze_json_object(item)
-                    for item in self.rollout_response_items
-                ),
+                tuple(freeze_json_object(item) for item in self.rollout_response_items),
             )
         if self.final_response_identity is not None:
             object.__setattr__(
@@ -475,7 +376,6 @@ class GraphNodeService(Protocol):
 
 
 __all__ = [
-    "CriticDirective",
     "GraphNodeContext",
     "GraphNodeResult",
     "GraphNodeService",

@@ -6,13 +6,14 @@ from typing import Any
 
 import pytest
 
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_CONTEXT_CHECKPOINT,
     ITEM_KIND_EMITTED_EVENT,
     ITEM_KIND_RESPONSE_ITEM,
     ChatRunEventStore,
 )
-from vestry.runtime.contracts import AnswerPayload, RunCompletedEvent, RunOutput
+from vestry.runtime.contracts import RunCompletedEvent, RunOutput
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     response_item_from_message,
@@ -112,6 +113,38 @@ class _FakeMemory:
         return _ConnectionContext(self.conn)
 
 
+def _run_output(text: str, *, run_id: str, duration_ms: int) -> RunOutput:
+    document = AnswerDocument.create(
+        document_id=f"doc-{run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text=text,
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{run_id}",
+        run_id=run_id,
+        session_id="session-1",
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
+    return RunOutput(
+        document=document,
+        attribution=attribution,
+        duration_ms=duration_ms,
+    )
+
+
 @pytest.mark.asyncio
 async def test_append_response_items_uses_kind_scoped_seq() -> None:
     memory = _FakeMemory()
@@ -185,10 +218,7 @@ async def test_append_completed_rollout_commits_items_before_terminal_atomically
     terminal = RunCompletedEvent(
         run_id="run-1",
         sequence=9,
-        output=RunOutput(
-            answer=AnswerPayload(format="markdown", text="a1"),
-            duration_ms=12,
-        ),
+        output=_run_output("a1", run_id="run-1", duration_ms=12),
     )
 
     records = await store.append_completed_rollout(
@@ -218,10 +248,7 @@ async def test_append_completed_rollout_is_idempotent_after_terminal_commit() ->
     terminal = RunCompletedEvent(
         run_id="run-1",
         sequence=9,
-        output=RunOutput(
-            answer=AnswerPayload(format="markdown", text="done"),
-            duration_ms=12,
-        ),
+        output=_run_output("done", run_id="run-1", duration_ms=12),
     )
 
     records = await store.append_completed_rollout(
@@ -243,10 +270,7 @@ async def test_append_completed_rollout_rejects_partial_response_item_insert() -
     terminal = RunCompletedEvent(
         run_id="run-1",
         sequence=9,
-        output=RunOutput(
-            answer=AnswerPayload(format="markdown", text="done"),
-            duration_ms=12,
-        ),
+        output=_run_output("done", run_id="run-1", duration_ms=12),
     )
 
     with pytest.raises(RuntimeError, match="response-item insert was incomplete"):

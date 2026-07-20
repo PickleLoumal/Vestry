@@ -7,12 +7,16 @@ from typing import Any, TypeVar
 
 from langgraph.graph import END, START, StateGraph
 
+from vestry.attribution.contracts import (
+    AnswerBlock,
+    BlockquoteBlock,
+    ListBlock,
+    ProposalRefBlock,
+)
 from vestry.logging import get_logger
 from vestry.runtime import (
-    AnswerDeltaEvent,
-    AnswerPayload,
+    AnswerDocumentEvent,
     ArtifactEvent,
-    EvidencePayload,
     PhaseEvent,
     RetrievalEvent,
     RunCompletedEvent,
@@ -24,10 +28,6 @@ from vestry.runtime import (
     ToolResultEvent,
     VerificationEvent,
 )
-from vestry.runtime.answer_parts import (
-    analysis_parts_from_markdown,
-    validate_proposal_anchor_invariants,
-)
 from vestry.runtime.turn_context import RuntimeTurnContext
 
 from .providers.base import ProviderRegistry
@@ -38,6 +38,7 @@ from .state import (
     build_node_context,
     state_to_result,
 )
+from .turn_opening import start_turn_opening_policy
 from .types import (
     GraphNodeService,
     GraphPhase,
@@ -54,6 +55,27 @@ logger = get_logger(__name__)
 _T = TypeVar("_T")
 
 
+def _proposal_group_ids(blocks: tuple[AnswerBlock, ...]) -> set[str]:
+    group_ids: set[str] = set()
+
+    def visit(children: tuple[AnswerBlock, ...]) -> None:
+        for block in children:
+            if isinstance(block, ProposalRefBlock):
+                if block.group_id in group_ids:
+                    raise ValueError(
+                        f"Proposal group {block.group_id} appears more than once"
+                    )
+                group_ids.add(block.group_id)
+            elif isinstance(block, ListBlock):
+                for item in block.items:
+                    visit(item.blocks)
+            elif isinstance(block, BlockquoteBlock):
+                visit(block.blocks)
+
+    visit(blocks)
+    return group_ids
+
+
 @dataclass(frozen=True, slots=True)
 class GraphNodeServices:
     planning: GraphNodeService
@@ -61,7 +83,6 @@ class GraphNodeServices:
     tool_execution: GraphNodeService
     synthesis: GraphNodeService
     verification: GraphNodeService
-    ai_critic: GraphNodeService | None = None
 
 
 class LangGraphApp:
@@ -80,8 +101,6 @@ class LangGraphApp:
     def compile(self) -> Any:
         if self._compiled is not None:
             return self._compiled
-
-        ai_critic_enabled = self._node_services.ai_critic is not None
 
         graph = StateGraph(RuntimeGraphState)
         graph.add_node(GraphPhase.BOOTSTRAP.value, self._bootstrap_node)
@@ -105,11 +124,6 @@ class LangGraphApp:
             GraphPhase.VERIFICATION.value,
             self._verification_node,
         )
-        if ai_critic_enabled:
-            graph.add_node(
-                GraphPhase.AI_CRITIC.value,
-                self._ai_critic_node,
-            )
         graph.add_node("finalize", self._finalize_node)
         graph.add_node("finalize_failure", self._finalize_failed_node)
 
@@ -135,20 +149,10 @@ class LangGraphApp:
             self._route_after_phase(GraphPhase.VERIFICATION.value),
         )
 
-        if ai_critic_enabled:
-            graph.add_conditional_edges(
-                GraphPhase.VERIFICATION.value,
-                self._route_after_verification(),
-            )
-            graph.add_conditional_edges(
-                GraphPhase.AI_CRITIC.value,
-                self._route_after_critic(),
-            )
-        else:
-            graph.add_conditional_edges(
-                GraphPhase.VERIFICATION.value,
-                self._route_after_phase("finalize"),
-            )
+        graph.add_conditional_edges(
+            GraphPhase.VERIFICATION.value,
+            self._route_after_phase("finalize"),
+        )
         graph.add_edge("finalize", END)
         graph.add_edge("finalize_failure", END)
 
@@ -218,12 +222,18 @@ class LangGraphApp:
             try:
                 turn_context = RuntimeTurnContext.from_graph_request(request)
                 if not turn_context.extra_metadata.get("onboarding_active"):
-                    start_skill_discovery(
+                    discovery_task = start_skill_discovery(
                         run_id=request.run_id,
                         query=request.query,
                         provider_registry=self._provider_registry,
                         activation_ctx=turn_context.skill_activation_context(),
                     )
+                    if discovery_task is None:
+                        start_turn_opening_policy(
+                            run_id=request.run_id,
+                            query=request.query,
+                            provider_registry=self._provider_registry,
+                        )
             except Exception as exc:
                 # Never destabilize bootstrap on a discovery launch failure.
                 logger.warning(
@@ -297,53 +307,20 @@ class LangGraphApp:
             service=self._node_services.verification,
         )
 
-    async def _ai_critic_node(self, state: RuntimeGraphState) -> dict[str, Any]:
-        ai_critic_service = self._node_services.ai_critic
-        if ai_critic_service is None:
-            # Defensive: route should not have placed us here.
-            return {
-                "status": GraphRunStatus.RUNNING,
-                "current_phase": GraphPhase.AI_CRITIC,
-                "phase_history": [GraphPhase.AI_CRITIC],
-                "events": [],
-                "sequence": state["sequence"],
-            }
-        return await self._execute_phase(
-            state,
-            phase=GraphPhase.AI_CRITIC,
-            service=ai_critic_service,
-        )
-
     async def _finalize_node(self, state: RuntimeGraphState) -> dict[str, Any]:
         request = state["request"]
         sequence = state["sequence"]
         try:
-            pending_chunks = list(state.get("pending_answer_chunks") or ())
-            answer = state["final_answer"]
+            answer = state["attributed_answer"]
             if answer is None:
-                answer_text = "".join(pending_chunks) or "".join(state["answer_chunks"])
-                if answer_text.strip():
-                    answer = AnswerPayload(format="markdown", text=answer_text)
-                else:
-                    raise ValueError(
-                        "LangGraph synthesis phase must provide a final answer "
-                        "or answer chunks"
-                    )
-
-            provenance = self._unique_by(
-                state["provenance"],
-                key=lambda record: record.provenance_id,
-            )
-            evidence = self._unique_by(
-                state["evidence"],
-                key=lambda record: record.record_id,
-            )
+                raise ValueError(
+                    "Verification must produce an AttributedAnswer before finalize"
+                )
             artifacts = self._unique_by(
                 state["artifacts"],
                 key=lambda artifact: artifact.artifact_id,
             )
 
-            parts = analysis_parts_from_markdown(answer.text)
             proposal_group_ids = set(state.get("proposal_group_ids") or ())
             for event in state["events"]:
                 if not isinstance(event, ToolResultEvent) or event.status != "success":
@@ -361,18 +338,15 @@ class LangGraphApp:
                 raw_group_id = raw_group.get("group_id")
                 if isinstance(raw_group_id, str) and raw_group_id.strip():
                     proposal_group_ids.add(raw_group_id.strip())
-            validate_proposal_anchor_invariants(
-                parts,
-                expected_group_ids=proposal_group_ids,
-            )
+            document_group_ids = _proposal_group_ids(answer.document.blocks)
+            if document_group_ids != proposal_group_ids:
+                raise ValueError(
+                    "Answer proposal anchors do not match successful proposal groups"
+                )
 
             output = RunOutput(
-                answer=answer,
-                parts=parts,
-                evidence=EvidencePayload(
-                    records=evidence,
-                    provenance=provenance,
-                ),
+                document=answer.document,
+                attribution=answer.attribution,
                 artifacts=artifacts,
                 usage=state["usage"],
                 duration_ms=max(
@@ -382,21 +356,16 @@ class LangGraphApp:
                 provider_model=state["provider"].model,
             )
 
-            events: list[Any] = []
-            if pending_chunks:
-                answer_format = answer.format if answer is not None else "markdown"
-                for chunk in pending_chunks:
-                    events.append(
-                        AnswerDeltaEvent(
-                            run_id=request.run_id,
-                            sequence=sequence,
-                            node=GraphPhase.SYNTHESIS.value,
-                            format=answer_format,
-                            delta=chunk,
-                            visibility=answer.visibility,
-                        )
-                    )
-                    sequence += 1
+            events: list[Any] = [
+                AnswerDocumentEvent(
+                    run_id=request.run_id,
+                    sequence=sequence,
+                    node="finalize",
+                    document=answer.document,
+                    attribution=answer.attribution,
+                )
+            ]
+            sequence += 1
 
             completed_event = RunCompletedEvent(
                 run_id=request.run_id,
@@ -419,9 +388,8 @@ class LangGraphApp:
                 "current_phase": None,
                 "events": events,
                 "sequence": sequence + 1,
-                "final_answer": answer,
+                "attributed_answer": answer,
                 "output": output,
-                "pending_answer_chunks": [],
             }
         except Exception as exc:
             finalize_error = RunError(
@@ -510,7 +478,6 @@ class LangGraphApp:
         try:
             result = await service(build_node_context(state, phase=phase))
             collected_provenance = list(result.provenance)
-            collected_evidence = list(result.evidence)
             collected_artifacts = list(result.artifacts)
 
             for retrieval in result.retrievals:
@@ -565,8 +532,6 @@ class LangGraphApp:
                                 if tool_result.output is not None
                                 else None
                             ),
-                            provenance=tool_result.provenance,
-                            evidence=tool_result.evidence,
                             artifacts=tool_result.artifacts,
                             duration_ms=tool_result.duration_ms,
                         )
@@ -574,8 +539,6 @@ class LangGraphApp:
                     sequence += 1
 
             for tool_result in result.tool_results:
-                collected_provenance.extend(tool_result.provenance)
-                collected_evidence.extend(tool_result.evidence)
                 collected_artifacts.extend(tool_result.artifacts)
 
             if result.verification is not None:
@@ -587,60 +550,29 @@ class LangGraphApp:
                         verifier=result.verification.verifier,
                         status=result.verification.status,
                         summary=result.verification.summary,
-                        provenance=result.verification.provenance,
-                        claims=result.verification.claims,
+                        graph_hash=result.verification.graph_hash,
                         issues=result.verification.issues,
-                        evidence=result.verification.evidence,
+                        checked_claim_count=(
+                            result.verification.checked_claim_count
+                        ),
+                        checked_mention_count=(
+                            result.verification.checked_mention_count
+                        ),
+                        checked_formula_count=(
+                            result.verification.checked_formula_count
+                        ),
                     )
                 )
                 sequence += 1
-                collected_provenance.extend(result.verification.provenance)
-                collected_evidence.extend(result.verification.evidence)
 
             if result.artifacts:
-                artifact_provenance = self._unique_by(
-                    [*state["provenance"], *collected_provenance],
-                    key=lambda record: record.provenance_id,
-                )
                 for artifact in result.artifacts:
                     events.append(
                         ArtifactEvent(
                             run_id=request.run_id,
                             sequence=sequence,
                             node=phase.value,
-                            provenance=artifact_provenance,
                             artifact=artifact,
-                        )
-                    )
-                    sequence += 1
-
-            if phase != GraphPhase.SYNTHESIS and result.answer_chunks:
-                answer_format = (
-                    result.final_answer.format
-                    if result.final_answer is not None
-                    else (
-                        state["final_answer"].format
-                        if state["final_answer"] is not None
-                        else "markdown"
-                    )
-                )
-                for chunk in result.answer_chunks:
-                    events.append(
-                        AnswerDeltaEvent(
-                            run_id=request.run_id,
-                            sequence=sequence,
-                            node=phase.value,
-                            format=answer_format,
-                            delta=chunk,
-                            visibility=(
-                                result.final_answer.visibility
-                                if result.final_answer is not None
-                                else (
-                                    state["final_answer"].visibility
-                                    if state["final_answer"] is not None
-                                    else "user"
-                                )
-                            ),
                         )
                     )
                     sequence += 1
@@ -659,25 +591,6 @@ class LangGraphApp:
 
             merged_context = thaw_json_object(state["context"])
             merged_context.update(thaw_json_object(result.state_updates))
-            phase_verified_claims = self._unique_by(
-                [
-                    *result.verified_claims,
-                    *(
-                        result.verification.claims
-                        if result.verification is not None
-                        else ()
-                    ),
-                ],
-                key=lambda claim: claim.fact_id,
-            )
-            merged_collected_facts = self._unique_by(
-                [*state["collected_facts"], *result.collected_facts],
-                key=lambda fact: fact.id,
-            )
-            merged_verified_claims = self._unique_by(
-                [*state["verified_claims"], *phase_verified_claims],
-                key=lambda claim: claim.fact_id,
-            )
             phase_proposal_group_ids: list[str] = []
             for tool_result in result.tool_results:
                 if tool_result.status != "success":
@@ -706,28 +619,31 @@ class LangGraphApp:
                 "sequence": sequence,
                 "context": freeze_json_object(merged_context),
                 "provenance": collected_provenance,
-                "evidence": collected_evidence,
                 "artifacts": collected_artifacts,
                 "proposal_group_ids": phase_proposal_group_ids,
-                "answer_chunks": list(result.answer_chunks),
-                "collected_facts": list(merged_collected_facts),
-                "verified_claims": list(merged_verified_claims),
-                "final_answer": result.final_answer or state["final_answer"],
+                "draft_markdown": (
+                    result.draft_markdown
+                    if result.draft_markdown is not None
+                    else state["draft_markdown"]
+                ),
+                "draft_visibility": (
+                    result.draft_visibility
+                    if result.draft_visibility is not None
+                    else state["draft_visibility"]
+                ),
+                "attribution_snapshot": (
+                    result.attribution_snapshot
+                    if result.attribution_snapshot is not None
+                    else state["attribution_snapshot"]
+                ),
+                "attributed_answer": (
+                    result.attributed_answer
+                    if result.attributed_answer is not None
+                    else state["attributed_answer"]
+                ),
                 "usage": result.usage if result.usage is not None else state["usage"],
                 "duration_ms": state["duration_ms"],
             }
-            if result.pending_answer_chunks is not None:
-                phase_state["pending_answer_chunks"] = list(
-                    result.pending_answer_chunks
-                )
-            if result.revise_count is not None:
-                phase_state["revise_count"] = int(result.revise_count)
-            if result.critic_feedback is not None:
-                phase_state["critic_feedback"] = result.critic_feedback
-            if result.critic_directive is not None:
-                phase_state["critic_directive"] = thaw_json_object(
-                    result.critic_directive
-                )
             if result.rollout_response_items is not None:
                 phase_state["rollout_response_items"] = [
                     thaw_json_object(item)
@@ -780,40 +696,6 @@ class LangGraphApp:
             if state["status"] == GraphRunStatus.FAILED:
                 return "finalize_failure"
             return next_node
-
-        return _route
-
-    def _route_after_verification(self):
-        """Skip the critic module entirely when it is disabled for this actor."""
-
-        def _route(state: RuntimeGraphState) -> str:
-            if state["status"] == GraphRunStatus.FAILED:
-                return "finalize_failure"
-            critic = self._node_services.ai_critic
-            enabled_for_actor = getattr(critic, "enabled_for_current_actor", None)
-            if callable(enabled_for_actor) and not enabled_for_actor():
-                return "finalize"
-            return GraphPhase.AI_CRITIC.value
-
-        return _route
-
-    def _route_after_critic(self):
-        ai_critic_service = self._node_services.ai_critic
-        max_revisions = (
-            getattr(ai_critic_service, "max_revisions", 0)
-            if ai_critic_service is not None
-            else 0
-        )
-
-        def _route(state: RuntimeGraphState) -> str:
-            if state["status"] == GraphRunStatus.FAILED:
-                return "finalize_failure"
-            directive = state.get("critic_directive") or {}
-            should_revise = bool(directive.get("should_revise"))
-            revise_count = int(state.get("revise_count", 0) or 0)
-            if should_revise and revise_count <= max_revisions:
-                return GraphPhase.SYNTHESIS.value
-            return "finalize"
 
         return _route
 

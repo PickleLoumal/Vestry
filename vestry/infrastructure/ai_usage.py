@@ -6,13 +6,14 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
 
 from vestry.infrastructure.ai_pricing import estimate_ai_cost_usd_ticks
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import session_scope
 from vestry.ledger.tenancy import get_ledger_owner_user_id, ledger_owner_scope
 from vestry.logging import get_logger
@@ -24,12 +25,13 @@ AiUsageRange = Literal["7d", "30d", "90d", "all"]
 AI_USAGE_SCENARIOS = frozenset(
     {
         "chat",
+        "turn_opening_policy",
         "skill_discovery",
         "transaction_suggestions",
         "transaction_parse",
         "session_title",
         "context_compaction",
-        "ai_critic",
+        "attribution_evaluator",
         "memory_extractor",
         "csv_import",
         "scout",
@@ -116,9 +118,7 @@ def resolve_reasoning_effort(
     if (normalized := normalize_reasoning_effort(explicit)) is not None:
         return normalized
     request_metadata = metadata or {}
-    from_metadata = normalize_reasoning_effort(
-        request_metadata.get("reasoning_effort")
-    )
+    from_metadata = normalize_reasoning_effort(request_metadata.get("reasoning_effort"))
     if from_metadata is not None:
         return from_metadata
     options = request_metadata.get("provider_options")
@@ -143,11 +143,7 @@ def normalize_usage_page(
     page_size: int,
     total: int,
 ) -> tuple[int, int]:
-    size = (
-        page_size
-        if page_size in AI_USAGE_PAGE_SIZES
-        else AI_USAGE_DEFAULT_PAGE_SIZE
-    )
+    size = page_size if page_size in AI_USAGE_PAGE_SIZES else AI_USAGE_DEFAULT_PAGE_SIZE
     total_pages = max(1, (max(0, total) + size - 1) // size)
     return max(1, min(int(page or 1), total_pages)), size
 
@@ -214,9 +210,7 @@ def _resolve_total_tokens(
         raw_usage.get("total_tokens") or raw_usage.get("totalTokenCount")
     )
     component_total = (
-        normalized.input_tokens
-        + normalized.output_tokens
-        + normalized.reasoning_tokens
+        normalized.input_tokens + normalized.output_tokens + normalized.reasoning_tokens
     )
     if explicit is not None and (explicit > 0 or component_total == 0):
         return explicit
@@ -438,7 +432,7 @@ def range_start(
 ) -> date | None:
     if selected_range == "all":
         return None
-    anchor = today or datetime.now(timezone.utc).date()
+    anchor = today or ledger_business_date()
     days = {"7d": 7, "30d": 30, "90d": 90}[selected_range]
     return anchor - timedelta(days=days - 1)
 
@@ -456,7 +450,7 @@ def resolve_usage_date_bounds(
     fallback for older clients.
     """
 
-    anchor = today or datetime.now(timezone.utc).date()
+    anchor = today or ledger_business_date()
     if start_date is not None or end_date is not None:
         start = start_date
         end = end_date
@@ -500,9 +494,10 @@ async def load_ai_usage_summary(
     with ledger_owner_scope(user_id):
         async with session_scope() as session:
             totals_row = (
-                await session.execute(
-                    text(
-                        f"""
+                (
+                    await session.execute(
+                        text(
+                            f"""
                         SELECT
                             COUNT(*)::bigint AS requests,
                             COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
@@ -515,14 +510,18 @@ async def load_ai_usage_summary(
                         FROM ai_usage_events
                         WHERE {where}
                         """
-                    ),
-                    params,
+                        ),
+                        params,
+                    )
                 )
-            ).mappings().one()
+                .mappings()
+                .one()
+            )
             daily_rows = (
-                await session.execute(
-                    text(
-                        f"""
+                (
+                    await session.execute(
+                        text(
+                            f"""
                         SELECT
                             created_at::date AS date,
                             COUNT(*)::bigint AS requests,
@@ -536,10 +535,13 @@ async def load_ai_usage_summary(
                         GROUP BY created_at::date
                         ORDER BY created_at::date
                         """
-                    ),
-                    params,
+                        ),
+                        params,
+                    )
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
             recent_total = int(totals_row["requests"] or 0)
             resolved_page, resolved_page_size = normalize_usage_page(
                 page=page,
@@ -552,9 +554,10 @@ async def load_ai_usage_summary(
                 "recent_offset": (resolved_page - 1) * resolved_page_size,
             }
             recent_rows = (
-                await session.execute(
-                    text(
-                        f"""
+                (
+                    await session.execute(
+                        text(
+                            f"""
                         SELECT
                             id,
                             created_at,
@@ -576,10 +579,13 @@ async def load_ai_usage_summary(
                         LIMIT :recent_limit
                         OFFSET :recent_offset
                         """
-                    ),
-                    recent_params,
+                        ),
+                        recent_params,
+                    )
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
 
     _int_keys = frozenset(
         {

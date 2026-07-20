@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
 
+from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.contracts import AttributionIssue
 from vestry.runtime import (
-    AnswerPayload,
-    ArtifactPayload,
+    AnswerDocumentEvent,
     ArtifactEvent,
-    EvidencePayload,
-    EvidenceRecord,
+    ArtifactPayload,
     PhaseEvent,
     ProvenanceRecord,
     RetrievalEvent,
@@ -24,7 +24,6 @@ from vestry.runtime import (
     ToolCallEvent,
     ToolResultEvent,
     VerificationEvent,
-    VerificationIssue,
 )
 
 
@@ -44,19 +43,6 @@ def _provenance_record(**overrides: object) -> ProvenanceRecord:
     return ProvenanceRecord.model_validate(payload)
 
 
-def _evidence_record(**overrides: object) -> EvidenceRecord:
-    payload: dict[str, object] = {
-        "record_id": "evidence_runway",
-        "kind": "metric",
-        "label": "Runway",
-        "summary": "Runway derived from cash balance divided by burn rate.",
-        "value": {"months": 8.4},
-        "provenance_ids": ["prov_ledger_runway"],
-    }
-    payload.update(overrides)
-    return EvidenceRecord.model_validate(payload)
-
-
 def _artifact_payload(**overrides: object) -> ArtifactPayload:
     payload: dict[str, object] = {
         "artifact_id": "artifact_runway_table",
@@ -67,10 +53,22 @@ def _artifact_payload(**overrides: object) -> ArtifactPayload:
             "columns": ["metric", "value"],
             "rows": [["runway_months", 8.4]],
         },
-        "provenance_ids": ["prov_ledger_runway"],
+        "source_ids": [],
     }
     payload.update(overrides)
     return ArtifactPayload.model_validate(payload)
+
+
+def _compile_answer(*, run_id: str, markdown: str):
+    attribution_run = AttributionRun.open(
+        run_id=run_id,
+        session_id="session_langgraph_runtime_scaffold",
+    )
+    snapshot = attribution_run.freeze()
+    return snapshot, AnswerAttributor.compile(
+        raw_markdown=markdown,
+        evidence=snapshot,
+    )
 
 
 class _DummyClient:
@@ -86,9 +84,14 @@ class _DummyClient:
         return {"label": self.label}
 
 
-def test_provider_registry_resolves_xai_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_provider_registry_resolves_xai_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from vestry.orchestrator.langgraph.providers import xai as xai_provider_module
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import ProviderName
 
     monkeypatch.setattr(
@@ -114,9 +117,14 @@ def test_provider_registry_resolves_xai_adapter(monkeypatch: pytest.MonkeyPatch)
     assert resolved.capabilities.supports_non_streaming is True
 
 
-def test_provider_registry_resolves_gemini_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_provider_registry_resolves_gemini_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from vestry.orchestrator.langgraph.providers import gemini as gemini_provider_module
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import ProviderName
 
     monkeypatch.setattr(
@@ -142,9 +150,14 @@ def test_provider_registry_resolves_gemini_adapter(monkeypatch: pytest.MonkeyPat
     assert resolved.capabilities.supports_non_streaming is False
 
 
-def test_provider_registry_resolves_glm_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_provider_registry_resolves_glm_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from vestry.orchestrator.langgraph.providers import glm as glm_provider_module
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import ProviderName
 
     monkeypatch.setattr(
@@ -172,7 +185,10 @@ def test_provider_registry_resolves_glm_adapter(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_provider_registry_rejects_unknown_provider_name() -> None:
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import ProviderName
 
     registry = ProviderRegistry(
@@ -190,7 +206,10 @@ def test_provider_registry_rejects_unknown_provider_name() -> None:
 
 
 def test_provider_registry_rejects_disabled_provider_client() -> None:
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import ProviderName
 
     registry = ProviderRegistry(
@@ -207,8 +226,13 @@ def test_provider_registry_rejects_disabled_provider_client() -> None:
         registry.resolve(provider=ProviderName.XAI)
 
 
-def test_provider_registry_normalizes_blank_provider_model_override_to_default() -> None:
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+def test_provider_registry_normalizes_blank_provider_model_override_to_default() -> (
+    None
+):
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import ProviderName
 
     registry = ProviderRegistry(
@@ -249,7 +273,10 @@ def test_provider_registry_requires_explicit_default_when_provider_omitted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.orchestrator.langgraph.providers import base as provider_base_module
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
 
     monkeypatch.setattr(provider_base_module.settings, "llm_provider", "gemini")
 
@@ -267,7 +294,10 @@ def test_provider_registry_requires_explicit_default_when_provider_omitted(
 
 
 def test_provider_registry_uses_explicit_default_provider() -> None:
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import ProviderName
 
     registry = ProviderRegistry(
@@ -287,7 +317,10 @@ def test_provider_registry_uses_explicit_default_provider() -> None:
 
 
 def test_provider_registry_rejects_unsupported_explicit_default_on_resolution() -> None:
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
 
     registry = ProviderRegistry(
         defaults=ProviderDefaults(
@@ -408,10 +441,11 @@ def test_graph_node_context_and_state_updates_are_deeply_immutable() -> None:
         events=(),
         context={"plan": {"steps": ["retrieve", "synthesize"]}},
         provenance=(),
-        evidence=(),
         artifacts=(),
-        answer_chunks=(),
-        final_answer=None,
+        draft_markdown=None,
+        draft_visibility="user",
+        attribution_snapshot=None,
+        attributed_answer=None,
         usage=None,
         output=None,
         error=None,
@@ -475,9 +509,12 @@ def test_public_value_objects_coerce_list_inputs_to_tuples() -> None:
     )
 
     provenance = _provenance_record()
-    evidence = _evidence_record()
     artifact = _artifact_payload()
-    verification_issue = VerificationIssue(severity="warning", message="Rounded output")
+    verification_issue = AttributionIssue(
+        code="ROUNDED_OUTPUT",
+        severity="warning",
+        message="Rounded output",
+    )
     start_event = RunStartedEvent(
         run_id="run_value_object",
         sequence=0,
@@ -510,16 +547,13 @@ def test_public_value_objects_coerce_list_inputs_to_tuples() -> None:
         call_id="call_1",
         tool_name="quant_deep_scan",
         status="success",
-        provenance=[provenance],
-        evidence=[evidence],
         artifacts=[artifact],
     )
     verification = VerificationRecord(
         status="passed",
         summary="Verified",
-        provenance=[provenance],
+        graph_hash="0" * 64,
         issues=[verification_issue],
-        evidence=[evidence],
     )
     context = GraphNodeContext(
         request=request,
@@ -531,10 +565,11 @@ def test_public_value_objects_coerce_list_inputs_to_tuples() -> None:
         events=[start_event],
         context={"plan": {"steps": ["retrieve"]}},
         provenance=[provenance],
-        evidence=[evidence],
         artifacts=[artifact],
-        answer_chunks=["Runway stable."],
-        final_answer=None,
+        draft_markdown="Runway stable.",
+        draft_visibility="user",
+        attribution_snapshot=None,
+        attributed_answer=None,
         usage=None,
         output=None,
         error=None,
@@ -552,25 +587,17 @@ def test_public_value_objects_coerce_list_inputs_to_tuples() -> None:
     )
 
     assert isinstance(retrieval.items, tuple)
-    assert isinstance(tool_result.provenance, tuple)
-    assert isinstance(tool_result.evidence, tuple)
     assert isinstance(tool_result.artifacts, tuple)
-    assert isinstance(verification.provenance, tuple)
     assert isinstance(verification.issues, tuple)
-    assert isinstance(verification.evidence, tuple)
     assert isinstance(context.phase_history, tuple)
     assert isinstance(context.events, tuple)
     assert isinstance(context.provenance, tuple)
-    assert isinstance(context.evidence, tuple)
     assert isinstance(context.artifacts, tuple)
-    assert isinstance(context.answer_chunks, tuple)
     assert isinstance(result.phase_history, tuple)
     assert isinstance(result.events, tuple)
 
     with pytest.raises(AttributeError):
         retrieval.items.append(RetrievalItem(provenance=provenance, score=0.8))
-    with pytest.raises(AttributeError):
-        tool_result.provenance.append(provenance)
     with pytest.raises(AttributeError):
         verification.issues.append(verification_issue)
     with pytest.raises(AttributeError):
@@ -611,7 +638,10 @@ def test_tool_result_record_validates_and_freezes_output() -> None:
 
 def test_langgraph_app_compiles_with_injected_stub_nodes() -> None:
     from vestry.orchestrator.langgraph.graph import GraphNodeServices, LangGraphApp
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
 
     async def _empty_node(_context):
@@ -643,9 +673,12 @@ def test_langgraph_app_compiles_with_injected_stub_nodes() -> None:
 
 
 @pytest.mark.asyncio
-async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runtime_output() -> None:
+async def test_graph_runtime_traverses_phases_and_builds_typed_output() -> None:
     from vestry.orchestrator.langgraph.graph import GraphNodeServices
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import (
         GraphNodeResult,
         GraphPhase,
@@ -655,44 +688,14 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
         ToolResultRecord,
         VerificationRecord,
     )
-    from vestry.runtime import VerifiedClaim
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
 
     provenance = _provenance_record()
-    evidence = _evidence_record()
     artifact = _artifact_payload()
     phase_artifact = _artifact_payload(artifact_id="artifact_runway_summary")
-    fact_row = {
-        "id": "q_001",
-        "source": "calc",
-        "kind": "metric",
-        "label": "Runway",
-        "numeric_value": 8.4,
-        "display_value": "8.4 months",
-        "unit": "months",
-        "currency": None,
-        "query_timestamp": "2026-03-30T00:00:00Z",
-        "tool_name": "quant_deep_scan",
-        "api_endpoint": "quant://deep_scan",
-        "field_path": "metrics.survival_runway.months",
-        "raw_fields": ["metrics.survival_runway.months"],
-        "url": None,
-        "calculation_method": "cash balance / monthly burn",
-        "confidence": 1.0,
-        "fact_scope": "user_financial",
-        "group": "summary",
-        "display_order": 1,
-    }
-    verified_claim = VerifiedClaim(
-        fact_id="q_001",
-        label="Runway",
-        source="calc",
-        display_value="8.4 months",
-        numeric_value=8.4,
-        unit="months",
-        match_type="exact",
-        confidence=1.0,
-        tooltip="Source: Calc | 8.4 months",
+    attribution_snapshot, attributed_answer = _compile_answer(
+        run_id="run_langgraph_1",
+        markdown="Runway looks stable.",
     )
     seen_current_phases: list[GraphPhase] = []
 
@@ -736,8 +739,6 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
                     status="success",
                     summary="Computed runway from ledger aggregates.",
                     output={"runway_months": 8.4},
-                    provenance=(provenance,),
-                    evidence=(evidence,),
                     artifacts=(artifact,),
                     duration_ms=12,
                 ),
@@ -750,27 +751,22 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
         return GraphNodeResult(
             provenance=(provenance,),
             artifacts=(phase_artifact,),
-            collected_facts=(fact_row,),
-            answer_chunks=("Runway looks stable at 8.4 months.",),
-            final_answer=AnswerPayload(
-                format="markdown",
-                text="Runway looks stable at 8.4 months.",
-            ),
+            draft_markdown="Runway looks stable.",
+            attribution_snapshot=attribution_snapshot,
         )
 
     async def _verification(context):
-        assert len(context.collected_facts) == 1
-        assert context.collected_facts[0].id == "q_001"
-        assert context.verified_claims == ()
+        assert context.draft_markdown == "Runway looks stable."
+        assert context.attribution_snapshot == attribution_snapshot
+        assert context.attributed_answer is None
         return GraphNodeResult(
-            verified_claims=(verified_claim,),
+            attributed_answer=attributed_answer,
             verification=VerificationRecord(
                 status="passed",
-                summary="Verified runway against the deterministic ledger snapshot.",
-                provenance=(provenance,),
-                claims=(verified_claim,),
-                evidence=(evidence,),
-            )
+                summary="Validated the attributed answer contract.",
+                graph_hash=attributed_answer.attribution.graph_hash,
+                checked_claim_count=len(attributed_answer.attribution.claims),
+            ),
         )
 
     runtime = GraphRuntimeService(
@@ -818,11 +814,8 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
         "tool_success": True,
     }
     assert result.output is not None
-    assert result.output.answer.text == "Runway looks stable at 8.4 months."
-    assert result.collected_facts[0].id == "q_001"
-    assert result.verified_claims[0].fact_id == "q_001"
-    assert result.output.evidence.records[0].record_id == "evidence_runway"
-    assert result.output.evidence.provenance[0].provenance_id == "prov_ledger_runway"
+    assert result.output.document.plain_text == "Runway looks stable."
+    assert result.output.attribution == attributed_answer.attribution
     assert result.output.artifacts[0].artifact_id == "artifact_runway_table"
     assert result.output.artifacts[1].artifact_id == "artifact_runway_summary"
     assert seen_current_phases == [GraphPhase.PLANNING, GraphPhase.RETRIEVAL]
@@ -833,25 +826,37 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
     assert any(isinstance(event, ToolCallEvent) for event in result.events)
     assert any(isinstance(event, ToolResultEvent) for event in result.events)
     assert any(isinstance(event, VerificationEvent) for event in result.events)
+    assert any(isinstance(event, AnswerDocumentEvent) for event in result.events)
 
     last_tool_result_index = max(
-        index for index, event in enumerate(result.events) if isinstance(event, ToolResultEvent)
+        index
+        for index, event in enumerate(result.events)
+        if isinstance(event, ToolResultEvent)
     )
     last_artifact_index = max(
-        index for index, event in enumerate(result.events) if isinstance(event, ArtifactEvent)
+        index
+        for index, event in enumerate(result.events)
+        if isinstance(event, ArtifactEvent)
     )
     verification_index = next(
-        index for index, event in enumerate(result.events) if isinstance(event, VerificationEvent)
+        index
+        for index, event in enumerate(result.events)
+        if isinstance(event, VerificationEvent)
     )
     completed_index = next(
-        index for index, event in enumerate(result.events) if isinstance(event, RunCompletedEvent)
+        index
+        for index, event in enumerate(result.events)
+        if isinstance(event, RunCompletedEvent)
     )
     assert last_tool_result_index < verification_index < completed_index
     assert last_artifact_index < verification_index
     verification_event = next(
         event for event in result.events if isinstance(event, VerificationEvent)
     )
-    assert verification_event.claims[0].fact_id == "q_001"
+    assert verification_event.graph_hash == attributed_answer.attribution.graph_hash
+    assert verification_event.checked_claim_count == len(
+        attributed_answer.attribution.claims
+    )
     assert any(
         isinstance(event, ArtifactEvent)
         and event.artifact.artifact_id == "artifact_runway_summary"
@@ -876,22 +881,28 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
 
 
 @pytest.mark.asyncio
-async def test_graph_runtime_service_stream_yields_incremental_events_and_terminal_result() -> None:
+async def test_graph_runtime_stream_yields_events_and_terminal_result() -> None:
     from vestry.orchestrator.langgraph.graph import GraphNodeServices
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
 
     async def _empty_node(_context):
         return GraphNodeResult()
 
+    attribution_snapshot, attributed_answer = _compile_answer(
+        run_id="run_stream_values_mode",
+        markdown="Runway remains healthy.",
+    )
+
     async def _synthesis(_context):
         return GraphNodeResult(
-            answer_chunks=("Runway remains healthy.",),
-            final_answer=AnswerPayload(
-                format="markdown",
-                text="Runway remains healthy.",
-            ),
+            draft_markdown="Runway remains healthy.",
+            attribution_snapshot=attribution_snapshot,
+            attributed_answer=attributed_answer,
         )
 
     runtime = GraphRuntimeService(
@@ -932,25 +943,38 @@ async def test_graph_runtime_service_stream_yields_incremental_events_and_termin
     assert result_updates[0].result is not None
     assert result_updates[0].result.status.value == "completed"
     assert result_updates[0].result.output is not None
-    assert result_updates[0].result.output.answer.text == "Runway remains healthy."
+    assert (
+        result_updates[0].result.output.document.plain_text == "Runway remains healthy."
+    )
     assert events[0].event == "run_started"
     assert any(event.event == "phase" for event in events)
+    assert any(event.event == "answer_document" for event in events)
     assert events[-1].event == "run_completed"
 
 
 @pytest.mark.asyncio
 async def test_graph_runtime_service_emits_canonicalized_request_identifiers() -> None:
     from vestry.orchestrator.langgraph.graph import GraphNodeServices
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
 
     async def _empty_node(_context):
         return GraphNodeResult()
 
+    attribution_snapshot, attributed_answer = _compile_answer(
+        run_id="run_canonicalized",
+        markdown="Runway is stable.",
+    )
+
     async def _synthesis(_context):
         return GraphNodeResult(
-            final_answer=AnswerPayload(format="markdown", text="Runway is stable."),
+            draft_markdown="Runway is stable.",
+            attribution_snapshot=attribution_snapshot,
+            attributed_answer=attributed_answer,
         )
 
     runtime = GraphRuntimeService(
@@ -999,8 +1023,15 @@ async def test_graph_runtime_service_emits_canonicalized_request_identifiers() -
 @pytest.mark.asyncio
 async def test_graph_runtime_service_returns_failed_run_when_node_raises() -> None:
     from vestry.orchestrator.langgraph.graph import GraphNodeServices
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
-    from vestry.orchestrator.langgraph.types import GraphNodeResult, GraphPhase, ProviderName
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
+    from vestry.orchestrator.langgraph.types import (
+        GraphNodeResult,
+        GraphPhase,
+        ProviderName,
+    )
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
 
     async def _planning(_context):
@@ -1060,97 +1091,13 @@ async def test_graph_runtime_service_returns_failed_run_when_node_raises() -> No
 
 
 @pytest.mark.asyncio
-async def test_graph_runtime_service_returns_phase_failed_when_event_materialization_fails() -> None:
-    from vestry.orchestrator.langgraph.graph import GraphNodeServices
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
-    from vestry.orchestrator.langgraph.types import (
-        GraphNodeResult,
-        GraphPhase,
-        ProviderName,
-        ToolResultRecord,
-    )
-    from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
-
-    async def _empty_node(_context):
-        return GraphNodeResult()
-
-    async def _tool_execution(_context):
-        return GraphNodeResult(
-            tool_results=(
-                ToolResultRecord(
-                    call_id="call_invalid_links",
-                    tool_name="quant_deep_scan",
-                    status="success",
-                    evidence=(
-                        _evidence_record(
-                            record_id="evidence_missing_prov",
-                            provenance_ids=["prov_missing"],
-                        ),
-                    ),
-                ),
-            ),
-        )
-
-    runtime = GraphRuntimeService(
-        node_services=GraphNodeServices(
-            planning=_empty_node,
-            retrieval=_empty_node,
-            tool_execution=_tool_execution,
-            synthesis=_empty_node,
-            verification=_empty_node,
-        ),
-        provider_registry=ProviderRegistry(
-            defaults=ProviderDefaults(
-                default_provider=ProviderName.XAI,
-                xai_model="grok-test",
-                gemini_model="gemini-test",
-            ),
-            xai_factory=lambda: _DummyClient("xai"),
-            gemini_factory=lambda: _DummyClient("gemini"),
-        ),
-    )
-
-    result = await runtime.invoke(
-        GraphRunRequest(
-            run_id="run_event_materialization_failure",
-            query="Why did tool execution fail?",
-            provider=ProviderName.XAI,
-        )
-    )
-
-    assert result.status.value == "failed"
-    assert result.current_phase is GraphPhase.TOOL_EXECUTION
-    assert result.output is None
-    assert isinstance(result.error, RunError)
-    assert result.error.code == "TOOL_EXECUTION_FAILED"
-    assert dict(result.error.details) == {
-        "phase": "tool_execution",
-        "exception_type": "ValidationError",
-    }
-
-    phase_events = [event for event in result.events if isinstance(event, PhaseEvent)]
-    assert [(event.phase, event.status) for event in phase_events] == [
-        ("bootstrap", "started"),
-        ("bootstrap", "completed"),
-        ("planning", "started"),
-        ("planning", "completed"),
-        ("retrieval", "started"),
-        ("retrieval", "completed"),
-        ("tool_execution", "started"),
-        ("tool_execution", "failed"),
-    ]
-    assert isinstance(result.events[-1], RunFailedEvent)
-    assert result.events[-1].error.code == "TOOL_EXECUTION_FAILED"
-
-
-@pytest.mark.asyncio
-async def test_graph_runtime_service_returns_failed_run_when_provider_resolution_fails() -> None:
+async def test_graph_runtime_fails_when_provider_resolution_fails() -> None:
     from vestry.orchestrator.langgraph.graph import GraphNodeServices
     from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
 
     class _ExplodingProviderRegistry:
-        def resolve(self, *, provider, provider_model=None):
+        def resolve(self, **_kwargs):
             raise RuntimeError("provider registry exploded")
 
         async def close(self) -> None:
@@ -1198,8 +1145,15 @@ async def test_graph_runtime_service_returns_failed_run_when_provider_resolution
 async def test_graph_runtime_service_returns_failed_run_when_bootstrap_fails() -> None:
     from vestry.orchestrator.langgraph import graph as graph_module
     from vestry.orchestrator.langgraph.graph import GraphNodeServices
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
-    from vestry.orchestrator.langgraph.types import GraphNodeResult, GraphPhase, ProviderName
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
+    from vestry.orchestrator.langgraph.types import (
+        GraphNodeResult,
+        GraphPhase,
+        ProviderName,
+    )
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
 
     async def _empty_node(_context):
@@ -1227,7 +1181,7 @@ async def test_graph_runtime_service_returns_failed_run_when_bootstrap_fails() -
     original_run_started_event = graph_module.RunStartedEvent
 
     class _ExplodingRunStartedEvent:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *_args, **_kwargs):
             raise RuntimeError("bootstrap event exploded")
 
     graph_module.RunStartedEvent = _ExplodingRunStartedEvent
@@ -1260,7 +1214,10 @@ async def test_graph_runtime_service_returns_failed_run_when_bootstrap_fails() -
 @pytest.mark.asyncio
 async def test_graph_runtime_service_returns_failed_run_when_finalize_fails() -> None:
     from vestry.orchestrator.langgraph.graph import GraphNodeServices
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
 
@@ -1309,13 +1266,23 @@ async def test_graph_runtime_service_uses_total_run_duration_not_last_phase_dura
     from vestry.orchestrator.langgraph import graph as graph_module
     from vestry.orchestrator.langgraph import state as state_module
     from vestry.orchestrator.langgraph.graph import GraphNodeServices
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
 
-    perf_counter_values = iter([100.0, 101.25])
-    monkeypatch.setattr(state_module.time, "perf_counter", lambda: next(perf_counter_values))
-    monkeypatch.setattr(graph_module.time, "perf_counter", lambda: next(perf_counter_values))
+    monkeypatch.setattr(
+        state_module,
+        "time",
+        SimpleNamespace(perf_counter=lambda: 100.0),
+    )
+    monkeypatch.setattr(
+        graph_module,
+        "time",
+        SimpleNamespace(perf_counter=lambda: 101.25),
+    )
 
     async def _planning(_context):
         return GraphNodeResult(duration_ms=5)
@@ -1326,10 +1293,17 @@ async def test_graph_runtime_service_uses_total_run_duration_not_last_phase_dura
     async def _tool_execution(_context):
         return GraphNodeResult(duration_ms=11)
 
+    attribution_snapshot, attributed_answer = _compile_answer(
+        run_id="run_total_duration",
+        markdown="Runway is stable.",
+    )
+
     async def _synthesis(_context):
         return GraphNodeResult(
             duration_ms=13,
-            final_answer=AnswerPayload(format="markdown", text="Runway is stable."),
+            draft_markdown="Runway is stable.",
+            attribution_snapshot=attribution_snapshot,
+            attributed_answer=attributed_answer,
         )
 
     async def _verification(_context):
@@ -1368,7 +1342,7 @@ async def test_graph_runtime_service_uses_total_run_duration_not_last_phase_dura
 
 
 @pytest.mark.asyncio
-async def test_graph_runtime_service_returns_failed_run_when_result_state_is_malformed() -> None:
+async def test_graph_runtime_fails_when_result_state_is_malformed() -> None:
     from vestry.orchestrator.langgraph.state import build_initial_state
     from vestry.orchestrator.langgraph.types import (
         GraphRunStatus,
@@ -1433,7 +1407,7 @@ async def test_graph_runtime_service_returns_failed_run_when_result_state_is_mal
 
 
 @pytest.mark.asyncio
-async def test_graph_runtime_service_result_conversion_fallback_handles_malformed_mapping_state() -> None:
+async def test_result_fallback_handles_malformed_mapping_state() -> None:
     from vestry.orchestrator.langgraph.state import build_initial_state
     from vestry.orchestrator.langgraph.types import (
         GraphPhase,
@@ -1521,7 +1495,7 @@ async def test_graph_runtime_service_result_conversion_fallback_handles_malforme
 
 
 @pytest.mark.asyncio
-async def test_graph_runtime_service_result_conversion_fallback_preserves_valid_prefix_and_failure_details() -> None:
+async def test_result_fallback_preserves_event_prefix_and_failure_details() -> None:
     from vestry.orchestrator.langgraph.state import build_initial_state
     from vestry.orchestrator.langgraph.types import (
         GraphPhase,
@@ -1622,7 +1596,7 @@ async def test_graph_runtime_service_result_conversion_fallback_preserves_valid_
 
 
 @pytest.mark.asyncio
-async def test_graph_runtime_service_result_conversion_fallback_salvages_valid_context_keys() -> None:
+async def test_result_fallback_salvages_valid_context_keys() -> None:
     from vestry.orchestrator.langgraph.state import build_initial_state
     from vestry.orchestrator.langgraph.types import (
         GraphPhase,
@@ -1714,7 +1688,7 @@ async def test_graph_runtime_service_result_conversion_fallback_salvages_valid_c
 
 
 @pytest.mark.asyncio
-async def test_graph_runtime_service_result_conversion_fallback_replaces_prior_terminal_events() -> None:
+async def test_result_fallback_replaces_prior_terminal_events() -> None:
     from vestry.orchestrator.langgraph.state import build_initial_state
     from vestry.orchestrator.langgraph.types import (
         GraphPhase,
@@ -1724,6 +1698,11 @@ async def test_graph_runtime_service_result_conversion_fallback_replaces_prior_t
         ResolvedProvider,
     )
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
+
+    _, completed_answer = _compile_answer(
+        run_id="run_terminal_replacement",
+        markdown="This completed event should be replaced.",
+    )
 
     class _TerminalEventCompiledGraph:
         def __init__(self, provider: ResolvedProvider) -> None:
@@ -1752,11 +1731,8 @@ async def test_graph_runtime_service_result_conversion_fallback_replaces_prior_t
                         run_id="run_terminal_replacement",
                         sequence=2,
                         output=RunOutput(
-                            answer=AnswerPayload(
-                                format="markdown",
-                                text="This completed event should be replaced.",
-                            ),
-                            evidence=EvidencePayload(),
+                            document=completed_answer.document,
+                            attribution=completed_answer.attribution,
                         ),
                     ),
                     RunFailedEvent(
@@ -1826,7 +1802,7 @@ async def test_graph_runtime_service_result_conversion_fallback_replaces_prior_t
 
 
 @pytest.mark.asyncio
-async def test_graph_runtime_service_result_conversion_fallback_rejects_sequence_only_objects() -> None:
+async def test_result_fallback_rejects_sequence_only_objects() -> None:
     from vestry.orchestrator.langgraph.state import build_initial_state
     from vestry.orchestrator.langgraph.types import (
         GraphPhase,
@@ -1898,7 +1874,7 @@ async def test_graph_runtime_service_result_conversion_fallback_rejects_sequence
 
 
 @pytest.mark.asyncio
-async def test_graph_runtime_service_returns_failed_run_when_graph_invocation_raises() -> None:
+async def test_graph_runtime_fails_when_graph_invocation_raises() -> None:
     from vestry.orchestrator.langgraph.state import build_initial_state
     from vestry.orchestrator.langgraph.types import (
         GraphRunStatus,
@@ -1966,16 +1942,26 @@ async def test_graph_runtime_service_returns_failed_run_when_graph_invocation_ra
 @pytest.mark.asyncio
 async def test_run_started_event_uses_compiled_graph_identity() -> None:
     from vestry.orchestrator.langgraph.graph import GraphNodeServices, LangGraphApp
-    from vestry.orchestrator.langgraph.providers.base import ProviderDefaults, ProviderRegistry
+    from vestry.orchestrator.langgraph.providers.base import (
+        ProviderDefaults,
+        ProviderRegistry,
+    )
     from vestry.orchestrator.langgraph.types import GraphNodeResult, ProviderName
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
 
     async def _empty_node(_context):
         return GraphNodeResult()
 
+    attribution_snapshot, attributed_answer = _compile_answer(
+        run_id="run_graph_identity",
+        markdown="Runway is stable.",
+    )
+
     async def _synthesis(_context):
         return GraphNodeResult(
-            final_answer=AnswerPayload(format="markdown", text="Runway is stable."),
+            draft_markdown="Runway is stable.",
+            attribution_snapshot=attribution_snapshot,
+            attributed_answer=attributed_answer,
         )
 
     app = LangGraphApp(

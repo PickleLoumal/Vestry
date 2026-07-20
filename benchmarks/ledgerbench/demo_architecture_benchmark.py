@@ -975,7 +975,11 @@ class RagTransactionsRunner(ArchitectureRunner):
             {
                 "id": "materialized_fact_rows",
                 "facts": ["fact_materialization", "category_spend"],
-                "text": f"Large-ledger analysis should use materialized FactRow references over all {len(self.ledger.rows)} demo transactions rather than dumping raw rows into model context.",
+                "text": (
+                    "Large-ledger analysis should use materialized Evidence records "
+                    f"over all {len(self.ledger.rows)} demo transactions rather than "
+                    "dumping raw rows into model context."
+                ),
             },
             {
                 "id": "typed_tool_contracts",

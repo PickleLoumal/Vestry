@@ -10,9 +10,8 @@ tightly scoped to what PR3 actually changed:
   ``remember`` tool is in the turn's event tape (mutual exclusion
   signal for the extractor)
 - ``_collect_turn_messages`` always seeds the transcript with the
-  user's original query and concatenates ``AnswerDeltaEvent.delta``
-  fragments into the assistant turn (the extractor sees the *final*
-  reply, not the streamed deltas)
+  user's original query and reads the canonical ``AnswerDocumentEvent``
+  (the extractor sees the validated final reply)
 - ``_maybe_schedule_memory_extraction`` is a no-op when no extractor
   is wired, dispatches to ``extractor.run`` with
   ``skip_reason="agent_already_remembered"`` when the inline
@@ -31,6 +30,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.orchestrator.runtime_context import (
     get_runtime_session_id,
     get_runtime_user_id,
@@ -38,11 +38,10 @@ from vestry.orchestrator.runtime_context import (
 )
 from vestry.runtime.chat_service import LangGraphChatService
 from vestry.runtime.contracts import (
-    AnswerDeltaEvent,
+    AnswerDocumentEvent,
     ToolCallEvent,
     ToolResultEvent,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -92,8 +91,42 @@ def _tool_event(
     )
 
 
-def _answer_delta(text: str, *, run_id: str = "r-1", seq: int = 0) -> AnswerDeltaEvent:
-    return AnswerDeltaEvent(run_id=run_id, sequence=seq, delta=text)
+def _answer_document(
+    text: str,
+    *,
+    run_id: str = "r-1",
+    seq: int = 0,
+) -> AnswerDocumentEvent:
+    document = AnswerDocument.create(
+        document_id=f"doc-{run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text=text,
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{run_id}",
+        run_id=run_id,
+        session_id="session-1",
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
+    return AnswerDocumentEvent(
+        run_id=run_id,
+        sequence=seq,
+        document=document,
+        attribution=attribution,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -104,7 +137,7 @@ def _answer_delta(text: str, *, run_id: str = "r-1", seq: int = 0) -> AnswerDelt
 def test_remember_called_returns_false_for_unrelated_tool() -> None:
     svc = _service()
     events = [_tool_event("scout", kind="call", seq=1)]
-    assert svc._remember_called_in_events(events) is False  # noqa: SLF001
+    assert svc._remember_called_in_events(events) is False
 
 
 def test_remember_called_true_when_tool_call_event_fires() -> None:
@@ -113,7 +146,7 @@ def test_remember_called_true_when_tool_call_event_fires() -> None:
         _tool_event("scout", kind="call", seq=1),
         _tool_event("remember", kind="call", seq=2),
     ]
-    assert svc._remember_called_in_events(events) is True  # noqa: SLF001
+    assert svc._remember_called_in_events(events) is True
 
 
 def test_remember_called_true_when_only_tool_result_event_present() -> None:
@@ -121,7 +154,7 @@ def test_remember_called_true_when_only_tool_result_event_present() -> None:
     it through, the inline write still happened."""
     svc = _service()
     events = [_tool_event("remember", kind="result", seq=1)]
-    assert svc._remember_called_in_events(events) is True  # noqa: SLF001
+    assert svc._remember_called_in_events(events) is True
 
 
 # ---------------------------------------------------------------------------
@@ -131,17 +164,14 @@ def test_remember_called_true_when_only_tool_result_event_present() -> None:
 
 def test_collect_turn_messages_seeds_with_user_query_only_when_no_assistant() -> None:
     svc = _service()
-    msgs = svc._collect_turn_messages([], query="hello")  # noqa: SLF001
+    msgs = svc._collect_turn_messages([], query="hello")
     assert msgs == [{"role": "user", "content": "hello"}]
 
 
-def test_collect_turn_messages_concatenates_answer_deltas() -> None:
+def test_collect_turn_messages_uses_validated_answer_document() -> None:
     svc = _service()
-    events = [
-        _answer_delta("Hello, ", seq=1),
-        _answer_delta("world", seq=2),
-    ]
-    msgs = svc._collect_turn_messages(events, query="q")  # noqa: SLF001
+    events = [_answer_document("Hello, world", seq=1)]
+    msgs = svc._collect_turn_messages(events, query="q")
     assert msgs == [
         {"role": "user", "content": "q"},
         {"role": "assistant", "content": "Hello, world"},
@@ -151,16 +181,15 @@ def test_collect_turn_messages_concatenates_answer_deltas() -> None:
 def test_collect_turn_messages_inlines_tool_call_markers() -> None:
     svc = _service()
     events = [
-        _answer_delta("First ", seq=1),
         _tool_event("scout", kind="call", seq=2),
-        _answer_delta(" then more", seq=3),
+        _answer_document("First then more", seq=3),
     ]
-    msgs = svc._collect_turn_messages(events, query="q")  # noqa: SLF001
+    msgs = svc._collect_turn_messages(events, query="q")
     assert msgs[0] == {"role": "user", "content": "q"}
     # Tool calls collapse to ``[tool: name]`` markers — the extractor
     # sees what happened without paging through raw arg JSON.
     assert "[tool: scout]" in msgs[1]["content"]
-    assert msgs[1]["content"].startswith("First")
+    assert msgs[1]["content"].endswith("First then more")
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +201,7 @@ def test_collect_turn_messages_inlines_tool_call_markers() -> None:
 async def test_schedule_no_op_when_extractor_missing() -> None:
     svc = _service(extractor=None)
     # Should not raise even with no extractor.
-    svc._maybe_schedule_memory_extraction(  # noqa: SLF001
+    svc._maybe_schedule_memory_extraction(
         user_id="u-1", session_id="s-1", query="q", events=[]
     )
 
@@ -180,11 +209,18 @@ async def test_schedule_no_op_when_extractor_missing() -> None:
 @pytest.mark.asyncio
 async def test_schedule_calls_extractor_run_when_enabled() -> None:
     extractor = MagicMock()
-    extractor.run = AsyncMock(return_value=MagicMock(status="no_op", reason=None, ops_applied=0, ops_proposed=0))
+    extractor.run = AsyncMock(
+        return_value=MagicMock(
+            status="no_op",
+            reason=None,
+            ops_applied=0,
+            ops_proposed=0,
+        )
+    )
     background: set[asyncio.Task[Any]] = set()
 
     svc = _service(extractor=extractor, background_tasks=background)
-    svc._maybe_schedule_memory_extraction(  # noqa: SLF001
+    svc._maybe_schedule_memory_extraction(
         user_id="u-1", session_id="s-1", query="q", events=[]
     )
 
@@ -214,17 +250,14 @@ async def test_schedule_passes_skip_reason_when_remember_called() -> None:
     svc = _service(extractor=extractor, background_tasks=background)
 
     events = [_tool_event("remember", kind="call", seq=1)]
-    svc._maybe_schedule_memory_extraction(  # noqa: SLF001
+    svc._maybe_schedule_memory_extraction(
         user_id="u-1", session_id="s-1", query="q", events=events
     )
 
     task = next(iter(background))
     await task
     extractor.run.assert_awaited_once()
-    assert (
-        extractor.run.await_args.kwargs["skip_reason"]
-        == "agent_already_remembered"
-    )
+    assert extractor.run.await_args.kwargs["skip_reason"] == "agent_already_remembered"
 
 
 @pytest.mark.asyncio
@@ -236,7 +269,7 @@ async def test_schedule_swallows_extractor_failure_and_logs() -> None:
     background: set[asyncio.Task[Any]] = set()
     svc = _service(extractor=extractor, background_tasks=background)
 
-    svc._maybe_schedule_memory_extraction(  # noqa: SLF001
+    svc._maybe_schedule_memory_extraction(
         user_id="u-1", session_id="s-1", query="q", events=[]
     )
     task = next(iter(background))
@@ -252,7 +285,7 @@ async def test_schedule_skips_when_user_id_blank() -> None:
     extractor.run = AsyncMock(return_value=None)
     svc = _service(extractor=extractor)
 
-    svc._maybe_schedule_memory_extraction(  # noqa: SLF001
+    svc._maybe_schedule_memory_extraction(
         user_id="", session_id="s-1", query="q", events=[]
     )
     extractor.run.assert_not_awaited()
@@ -271,11 +304,13 @@ def test_set_runtime_identity_resets_on_exit_even_after_exception() -> None:
     assert get_runtime_user_id() is None
     assert get_runtime_session_id() is None
 
-    with pytest.raises(RuntimeError):
-        with set_runtime_identity(user_id="u-x", session_id="s-x"):
-            assert get_runtime_user_id() == "u-x"
-            assert get_runtime_session_id() == "s-x"
-            raise RuntimeError("simulated graph failure")
+    with (
+        pytest.raises(RuntimeError),
+        set_runtime_identity(user_id="u-x", session_id="s-x"),
+    ):
+        assert get_runtime_user_id() == "u-x"
+        assert get_runtime_session_id() == "s-x"
+        raise RuntimeError("simulated graph failure")
 
     # Both vars must have been reset, not just user_id.
     assert get_runtime_user_id() is None

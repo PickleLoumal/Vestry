@@ -26,11 +26,12 @@ class ModelSlot(StrEnum):
     """
 
     CHAT_DEFAULT = "chat_default"  # legacy — not in SLOT_DEFINITIONS / settings UI
+    TURN_OPENING = "turn_opening"
     SKILL_DISCOVERY = "skill_discovery"
     TRANSACTION_PARSE = "transaction_parse"
     TRANSACTION_DEFAULTS = "transaction_defaults"
     SESSION_TITLE = "session_title"
-    AI_CRITIC = "ai_critic"
+    ATTRIBUTION_EVALUATOR = "attribution_evaluator"
     MEMORY_EXTRACTOR = "memory_extractor"
     CSV_IMPORT = "csv_import"
     ONBOARDING = "onboarding"
@@ -114,6 +115,19 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
     return (
         # Chat turn model is owned by ChatInput — not a settings slot.
         SlotDefinition(
+            slot=ModelSlot.TURN_OPENING,
+            group="Chat",
+            title="Opening turn policy",
+            description=(
+                "Chooses whether the first full-capability turn starts at medium "
+                "or high effort."
+            ),
+            default_provider="glm",
+            default_model="glm-4.7-flash",
+            allowed_keys=_SETTINGS_MODEL_KEYS,
+            user_configurable=False,
+        ),
+        SlotDefinition(
             slot=ModelSlot.SKILL_DISCOVERY,
             group="Chat",
             title="Skill matching",
@@ -136,11 +150,11 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             allowed_keys=_SETTINGS_MODEL_KEYS,
         ),
         SlotDefinition(
-            slot=ModelSlot.AI_CRITIC,
+            slot=ModelSlot.ATTRIBUTION_EVALUATOR,
             group="Chat",
-            title="Answer verification",
+            title="Attribution evaluation",
             description=(
-                "Checks drafted answers for unsupported numbers before they appear."
+                "Evaluates finalized claim-to-evidence support asynchronously."
             ),
             default_provider="glm",
             default_model="glm-5.2",
@@ -274,18 +288,18 @@ def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
                 fallback_model=definition.default_model,
             )
             enabled = True
-        elif definition.slot is ModelSlot.AI_CRITIC:
+        elif definition.slot is ModelSlot.ATTRIBUTION_EVALUATOR:
             provider, model = _pick(
                 "glm",
-                settings.ai_critic_model,
+                settings.attribution_evaluator_model,
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
             )
-            enabled = bool(settings.ai_critic_enabled)
+            enabled = bool(settings.attribution_evaluator_enabled)
         elif definition.slot is ModelSlot.MEMORY_EXTRACTOR:
             provider, model = _pick(
                 "glm",
-                settings.extract_memories_model or settings.ai_critic_model,
+                settings.extract_memories_model,
                 fallback_provider=definition.default_provider,
                 fallback_model=definition.default_model,
             )

@@ -11,7 +11,9 @@ Before final response, verify every applicable item.
 - At least one budget was produced by `travel_budget_builder`.
 - Multi-option advice used `travel_scenario_compare`.
 - Affordability claims are tied to posture or cashflow tools, not generic heuristics.
-- Any recommended spend cap is a tool-produced fact and cited with `[ref:...]`.
+- Any recommended spend cap is tool-produced evidence and rendered with `[value:...]`.
+- Every qualitative or comparative claim uses the necessary `[cite:...]` evidence set unless its value slots already provide complete support.
+- Every evidence alias comes from the current synthesis turn; no alias is reused from memory or another turn.
 - Recovery statements came from `travel_recovery_plan` or are labeled uncomputed.
 - FX conversion is explicit when trip and ledger currencies differ.
 
@@ -35,8 +37,9 @@ Before final response, verify every applicable item.
 - Saying “recovery takes multiple months” without `travel_recovery_plan` or a clear missing-data caveat.
 - Inventing flights, hotel rates, daily costs, FX rates, debt APR, income, or savings capacity.
 - Using literature or destination reputation as proof of a specific budget number.
-- Mixing raw numbers and `[ref:...]` for the same tool metric.
-- Reusing the wrong fact id for a scenario or candidate amount.
+- Mixing raw quantities and `[value:...]` for the same tool metric.
+- Reusing the wrong evidence alias for a scenario or candidate amount.
+- Citing only one side of a comparison or attaching one citation to several independent claims.
 
 ## Failure response
 

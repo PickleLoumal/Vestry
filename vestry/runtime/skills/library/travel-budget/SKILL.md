@@ -31,7 +31,7 @@ Travel financial advisor protocol for rough destination budgets, user-budget fit
 
 Apply when the user discusses **travel spending**, **whether a trip fits their finances**, **a destination budget**, **runway after travel**, **recovery after travel**, **FX across currencies**, **vacation scenario planning**, or supplies **explicit future income/expense assumptions** for a trip window.
 
-You may answer in the user’s language (e.g. Chinese); **numeric claims from tools** still follow **fact-citation** (`[ref:…]` only).
+You may answer in the user’s language (e.g. Chinese); **tool-backed claims** still follow **fact-citation** (`[value:e_…]` for exact quantities and `[cite:e_…,e_…]` for qualitative/comparative support).
 
 ---
 
@@ -50,8 +50,8 @@ For a full travel-finance recommendation, read `workflow.md`, `output-contract.m
 
 ## Skill comorbidity
 
-1. If you will cite **any** numeric fact from quant/cashflow/market tools, load **`fact-citation`** via **`Skill`** first (global rule). Then invoke **`travel-budget`** (this file) before domain tools for this topic.
-2. Optional: if the user wants explicit step-by-step reasoning visible, **`chain-of-thought`** may be loaded — **user-visible numbers** still obey fact-citation.
+1. If you will state **any** tool-backed quantity or factual claim from quant/cashflow/market tools, load **`fact-citation`** via **`Skill`** first (global rule). Then invoke **`travel-budget`** (this file) before domain tools for this topic.
+2. Optional: if the user wants explicit step-by-step reasoning visible, **`chain-of-thought`** may be loaded — **user-visible tool quantities and claims** still obey fact-citation.
 
 ---
 
@@ -66,7 +66,7 @@ For user-facing travel financial advice, follow this chain unless the user expli
 4. **Build candidate budgets** with `travel_budget_builder`: always include the user's original budget as one scenario, plus the destination `minimum`, `economy`, and `comfortable` scenarios.
 5. **Check posture** with `quant_get_balance` and `quant_get_cashflow` or `quant_deep_scan` when affordability is being judged.
 6. **Simulate impact** with `quant_simulate_spending` for the user budget and each destination scenario that will be recommended or compared.
-7. **Build the inline comparison table** with `travel_budget_affordability_table` after you have the user budget, destination minimum/economy/comfortable totals, liquid assets, and recovery capacity. Pass only the fixed four scenario totals and a short per-row verdict; the backend fills all numeric impact columns and returns an `answer_token` such as `{{ARTIFACT:...}}`. Put that token exactly once in the final answer where the GenUI table belongs. Do not write a Markdown comparison table yourself.
+7. **Build the inline comparison table** with `travel_budget_affordability_table` after you have the user budget, destination minimum/economy/comfortable totals, liquid assets, and recovery capacity. Pass only the fixed four scenario totals and a short per-row verdict; the backend fills all numeric impact columns and returns an `answer_token` such as `[artifact:...]`. Put that token exactly once in the final answer where the GenUI table belongs, on its own line as a standalone paragraph. Do not write a Markdown comparison table yourself.
 8. **Compare/recover** with `travel_scenario_compare` and `travel_recovery_plan` when you need recommendation eligibility, cash-buffer restoration, or debt payoff details beyond the table.
 9. **Answer** with a short intro, the single inline table artifact token from `travel_budget_affordability_table`, then analysis of whether the user's budget is enough, which scenario to choose, asset/runway impact, recovery path, and next actions.
 
@@ -84,11 +84,11 @@ Every full answer should include:
 
 - **Go / modify / delay** recommendation, not just “high risk.”
 - **User-budget verdict**: whether the user's stated budget is under, within, or above destination reality.
-- **Budget cap** or tested candidate spend, cited from tool facts when available.
+- **Budget cap** or tested candidate spend, rendered from tool evidence when available.
 - **Minimum viable budget scenario** if the user is likely to go anyway: the `minimum` destination band, lower duration, lower fixed-cost cap, or “do not book if above X” rule.
 - **Recovery path**: what to cut, how much monthly recovery capacity exists, and when the user returns to the target buffer/runway.
 - **Destination-cost integrity**: if no booking prices or user assumptions were provided, say that the destination cost layer is unverified.
-- **Citation integrity**: no raw ledger/tool numbers outside `[ref:...]`; no placeholder refs; no repeated or conflicting refs for the same claim.
+- **Attribution integrity**: no raw ledger/tool quantities outside `[value:...]`; no invented or cross-turn aliases; qualitative/comparative claims cite their necessary evidence; no redundant or conflicting evidence edges.
 
 Forbidden weak answers:
 
@@ -96,7 +96,7 @@ Forbidden weak answers:
 - Listing ledger facts without a travel budget.
 - Giving travel-cost claims without booking prices or user-provided cost assumptions.
 - Saying “recovery takes multiple months” without `travel_recovery_plan` or a clear missing-data caveat.
-- Mixing raw numbers and `[ref:...]` in the same metric.
+- Mixing raw quantities and `[value:...]` in the same metric.
 
 ---
 
@@ -109,7 +109,7 @@ You **may** call **`ask_user_question`** under this skill when a blocking ambigu
 - Each item needs **`header`** (short chip), **`question`** (ends with `?`; unique string; used as answer key), and **`options`**: **2–4** objects with **`label`** + **`description`**. Do **not** add an “Other” option; the UI exposes custom input.
 - **`multiSelect`**: only when several answers are genuinely valid (e.g. multiple trip cost components to stress-test). Default **false**.
 - Put the **recommended** choice **first**; append **`(Recommended)`** to its **label** when you have a justified default.
-- After answers return, **continue** the workflow (posture tools → scenario tools) using the resolved assumptions; still obey **fact-citation** for any tool numbers.
+- After answers return, **continue** the workflow (posture tools → scenario tools) using the resolved assumptions; still obey **fact-citation** for all tool-backed quantities and claims.
 
 **Travel-specific patterns (examples — adapt labels to the user’s language):**
 
@@ -139,7 +139,7 @@ If the user already stated the fact clearly, **do not** ask again.
 
 ## Concrete budget number rule
 
-When the user asks for a **single recommended budget figure** (e.g. "给我一个具体的安全预算数字", "what's a safe budget", "推荐多少"), you **MUST bind the recommendation to a tool-produced fact_row** rather than asserting a number you "feel" is safe. Do not retreat to qualitative language to avoid citation rules — instead, **make the number a tool output**.
+When the user asks for a **single recommended budget figure** (e.g. "给我一个具体的安全预算数字", "what's a safe budget", "推荐多少"), you **MUST bind the recommendation to tool-produced evidence** rather than asserting a number you "feel" is safe. Do not retreat to qualitative language to avoid attribution rules — instead, **make the number a tool output**.
 
 **Required iterative protocol:**
 
@@ -149,12 +149,12 @@ When the user asks for a **single recommended budget figure** (e.g. "给我一�
    - Moderate: `1.0 × avg_monthly_expense`
    - Generous: `1.5 × avg_monthly_expense`
    Convert to the trip currency via `market_fx_rates` if needed.
-3. **Call `quant_simulate_spending(expense_amount=X, expense_currency=...)`** for the user's original budget and each destination `minimum` / `economy` / `comfortable` candidate that will be compared. Each call yields a `Proposed Spend (<currency amount>)` fact_row (the candidate itself), `Emergency Coverage (Post-Spend @ <currency amount>)`, `Net-Burn Runway (Post-Spend @ <currency amount>)`, `Recovery Months To Restore Spend`, `Concentration Ratio`, and a `risk_assessment.recommendation`. **Each candidate produces its own uniquely-labeled fact_rows** — fact ids are distinct per call (e.g. `q_032` vs `q_041` vs `q_050` for three different `Proposed Spend` candidates).
+3. **Call `quant_simulate_spending(expense_amount=X, expense_currency=...)`** for the user's original budget and each destination `minimum` / `economy` / `comfortable` candidate that will be compared. Each call yields distinct evidence for `Proposed Spend` (the candidate itself), `Emergency Coverage (Post-Spend)`, `Net-Burn Runway (Post-Spend)`, `Recovery Months To Restore Spend`, `Concentration Ratio`, and its risk assessment. **Each candidate produces its own evidence items and current-turn aliases.** Never reuse an alias from another candidate merely because the displayed value looks similar.
 4. **Pick the recommended number** as the smallest destination-realistic scenario that also fits the user's tolerated financial band. Default: `Emergency Coverage (Post-Spend) ≥ 3 months`, `Net-Burn Runway (Post-Spend)` is not rapidly depleting, and `recommendation` is not "紧急" / "高风险". If the user's stated budget is below the destination `minimum`, say it is not enough before discussing affordability. If all realistic candidates land in `High risk`, recommend delay or a cheaper destination.
-5. **Cite the recommendation** by referencing the `Proposed Spend (<amount>)` fact id from the chosen simulation call (e.g. `[ref:<proposed_spend_fact_id>]`). Do **not** restate the number outside that citation token.
-6. **When listing alternative candidates as a comparison** (e.g. a table or bullet list of HKD 10,500 / 15,750 / 21,000), you **MUST** cite the matching `[ref:<proposed_spend_id>]` for each candidate amount, the matching `[ref:<emergency_coverage_post_spend_id>]` for that candidate's post-spend emergency coverage, and the matching `[ref:<net_burn_runway_post_spend_id>]` for the income-stable runway. The fact ids are different per candidate (one `Proposed Spend (...)`, one `Emergency Coverage (Post-Spend @ ...)`, and one `Net-Burn Runway (Post-Spend @ ...)` per simulation call). Never write a bare months figure like "2.8个月" or "2.6个月" — always replace it with the `[ref:...]` for the corresponding post-spend fact id.
+5. **Render the recommendation** with the exact `Proposed Spend` evidence alias from the chosen simulation call (e.g. `[value:e_a1b2c3d4e5f60718293a]`). Do **not** restate the number outside that value slot. Cite additional evidence after the recommendation claim when its reasoning is not fully expressed by the visible value slots.
+6. **When listing alternative candidates as a comparison**, you **MUST** use the matching `[value:<alias>]` for each candidate's proposed spend, post-spend emergency coverage, and net-burn runway. The aliases differ per candidate because their evidence records differ. Use `[cite:...]` for the comparative verdict when it depends jointly on several scenario outputs. Never write a bare duration figure; always render the corresponding post-spend evidence value.
 
-**Honesty rule (revised):** A "safe budget ceiling" is **only** valid if it is the `expense_reporting_amount` of a `quant_simulate_spending` call you actually ran. Never invent a ceiling number; never quote a literal currency amount that is not present as a `[ref:…]`-cited fact_row. If the tool calls you ran do not bracket a tolerable answer, say so plainly and either (a) run one more candidate, or (b) report the tested candidates as scenarios and ask the user which band they accept.
+**Honesty rule:** A "safe budget ceiling" is **only** valid if it is the canonical `Proposed Spend` evidence value from a `quant_simulate_spending` call you actually ran in this synthesis turn. Never invent a ceiling or type a literal tool-derived currency amount outside `[value:...]`. If the tool calls you ran do not bracket a tolerable answer, say so plainly and either (a) run one more candidate, or (b) report the tested candidates as scenarios and ask the user which band they accept.
 
 ---
 
@@ -162,8 +162,8 @@ When the user asks for a **single recommended budget figure** (e.g. "给我一�
 
 1. **Conclusion first** — affordable / cautious / high risk — in plain language (no internal profile slugs).
 2. **Assumptions** — bullet list of calendar, party, currency, and scenario inputs.
-3. **Destination cost evidence** — rough `minimum` / `economy` / `comfortable` budget bands, confidence, sources, and missing gaps; cite tool facts with `[ref:…]` when emitted.
-4. **Scenario comparison** — user budget plus destination `minimum` / `economy` / `comfortable`; cite budgets and post-spend facts.
+3. **Destination cost evidence** — rough `minimum` / `economy` / `comfortable` budget bands, confidence, sources, and missing gaps; render exact tool quantities with `[value:…]` and cite qualitative claims with `[cite:…]` when evidence is emitted.
+4. **Scenario comparison** — user budget plus destination `minimum` / `economy` / `comfortable`; render budgets and post-spend evidence, and cite the comparison claim's joint support.
 5. **Financial impact** — liquidity, runway, spend concentration, and threshold breaches.
 6. **Recovery plan** — months to restore buffer/runway and debt payoff timeline when relevant.
 7. **Concrete actions** — lower hotel tier, shift dates, reduce activities, use public transit, postpone, set a cash cap, or choose a cheaper destination.

@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
 
 from pydantic import TypeAdapter
 
+from vestry.attribution.evaluation import (
+    ShadowEvaluationInput,
+    ShadowEvaluationRunner,
+)
+from vestry.logging import get_logger
 from vestry.orchestrator.langgraph.graph import GraphNodeServices, LangGraphApp
 from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
 from vestry.orchestrator.langgraph.state import RuntimeGraphState
@@ -26,6 +32,7 @@ from vestry.runtime import (
 from vestry.runtime.contracts import RuntimeEventBase
 
 _RUNTIME_STREAM_EVENT_ADAPTER = TypeAdapter(RuntimeStreamEvent)
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,10 +51,13 @@ class GraphRuntimeService:
         node_services: GraphNodeServices | None = None,
         provider_registry: ProviderRegistry | None = None,
         app: LangGraphApp | None = None,
+        shadow_evaluation_runner: ShadowEvaluationRunner | None = None,
     ) -> None:
         if app is None and node_services is None:
             raise ValueError("GraphRuntimeService requires a LangGraphApp or node services")
 
+        self._shadow_evaluation_runner = shadow_evaluation_runner
+        self._shadow_tasks: set[asyncio.Task] = set()
         if app is not None:
             self._app = app
             return
@@ -115,7 +125,9 @@ class GraphRuntimeService:
             )
 
         try:
-            return self._app.to_result(final_state)
+            result = self._app.to_result(final_state)
+            self._submit_shadow_evaluation(result)
+            return result
         except Exception as exc:
             (
                 failure_provider,
@@ -156,7 +168,6 @@ class GraphRuntimeService:
             )
             yield GraphStreamUpdate(events=failure.events, result=failure)
             return
-
         try:
             compiled = self.compile()
         except Exception as exc:
@@ -176,7 +187,6 @@ class GraphRuntimeService:
             )
             yield GraphStreamUpdate(events=failure.events, result=failure)
             return
-
         emitted_event_count = 0
         final_state: Mapping[str, object] | object = state
 
@@ -265,13 +275,61 @@ class GraphRuntimeService:
             )
             return
 
+        self._submit_shadow_evaluation(result)
         yield GraphStreamUpdate(
             events=result.events[emitted_event_count:],
             result=result,
         )
 
     async def close(self) -> None:
+        if self._shadow_tasks:
+            await asyncio.gather(*tuple(self._shadow_tasks), return_exceptions=True)
         await self._app.close()
+
+    def _submit_shadow_evaluation(self, result: GraphRunResult) -> None:
+        runner = self._shadow_evaluation_runner
+        if (
+            runner is None
+            or result.status is not GraphRunStatus.COMPLETED
+            or result.output is None
+        ):
+            return
+        task = runner.submit(
+            ShadowEvaluationInput(
+                graph=result.output.attribution,
+                tags={
+                    "provider": (
+                        result.provider.name.value if result.provider is not None else ""
+                    ),
+                    "model": result.output.provider_model or "",
+                },
+            )
+        )
+        self._shadow_tasks.add(task)
+
+        def _finished(completed: asyncio.Task) -> None:
+            self._shadow_tasks.discard(completed)
+            try:
+                evaluation_result = completed.result()
+            except Exception as exc:  # runner must never affect the answer path
+                logger.warning(
+                    "attribution_shadow_evaluation_failed",
+                    run_id=result.request.run_id,
+                    error=str(exc),
+                )
+                return
+            for failure in evaluation_result.failures:
+                logger.warning(
+                    "attribution_shadow_evaluation_degraded",
+                    run_id=result.request.run_id,
+                    stage=failure.stage,
+                    claim_id=failure.claim_id,
+                    check_id=failure.check_id,
+                    error=failure.message,
+                    exception_type=failure.exception_type,
+                )
+
+        task.add_done_callback(_finished)
 
     @staticmethod
     def _extract_failure_state(
@@ -603,7 +661,7 @@ class GraphRuntimeService:
             status=GraphRunStatus.FAILED,
             current_phase=current_phase,
             phase_history=safe_phase_history,
-            events=safe_events + (failed_event,),
+            events=(*safe_events, failed_event),
             context=safe_context,
             output=None,
             error=error,
@@ -613,6 +671,6 @@ class GraphRuntimeService:
 __all__ = [
     "GraphRunRequest",
     "GraphRunResult",
-    "GraphStreamUpdate",
     "GraphRuntimeService",
+    "GraphStreamUpdate",
 ]

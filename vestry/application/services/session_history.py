@@ -103,24 +103,23 @@ def _interaction_to_history_row(interaction: Interaction) -> dict[str, Any]:
         "response_summary": interaction.response_summary,
         "tools_used": interaction.tools_used,
         "output_schema": interaction.output_schema,
-        "markdown": interaction.markdown,
-        "source_urls": interaction.source_urls,
         "thinking_steps": interaction.thinking_steps,
         "thinking_start_ms": interaction.thinking_start_ms,
         "reasoning_text": interaction.reasoning_text,
-        "references": interaction.references,
-        "formulas": interaction.formulas,
-        "parts": interaction.parts,
-        "document": interaction.document,
-        "facts": interaction.facts,
-        "verified_claims": interaction.verified_claims,
-        "formula_fact_ids": interaction.formula_fact_ids,
+        "document": (
+            interaction.document.model_dump(mode="json")
+            if interaction.document is not None
+            else None
+        ),
+        "attribution": (
+            interaction.attribution.model_dump(mode="json")
+            if interaction.attribution is not None
+            else None
+        ),
         "interaction_kind": interaction.interaction_kind,
         "interaction_metadata": interaction.interaction_metadata,
         "approvals": interaction.approvals,
         "tool_permissions": interaction.tool_permissions,
-        "stream_version": interaction.stream_version,
-        "markdown_compat": interaction.markdown_compat,
         "success": interaction.success,
         "feedback_vote": interaction.feedback_vote,
         "created_at": interaction.created_at.isoformat(),

@@ -27,7 +27,7 @@ Operational protocol for turning a simple natural-language intent into one safe,
 
 ## Hard constraints
 
-1. Load `fact-citation`, then read existing Goals and real ledger accounts before asking the user anything. Read cashflow or Quant posture when it changes the recommendation.
+1. Load `fact-citation`, then read existing Goals and real ledger accounts before asking the user anything. Render exact tool quantities from current-turn evidence aliases and cite evidence-backed qualitative/comparative claims. Read cashflow or Quant posture when it changes the recommendation.
 2. Never ask for a Goal, account, balance, currency, or cashflow fact that an allowed read tool can retrieve.
 3. In interactive Chat, collect every unresolved, material user choice with `ask_user_question`, normally one atomic question per call. Never collect it in prose. An unattended Automation run is non-interactive: its instruction must already freeze every material choice; if not, stop for review instead of guessing or causing another permission prompt.
 4. Put a ledger-grounded **Recommended** option first and explain why. Do not invent a recommendation when the ledger does not support one.

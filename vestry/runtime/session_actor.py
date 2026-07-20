@@ -41,6 +41,7 @@ from vestry.runtime.contracts import (
     RunStartedEvent,
     RuntimeStreamEvent,
 )
+from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.transcript_items import (
     ModelRolloutItem,
     response_item_from_message,
@@ -57,7 +58,7 @@ logger = get_logger(__name__)
 # Structural events (tool calls, permission requests, terminals) always flush
 # immediately so the UI sees them without delay.
 _DELTA_BATCH_SIZE = 8
-_DELTA_EVENT_NAMES = frozenset({"answer_delta", "reasoning_delta"})
+_DELTA_EVENT_NAMES = frozenset({"reasoning_delta"})
 _DEFAULT_GRACE_SECONDS = 30 * 60
 ChatRunEventListener = Callable[[ChatRunEventRecord], Awaitable[None]]
 AutomationHeartbeat = Callable[..., Awaitable[bool]]
@@ -67,6 +68,42 @@ def _is_automation_lifecycle_record(record: ChatRunEventRecord) -> bool:
     event = record.event
     event_type = event.get("event")
     return event_type in ATTENTION_RUNTIME_EVENTS
+
+
+def _record_persisted_latency_milestone(record: ChatRunEventRecord) -> None:
+    event = record.event
+    event_type = event.get("event")
+    run_id = record.run_id
+    if event_type == "run_started":
+        metadata = event.get("metadata")
+        attributes = dict(metadata) if isinstance(metadata, dict) else {}
+        run_latency_registry.start(run_id, **attributes)
+        return
+    if event_type == "tool_result":
+        display = event.get("display")
+        if not (isinstance(display, dict) and display.get("hidden") is True):
+            run_latency_registry.mark(run_id, "first_visible_result")
+        return
+    commentary_text = (
+        event.get("delta")
+        if event_type == "assistant_message_delta"
+        else event.get("text")
+        if event_type == "assistant_message"
+        else None
+    )
+    if (
+        event_type in {"assistant_message_delta", "assistant_message"}
+        and event.get("phase") == "commentary"
+        and isinstance(commentary_text, str)
+        and commentary_text
+    ):
+        run_latency_registry.mark_commentary_after_result(run_id)
+        return
+    if event_type == "answer_document":
+        run_latency_registry.mark(run_id, "final_answer")
+        return
+    if event_type in {"run_completed", "run_failed"}:
+        run_latency_registry.complete(run_id)
 
 
 # ---------------------------------------------------------------------------
@@ -549,10 +586,10 @@ class SessionActor:
             None,
         )
         provider_visible_query = started.input if started is not None else query
-        answer = completed.output.answer
-        if answer.visibility != "user":
+        document = completed.output.document
+        if document.visibility != "user":
             return []
-        text = answer.text.strip()
+        text = document.plain_text.strip()
         if not provider_visible_query.strip() or not text:
             return []
         internal_items = [
@@ -853,6 +890,7 @@ class SessionActor:
             self._last_seq = max(self._last_seq, record.global_seq)
             if record.item_kind != ITEM_KIND_EMITTED_EVENT:
                 continue
+            _record_persisted_latency_milestone(record)
             if self._event_listener is not None:
                 try:
                     await self._event_listener(record)
@@ -1171,8 +1209,9 @@ class SessionManager:
                     "automation_grants": [
                         dict(grant) for grant in request.grant_snapshot
                     ],
-                    "automation_trigger_facts": [
-                        dict(fact) for fact in request.trigger_facts
+                    "automation_trigger_evidence": [
+                        observation.model_dump(mode="json")
+                        for observation in request.trigger_evidence
                     ],
                     "automation_scheduled_for": (
                         request.scheduled_for.isoformat()

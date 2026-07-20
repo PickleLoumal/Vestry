@@ -22,7 +22,7 @@ Every account choice must show:
 4. whether binding it would make the whole balance Goal progress, or whether it will be debited as a contribution source;
 5. a concise reason for the recommended account.
 
-Use the exact matching `facts[].id` marker returned for each account's `current_balance`; `ledger_accounts_read` provides one balance fact per account. If that fact is absent, refresh with `quant_account_snapshot` or omit the exact number instead of inventing a ref. Do not show a stale opening balance, aggregate liquid-assets number, or money already transferred out of the source as available.
+Use the exact matching `evidence[].alias` returned for each account's `current_balance` and render it with `[value:<alias>]`; `ledger_accounts_read` provides one balance evidence item per account. If that evidence is absent, refresh with `quant_account_snapshot` or omit the exact number instead of inventing an alias. Do not show a stale opening balance, aggregate liquid-assets number, or money already transferred out of the source as available.
 
 ## Proposal payload contract
 
@@ -53,7 +53,7 @@ For an unattended Automation, all material choices must already be present in it
 
 After the proposal tool returns:
 
-- include its `answer_token` exactly once at the semantic card position;
+- include its `answer_token` (shaped like `[proposal:<group_id>]`) exactly once at the semantic card position, on its own line as a standalone paragraph;
 - add at most one short review sentence;
 - do not repeat amounts, accounts, FX, dates, or line items already visible on the card;
 - do not ask the user to type confirm/approve;

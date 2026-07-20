@@ -25,24 +25,15 @@ from .types import (
 )
 
 _DROP = object()
-_LEGACY_KEYS = frozenset({"references", "parts"})
-_LEGACY_REF_RE = re.compile(r"\s*\[ref:[^\]]+\]")
-_LEGACY_CITATION_RE = re.compile(r"\[\[[^\]]+:[^\]]+:[^\]]+\]\]")
 _HORIZONTAL_WHITESPACE_RE = re.compile(r"[ \t]+")
 _MULTIBREAK_RE = re.compile(r"\n{3,}")
 _STABLE_ID_COMPONENT_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 
 
-def _strip_legacy_markup(text: str) -> str:
-    sanitized = _LEGACY_REF_RE.sub("", text)
-    sanitized = _LEGACY_CITATION_RE.sub("", sanitized)
-    return sanitized
-
-
 def sanitize_text(text: str | None) -> str | None:
     if text is None:
         return None
-    sanitized = _strip_legacy_markup(text)
+    sanitized = text
     sanitized = _HORIZONTAL_WHITESPACE_RE.sub(" ", sanitized)
     sanitized = _MULTIBREAK_RE.sub("\n\n", sanitized)
     sanitized = sanitized.strip()
@@ -52,7 +43,7 @@ def sanitize_text(text: str | None) -> str | None:
 def sanitize_content_text(text: str | None) -> str | None:
     if text is None:
         return None
-    sanitized = _strip_legacy_markup(text)
+    sanitized = text
     sanitized = _MULTIBREAK_RE.sub("\n\n", sanitized)
     if sanitized.strip() == "":
         return None
@@ -93,8 +84,6 @@ def sanitize_json_value(value: Any) -> Any:
         sanitized_mapping: dict[str, Any] = {}
         for key, item in value.items():
             if not isinstance(key, str):
-                continue
-            if key in _LEGACY_KEYS:
                 continue
             sanitized_item = sanitize_json_value(item)
             if sanitized_item is _DROP:
@@ -239,7 +228,9 @@ def _success_case_title(
     tools: list[str] = []
     if isinstance(tool_name, str) and tool_name.strip():
         tools.append(tool_name.strip())
-    if isinstance(tools_used, Sequence) and not isinstance(tools_used, (str, bytes, bytearray)):
+    if isinstance(tools_used, Sequence) and not isinstance(
+        tools_used, (str, bytes, bytearray)
+    ):
         tools.extend(
             tool.strip()
             for tool in tools_used
@@ -325,7 +316,11 @@ def interaction_to_retrieved_item(
         item_kind=item_kind,
         title=interaction.query,
         snippet=interaction.response_summary,
-        content=interaction.markdown or interaction.response_summary,
+        content=(
+            interaction.document.plain_text
+            if interaction.document is not None
+            else interaction.response_summary
+        ),
         score=interaction.similarity,
         provenance_id=f"memory:{item_kind}:{interaction.interaction_id}",
         source_kind="memory",
@@ -333,7 +328,11 @@ def interaction_to_retrieved_item(
             f"memory://sessions/{interaction.session_id}/interactions/"
             f"{interaction.interaction_id}"
         ),
-        locator_path="response_summary",
+        locator_path=(
+            "document.plain_text"
+            if interaction.document is not None
+            else "response_summary"
+        ),
         metadata=build_authoritative_metadata(
             canonical={
                 "retrieval_source": "memory",
@@ -628,7 +627,8 @@ def build_provenance_map(items: Sequence[RetrievedItem]) -> ProvenanceMap:
         provenance_id = item.provenance.provenance_id
         if provenance_id in entries:
             raise ValueError(
-                "Duplicate provenance_id detected while building retrieval provenance map: "
+                "Duplicate provenance_id detected while building retrieval "
+                "provenance map: "
                 f"{provenance_id}"
             )
         entries[provenance_id] = to_provenance_mapping_entry(item)

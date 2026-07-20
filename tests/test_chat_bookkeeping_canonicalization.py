@@ -50,10 +50,11 @@ def _graph_context():
         events=(),
         context={},
         provenance=(),
-        evidence=(),
         artifacts=(),
-        answer_chunks=(),
-        final_answer=None,
+        draft_markdown=None,
+        draft_visibility="user",
+        attribution_snapshot=None,
+        attributed_answer=None,
         usage=None,
         output=None,
         error=None,
@@ -446,7 +447,10 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
         actor="dev-token",
     )
 
-    assert proposal_service.calls[0]["payload"] == {
+    payload = proposal_service.calls[0]["payload"]
+    idempotency_key = payload.pop("idempotency_key")
+    assert idempotency_key.startswith("proposal:transaction:")
+    assert payload == {
         "type": "expense",
         "amount": 1900.0,
         "currency": "HKD",

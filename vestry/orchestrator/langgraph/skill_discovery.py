@@ -27,7 +27,7 @@ import asyncio
 import json
 import time
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
 from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.logging import get_logger
@@ -88,6 +88,16 @@ _SYSTEM_PROMPT = (
     "purpose best matches the request. Only pick skills that are clearly "
     "relevant — return an empty list when nothing fits. Respond with ONLY a "
     'JSON array of skill id strings, e.g. ["inv-stock-eval"].'
+)
+
+_TURN_PREFETCH_SYSTEM_PROMPT = (
+    "You are the turn prefetch classifier for a personal-finance AI. Return "
+    'ONLY JSON: {"skills":["skill-id"],"initial_turn_effort":"medium"}. '
+    "Choose at most the requested number of clearly relevant skill ids. Use "
+    '"high" only for a greeting, thanks, acknowledgment, farewell, or casual '
+    "small talk needing no user facts, ledger data, calculation, research, "
+    'advice, or action. Use "medium" for all finance/data/action requests and '
+    "whenever intent is ambiguous."
 )
 
 
@@ -214,6 +224,59 @@ async def classify_skills(
         return []
 
 
+async def _classify_turn_prefetch(
+    query: str,
+    manifests: list[SkillManifest],
+    *,
+    client: Any,
+    model: str,
+    max_recommendations: int = _DEFAULT_MAX_RECOMMENDATIONS,
+) -> tuple[list[str], Literal["medium", "high"]]:
+    """Classify skills and opening effort in one provider request."""
+
+    if not query or not manifests or not getattr(client, "enabled", False):
+        return [], "medium"
+    valid_ids = {manifest.id for manifest in manifests}
+    limit = max(1, int(max_recommendations))
+    user_prompt = _build_user_prompt(
+        query,
+        manifests,
+        max_recommendations=limit,
+    )
+    try:
+        with ai_usage_scope(scenario="skill_discovery"):
+            response = await client.create(
+                model=model,
+                input=[
+                    {"role": "system", "content": _TURN_PREFETCH_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+                stream=False,
+                temperature=_CLASSIFIER_TEMPERATURE,
+                max_output_tokens=_CLASSIFIER_MAX_OUTPUT_TOKENS,
+            )
+        text = _extract_response_text(response)
+        ids = _parse_ids(text, valid_ids=valid_ids, limit=limit)
+        effort: Literal["medium", "high"] = "medium"
+        try:
+            payload = json.loads((text or "").strip())
+        except json.JSONDecodeError:
+            payload = None
+        if (
+            isinstance(payload, dict)
+            and payload.get("initial_turn_effort") == "high"
+        ):
+            effort = "high"
+        return ids, effort
+    except Exception as exc:
+        logger.warning(
+            "turn_prefetch_classify_failed",
+            model=model,
+            error=str(exc),
+        )
+        return [], "medium"
+
+
 # ----------------------------------------------------------------------
 # Collection (synthesis side)
 # ----------------------------------------------------------------------
@@ -264,11 +327,19 @@ def start_skill_discovery(
             ModelSlot.SKILL_DISCOVERY,
             provider_registry=provider_registry,
         )
-        task = asyncio.create_task(
-            classify_skills(
-                query, manifests, client=client, model=binding.model
+        async def _classify_and_publish() -> list[str]:
+            from .turn_opening import register_prefetched_effort
+
+            ids, effort = await _classify_turn_prefetch(
+                query,
+                manifests,
+                client=client,
+                model=binding.model,
             )
-        )
+            register_prefetched_effort(run_id, effort)
+            return ids
+
+        task = asyncio.create_task(_classify_and_publish())
         register_task(run_id, task)
         logger.info(
             "skill_discovery_launched",

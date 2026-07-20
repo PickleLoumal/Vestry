@@ -4,6 +4,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -17,6 +18,7 @@ from vestry.application.services.session_titles import (
     SessionTitleResult,
     SessionTitleService,
 )
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.orchestrator.langgraph.types import (
     GraphRunRequest,
@@ -34,9 +36,23 @@ from vestry.presentation.schemas.agents import (
     SessionSummary,
     SessionTitleLookupResponse,
 )
-from vestry.runtime import AnswerPayload, EvidencePayload, RunCompletedEvent, RunOutput
+from vestry.runtime import RunCompletedEvent, RunOutput
 from vestry.runtime.chat_service import LangGraphChatService
 from vestry.runtime.graph_service import GraphStreamUpdate
+
+
+@pytest.fixture(autouse=True)
+def _isolate_runtime_identity_lookups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.chat_service.load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="UTC"),
+    )
 
 
 class _Generator:
@@ -558,11 +574,10 @@ async def test_memory_service_title_writes_are_owner_guarded_and_can_insert() ->
     assert "INSERT INTO rag_session_meta" in fetchrow_calls[0][0]
     assert "ON CONFLICT (session_id) DO UPDATE SET" in fetchrow_calls[0][0]
     assert "user_id = EXCLUDED.user_id" in fetchrow_calls[0][0]
-    assert "WHERE rag_session_meta.user_id = EXCLUDED.user_id" in (
-        fetchrow_calls[0][0]
-    )
-    assert "COALESCE(rag_session_meta.title_source, '') <> 'manual'" in (
-        fetchrow_calls[0][0]
+    assert "WHERE rag_session_meta.user_id = EXCLUDED.user_id" in (fetchrow_calls[0][0])
+    assert (
+        "COALESCE(rag_session_meta.title_source, '') <> 'manual'"
+        in (fetchrow_calls[0][0])
     )
 
 
@@ -708,12 +723,36 @@ def _completed_graph_result(
     *,
     answer: str = "Model a monthly cash-flow buffer before paying the card.",
 ) -> GraphRunResult:
+    document = AnswerDocument.create(
+        document_id=f"doc-{request.run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text=answer,
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{request.run_id}",
+        run_id=request.run_id,
+        session_id=request.thread_id or request.run_id,
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
     completed = RunCompletedEvent(
         run_id=request.run_id,
         sequence=0,
         output=RunOutput(
-            answer=AnswerPayload(text=answer),
-            evidence=EvidencePayload(),
+            document=document,
+            attribution=attribution,
         ),
     )
     return GraphRunResult(

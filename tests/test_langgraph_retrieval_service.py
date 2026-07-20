@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import replace
 
 import pytest
 
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.infrastructure.rag.models import (
     CuratedMemory,
     Interaction,
@@ -232,10 +232,11 @@ def _graph_context(*, retrieval_request: dict[str, object] | None = None) -> Gra
         events=(),
         context=context,
         provenance=(),
-        evidence=(),
         artifacts=(),
-        answer_chunks=(),
-        final_answer=None,
+        draft_markdown=None,
+        draft_visibility="user",
+        attribution_snapshot=None,
+        attributed_answer=None,
         usage=None,
         output=None,
         error=None,
@@ -243,16 +244,39 @@ def _graph_context(*, retrieval_request: dict[str, object] | None = None) -> Gra
 
 
 def _build_memory_context() -> MemoryContext:
+    document = AnswerDocument.create(
+        document_id="doc-retrieval-history",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text="Runway remains above target.",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id="graph-retrieval-history",
+        run_id="run-retrieval-history",
+        session_id="thread_override",
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
     return MemoryContext(
         session_interactions=[
             Interaction(
                 interaction_id="interaction_1",
                 session_id="thread_override",
                 query="How is my runway?",
-                response_summary="Runway [ref:runway] remains above target.",
-                markdown="## Runway\n\n[[Runway:8.2 months:ledger]]",
-                references=[{"legacy": True}],
-                parts=[{"type": "ref", "fact_id": "fact_1"}],
+                response_summary="Runway remains above target.",
+                document=document,
+                attribution=attribution,
                 tools_used=["quant_deep_scan"],
                 similarity=0.83,
             )
@@ -266,11 +290,7 @@ def _build_memory_context() -> MemoryContext:
                 source_type="ledger",
                 confidence=1.0,
                 similarity=0.77,
-                metadata={
-                    "unit": "HKD",
-                    "references": [{"legacy": True}],
-                    "parts": [{"legacy": True}],
-                },
+                metadata={"unit": "HKD"},
             )
         ],
     )
@@ -296,11 +316,9 @@ def _build_rag_results() -> dict[str, list[dict[str, object]]]:
         "success_cases": [
             {
                 "id": "case_1",
-                "document": "Quant deep scan resolved a similar runway question [ref:case].",
+                "document": "Quant deep scan resolved a similar runway question.",
                 "metadata": {
                     "tool_name": "quant_deep_scan",
-                    "references": [{"legacy": True}],
-                    "note": "[[Runway:8.2 months:ledger]]",
                 },
                 "similarity": 0.88,
             }
@@ -309,10 +327,7 @@ def _build_rag_results() -> dict[str, list[dict[str, object]]]:
             {
                 "id": "domain_1",
                 "document": "Runway is cash divided by monthly burn.",
-                "metadata": {
-                    "category": "finance",
-                    "parts": [{"legacy": True}],
-                },
+                "metadata": {"category": "finance"},
                 "similarity": 0.74,
             }
         ],
@@ -597,24 +612,6 @@ async def test_retrieval_state_updates_are_json_safe_and_contract_friendly() -> 
 
 
 @pytest.mark.asyncio
-async def test_retrieval_outputs_do_not_leak_legacy_citation_structures() -> None:
-    service = _build_service()
-    response = await service.retrieve(
-        RetrievalRequest(
-            query=RetrievalQuery(text="runway context", session_id="thread_override"),
-            enabled_sources=EnabledRetrievalSources(domain_knowledge=True),
-        )
-    )
-
-    payload = json.dumps(response.model_dump(mode="json"), sort_keys=True)
-
-    assert "[ref:" not in payload
-    assert '"references"' not in payload
-    assert '"parts"' not in payload
-    assert re.search(r"\[\[[^\]]+:[^\]]+:[^\]]+\]\]", payload) is None
-
-
-@pytest.mark.asyncio
 async def test_idless_rag_rows_receive_stable_unique_source_specific_provenance_ids() -> None:
     service = _build_rag_only_service(
         {
@@ -802,6 +799,30 @@ async def test_canonical_metadata_remains_authoritative_over_upstream_metadata()
 
 @pytest.mark.asyncio
 async def test_default_selection_interleaves_by_source_instead_of_fanout_order() -> None:
+    document = AnswerDocument.create(
+        document_id="doc-interleaved-memory",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text="Memory retrieval result.",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id="graph-interleaved-memory",
+        run_id="run-interleaved-memory",
+        session_id="thread_override",
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
     memory_context = MemoryContext(
         session_interactions=[
             Interaction(
@@ -809,6 +830,8 @@ async def test_default_selection_interleaves_by_source_instead_of_fanout_order()
                 session_id="thread_override",
                 query="Memory 1",
                 response_summary="memory 1",
+                document=document,
+                attribution=attribution,
                 similarity=0.61,
             ),
             Interaction(
@@ -816,6 +839,8 @@ async def test_default_selection_interleaves_by_source_instead_of_fanout_order()
                 session_id="thread_override",
                 query="Memory 2",
                 response_summary="memory 2",
+                document=document,
+                attribution=attribution,
                 similarity=0.60,
             ),
             Interaction(
@@ -823,6 +848,8 @@ async def test_default_selection_interleaves_by_source_instead_of_fanout_order()
                 session_id="thread_override",
                 query="Memory 3",
                 response_summary="memory 3",
+                document=document,
+                attribution=attribution,
                 similarity=0.59,
             ),
         ]
@@ -963,21 +990,21 @@ async def test_blank_knowledge_tags_are_dropped_before_search_filters() -> None:
     ]
 
 
-def test_retrieved_item_preserves_content_whitespace_while_normalizing_title_and_snippet() -> None:
+def test_retrieved_item_preserves_content_whitespace_and_opaque_text() -> None:
     item = knowledge_entry_to_retrieved_item(
         KnowledgeEntry(
             id="knowledge_whitespace",
             category="cfo",
             source="finance_reference",
             title="  Runway   memo\t",
-            content="Alpha\t\tBeta[ref:note]\n  Keep\tindent[[Runway:8.2 months:ledger]]",
+            content="Alpha\t\tBeta [opaque:note]\n  Keep\tindent",
             similarity=0.91,
         )
     )
 
     assert item.title == "Runway memo"
-    assert item.content == "Alpha\t\tBeta\n  Keep\tindent"
-    assert item.snippet == "Alpha Beta\n Keep indent"
+    assert item.content == "Alpha\t\tBeta [opaque:note]\n  Keep\tindent"
+    assert item.snippet == "Alpha Beta [opaque:note]\n Keep indent"
 
 
 def test_success_case_title_fallback_uses_realistic_metadata_patterns() -> None:

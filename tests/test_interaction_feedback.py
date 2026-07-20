@@ -6,6 +6,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.application.services.analysis import _normalize_session_history_item
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributionGraphSnapshot,
+)
 from vestry.infrastructure.rag.memory import apply_interaction_feedback_score
 from vestry.infrastructure.rag.models import Interaction
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
@@ -19,6 +23,34 @@ def _agents_app() -> FastAPI:
     return app
 
 
+def _attributed_answer() -> tuple[AnswerDocument, AttributionGraphSnapshot]:
+    document = AnswerDocument.create(
+        document_id="doc-feedback",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text="Runway looks healthy.",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id="graph-feedback",
+        run_id="run-feedback",
+        session_id="sess-1",
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
+    return document, attribution
+
+
 def test_feedback_score_boosts_upvotes_and_penalizes_downvotes() -> None:
     assert apply_interaction_feedback_score(0.72, 1) == 0.8
     assert apply_interaction_feedback_score(0.72, -1) == 0.52
@@ -28,37 +60,20 @@ def test_feedback_score_boosts_upvotes_and_penalizes_downvotes() -> None:
 
 
 def test_session_history_item_exposes_feedback_vote() -> None:
+    document, attribution = _attributed_answer()
     item = _normalize_session_history_item(
         {
             "id": "run-1",
             "query": "How is my runway?",
             "response_summary": "Runway looks healthy.",
+            "document": document,
+            "attribution": attribution,
             "feedback_vote": 1,
             "created_at": "2026-04-29T10:00:00+00:00",
         }
     )
 
     assert item["feedback_vote"] == 1
-
-
-def test_session_history_restores_answer_from_markdown_when_parts_empty() -> None:
-    """Persisted interactions may carry `parts: []`; replay must merge markdown fallback."""
-    item = _normalize_session_history_item(
-        {
-            "id": "run-empty-parts",
-            "query": "What about runway?",
-            "parts": [],
-            "markdown": "Runway estimate is **about 14 months** with {{FACT:q_001}} citations.",
-            "facts": [{"id": "q_001", "label": "Runway Mo", "kind": "metric", "fact_scope": "user_financial"}],
-            "created_at": "2026-04-29T11:00:00+00:00",
-        }
-    )
-
-    assert item["parts"]
-    assert item["parts"][0].get("type") == "text"
-    assert "14 months" in (item["parts"][0].get("text") or "")
-    assert item.get("markdown")
-    assert "14 months" in str(item["markdown"])
 
 
 def test_agents_feedback_route_records_vote_and_writes_validated_success_case() -> None:
@@ -84,12 +99,14 @@ def test_agents_feedback_route_records_vote_and_writes_validated_success_case() 
                     "user_id": user_id,
                 }
             )
+            document, attribution = _attributed_answer()
             return Interaction(
                 interaction_id=interaction_id,
                 session_id=session_id,
                 query="How is my runway?",
                 response_summary="Runway looks healthy.",
-                markdown="Runway looks healthy.",
+                document=document,
+                attribution=attribution,
                 tools_used=["quant_deepscan"],
                 created_at=datetime.now(timezone.utc),
                 feedback_vote=vote,

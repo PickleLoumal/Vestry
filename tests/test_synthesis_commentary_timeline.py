@@ -46,10 +46,11 @@ def _graph_context():
         events=(),
         context={},
         provenance=(),
-        evidence=(),
         artifacts=(),
-        answer_chunks=(),
-        final_answer=None,
+        draft_markdown=None,
+        draft_visibility="user",
+        attribution_snapshot=None,
+        attributed_answer=None,
         usage=None,
         output=None,
         error=None,
@@ -100,7 +101,9 @@ async def test_synthesis_projects_runtime_work_update_as_distinct_public_event(
         system_prompt_builder=lambda **_: "You are helpful.",
     )(_graph_context())
 
-    update = next(event for event in written_events if isinstance(event, WorkUpdateEvent))
+    update = next(
+        event for event in written_events if isinstance(event, WorkUpdateEvent)
+    )
     assert update.model_dump(mode="json", exclude_none=True) == {
         "event": "work_update",
         "run_id": "run-commentary-node",
@@ -311,10 +314,6 @@ async def test_synthesis_emits_commentary_between_tools_but_buffers_only_final_t
         "index": 0,
         "size": 2,
     }
-    assert result.pending_answer_chunks == ("Final ", "verified answer.")
-    assert result.final_answer is not None
-    assert result.final_answer.text == "Final verified answer."
-    assert all(
-        "inspect the ledger" not in chunk
-        for chunk in result.pending_answer_chunks or ()
-    )
+    assert result.draft_markdown == "Final verified answer."
+    assert result.attribution_snapshot is not None
+    assert "inspect the ledger" not in result.draft_markdown

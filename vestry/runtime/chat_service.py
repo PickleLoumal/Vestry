@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
 from contextlib import suppress
@@ -11,6 +10,8 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from vestry.application.services.session_titles import SessionTitleService
+from vestry.attribution.contracts import AttributionRunSnapshot
+from vestry.attribution.run import AttributionRun
 from vestry.automation.session_identity import automation_attempt_title
 from vestry.infrastructure.rag import Interaction, MemoryService
 from vestry.logging import get_logger
@@ -52,7 +53,9 @@ from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
 )
+from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import (
+    DiscoveredCapability,
     ToolRuntimeState,
     merge_tool_runtime_state_payloads,
 )
@@ -66,14 +69,10 @@ from vestry.orchestrator.tool_scheduler import (
 )
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
-    AnswerDeltaEvent,
+    AnswerDocumentEvent,
     ArtifactEvent,
-    EvidenceRecord,
-    ProvenanceRecord,
     ReasoningDeltaEvent,
     ReasoningEvent,
-    RetrievalEvent,
-    RunCompletedEvent,
     RunError,
     RunFailedEvent,
     RuntimeStreamEvent,
@@ -82,11 +81,6 @@ from vestry.runtime import (
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
     ToolResultEvent,
-    VerificationEvent,
-)
-from vestry.runtime.answer_parts import (
-    analysis_parts_from_markdown,
-    dump_analysis_parts,
 )
 from vestry.runtime.graph_service import GraphRuntimeService
 from vestry.runtime.model_routing import (
@@ -117,18 +111,12 @@ logger = get_logger(__name__)
 # imports it). Must match ``REMEMBER_TOOL_NAME`` over there.
 _REMEMBER_TOOL_NAME = "remember"
 
-_FACT_TOKEN_RE = re.compile(r"\{\{FACT:([^}]+)\}\}")
-_FACT_SOURCE_VALUES = {"quant", "calc", "scout"}
-_FACT_KIND_VALUES = {"metric", "price", "ratio", "cashflow", "simulation", "derived"}
-_FACT_SCOPE_VALUES = {"user_financial", "external_market", "derived"}
-
-
 @dataclass(frozen=True, slots=True)
 class _ResumedToolCallCompleted:
     pending_tool_outputs: tuple[dict[str, Any], ...]
+    attribution_snapshot: AttributionRunSnapshot
     pending_permission_requests: tuple[dict[str, Any], ...] = ()
     deferred_calls: tuple[BufferedToolCall, ...] = ()
-    collected_facts: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +134,11 @@ def _automation_session_registration(
     if not isinstance(automation_id, str) or not isinstance(attempt_id, str):
         return None
     raw_name = metadata.get("automation_name")
-    name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else "Automation"
+    name = (
+        raw_name.strip()
+        if isinstance(raw_name, str) and raw_name.strip()
+        else "Automation"
+    )
     raw_started = metadata.get("automation_started_at")
     started_at: datetime | None = None
     if isinstance(raw_started, str) and raw_started.strip():
@@ -208,7 +200,7 @@ def _tool_runtime_state_from_history(
     return merge_tool_runtime_state_payloads(raw_states)
 
 
-def _merge_discovered_tool_names_from_prepared_outputs(
+def _merge_discovery_grants_from_prepared_outputs(
     tool_runtime_state: ToolRuntimeState,
     prepared_outputs: Iterable[dict[str, Any]],
 ) -> None:
@@ -224,12 +216,23 @@ def _merge_discovered_tool_names_from_prepared_outputs(
             continue
         if not isinstance(parsed_output, dict):
             continue
-        discovered_tool_names = parsed_output.get("discovered_tool_names")
-        if not isinstance(discovered_tool_names, list):
+        raw_grants = parsed_output.get("discovery_grants")
+        if not isinstance(raw_grants, list):
             continue
-        for raw_name in discovered_tool_names:
-            if isinstance(raw_name, str) and raw_name.strip():
-                tool_runtime_state.discovered_tool_names.add(raw_name.strip())
+        for raw_grant in raw_grants:
+            if not isinstance(raw_grant, dict):
+                continue
+            try:
+                grant = DiscoveredCapability(
+                    tool_ref=str(raw_grant["tool_ref"]),
+                    schema_digest=str(raw_grant["schema_digest"]),
+                    catalog_revision=str(raw_grant["catalog_revision"]),
+                    discovered_at_turn=int(raw_grant.get("discovered_at_turn", 0)),
+                    source=str(raw_grant["source"]),
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
+            tool_runtime_state.grant_capability(grant)
 
 
 def _next_sequence(events: Iterable[RuntimeStreamEvent]) -> int:
@@ -258,560 +261,6 @@ def _summarize_markdown(markdown: str) -> str:
     if len(summary) <= 300:
         return summary
     return f"{summary[:297].rstrip()}..."
-
-
-def _analysis_parts_from_markdown(markdown: str) -> list[dict[str, Any]]:
-    return dump_analysis_parts(analysis_parts_from_markdown(markdown))
-
-
-def _display_markdown_from_parts(
-    parts: list[dict[str, str]],
-    facts: list[dict[str, object]] | None,
-) -> str:
-    if not parts:
-        return ""
-    fact_lookup = {
-        fact["id"]: fact.get("display_value")
-        for fact in facts or []
-        if isinstance(fact.get("id"), str)
-    }
-    fragments: list[str] = []
-    for part in parts:
-        if part.get("type") == "text":
-            text = part.get("text")
-            if isinstance(text, str):
-                fragments.append(text)
-            continue
-        if part.get("type") == "ref":
-            fact_id = part.get("fact_id")
-            if isinstance(fact_id, str):
-                display_value = fact_lookup.get(fact_id)
-                if isinstance(display_value, str) and display_value:
-                    fragments.append(display_value)
-                else:
-                    fragments.append(f"[{fact_id}]")
-    return "".join(fragments)
-
-
-def _normalized_string(value: object) -> str | None:
-    if not isinstance(value, str):
-        return None
-    normalized = value.strip()
-    return normalized or None
-
-
-def _string_from_mapping(mapping: Mapping[str, object] | None, key: str) -> str | None:
-    if mapping is None:
-        return None
-    return _normalized_string(mapping.get(key))
-
-
-def _number_from_mapping(
-    mapping: Mapping[str, object] | None, key: str
-) -> int | float | None:
-    if mapping is None:
-        return None
-    value = mapping.get(key)
-    if isinstance(value, bool):
-        return None
-    return value if isinstance(value, int | float) else None
-
-
-def _string_list_from_mapping(
-    mapping: Mapping[str, object] | None,
-    key: str,
-) -> list[str] | None:
-    if mapping is None:
-        return None
-    value = mapping.get(key)
-    if not isinstance(value, list | tuple):
-        return None
-    normalized = [
-        item.strip() for item in value if isinstance(item, str) and item.strip()
-    ]
-    return normalized or None
-
-
-def _fact_source_from_mapping(
-    mapping: Mapping[str, object] | None,
-    key: str = "source",
-) -> str | None:
-    value = _string_from_mapping(mapping, key)
-    return value if value in _FACT_SOURCE_VALUES else None
-
-
-def _fact_kind_from_mapping(
-    mapping: Mapping[str, object] | None,
-    key: str = "fact_kind",
-) -> str | None:
-    value = _string_from_mapping(mapping, key)
-    return value if value in _FACT_KIND_VALUES else None
-
-
-def _fact_scope_from_mapping(
-    mapping: Mapping[str, object] | None,
-    key: str = "fact_scope",
-) -> str | None:
-    value = _string_from_mapping(mapping, key)
-    return value if value in _FACT_SCOPE_VALUES else None
-
-
-def _fact_source(value: object) -> str | None:
-    normalized = _normalized_string(value)
-    return normalized if normalized in _FACT_SOURCE_VALUES else None
-
-
-def _fact_kind(value: object) -> str | None:
-    normalized = _normalized_string(value)
-    return normalized if normalized in _FACT_KIND_VALUES else None
-
-
-def _fact_scope(value: object) -> str | None:
-    normalized = _normalized_string(value)
-    return normalized if normalized in _FACT_SCOPE_VALUES else None
-
-
-def _evidence_kind_from_fact_kind(fact_kind: str | None) -> str:
-    if fact_kind in {"ratio", "cashflow", "simulation", "derived"}:
-        return "calculation"
-    return "metric"
-
-
-def _provenance_source_kind_for_fact(
-    *,
-    fact_source: str | None,
-    fact_kind: str | None,
-    tool_name: str | None,
-) -> str:
-    if fact_source == "quant":
-        return "ledger"
-    if fact_source == "calc":
-        return "derived"
-    if fact_source == "scout":
-        if fact_kind == "price" or (tool_name or "").startswith("market_"):
-            return "market"
-        return "web"
-    if fact_kind == "price" or (tool_name or "").startswith("market_"):
-        return "market"
-    return "tool"
-
-
-def _fallback_fact_uri(
-    *,
-    source_kind: str,
-    tool_name: str | None,
-    record_id: str,
-) -> str:
-    tool_segment = (tool_name or "fact").strip() or "fact"
-    return f"{source_kind}://{tool_segment}/{record_id}"
-
-
-def _build_fact_provenance(
-    *,
-    record_id: str,
-    label: str,
-    summary_text: str,
-    fact_source: str | None,
-    fact_kind: str | None,
-    tool_name: str | None,
-    url: str | None,
-    field_path: str | None,
-    api_endpoint: str | None,
-) -> ProvenanceRecord:
-    source_kind = _provenance_source_kind_for_fact(
-        fact_source=fact_source,
-        fact_kind=fact_kind,
-        tool_name=tool_name,
-    )
-    locator_uri = (
-        url
-        or (api_endpoint if api_endpoint and "://" in api_endpoint else None)
-        or _fallback_fact_uri(
-            source_kind=source_kind,
-            tool_name=tool_name,
-            record_id=record_id,
-        )
-    )
-    return ProvenanceRecord(
-        provenance_id=f"fact:{record_id}",
-        source_kind=source_kind,
-        title=label or tool_name or record_id,
-        snippet=summary_text or None,
-        locator={
-            "uri": locator_uri,
-            "path": field_path,
-            "record_key": record_id,
-        },
-        metadata={
-            key: value
-            for key, value in {
-                "tool_name": tool_name,
-                "api_endpoint": api_endpoint,
-                "source": fact_source,
-                "fact_kind": fact_kind,
-            }.items()
-            if value is not None
-        },
-    )
-
-
-def _evidence_from_runtime_facts(
-    facts: Iterable[dict[str, Any]],
-    *,
-    fallback_tool_name: str,
-) -> tuple[list[EvidenceRecord], list[ProvenanceRecord]]:
-    evidence_records: list[EvidenceRecord] = []
-    provenance_records: list[ProvenanceRecord] = []
-
-    for fact in facts:
-        if not isinstance(fact, dict):
-            continue
-        record_id = fact.get("id") or str(uuid.uuid4())[:8]
-        label = str(fact.get("label", fact.get("tool_name", fallback_tool_name)))
-        display_value = fact.get("display_value", "")
-        summary_text = _normalized_string(fact.get("summary")) or str(display_value)
-        numeric_value = fact.get("numeric_value")
-        value: Any = numeric_value if numeric_value is not None else display_value
-        tool_name = _normalized_string(fact.get("tool_name")) or fallback_tool_name
-        url = _normalized_string(fact.get("url"))
-        field_path = _normalized_string(fact.get("field_path"))
-        api_endpoint = _normalized_string(fact.get("api_endpoint"))
-        fact_source = _fact_source(fact.get("source"))
-        fact_kind = _fact_kind(fact.get("kind"))
-        fact_scope = _fact_scope(fact.get("fact_scope"))
-        display_metadata = (
-            dict(fact["metadata"])
-            if isinstance(fact.get("metadata"), Mapping)
-            else None
-        )
-        provenance = _build_fact_provenance(
-            record_id=str(record_id),
-            label=label,
-            summary_text=summary_text,
-            fact_source=fact_source,
-            fact_kind=fact_kind,
-            tool_name=tool_name,
-            url=url,
-            field_path=field_path,
-            api_endpoint=api_endpoint,
-        )
-        provenance_records.append(provenance)
-        evidence_records.append(
-            EvidenceRecord(
-                record_id=str(record_id),
-                kind=_evidence_kind_from_fact_kind(fact_kind),
-                label=label,
-                summary=summary_text or label,
-                value=value,
-                confidence=fact.get("confidence"),
-                provenance_ids=(provenance.provenance_id,),
-                metadata={
-                    k: v
-                    for k, v in {
-                        "tool_name": tool_name,
-                        "display_value": str(display_value) if display_value else None,
-                        "unit": fact.get("unit"),
-                        "currency": fact.get("currency"),
-                        "query_timestamp": _normalized_string(
-                            fact.get("query_timestamp")
-                        ),
-                        "api_endpoint": api_endpoint,
-                        "field_path": field_path,
-                        "raw_fields": _string_list_from_mapping(fact, "raw_fields"),
-                        "url": url,
-                        "calculation_method": _normalized_string(
-                            fact.get("calculation_method")
-                        ),
-                        "source": fact_source,
-                        "fact_kind": fact_kind,
-                        "fact_scope": fact_scope,
-                        "group": fact.get("group"),
-                        "metadata": display_metadata,
-                        "display_order": fact.get("display_order"),
-                    }.items()
-                    if v is not None
-                },
-            )
-        )
-
-    return evidence_records, provenance_records
-
-
-def _first_primitive_entry(
-    value: object,
-) -> tuple[str | None, str | int | float | bool] | None:
-    if isinstance(value, str | int | float | bool):
-        return (None, value)
-
-    if not isinstance(value, Mapping):
-        return None
-
-    for key, candidate in value.items():
-        if isinstance(candidate, str | int | float | bool) and isinstance(key, str):
-            return (key, candidate)
-
-    return None
-
-
-def _source_from_evidence(
-    record: EvidenceRecord,
-    provenance: ProvenanceRecord | None,
-) -> str:
-    metadata = record.metadata if isinstance(record.metadata, Mapping) else None
-    explicit = _fact_source_from_mapping(metadata)
-    if explicit is not None:
-        return explicit
-    if provenance is not None and provenance.source_kind == "ledger":
-        return "quant"
-    if provenance is not None and provenance.source_kind in {
-        "web",
-        "market",
-        "document",
-    }:
-        return "scout"
-    if record.kind == "metric":
-        return "quant"
-    return "calc"
-
-
-def _kind_from_evidence(
-    record: EvidenceRecord,
-    provenance: ProvenanceRecord | None,
-) -> str:
-    metadata = record.metadata if isinstance(record.metadata, Mapping) else None
-    explicit = _fact_kind_from_mapping(metadata)
-    if explicit is not None:
-        return explicit
-    if provenance is not None and provenance.source_kind == "market":
-        return "price"
-    if record.kind == "metric":
-        return "metric"
-    return "derived"
-
-
-def _fact_scope_from_provenance(
-    record: EvidenceRecord,
-    provenance: ProvenanceRecord | None,
-) -> str:
-    metadata = record.metadata if isinstance(record.metadata, Mapping) else None
-    explicit = _fact_scope_from_mapping(metadata)
-    if explicit is not None:
-        return explicit
-    if provenance is not None and provenance.source_kind == "ledger":
-        return "user_financial"
-    if provenance is not None and provenance.source_kind in {
-        "web",
-        "market",
-        "document",
-    }:
-        return "external_market"
-    return "derived"
-
-
-def _url_from_evidence(
-    record: EvidenceRecord,
-    provenance: ProvenanceRecord | None,
-) -> str | None:
-    metadata = record.metadata if isinstance(record.metadata, Mapping) else None
-    explicit = _string_from_mapping(metadata, "url")
-    if explicit is not None:
-        return explicit
-    locator = provenance.locator if provenance is not None else None
-    return _normalized_string(locator.uri) if locator is not None else None
-
-
-def _numeric_value_from_evidence(record: EvidenceRecord) -> float | None:
-    if isinstance(record.value, bool):
-        return None
-    if isinstance(record.value, int | float):
-        return float(record.value)
-    primitive = _first_primitive_entry(record.value)
-    if primitive is None:
-        return None
-    if isinstance(primitive[1], bool):
-        return None
-    return float(primitive[1]) if isinstance(primitive[1], int | float) else None
-
-
-def _display_value_from_evidence(record: EvidenceRecord) -> tuple[str, str | None]:
-    metadata = record.metadata if isinstance(record.metadata, Mapping) else None
-    explicit_display = _string_from_mapping(metadata, "display_value")
-    unit = _string_from_mapping(metadata, "unit")
-    if explicit_display is not None:
-        return explicit_display, unit
-
-    primitive = _first_primitive_entry(record.value)
-    if primitive is None:
-        return record.summary, unit
-
-    primitive_value = str(primitive[1])
-    if unit is not None:
-        if isinstance(primitive[1], int | float) and not isinstance(primitive[1], bool):
-            return f"{primitive_value} {unit}", unit
-        return primitive_value, unit
-
-    if (
-        primitive[0] is not None
-        and isinstance(primitive[1], int | float)
-        and not isinstance(primitive[1], bool)
-    ):
-        derived_unit = primitive[0].replace("_", " ").strip()
-        return f"{primitive_value} {derived_unit}", derived_unit
-
-    return primitive_value, None
-
-
-def _linked_provenance(
-    record: EvidenceRecord,
-    provenance_index: dict[str, ProvenanceRecord],
-) -> ProvenanceRecord | None:
-    for provenance_id in record.provenance_ids:
-        linked = provenance_index.get(provenance_id)
-        if linked is not None:
-            return linked
-    return None
-
-
-def _fact_rows_from_records(
-    records: Iterable[EvidenceRecord],
-    provenance_records: Iterable[ProvenanceRecord],
-    *,
-    fallback_tool_name: str | None = None,
-) -> list[dict[str, object]]:
-    provenance_index = {record.provenance_id: record for record in provenance_records}
-    fallback_timestamp = datetime.now(timezone.utc).isoformat()
-    facts: list[dict[str, object]] = []
-
-    for index, record in enumerate(records, start=1):
-        metadata = record.metadata if isinstance(record.metadata, Mapping) else None
-        provenance = _linked_provenance(record, provenance_index)
-        display_value, unit = _display_value_from_evidence(record)
-        locator = provenance.locator if provenance is not None else None
-        url = _url_from_evidence(record, provenance)
-        field_path = _string_from_mapping(metadata, "field_path")
-        if field_path is None and locator is not None:
-            field_path = _normalized_string(locator.path)
-        display_metadata = (
-            dict(metadata["metadata"])
-            if isinstance(metadata, Mapping)
-            and isinstance(metadata.get("metadata"), Mapping)
-            else None
-        )
-
-        facts.append(
-            {
-                "id": record.record_id,
-                "source": _source_from_evidence(record, provenance),
-                "kind": _kind_from_evidence(record, provenance),
-                "label": record.label,
-                "numeric_value": _numeric_value_from_evidence(record),
-                "display_value": display_value,
-                "unit": unit,
-                "currency": _string_from_mapping(metadata, "currency"),
-                "query_timestamp": _string_from_mapping(metadata, "query_timestamp")
-                or fallback_timestamp,
-                "tool_name": _string_from_mapping(metadata, "tool_name")
-                or fallback_tool_name,
-                "api_endpoint": _string_from_mapping(metadata, "api_endpoint"),
-                "field_path": field_path,
-                "raw_fields": _string_list_from_mapping(metadata, "raw_fields"),
-                "url": url,
-                "calculation_method": _string_from_mapping(
-                    metadata,
-                    "calculation_method",
-                )
-                or (record.summary if record.kind == "calculation" else None),
-                "confidence": record.confidence,
-                "fact_scope": _fact_scope_from_provenance(record, provenance),
-                "group": _string_from_mapping(metadata, "group"),
-                "metadata": display_metadata,
-                "display_order": (
-                    int(display_order)
-                    if (
-                        display_order := _number_from_mapping(
-                            metadata,
-                            "display_order",
-                        )
-                    )
-                    is not None
-                    else index
-                ),
-            }
-        )
-
-    return facts
-
-
-def _upsert_fact_row(
-    existing: list[dict[str, object]],
-    next_fact: dict[str, object],
-) -> list[dict[str, object]]:
-    next_id = next_fact.get("id")
-    if not isinstance(next_id, str):
-        return existing
-
-    for index, previous in enumerate(existing):
-        previous_id = previous.get("id")
-        if previous_id != next_id:
-            continue
-
-        merged = dict(previous)
-        merged.update(next_fact)
-        for key in ("source", "kind", "fact_scope"):
-            if previous.get(key) is not None:
-                merged[key] = previous.get(key)
-        for key in (
-            "numeric_value",
-            "unit",
-            "currency",
-            "tool_name",
-            "api_endpoint",
-            "field_path",
-            "raw_fields",
-            "url",
-            "calculation_method",
-            "confidence",
-            "group",
-            "display_order",
-        ):
-            if next_fact.get(key) is None:
-                merged[key] = previous.get(key)
-        if not next_fact.get("query_timestamp"):
-            merged["query_timestamp"] = previous.get("query_timestamp")
-
-        return [*existing[:index], merged, *existing[index + 1 :]]
-
-    return [*existing, next_fact]
-
-
-def _merge_collected_fact_rows(
-    *groups: Iterable[Mapping[str, Any]],
-) -> tuple[dict[str, Any], ...]:
-    merged: list[dict[str, Any]] = []
-    index_by_id: dict[str, int] = {}
-    for group in groups:
-        for raw_fact in group:
-            fact = dict(raw_fact)
-            fact_id = fact.get("id")
-            if isinstance(fact_id, str) and fact_id:
-                existing_index = index_by_id.get(fact_id)
-                if existing_index is not None:
-                    merged[existing_index] = {**merged[existing_index], **fact}
-                    continue
-                index_by_id[fact_id] = len(merged)
-            merged.append(fact)
-    return tuple(merged)
-
-
-def _loop_state_with_facts(
-    loop_state: Mapping[str, Any] | None,
-    facts: Iterable[Mapping[str, Any]],
-) -> dict[str, Any] | None:
-    if loop_state is None:
-        return None
-    updated = dict(loop_state)
-    updated["accumulated_facts"] = [dict(fact) for fact in facts]
-    return updated
 
 
 def _loop_state_after_user_answer(
@@ -895,55 +344,6 @@ def _loop_state_with_tool_outputs(
         recorded_outputs.add(call_id)
     updated["response_items"] = response_items
     return updated
-
-
-def _facts_from_events(
-    events: Iterable[RuntimeStreamEvent],
-    result: GraphRunResult,
-) -> list[dict[str, object]] | None:
-    facts: list[dict[str, object]] = []
-
-    for event in events:
-        if isinstance(event, ToolResultEvent):
-            for fact in _fact_rows_from_records(
-                event.evidence,
-                event.provenance,
-                fallback_tool_name=event.tool_name,
-            ):
-                facts = _upsert_fact_row(facts, fact)
-            continue
-
-        if isinstance(event, VerificationEvent):
-            for fact in _fact_rows_from_records(
-                event.evidence,
-                event.provenance,
-            ):
-                facts = _upsert_fact_row(facts, fact)
-
-    if result.output is not None:
-        for fact in _fact_rows_from_records(
-            result.output.evidence.records,
-            result.output.evidence.provenance,
-        ):
-            facts = _upsert_fact_row(facts, fact)
-
-    return facts or None
-
-
-def _verified_claims_from_events(
-    events: Iterable[RuntimeStreamEvent],
-) -> list[dict[str, object]] | None:
-    claims: list[dict[str, object]] = []
-    seen_fact_ids: set[str] = set()
-    for event in events:
-        if not isinstance(event, VerificationEvent):
-            continue
-        for claim in event.claims:
-            if claim.fact_id in seen_fact_ids:
-                continue
-            seen_fact_ids.add(claim.fact_id)
-            claims.append(claim.model_dump(mode="json"))
-    return claims or None
 
 
 def _artifacts_from_events(
@@ -1285,6 +685,7 @@ class LangGraphChatService:
         _branch_id: str | None = None,
         _branch_origin_id: str | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        trace_run_id = _run_id or str(uuid.uuid4())
         await self._assert_expected_active_tip(
             session_id=session_id,
             expected_active_tip_interaction_id=expected_active_tip_interaction_id,
@@ -1329,7 +730,7 @@ class LangGraphChatService:
 
         actor_timezone = await ProfileService().get_timezone(data_user_id)
         turn_context = RuntimeTurnContext.from_chat_stream(
-            run_id=_run_id or str(uuid.uuid4()),
+            run_id=trace_run_id,
             query=query,
             provider=_normalize_provider(provider),
             provider_model=provider_model,
@@ -1384,10 +785,12 @@ class LangGraphChatService:
         # must be scoped to the canonical data tenant (default_user_id) so
         # the admin UI sees writes back. RuntimeTurnContext keeps actor because
         # that's an auth context, not a data-ownership context.
-        with turn_context.install_runtime_scopes(
-            memory_service=self._memory_service,
-            model_preferences=model_preferences,
-            provider_credentials=provider_credentials,
+        with (
+            turn_context.install_runtime_scopes(
+                memory_service=self._memory_service,
+                model_preferences=model_preferences,
+                provider_credentials=provider_credentials,
+            ),
         ):
             try:
                 async for update in self._runtime_service.stream(request):
@@ -1664,10 +1067,32 @@ class LangGraphChatService:
             approved = durable_resolution.approved
             answers = durable_resolution.answers
         query = pending.original_query or _tool_permission_history_query(
-            pending.tool_name,
+            pending.effective_tool_name,
             approved=approved,
         )
-        run_id = pending.run_id or str(uuid.uuid4())
+        if pending.run_id is None:
+            raise RuntimeError("Pending tool permission is missing its run identity")
+        run_id = pending.run_id
+        if not isinstance(pending.attribution_snapshot, Mapping):
+            raise RuntimeError(
+                "Pending tool permission is missing its canonical attribution snapshot"
+            )
+        attribution_snapshot = AttributionRunSnapshot.model_validate_json(
+            json.dumps(
+                pending.attribution_snapshot,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        )
+        if attribution_snapshot.run_id != run_id:
+            raise RuntimeError(
+                "Pending attribution snapshot belongs to a different run"
+            )
+        if attribution_snapshot.session_id != session_id:
+            raise RuntimeError(
+                "Pending attribution snapshot belongs to a different session"
+            )
+        attribution_run = AttributionRun.from_snapshot(attribution_snapshot)
         emitted_events: list[RuntimeStreamEvent] = []
         final_result: GraphRunResult | None = None
         prepared_outputs = [dict(output) for output in pending.prepared_outputs]
@@ -1677,7 +1102,7 @@ class LangGraphChatService:
             user_id=data_user_id,
         )
         tool_runtime_state = ToolRuntimeState.from_dict(restored_tool_runtime_state)
-        _merge_discovered_tool_names_from_prepared_outputs(
+        _merge_discovery_grants_from_prepared_outputs(
             tool_runtime_state,
             prepared_outputs,
         )
@@ -1721,7 +1146,12 @@ class LangGraphChatService:
 
         request_metadata = turn_context.to_graph_metadata()
         tool_registry = self._tool_registry_for_turn(turn_context, request_metadata)
-        tool_def = tool_registry.get_tool_def(pending.tool_name)
+        tool_def = tool_registry.get_tool_def_by_ref(pending.tool_ref)
+        if tool_def is None:
+            raise RuntimeError(
+                f"Pending capability {pending.tool_ref!r} is no longer available; "
+                "refusing to resume a different version."
+            )
         sequence = 0
         decision = "allow" if approved else "deny"
         resolved_reason = (
@@ -1732,7 +1162,7 @@ class LangGraphChatService:
             sequence=sequence,
             node="tool_permission",
             call_id=pending.call_id,
-            tool_name=pending.tool_name,
+            tool_name=pending.effective_tool_name,
             item_id=pending.item_id,
             output_index=pending.output_index,
             provider_turn=pending.provider_turn,
@@ -1741,7 +1171,7 @@ class LangGraphChatService:
             matched_rule="user-decision",
             display=build_tool_permission_resolved_display(
                 tool_def,
-                tool_name=pending.tool_name,
+                tool_name=pending.effective_tool_name,
                 decision=decision,
                 reason=resolved_reason,
             ),
@@ -1749,7 +1179,6 @@ class LangGraphChatService:
         emitted_events.append(resolved_event)
         yield resolved_event
         sequence += 1
-        collected_facts = tuple(dict(fact) for fact in pending.collected_facts)
         loop_state = (
             dict(pending.loop_state) if pending.loop_state is not None else None
         )
@@ -1769,13 +1198,13 @@ class LangGraphChatService:
                         ToolOutcomeAdapter.function_call_output(
                             call_id=pending.call_id,
                             output=ToolOutcomeAdapter.permission_payload(
-                                tool_name=pending.tool_name,
+                                tool_name=pending.effective_tool_name,
                                 decision=denial,
                             ),
                         )
                     )
             elif not execute_current:
-                _merge_discovered_tool_names_from_prepared_outputs(
+                _merge_discovery_grants_from_prepared_outputs(
                     tool_runtime_state,
                     prepared_outputs,
                 )
@@ -1790,6 +1219,7 @@ class LangGraphChatService:
                     answers=answers,
                     run_id=run_id,
                     sequence=sequence,
+                    attribution_run=attribution_run,
                     execute_current=execute_current,
                 ):
                     if isinstance(tool_update, _ResumedToolCallCompleted):
@@ -1803,19 +1233,12 @@ class LangGraphChatService:
                     yield tool_update
                     sequence = max(sequence, tool_update.sequence + 1)
 
-            collected_facts = _merge_collected_fact_rows(
-                pending.collected_facts,
-                resumed_batch.collected_facts if resumed_batch is not None else (),
-            )
-            loop_state = _loop_state_with_facts(
-                pending.loop_state,
-                collected_facts,
-            )
+            attribution_snapshot = attribution_run.freeze()
             loop_state = _loop_state_with_tool_outputs(
                 loop_state,
                 prepared_outputs,
             )
-            if approved and pending.tool_name == ASK_USER_QUESTION_TOOL_NAME:
+            if approved and pending.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME:
                 loop_state = _loop_state_after_user_answer(
                     loop_state,
                     deferred_call_count=len(pending.deferred_calls),
@@ -1830,7 +1253,9 @@ class LangGraphChatService:
                     session_id=session_id,
                     actor=actor,
                     call_id=next_call_id,
-                    tool_name=next_tool_name,
+                    wire_tool_name=str(next_request["wire_tool_name"]),
+                    effective_tool_name=next_tool_name,
+                    tool_ref=str(next_request["tool_ref"]),
                     arguments=next_arguments,
                     previous_response_id=pending.previous_response_id,
                     provider=pending.provider,
@@ -1841,7 +1266,9 @@ class LangGraphChatService:
                         PendingToolInvocation(
                             index=call.index,
                             call_id=call.call_id,
-                            tool_name=call.tool_name,
+                            wire_tool_name=call.wire_tool_name,
+                            effective_tool_name=call.effective_tool_name,
+                            tool_ref=call.tool_ref,
                             arguments=dict(call.arguments),
                             item_id=call.item_id,
                             output_index=call.output_index,
@@ -1850,7 +1277,7 @@ class LangGraphChatService:
                         )
                         for call in resumed_batch.deferred_calls
                     ),
-                    collected_facts=collected_facts,
+                    attribution_snapshot=attribution_snapshot.model_dump(mode="json"),
                     original_query=pending.original_query,
                     run_id=run_id,
                     runtime_metadata={
@@ -1943,14 +1370,14 @@ class LangGraphChatService:
 
             resume_payload = {
                 "call_id": pending.call_id,
-                "tool_name": pending.tool_name,
+                "tool_name": pending.effective_tool_name,
                 "approved": approved,
                 "previous_response_id": pending.previous_response_id,
                 "continuation_state": pending.continuation_state,
                 "prepared_outputs": prepared_outputs,
-                "collected_facts_before_permission": [
-                    dict(fact) for fact in collected_facts
-                ],
+                "attribution_snapshot_before_permission": (
+                    attribution_snapshot.model_dump(mode="json")
+                ),
                 "loop_state": loop_state,
             }
             resumed_context = turn_context.with_tool_permission_resume(
@@ -2069,7 +1496,9 @@ class LangGraphChatService:
                     replace(
                         pending,
                         prepared_outputs=tuple(prepared_outputs),
-                        collected_facts=collected_facts,
+                        attribution_snapshot=(
+                            attribution_snapshot.model_dump(mode="json")
+                        ),
                         loop_state=loop_state,
                     )
                 )
@@ -2107,7 +1536,7 @@ class LangGraphChatService:
                 replace(
                     pending,
                     prepared_outputs=tuple(prepared_outputs),
-                    collected_facts=collected_facts,
+                    attribution_snapshot=attribution_snapshot.model_dump(mode="json"),
                     loop_state=loop_state,
                 )
             )
@@ -2187,17 +1616,29 @@ class LangGraphChatService:
         answers: dict[str, str] | None,
         run_id: str,
         sequence: int,
+        attribution_run: AttributionRun,
         execute_current: bool = True,
     ) -> AsyncGenerator[RuntimeStreamEvent | _ResumedToolCallCompleted, None]:
-        handler = tool_registry.custom_tool_handlers.get(pending.tool_name)
+        runtime_handlers = build_runtime_tool_handlers(
+            custom_tool_handlers=tool_registry.custom_tool_handlers,
+            attribution_run=attribution_run,
+        )
+        handler = runtime_handlers.get(pending.effective_tool_name)
         if handler is None:
-            raise KeyError(f"No handler registered for tool {pending.tool_name!r}")
+            raise KeyError(
+                f"No handler registered for tool {pending.effective_tool_name!r}"
+            )
         arguments = dict(pending.arguments)
-        if pending.tool_name == ASK_USER_QUESTION_TOOL_NAME:
+        if pending.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME:
             arguments = merge_user_answers_into_arguments(arguments, answers or {})
         elif answers:
             raise ValueError("answers may only be set when resolving ask_user_question")
-        tool_def = tool_registry.get_tool_def(pending.tool_name)
+        tool_def = tool_registry.get_tool_def_by_ref(pending.tool_ref)
+        if tool_def is None:
+            raise RuntimeError(
+                f"Pending capability {pending.tool_ref!r} is no longer available; "
+                "refusing to resume a different version."
+            )
         scheduler = ToolSchedulerV2(
             tool_runtime_state=tool_runtime_state,
             tool_result_store=self._tool_result_store,
@@ -2205,7 +1646,9 @@ class LangGraphChatService:
         call = BufferedToolCall(
             index=0,
             call_id=pending.call_id,
-            tool_name=pending.tool_name,
+            wire_tool_name=pending.wire_tool_name,
+            effective_tool_name=pending.effective_tool_name,
+            tool_ref=pending.tool_ref,
             arguments=arguments,
             tool_def=tool_def,
             handler=handler,
@@ -2219,30 +1662,35 @@ class LangGraphChatService:
         policy_engine = build_default_tool_policy_engine()
         request_ctx = tool_registry.request_ctx or ToolPoolRequest()
         for deferred in pending.deferred_calls:
-            deferred_handler = tool_registry.custom_tool_handlers.get(
-                deferred.tool_name
+            deferred_handler = runtime_handlers.get(
+                deferred.effective_tool_name
             )
             if deferred_handler is None:
                 raise KeyError(
-                    f"No handler registered for tool {deferred.tool_name!r}"
+                    f"No handler registered for tool {deferred.effective_tool_name!r}"
                 )
-            deferred_tool_def = tool_registry.get_tool_def(deferred.tool_name)
+            deferred_tool_def = tool_registry.get_tool_def_by_ref(deferred.tool_ref)
+            if deferred_tool_def is None:
+                raise RuntimeError(
+                    f"Deferred capability {deferred.tool_ref!r} is no longer "
+                    "available; refusing to resume a different version."
+                )
             deferred_permission = None
-            is_concurrent_safe = True
+            resource_claims = ()
             interrupt_behavior = "block"
             deadline_seconds = None
             if deferred_tool_def is not None:
                 deferred_permission = policy_engine.evaluate(
                     ToolPermissionContext(
                         call_id=deferred.call_id,
-                        tool_name=deferred.tool_name,
+                        tool_name=deferred.effective_tool_name,
                         arguments=dict(deferred.arguments),
                         tool_def=deferred_tool_def,
                         request_ctx=request_ctx,
                     )
                 )
-                is_concurrent_safe = bool(
-                    deferred_tool_def.semantics.is_concurrent_safe(request_ctx)
+                resource_claims = deferred_tool_def.resolve_resource_claims(
+                    dict(deferred.arguments)
                 )
                 interrupt_behavior = deferred_tool_def.semantics.interrupt_behavior
                 deadline_seconds = deferred_tool_def.semantics.deadline_seconds
@@ -2250,12 +1698,14 @@ class LangGraphChatService:
                 BufferedToolCall(
                     index=deferred.index,
                     call_id=deferred.call_id,
-                    tool_name=deferred.tool_name,
+                    wire_tool_name=deferred.wire_tool_name,
+                    effective_tool_name=deferred.effective_tool_name,
+                    tool_ref=deferred.tool_ref,
                     arguments=dict(deferred.arguments),
                     tool_def=deferred_tool_def,
                     handler=deferred_handler,
                     permission=deferred_permission,
-                    is_concurrent_safe=is_concurrent_safe,
+                    resource_claims=resource_claims,
                     interrupt_behavior=interrupt_behavior,
                     deadline_seconds=deadline_seconds,
                     item_id=deferred.item_id,
@@ -2292,13 +1742,7 @@ class LangGraphChatService:
                         result.pending_permission_requests
                     ),
                     deferred_calls=tuple(result.deferred_calls),
-                    collected_facts=tuple(
-                        dict(fact)
-                        for event in result.events
-                        if isinstance(event, SchedulerToolResult)
-                        for fact in event.facts or ()
-                        if isinstance(fact, Mapping)
-                    ),
+                    attribution_snapshot=attribution_run.freeze(),
                 )
             )
 
@@ -2525,21 +1969,21 @@ class LangGraphChatService:
         JSON. The user's original query is always the first entry.
         """
         messages: list[dict[str, Any]] = [{"role": "user", "content": query}]
-        assistant_chunks: list[str] = []
+        tool_markers: list[str] = []
+        answer_text: str | None = None
         for event in events:
-            if isinstance(event, AnswerDeltaEvent):
-                payload = event.delta
-                # AnswerDeltaEvent.delta is a string fragment of the
-                # final reply — concatenate everything for the extractor.
-                if isinstance(payload, str):
-                    assistant_chunks.append(payload)
+            if isinstance(event, AnswerDocumentEvent):
+                answer_text = event.document.plain_text
             elif isinstance(event, ToolCallEvent):
                 tool_name = getattr(event, "tool_name", "")
                 if tool_name:
-                    assistant_chunks.append(f"\n[tool: {tool_name}]")
-        if assistant_chunks:
+                    tool_markers.append(f"[tool: {tool_name}]")
+        assistant_content = "\n".join(
+            [*tool_markers, *(item for item in (answer_text,) if item)]
+        ).strip()
+        if assistant_content:
             messages.append(
-                {"role": "assistant", "content": "".join(assistant_chunks).strip()}
+                {"role": "assistant", "content": assistant_content}
             )
         return messages
 
@@ -2639,33 +2083,14 @@ class LangGraphChatService:
             return
 
         events = _public_runtime_events(events)
-        markdown = self._markdown_from_result(result)
         success = result.status is GraphRunStatus.COMPLETED
-        facts = (
-            [fact.model_dump(mode="json") for fact in result.collected_facts]
-            if success and result.collected_facts
-            else _facts_from_events(events, result)
-            if success
-            else None
-        )
-        verified_claims = (
-            [claim.model_dump(mode="json") for claim in result.verified_claims]
-            if success and result.verified_claims
-            else _verified_claims_from_events(events)
-            if success
-            else None
-        )
-        parts = (
-            dump_analysis_parts(result.output.parts)
-            if success and result.output is not None and result.output.parts
-            else _analysis_parts_from_markdown(markdown)
-            if success
-            else None
-        )
-        response_markdown = (
-            _display_markdown_from_parts(parts or [], facts) if success else markdown
-        )
-        source_urls = self._collect_source_urls(events) if success else []
+        if success and result.output is None:
+            raise RuntimeError(
+                "Completed graph result is missing its attributed output"
+            )
+        document = result.output.document if result.output is not None else None
+        attribution = result.output.attribution if result.output is not None else None
+        response_text = self._plain_text_from_result(result)
         context_payload = thaw_json_object(result.context)
         raw_tool_runtime_state = context_payload.get("tool_runtime_state")
         interaction_metadata: dict[str, Any] = {}
@@ -2708,27 +2133,20 @@ class LangGraphChatService:
             branch_id=branch_id,
             branch_origin_id=branch_origin_id,
             query=request.query,
-            response_summary=_summarize_markdown(response_markdown or markdown),
+            response_summary=_summarize_markdown(response_text),
             tools_used=self._collect_tool_names(events),
-            output_schema="langgraph_runtime",
-            markdown=markdown,
-            source_urls=source_urls,
+            output_schema="attributed_answer_v1",
             thinking_steps=[
                 event.model_dump(mode="json", exclude_none=True) for event in events
             ],
             thinking_start_ms=None,
             reasoning_text=_reasoning_text_from_events(events),
-            references=None,
-            formulas=None,
-            parts=parts,
-            facts=facts,
-            verified_claims=verified_claims,
-            formula_fact_ids=None,
+            document=document,
+            attribution=attribution,
             interaction_kind="chat_turn",
             interaction_metadata=interaction_meta_out,
             approvals=approval_rows,
             tool_permissions=_tool_permissions_from_events(events),
-            stream_version="langgraph_runtime_v2",
             success=success,
         )
 
@@ -2843,14 +2261,14 @@ class LangGraphChatService:
                     )
 
     @staticmethod
-    def _markdown_from_result(result: GraphRunResult) -> str:
+    def _plain_text_from_result(result: GraphRunResult) -> str:
         if result.output is not None:
-            answer = result.output.answer.text.strip()
-            if answer:
-                return answer
+            plain_text = result.output.document.plain_text.strip()
+            if plain_text:
+                return plain_text
         if result.error is not None:
-            return f"## Run failed\n\n{result.error.message}"
-        return "## Run incomplete\n\nNo final answer was produced."
+            return f"Run failed: {result.error.message}"
+        return "Run incomplete: no final answer was produced."
 
     @staticmethod
     def _collect_tool_names(events: Iterable[RuntimeStreamEvent]) -> list[str]:
@@ -2862,44 +2280,6 @@ class LangGraphChatService:
             ):
                 names.append(event.tool_name)
         return names
-
-    @staticmethod
-    def _collect_source_urls(events: Iterable[RuntimeStreamEvent]) -> list[str]:
-        urls: list[str] = []
-
-        def add_url(value: str | None) -> None:
-            if value is None or not value.startswith(("http://", "https://")):
-                return
-            if value not in urls:
-                urls.append(value)
-
-        for event in events:
-            if isinstance(event, RetrievalEvent):
-                for item in event.items:
-                    locator = item.provenance.locator
-                    add_url(locator.uri if locator is not None else None)
-                continue
-            if isinstance(event, ToolResultEvent):
-                for provenance in event.provenance:
-                    locator = provenance.locator
-                    add_url(locator.uri if locator is not None else None)
-                continue
-            if isinstance(event, VerificationEvent):
-                for provenance in event.provenance:
-                    locator = provenance.locator
-                    add_url(locator.uri if locator is not None else None)
-                continue
-            if isinstance(event, ArtifactEvent):
-                for provenance in event.provenance:
-                    locator = provenance.locator
-                    add_url(locator.uri if locator is not None else None)
-                continue
-            if isinstance(event, RunCompletedEvent):
-                for provenance in event.output.evidence.provenance:
-                    locator = provenance.locator
-                    add_url(locator.uri if locator is not None else None)
-
-        return urls
 
     def _resolve_provider(
         self,

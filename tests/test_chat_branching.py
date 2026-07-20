@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from vestry.application.services.session_history import MemorySessionHistoryBackend
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
 from vestry.orchestrator.langgraph.types import (
@@ -17,36 +18,98 @@ from vestry.orchestrator.langgraph.types import (
     ProviderName,
     thaw_json_value,
 )
-from vestry.runtime import (
-    AnswerPayload,
-    EvidencePayload,
-    RunCompletedEvent,
-    RunOutput,
-)
+from vestry.runtime import RunCompletedEvent, RunOutput
 from vestry.runtime.chat_service import LangGraphChatService
 from vestry.runtime.graph_service import GraphStreamUpdate
+
+
+@pytest.fixture(autouse=True)
+def _isolate_runtime_identity_lookups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.chat_service.load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="UTC"),
+    )
 
 
 def _interaction(
     interaction_id: str,
     *,
     query: str = "Question",
-    markdown: str = "Answer",
+    answer: str = "Answer",
     parent_interaction_id: str | None = None,
     branch_id: str | None = "branch-main",
     branch_origin_id: str | None = None,
 ) -> Interaction:
+    document, attribution = _attributed_answer(
+        answer,
+        run_id=interaction_id,
+        session_id="session-1",
+    )
     return Interaction(
         interaction_id=interaction_id,
         session_id="session-1",
         query=query,
-        response_summary=markdown,
-        markdown=markdown,
+        response_summary=answer,
+        document=document,
+        attribution=attribution,
         parent_interaction_id=parent_interaction_id,
         branch_id=branch_id,
         branch_origin_id=branch_origin_id,
         interaction_kind="chat_turn",
     )
+
+
+def _attributed_answer(
+    text: str,
+    *,
+    run_id: str,
+    session_id: str,
+) -> tuple[AnswerDocument, AttributionGraphSnapshot]:
+    document = AnswerDocument.create(
+        document_id=f"doc-{run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text=text,
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{run_id}",
+        run_id=run_id,
+        session_id=session_id,
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
+    return document, attribution
+
+
+def _run_output(
+    text: str,
+    *,
+    run_id: str,
+    session_id: str,
+) -> RunOutput:
+    document, attribution = _attributed_answer(
+        text,
+        run_id=run_id,
+        session_id=session_id,
+    )
+    return RunOutput(document=document, attribution=attribution)
 
 
 def _completed_result(
@@ -56,7 +119,11 @@ def _completed_result(
     completed = RunCompletedEvent(
         run_id=request.run_id,
         sequence=0,
-        output=RunOutput(answer=AnswerPayload(text=answer), evidence=EvidencePayload()),
+        output=_run_output(
+            answer,
+            run_id=request.run_id,
+            session_id=request.thread_id or request.run_id,
+        ),
     )
     return GraphRunResult(
         request=request,
@@ -99,6 +166,11 @@ def _rag_row(
     branch_id: str,
     created_at: datetime,
 ) -> dict[str, Any]:
+    document, attribution = _attributed_answer(
+        f"Answer for {query}",
+        run_id=interaction_id,
+        session_id="session-1",
+    )
     return {
         "id": interaction_id,
         "session_id": "session-1",
@@ -109,8 +181,6 @@ def _rag_row(
         "response_summary": f"Answer for {query}",
         "tools_used": [],
         "output_schema": None,
-        "markdown": f"Answer for {query}",
-        "source_urls": [],
         "thinking_steps": None,
         "thinking_start_ms": None,
         "reasoning_text": None,
@@ -118,15 +188,8 @@ def _rag_row(
         "interaction_metadata": None,
         "approvals": None,
         "tool_permissions": None,
-        "references": None,
-        "formulas": None,
-        "parts": [],
-        "document": None,
-        "facts": None,
-        "verified_claims": None,
-        "formula_fact_ids": None,
-        "stream_version": None,
-        "markdown_compat": None,
+        "document": document.model_dump(mode="json"),
+        "attribution": attribution.model_dump(mode="json"),
         "success": True,
         "feedback_vote": None,
         "created_at": created_at,
@@ -231,7 +294,6 @@ async def test_active_history_recovers_branch_rows_when_chain_is_self_cyclic(
 
     memory = MemoryService(use_tiered_memory=False, use_voyage_embeddings=False)
     monkeypatch.setattr(memory, "_connection", lambda: _AsyncContext(Connection()))
-    monkeypatch.setattr(memory, "_maybe_backfill_parts", AsyncMock())
 
     rows = await memory.get_active_session_history(
         "session-1",

@@ -28,11 +28,11 @@ import pytest
 
 import vestry.presentation.dependencies.providers as providers_module
 import vestry.presentation.routers.agents as agents_module
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.contracts import (
-    AnswerPayload,
     PhaseEvent,
     RunCompletedEvent,
     RunError,
@@ -67,6 +67,8 @@ async def memory_service():
         use_tiered_memory=False,
     )
     await svc.initialize()
+    async with svc._connection():
+        pass
     yield svc
     await svc.close()
 
@@ -159,10 +161,34 @@ def _phase(run_id: str, seq: int) -> PhaseEvent:
 
 
 def _completed(run_id: str, seq: int) -> RunCompletedEvent:
+    document = AnswerDocument.create(
+        document_id=f"doc-{run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text="done",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{run_id}",
+        run_id=run_id,
+        session_id=f"session-{run_id}",
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
     return RunCompletedEvent(
         run_id=run_id,
         sequence=seq,
-        output=RunOutput(answer=AnswerPayload(format="markdown", text="done")),
+        output=RunOutput(document=document, attribution=attribution),
     )
 
 

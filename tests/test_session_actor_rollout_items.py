@@ -3,12 +3,14 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.runtime.chat_run_events import ChatRunEventRecord
 from vestry.runtime.contracts import (
-    AnswerPayload,
+    AnswerDocumentEvent,
     RunCompletedEvent,
     RunOutput,
     RunStartedEvent,
@@ -17,6 +19,54 @@ from vestry.runtime.contracts import (
 )
 from vestry.runtime.permission_session import DurableToolContinuationState
 from vestry.runtime.session_actor import SessionActor, ToolPermissionOp, UserTurnOp
+
+
+@pytest.fixture(autouse=True)
+def _isolate_profile_timezone_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="UTC"),
+    )
+
+
+def _run_output(
+    text: str,
+    *,
+    run_id: str,
+    session_id: str,
+    duration_ms: int = 10,
+) -> RunOutput:
+    document = AnswerDocument.create(
+        document_id=f"doc-{run_id}",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text=text,
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id=f"graph-{run_id}",
+        run_id=run_id,
+        session_id=session_id,
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
+    return RunOutput(
+        document=document,
+        attribution=attribution,
+        duration_ms=duration_ms,
+    )
 
 
 class _FakeStore:
@@ -95,7 +145,12 @@ class _FakeStore:
             events=[terminal],
         )
 
-    async def list_events(self, *, run_id: str, **_kwargs: Any) -> list[ChatRunEventRecord]:
+    async def list_events(
+        self,
+        *,
+        run_id: str,
+        **_kwargs: Any,
+    ) -> list[ChatRunEventRecord]:
         records: list[ChatRunEventRecord] = []
         global_seq = 0
         for stored_run_id, session_id, batch in self.batches:
@@ -136,13 +191,21 @@ class _FakeChatService:
             input=provider_input,
             thread_id=str(kwargs["session_id"]),
         )
-        yield RunCompletedEvent(
+        output = _run_output(
+            "六月预算先稳现金流。",
+            run_id=run_id,
+            session_id=str(kwargs["session_id"]),
+        )
+        yield AnswerDocumentEvent(
             run_id=run_id,
             sequence=1,
-            output=RunOutput(
-                answer=AnswerPayload(format="markdown", text="六月预算先稳现金流。"),
-                duration_ms=10,
-            ),
+            document=output.document,
+            attribution=output.attribution,
+        )
+        yield RunCompletedEvent(
+            run_id=run_id,
+            sequence=2,
+            output=output,
         )
 
     async def stream_regenerate(self, **kwargs: Any):
@@ -193,13 +256,21 @@ class _FakeContinuationChatService:
                 input="Approved tool permission for remember.",
                 thread_id=str(kwargs["session_id"]),
             )
-            yield RunCompletedEvent(
+            output = _run_output(
+                "已保存记忆。",
+                run_id=run_id,
+                session_id=str(kwargs["session_id"]),
+            )
+            yield AnswerDocumentEvent(
                 run_id=run_id,
                 sequence=1,
-                output=RunOutput(
-                    answer=AnswerPayload(format="markdown", text="已保存记忆。"),
-                    duration_ms=10,
-                ),
+                document=output.document,
+                attribution=output.attribution,
+            )
+            yield RunCompletedEvent(
+                run_id=run_id,
+                sequence=2,
+                output=output,
             )
         finally:
             self.active_continuations -= 1
@@ -269,13 +340,16 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
     assert store.completed_rollout_commits == 1
     assert store.write_order == [
         "events:run_started",
+        "events:answer_document",
         "response_items",
         "events:run_completed",
     ]
 
 
 @pytest.mark.asyncio
-async def test_session_actor_does_not_publish_completed_when_rollout_commit_fails() -> None:
+async def test_session_actor_does_not_publish_completed_when_rollout_commit_fails() -> (
+    None
+):
     class _FailingCompletedRolloutStore(_FakeStore):
         async def append_completed_rollout(self, **_kwargs: Any) -> list[Any]:
             raise RuntimeError("rollout commit unavailable")
@@ -301,17 +375,15 @@ async def test_session_actor_does_not_publish_completed_when_rollout_commit_fail
     )
 
     persisted_events = [
-        event.event
-        for _run_id, _session_id, batch in store.batches
-        for event in batch
+        event.event for _run_id, _session_id, batch in store.batches for event in batch
     ]
-    assert persisted_events == ["run_started", "run_failed"]
+    assert persisted_events == ["run_started", "answer_document", "run_failed"]
     delivered_events: list[str] = []
     while not subscriber.queue.empty():
         message = subscriber.queue.get_nowait()
         if message.get("type") == "event":
             delivered_events.append(str(message["data"]["event"]))
-    assert delivered_events == ["run_started", "run_failed"]
+    assert delivered_events == ["run_started", "answer_document", "run_failed"]
 
 
 @pytest.mark.asyncio
@@ -339,15 +411,14 @@ async def test_permission_continuation_uses_the_same_completion_barrier() -> Non
     )
 
     persisted_events = [
-        event
-        for _run_id, _session_id, batch in store.batches
-        for event in batch
+        event for _run_id, _session_id, batch in store.batches for event in batch
     ]
     assert [event.event for event in persisted_events] == [
         "run_started",
+        "answer_document",
         "run_failed",
     ]
-    assert [event.sequence for event in persisted_events] == [0, 1]
+    assert [event.sequence for event in persisted_events] == [0, 1, 2]
 
 
 @pytest.mark.asyncio
@@ -362,15 +433,18 @@ async def test_session_actor_builds_typed_rollout_before_verified_final() -> Non
     completed = RunCompletedEvent(
         run_id="run-typed",
         sequence=2,
-        output=RunOutput(
-            answer=AnswerPayload(format="markdown", text="已完成。"),
-            duration_ms=10,
+        output=_run_output(
+            "已完成。",
+            run_id="run-typed",
+            session_id="session-typed",
         ),
         rollout_response_items=(
             {
                 "type": "function_call",
                 "call_id": "call-1",
-                "tool_name": "transaction_match",
+                "wire_tool_name": "transaction_match",
+                "effective_tool_name": "transaction_match",
+                "tool_ref": "transaction_match@1",
                 "arguments": "{}",
                 "run_id": "run-typed",
                 "response_id": "resp-tools",
@@ -498,7 +572,9 @@ async def test_session_actor_forwards_glm_provider_options_to_chat_service() -> 
 
 
 @pytest.mark.asyncio
-async def test_session_actor_forwards_automation_identity_and_runtime_metadata() -> None:
+async def test_session_actor_forwards_automation_identity_and_runtime_metadata() -> (
+    None
+):
     store = _FakeStore()
     chat_service = _FakeChatService()
     actor = SessionActor(
@@ -576,12 +652,11 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
         }
     ]
     persisted_events = [
-        event
-        for _run_id, _session_id, batch in store.batches
-        for event in batch
+        event for _run_id, _session_id, batch in store.batches for event in batch
     ]
     assert [event.event for event in persisted_events] == [
         "run_started",
+        "answer_document",
         "run_completed",
     ]
     assert store.response_items == [
@@ -602,7 +677,9 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
 
 
 @pytest.mark.asyncio
-async def test_live_turn_permission_race_does_not_queue_duplicate_continuation() -> None:
+async def test_live_turn_permission_race_does_not_queue_duplicate_continuation() -> (
+    None
+):
     store = _FakeStore()
     actor = SessionActor(
         "session-1",
@@ -778,9 +855,7 @@ async def test_reconcile_auto_recovers_a_durable_resolved_or_expired_claim(
     assert recovery is not None
     await asyncio.wait_for(recovery, timeout=1)
 
-    assert [call["call_id"] for call in chat_service.continuation_calls] == [
-        call_id
-    ]
+    assert [call["call_id"] for call in chat_service.continuation_calls] == [call_id]
     persisted_events = [
         event for _run_id, _session_id, batch in store.batches for event in batch
     ]

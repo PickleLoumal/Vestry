@@ -2,20 +2,17 @@ from __future__ import annotations
 
 import operator
 import time
-from typing import Annotated, TypedDict
+from typing import Annotated, Literal, TypedDict
 
-from vestry.presentation.schemas.streaming import FactRow
+from vestry.attribution.contracts import AttributedAnswer, AttributionRunSnapshot
 from vestry.runtime import (
-    AnswerPayload,
     ArtifactPayload,
-    EvidenceRecord,
     JsonValue,
     ProvenanceRecord,
-    RuntimeStreamEvent,
     RunError,
     RunOutput,
+    RuntimeStreamEvent,
     TokenUsage,
-    VerifiedClaim,
 )
 
 from .types import (
@@ -40,21 +37,16 @@ class RuntimeGraphState(TypedDict):
     events: Annotated[list[RuntimeStreamEvent], operator.add]
     context: dict[str, JsonValue]
     provenance: Annotated[list[ProvenanceRecord], operator.add]
-    evidence: Annotated[list[EvidenceRecord], operator.add]
     artifacts: Annotated[list[ArtifactPayload], operator.add]
     proposal_group_ids: Annotated[list[str], operator.add]
-    answer_chunks: Annotated[list[str], operator.add]
-    collected_facts: list[FactRow]
-    verified_claims: list[VerifiedClaim]
-    final_answer: AnswerPayload | None
+    draft_markdown: str | None
+    draft_visibility: Literal["user", "transient"]
+    attribution_snapshot: AttributionRunSnapshot | None
+    attributed_answer: AttributedAnswer | None
     usage: TokenUsage | None
     duration_ms: int | None
     output: RunOutput | None
     error: RunError | None
-    pending_answer_chunks: list[str]
-    revise_count: int
-    critic_feedback: str | None
-    critic_directive: dict[str, JsonValue] | None
     rollout_response_items: list[dict[str, JsonValue]]
     final_response_identity: dict[str, JsonValue] | None
 
@@ -74,21 +66,16 @@ def build_initial_state(
         events=[],
         context=freeze_json_object({}),
         provenance=[],
-        evidence=[],
         artifacts=[],
         proposal_group_ids=[],
-        answer_chunks=[],
-        collected_facts=[],
-        verified_claims=[],
-        final_answer=None,
+        draft_markdown=None,
+        draft_visibility="user",
+        attribution_snapshot=None,
+        attributed_answer=None,
         usage=None,
         duration_ms=None,
         output=None,
         error=None,
-        pending_answer_chunks=[],
-        revise_count=0,
-        critic_feedback=None,
-        critic_directive=None,
         rollout_response_items=[],
         final_response_identity=None,
     )
@@ -109,19 +96,14 @@ def build_node_context(
         events=tuple(state["events"]),
         context=state["context"],
         provenance=tuple(state["provenance"]),
-        evidence=tuple(state["evidence"]),
         artifacts=tuple(state["artifacts"]),
-        answer_chunks=tuple(state["answer_chunks"]),
-        collected_facts=tuple(state["collected_facts"]),
-        verified_claims=tuple(state["verified_claims"]),
-        final_answer=state["final_answer"],
+        draft_markdown=state["draft_markdown"],
+        draft_visibility=state["draft_visibility"],
+        attribution_snapshot=state["attribution_snapshot"],
+        attributed_answer=state["attributed_answer"],
         usage=state["usage"],
         output=state["output"],
         error=state["error"],
-        pending_answer_chunks=tuple(state.get("pending_answer_chunks", []) or []),
-        revise_count=int(state.get("revise_count", 0) or 0),
-        critic_feedback=state.get("critic_feedback"),
-        critic_directive=state.get("critic_directive"),
         rollout_response_items=tuple(state.get("rollout_response_items", []) or []),
         final_response_identity=state.get("final_response_identity"),
     )
@@ -136,8 +118,6 @@ def state_to_result(state: RuntimeGraphState) -> GraphRunResult:
         phase_history=tuple(state["phase_history"]),
         events=tuple(state["events"]),
         context=state["context"],
-        collected_facts=tuple(state["collected_facts"]),
-        verified_claims=tuple(state["verified_claims"]),
         output=state["output"],
         error=state["error"],
     )

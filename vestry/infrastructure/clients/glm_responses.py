@@ -37,9 +37,15 @@ from vestry.infrastructure.clients.responses_types import (
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import resolve_provider_api_key
+from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
 logger = get_logger(__name__)
 _GLM_MAX_TOKENS = 100_000
+
+# Continuation states for finished runs are never popped by a follow-up turn,
+# so retention must be bounded or the client leaks full message histories
+# (including preserved thinking blocks) for the lifetime of the process.
+_MAX_RETAINED_CONVERSATIONS = 64
 _CONTINUATION_SCHEMA_VERSION = 1
 _CONTINUATION_PROVIDER = "glm"
 _GLM_REASONING_EFFORTS = {
@@ -249,87 +255,6 @@ def _private_reasoning_text(data: Mapping[str, Any]) -> str:
         if isinstance(reasoning_text, str) and reasoning_text:
             parts.append(reasoning_text)
     return "".join(parts)
-
-
-def _typed_assistant_turn_events(
-    *,
-    response_id: str,
-    buffered_events: list[
-        tuple[ResponseStreamEvent, AssistantMessagePhase | None]
-    ],
-) -> list[ResponseStreamEvent]:
-    """Apply GLM's no-native-phase fallback strictly inside this adapter.
-
-    Visible text in a client-tool turn is commentary; text in a tool-free turn
-    is the final answer. Native phase metadata wins when present. Reasoning
-    deltas are never accepted by this buffer and remain reasoning-only events.
-    """
-    native_phase = next(
-        (
-            phase
-            for event, phase in buffered_events
-            if isinstance(event, ResponseTextDelta) and phase is not None
-        ),
-        None,
-    )
-    fallback_phase: AssistantMessagePhase = (
-        "commentary"
-        if any(isinstance(event, ResponseToolCall) for event, _ in buffered_events)
-        else "final_answer"
-    )
-    phase = native_phase or fallback_phase
-    assistant_item_id = f"glm_message_{response_id}_0"
-    assistant_output_index: int | None = None
-    assistant_text_parts: list[str] = []
-    next_output_index = 0
-    results: list[ResponseStreamEvent] = []
-
-    for event, _ in buffered_events:
-        if isinstance(event, ResponseTextDelta):
-            if assistant_output_index is None:
-                assistant_output_index = next_output_index
-                next_output_index += 1
-                results.append(
-                    ResponseAssistantMessageStart(
-                        item_id=assistant_item_id,
-                        phase=phase,
-                        output_index=assistant_output_index,
-                    )
-                )
-            assistant_text_parts.append(event.text)
-            results.append(
-                ResponseAssistantMessageDelta(
-                    item_id=assistant_item_id,
-                    phase=phase,
-                    text=event.text,
-                    output_index=assistant_output_index,
-                )
-            )
-            continue
-
-        if isinstance(event, ResponseToolCall):
-            output_index = next_output_index
-            next_output_index += 1
-            results.append(
-                ResponseToolCall(
-                    call_id=event.call_id,
-                    tool_name=event.tool_name,
-                    arguments=event.arguments,
-                    item_id=(event.item_id or f"glm_tool_{response_id}_{output_index}"),
-                    output_index=output_index,
-                )
-            )
-
-    if assistant_output_index is not None:
-        results.append(
-            ResponseAssistantMessageDone(
-                item_id=assistant_item_id,
-                phase=phase,
-                text="".join(assistant_text_parts),
-                output_index=assistant_output_index,
-            )
-        )
-    return results
 
 
 class GLMResponsesClient:
@@ -752,9 +677,10 @@ class GLMResponsesClient:
             "output_tokens": 0,
             "reasoning_tokens": 0,
         }
-        buffered_output_events: list[
-            tuple[ResponseStreamEvent, AssistantMessagePhase | None]
-        ] = []
+        assistant_message_phase: AssistantMessagePhase | None = None
+        assistant_message_started = False
+        assistant_item_id = f"glm_message_{response_id}_0"
+        emitted_tool_call_count = 0
 
         async with self._get_http().stream(
             "POST",
@@ -772,7 +698,17 @@ class GLMResponsesClient:
                 )
 
             buffer = ""
+            provider_byte_observed = False
             async for chunk in resp.aiter_text():
+                if chunk and not provider_byte_observed:
+                    provider_byte_observed = True
+                    run_id = run_id_from_metadata(metadata)
+                    if run_id is not None:
+                        run_latency_registry.mark(
+                            run_id,
+                            "first_provider_byte",
+                            attributes={"provider": "glm", "model": model},
+                        )
                 buffer += chunk
                 while "\n" in buffer:
                     line, buffer = buffer.split("\n", 1)
@@ -806,30 +742,78 @@ class GLMResponsesClient:
                     ):
                         if isinstance(event, ResponseTextDelta):
                             assistant_content += event.text
-                        if isinstance(event, ResponseTextDelta | ResponseToolCall):
-                            buffered_output_events.append((event, native_phase))
+                            if native_phase is None:
+                                # GLM's Chat Completions transport does not
+                                # always label assistant phases. Do not hold
+                                # visible text until stream completion merely
+                                # to classify a later tool call.
+                                yield event
+                            else:
+                                if assistant_message_phase is None:
+                                    assistant_message_phase = native_phase
+                                if not assistant_message_started:
+                                    assistant_message_started = True
+                                    yield ResponseAssistantMessageStart(
+                                        item_id=assistant_item_id,
+                                        phase=assistant_message_phase,
+                                        output_index=0,
+                                    )
+                                yield ResponseAssistantMessageDelta(
+                                    item_id=assistant_item_id,
+                                    phase=assistant_message_phase,
+                                    text=event.text,
+                                    output_index=0,
+                                )
+                        elif isinstance(event, ResponseToolCall):
+                            # Reserve output index 0 for a possible assistant
+                            # message.  GLM does not reliably label commentary
+                            # versus final text until the turn shape is known,
+                            # but a complete function call is already safe to
+                            # schedule and must not be held behind that decision.
+                            emitted_tool_call_count += 1
+                            yield ResponseToolCall(
+                                call_id=event.call_id,
+                                tool_name=event.tool_name,
+                                arguments=event.arguments,
+                                item_id=(
+                                    event.item_id
+                                    or (
+                                        f"glm_tool_{response_id}_"
+                                        f"{emitted_tool_call_count}"
+                                    )
+                                ),
+                                output_index=emitted_tool_call_count,
+                            )
                         else:
                             yield event
 
         for call_id, name, arguments in tool_buffers.pop_completed(
             max_tool_calls=max_tool_calls
         ):
-            buffered_output_events.append(
-                (
-                    ResponseToolCall(
-                        call_id=call_id,
-                        tool_name=name,
-                        arguments=arguments,
-                    ),
-                    None,
-                )
+            emitted_tool_call_count += 1
+            yield ResponseToolCall(
+                call_id=call_id,
+                tool_name=name,
+                arguments=arguments,
+                item_id=f"glm_tool_{response_id}_{emitted_tool_call_count}",
+                output_index=emitted_tool_call_count,
             )
 
-        for event in _typed_assistant_turn_events(
-            response_id=response_id,
-            buffered_events=buffered_output_events,
-        ):
-            yield event
+        if assistant_message_phase is not None:
+            yield ResponseAssistantMessageDone(
+                item_id=assistant_item_id,
+                phase=assistant_message_phase,
+                text=assistant_content,
+                output_index=0,
+            )
+
+        # Reasoning text stays private (preserved-thinking contract), but the
+        # fact that reasoning happened is public: report the token count so the
+        # runtime can close the thinking window instead of showing nothing.
+        if reasoning_started and usage.get("reasoning_tokens", 0) > 0:
+            yield ResponseReasoningUpdate(
+                reasoning_tokens=usage["reasoning_tokens"]
+            )
 
         assistant_tool_calls = tool_buffers.assistant_tool_calls_openai()
         assistant_msg: dict[str, Any] = {"role": "assistant"}
@@ -842,6 +826,8 @@ class GLMResponsesClient:
             assistant_msg["content"] = ""
         state.messages.append(assistant_msg)
         self._conversations[response_id] = state
+        while len(self._conversations) > _MAX_RETAINED_CONVERSATIONS:
+            self._conversations.pop(next(iter(self._conversations)))
 
         logger.info(
             "glm_stream_end",

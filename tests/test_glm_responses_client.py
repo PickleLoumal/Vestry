@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -13,6 +14,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageStart,
     ResponseCompleted,
     ResponseReasoningUpdate,
+    ResponseTextDelta,
     ResponseToolCall,
 )
 
@@ -82,11 +84,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
         requests.append(body)
         if len(requests) == 1:
             chunks = [
-                {
-                    "choices": [
-                        {"delta": {"reasoning_content": private_reasoning}}
-                    ]
-                },
+                {"choices": [{"delta": {"reasoning_content": private_reasoning}}]},
                 {"choices": [{"delta": {"content": "answer"}}]},
                 {
                     "choices": [
@@ -143,9 +141,10 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
                     },
                 },
             ]
-            content = "".join(
-                f"data: {json.dumps(chunk)}\n\n" for chunk in chunks
-            ) + "data: [DONE]\n\n"
+            content = (
+                "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+                + "data: [DONE]\n\n"
+            )
         else:
             content = (
                 'data: {"choices":[{"delta":{"content":"done"}}],'
@@ -192,21 +191,12 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
             ),
         )
     ]
-    assert [type(event).__name__ for event in output_events] == [
-        "ResponseAssistantMessageStart",
-        "ResponseAssistantMessageDelta",
-        "ResponseToolCall",
-        "ResponseAssistantMessageDone",
-    ]
-    start, delta, tool_call, done = output_events
-    assert isinstance(start, ResponseAssistantMessageStart)
-    assert isinstance(delta, ResponseAssistantMessageDelta)
+    assert [type(event).__name__ for event in output_events] == ["ResponseToolCall"]
+    tool_call = output_events[0]
     assert isinstance(tool_call, ResponseToolCall)
-    assert isinstance(done, ResponseAssistantMessageDone)
-    assert start.item_id == delta.item_id == done.item_id
-    assert start.phase == delta.phase == done.phase == "commentary"
-    assert start.output_index == delta.output_index == done.output_index == 0
-    assert delta.text == done.text == "answer"
+    assert [event.text for event in events if isinstance(event, ResponseTextDelta)] == [
+        "answer"
+    ]
     assert tool_call.call_id == "call_1"
     assert tool_call.tool_name == "lookup"
     assert tool_call.arguments == '{"x":1}'
@@ -260,23 +250,10 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
             ),
         )
     ]
-    assert [type(event).__name__ for event in followup_assistant_events] == [
-        "ResponseAssistantMessageStart",
-        "ResponseAssistantMessageDelta",
-        "ResponseAssistantMessageDone",
-    ]
-    followup_start, followup_delta, followup_done = followup_assistant_events
-    assert isinstance(followup_start, ResponseAssistantMessageStart)
-    assert isinstance(followup_delta, ResponseAssistantMessageDelta)
-    assert isinstance(followup_done, ResponseAssistantMessageDone)
-    assert followup_start.item_id == followup_delta.item_id == followup_done.item_id
-    assert (
-        followup_start.phase
-        == followup_delta.phase
-        == followup_done.phase
-        == "final_answer"
-    )
-    assert followup_delta.text == followup_done.text == "done"
+    assert followup_assistant_events == []
+    assert [
+        event.text for event in followup_events if isinstance(event, ResponseTextDelta)
+    ] == ["done"]
 
     assert requests[1]["messages"][-2] == {
         "role": "assistant",
@@ -299,6 +276,42 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output() -> None:
 
     await client.close()
     await resumed_client.close()
+
+
+@pytest.mark.asyncio
+async def test_glm_visible_text_is_yielded_before_provider_stream_completes() -> None:
+    first_chunk_sent = asyncio.Event()
+    release_completion = asyncio.Event()
+
+    class GatedStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            first_chunk_sent.set()
+            yield b'data: {"choices":[{"delta":{"content":"first"}}]}\n\n'
+            await release_completion.wait()
+            yield (
+                b'data: {"choices":[],"usage":{"completion_tokens":1}}\n\n'
+                b"data: [DONE]\n\n"
+            )
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=GatedStream())
+
+    client = GLMResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    stream = await client.create(
+        model="glm-5.2",
+        input=[{"role": "user", "content": "hello"}],
+        stream=True,
+        extra_body={"provider_options": {"thinking": False}},
+    )
+
+    first_event = await asyncio.wait_for(anext(stream), timeout=0.5)
+    assert first_chunk_sent.is_set()
+    assert first_event == ResponseTextDelta(text="first")
+    release_completion.set()
+    remaining = [event async for event in stream]
+    assert any(isinstance(event, ResponseCompleted) for event in remaining)
+    await client.close()
 
 
 @pytest.mark.asyncio
