@@ -1,8 +1,15 @@
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
+import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
+import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
+import { CategoryPicker } from '@/components/transactions/CategoryPicker'
+import { DashedAddPill, MetaFilledPill } from '@/components/transactions/review-detail'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { CategorySelectionCheckbox } from '@/features/categories/CategorySelectionCheckbox'
+import { defaultColorForName } from '@/features/categories/categoryTree'
+import type { CategoryRecord } from '@/features/categories/types'
 import { cn } from '@/lib/utils'
 import {
   Alert02Icon,
@@ -11,9 +18,7 @@ import {
   GitMergeIcon,
   GitPullRequestClosedIcon,
   GitPullRequestCreateArrow,
-  MinusSignIcon,
   RepeatIcon,
-  Tick02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { LoaderCircle } from 'lucide-react'
@@ -22,21 +27,22 @@ import {
   type MutableRefObject,
   type ReactNode,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
-import { RowStatusRing } from './RowStatusRing'
 import type {
+  CsvImportAssignmentField,
+  CsvImportAssignmentOption,
   CsvImportLedgerAccount,
   CsvImportRow,
-  CsvImportRowDecision,
-  CsvImportRowEntity,
+  CsvImportRowTransactionType,
   CsvImportRowsResponse,
 } from './types'
+import { CsvImportTransactionTypeSelect } from './CsvImportTransactionTypeSelect'
 
-export const CSV_IMPORT_REVIEW_QUEUE_GRID =
-  'grid-cols-[40px_28px_minmax(240px,1.35fr)_minmax(300px,1.1fr)_minmax(120px,160px)_88px_56px]'
+export const CSV_IMPORT_REVIEW_QUEUE_GRID = 'grid-cols-[40px_28px_260px_250px_120px_112px_170px]'
 
 const QueueAmountCell = memo(function QueueAmountCell({
   amount,
@@ -46,10 +52,7 @@ const QueueAmountCell = memo(function QueueAmountCell({
   currency?: string | null
 }) {
   return (
-    <div
-      role="cell"
-      className="relative z-[1] min-w-0 truncate whitespace-nowrap text-zinc-900"
-    >
+    <div role="cell" className="relative z-[1] min-w-0 truncate whitespace-nowrap text-zinc-900">
       {amount !== null && amount !== undefined && currency ? (
         <MoneyParts
           amount={amount}
@@ -64,118 +67,150 @@ const QueueAmountCell = memo(function QueueAmountCell({
   )
 })
 
-const MemoRowStatusRing = memo(RowStatusRing)
-
 function rowTitle(row: CsvImportRow): string {
   return row.description?.trim() || `Row ${row.row_number}`
 }
 
-function QueueAccountPill({
-  entity,
-  accountsById,
-  accountsByName,
-}: {
-  entity?: CsvImportRowEntity | null
-  accountsById: Map<string, CsvImportLedgerAccount>
-  accountsByName: Map<string, CsvImportLedgerAccount>
-}) {
-  const accountName = entity?.name?.trim()
-  if (!accountName) return null
-  const account =
-    (entity?.id ? accountsById.get(entity.id) : undefined) ??
-    accountsByName.get(accountName.toLocaleLowerCase())
-
-  return (
-    <AccountCardPill
-      value={accountName}
-      accountName={accountName}
-      cardLast4={account?.card_last4}
-      network={account?.card_network}
-      variant="account"
-      size="sm"
-      className="max-w-full"
-      textClassName="max-w-[8rem]"
-    />
-  )
-}
-
 const QueueAccountCell = memo(function QueueAccountCell({
   row,
+  accounts,
   accountsById,
   accountsByName,
+  proposedOptions,
+  disabled,
+  onAssignEntity,
 }: {
   row: CsvImportRow
+  accounts: CsvImportLedgerAccount[] | null
   accountsById: Map<string, CsvImportLedgerAccount>
   accountsByName: Map<string, CsvImportLedgerAccount>
+  proposedOptions: CsvImportAssignmentOption[]
+  disabled: boolean
+  onAssignEntity: (
+    rowId: string,
+    field: CsvImportAssignmentField,
+    option: CsvImportAssignmentOption
+  ) => void
 }) {
-  const isTransfer = row.transaction_type === 'transfer'
-  if (isTransfer) {
-    const hasSource = Boolean(row.account?.name?.trim())
-    const hasDestination = Boolean(row.counter_account?.name?.trim())
-    if (!hasSource && !hasDestination) {
-      return <span className="text-zinc-300">—</span>
-    }
+  const picker = (field: Extract<CsvImportAssignmentField, 'account' | 'counter_account'>) => {
+    const entity = field === 'account' ? row.account : row.counter_account
+    const accountName = entity?.name?.trim() ?? ''
+    const account =
+      (entity?.id ? accountsById.get(entity.id) : undefined) ??
+      (accountName ? accountsByName.get(accountName.toLocaleLowerCase()) : undefined)
     return (
-      <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-        <QueueAccountPill
-          entity={row.account}
-          accountsById={accountsById}
-          accountsByName={accountsByName}
-        />
-        {hasSource && hasDestination ? (
-          <HugeiconsIcon
-            icon={ArrowLeftRightIcon}
-            size={10}
-            strokeWidth={1.8}
-            className="shrink-0 text-zinc-400"
-            aria-hidden
-          />
-        ) : null}
-        <QueueAccountPill
-          entity={row.counter_account}
-          accountsById={accountsById}
-          accountsByName={accountsByName}
-        />
-      </span>
+      <AccountAssignmentPicker
+        label={accountName || 'Add account'}
+        filled={Boolean(accountName)}
+        leading={accountName ? <AccountNetworkMark account={account ?? null} /> : undefined}
+        meta={formatMaskedCardLast4(account?.card_last4)}
+        ariaLabel={`Set ${field === 'counter_account' ? 'destination ' : ''}account for row ${row.row_number}`}
+        disabled={disabled}
+        accounts={accounts}
+        proposedOptions={proposedOptions}
+        disabledAccountId={
+          field === 'counter_account'
+            ? (row.account?.id ?? null)
+            : row.transaction_type === 'transfer'
+              ? (row.counter_account?.id ?? null)
+              : null
+        }
+        onSelect={(option) => onAssignEntity(row.id, field, option)}
+      />
     )
   }
 
-  return row.account?.name?.trim() ? (
-    <QueueAccountPill
-      entity={row.account}
-      accountsById={accountsById}
-      accountsByName={accountsByName}
-    />
-  ) : (
-    <span className="text-zinc-300">—</span>
+  const isTransfer = row.transaction_type === 'transfer'
+  if (isTransfer) {
+    return (
+      <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+        {picker('account')}
+        <HugeiconsIcon
+          icon={ArrowLeftRightIcon}
+          size={10}
+          strokeWidth={1.8}
+          className="shrink-0 text-zinc-400"
+          aria-hidden
+        />
+        {picker('counter_account')}
+      </span>
+    )
+  }
+  return picker('account')
+})
+
+const QueueTypeCell = memo(function QueueTypeCell({
+  row,
+  disabled,
+  onUpdateTransactionType,
+}: {
+  row: CsvImportRow
+  disabled: boolean
+  onUpdateTransactionType: (rowId: string, value: CsvImportRowTransactionType) => void
+}) {
+  return (
+    <div role="cell" className="relative z-[1] min-w-0">
+      <CsvImportTransactionTypeSelect
+        row={row}
+        pending={disabled}
+        onUpdateTransactionType={(value) => onUpdateTransactionType(row.id, value)}
+      />
+    </div>
   )
 })
 
-/** Include/exclude action — not row readiness status. */
-const QueueIncludeGate = memo(function QueueIncludeGate({
-  decision,
+const QueueCategoryCell = memo(function QueueCategoryCell({
+  row,
+  categories,
+  disabled,
+  onAssignEntity,
 }: {
-  decision: CsvImportRowDecision
+  row: CsvImportRow
+  categories: CategoryRecord[]
+  disabled: boolean
+  onAssignEntity: (
+    rowId: string,
+    field: CsvImportAssignmentField,
+    option: CsvImportAssignmentOption
+  ) => void
 }) {
-  if (decision === 'include') {
-    return (
-      <span
-        className="inline-flex items-center text-zinc-700"
-        aria-label="Included"
-        title="Included"
-      >
-        <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2} aria-hidden />
-      </span>
-    )
+  const category = row.category
+  const commit = (categoryId: string) => {
+    const next = categories.find((item) => item.id === categoryId)
+    if (!next) return
+    onAssignEntity(row.id, 'category', {
+      id: next.id,
+      name: next.name,
+      path: next.full_path || next.name,
+      type: String(next.type),
+    })
   }
   return (
-    <span
-      className="inline-flex items-center text-zinc-300"
-      aria-label="Excluded"
-      title="Excluded"
-    >
-      <HugeiconsIcon icon={MinusSignIcon} size={14} strokeWidth={2} aria-hidden />
-    </span>
+    <div role="cell" className="relative z-[1] min-w-0">
+      <CategoryPicker
+        value={category?.id ?? ''}
+        categories={categories}
+        allowClear={false}
+        disabled={disabled}
+        onValueChange={commit}
+        trigger={
+          category?.name ? (
+            <MetaFilledPill
+              label={category.path?.at(-1) || category.name}
+              leading={<CategoryTreeMarker color={defaultColorForName(category.name)} />}
+              aria-label={`Change category for row ${row.row_number}`}
+              disabled={disabled}
+            />
+          ) : (
+            <DashedAddPill
+              label="Add category"
+              aria-label={`Set category for row ${row.row_number}`}
+              disabled={disabled}
+            />
+          )
+        }
+      />
+    </div>
   )
 })
 
@@ -195,19 +230,13 @@ function QueueAiStatusTooltip({
       <TooltipTrigger asChild>
         <span
           tabIndex={0}
-          className={cn(
-            'inline-flex items-center justify-center outline-none',
-            className
-          )}
+          className={cn('inline-flex items-center justify-center outline-none', className)}
           aria-label={label}
         >
           {children}
         </span>
       </TooltipTrigger>
-      <TooltipContent
-        side="right"
-        className="w-max max-w-none px-2 py-1 text-[11px] leading-4"
-      >
+      <TooltipContent side="right" className="w-max max-w-none px-2 py-1 text-[11px] leading-4">
         {tooltip}
       </TooltipContent>
     </Tooltip>
@@ -267,65 +296,35 @@ const QueueAiStatus = memo(function QueueAiStatus({ row }: { row: CsvImportRow }
   }
   if (status === 'failed') {
     return (
-      <QueueAiStatusTooltip
-        label={copy.label}
-        tooltip={copy.tooltip}
-        className="text-red-500"
-      >
+      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-red-500">
         <HugeiconsIcon icon={Alert02Icon} size={13} strokeWidth={1.8} aria-hidden />
       </QueueAiStatusTooltip>
     )
   }
   if (status === 'queued' || status === 'working') {
     return (
-      <QueueAiStatusTooltip
-        label={copy.label}
-        tooltip={copy.tooltip}
-        className="text-zinc-500"
-      >
+      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-zinc-500">
         <LoaderCircle className="size-3 animate-spin" aria-hidden />
       </QueueAiStatusTooltip>
     )
   }
   if (status === 'ready') {
     return (
-      <QueueAiStatusTooltip
-        label={copy.label}
-        tooltip={copy.tooltip}
-        className="text-emerald-500"
-      >
-        <HugeiconsIcon
-          icon={GitPullRequestCreateArrow}
-          size={15}
-          strokeWidth={1.8}
-          aria-hidden
-        />
+      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-emerald-500">
+        <HugeiconsIcon icon={GitPullRequestCreateArrow} size={15} strokeWidth={1.8} aria-hidden />
       </QueueAiStatusTooltip>
     )
   }
   if (status === 'needs_user') {
     return (
-      <QueueAiStatusTooltip
-        label={copy.label}
-        tooltip={copy.tooltip}
-        className="text-amber-500"
-      >
-        <HugeiconsIcon
-          icon={GitPullRequestClosedIcon}
-          size={14}
-          strokeWidth={1.8}
-          aria-hidden
-        />
+      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-amber-500">
+        <HugeiconsIcon icon={GitPullRequestClosedIcon} size={14} strokeWidth={1.8} aria-hidden />
       </QueueAiStatusTooltip>
     )
   }
   if (status === 'accepted') {
     return (
-      <QueueAiStatusTooltip
-        label={copy.label}
-        tooltip={copy.tooltip}
-        className="text-violet-500"
-      >
+      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-violet-500">
         <HugeiconsIcon icon={GitMergeIcon} size={15} strokeWidth={1.8} aria-hidden />
       </QueueAiStatusTooltip>
     )
@@ -342,7 +341,11 @@ const QueueAiStatus = memo(function QueueAiStatus({ row }: { row: CsvImportRow }
     )
   }
   return (
-    <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-[11px] text-zinc-500">
+    <QueueAiStatusTooltip
+      label={copy.label}
+      tooltip={copy.tooltip}
+      className="text-[11px] text-zinc-500"
+    >
       {status}
     </QueueAiStatusTooltip>
   )
@@ -354,6 +357,8 @@ const QueueDescriptionCell = memo(function QueueDescriptionCell({
   disabled,
   onActivate,
   onUpdateDescription,
+  onAssignEntity,
+  onUpdateTransactionType,
   buttonRefs,
 }: {
   row: CsvImportRow
@@ -443,11 +448,19 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
   dimmed,
   showRecurringRuns,
   disabled,
+  accounts,
   accountsById,
   accountsByName,
+  proposedAccountOptions,
+  categoryOptions,
   onActivate,
   onUpdateDescription,
+  onAssignEntity,
+  onUpdateTransactionType,
   onToggleSelect,
+  onPaintStart,
+  onPaintEnter,
+  painting,
   buttonRefs,
 }: {
   row: CsvImportRow
@@ -462,9 +475,21 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
   disabled: boolean
   accountsById: Map<string, CsvImportLedgerAccount>
   accountsByName: Map<string, CsvImportLedgerAccount>
+  accounts: CsvImportLedgerAccount[] | null
+  proposedAccountOptions: CsvImportAssignmentOption[]
+  categoryOptions: CategoryRecord[]
   onActivate: (rowId: string) => void
   onUpdateDescription: (rowId: string, description: string) => Promise<boolean>
+  onAssignEntity: (
+    rowId: string,
+    field: CsvImportAssignmentField,
+    option: CsvImportAssignmentOption
+  ) => void
+  onUpdateTransactionType: (rowId: string, value: CsvImportRowTransactionType) => void
   onToggleSelect: (rowId: string) => void
+  onPaintStart: (rowId: string) => void
+  onPaintEnter: (rowId: string) => void
+  painting: boolean
   buttonRefs: MutableRefObject<Map<string, HTMLButtonElement>>
 }) {
   const title = rowTitle(row)
@@ -474,6 +499,22 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
       role="row"
       data-csv-review-row
       data-csv-review-row-dimmed={dimmed ? 'true' : undefined}
+      onPointerDown={(event) => {
+        if (
+          disabled ||
+          event.button !== 0 ||
+          (event.target as HTMLElement).closest(
+            'button, input, textarea, select, a, [role="checkbox"], [contenteditable="true"]'
+          )
+        ) {
+          return
+        }
+        event.preventDefault()
+        onPaintStart(row.id)
+      }}
+      onPointerEnter={() => {
+        if (!disabled) onPaintEnter(row.id)
+      }}
       onClick={(event) => {
         if (disabled) return
         const target = event.target as HTMLElement
@@ -483,6 +524,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
       className={cn(
         'group relative isolate grid h-11 cursor-pointer items-center gap-2 rounded-[10px] py-2 text-[13px]',
         CSV_IMPORT_REVIEW_QUEUE_GRID,
+        painting && '[&>*]:pointer-events-none',
         dimmed &&
           'text-zinc-400 [&_[role=cell]]:text-zinc-400 [&_button]:!text-zinc-400 [&_.text-zinc-900]:!text-zinc-400 [&_.text-zinc-700]:!text-zinc-400 [&_.text-zinc-600]:!text-zinc-400 [&_span]:!text-zinc-400'
       )}
@@ -547,19 +589,27 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
       <div role="cell" className="relative z-[1] min-w-0">
         <QueueAccountCell
           row={row}
+          accounts={accounts}
           accountsById={accountsById}
           accountsByName={accountsByName}
+          proposedOptions={proposedAccountOptions}
+          disabled={disabled}
+          onAssignEntity={onAssignEntity}
         />
       </div>
 
       <QueueAmountCell amount={row.amount} currency={row.currency} />
-
-      <div role="cell" className="relative z-[1] flex justify-end text-zinc-500">
-        <MemoRowStatusRing row={row} />
-      </div>
-      <div role="cell" className="relative z-[1] flex justify-end text-zinc-500">
-        <QueueIncludeGate decision={row.decision} />
-      </div>
+      <QueueTypeCell
+        row={row}
+        disabled={disabled}
+        onUpdateTransactionType={onUpdateTransactionType}
+      />
+      <QueueCategoryCell
+        row={row}
+        categories={categoryOptions}
+        disabled={disabled}
+        onAssignEntity={onAssignEntity}
+      />
     </div>
   )
 })
@@ -567,6 +617,8 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
 export function CsvImportReviewQueue({
   data,
   accounts = null,
+  proposedAccountOptions = [],
+  categoryOptions,
   showRecurringRuns = false,
   activeRowId,
   selectedIds,
@@ -574,6 +626,8 @@ export function CsvImportReviewQueue({
   refreshing,
   onActivate,
   onUpdateDescription,
+  onAssignEntity,
+  onUpdateTransactionType,
   onToggleSelect,
   onToggleSelectAll,
   buttonRefs,
@@ -581,6 +635,8 @@ export function CsvImportReviewQueue({
   data: CsvImportRowsResponse
   /** Ledger metadata for Account Detail-style identity pills. */
   accounts?: CsvImportLedgerAccount[] | null
+  proposedAccountOptions?: CsvImportAssignmentOption[]
+  categoryOptions: CategoryRecord[]
   showRecurringRuns?: boolean
   activeRowId: string | null
   selectedIds: Set<string>
@@ -589,6 +645,12 @@ export function CsvImportReviewQueue({
   refreshing: boolean
   onActivate: (rowId: string) => void
   onUpdateDescription: (rowId: string, description: string) => Promise<boolean>
+  onAssignEntity: (
+    rowId: string,
+    field: CsvImportAssignmentField,
+    option: CsvImportAssignmentOption
+  ) => void
+  onUpdateTransactionType: (rowId: string, value: CsvImportRowTransactionType) => void
   onToggleSelect: (rowId: string) => void
   onToggleSelectAll: (ids: string[]) => void
   buttonRefs: MutableRefObject<Map<string, HTMLButtonElement>>
@@ -609,8 +671,7 @@ export function CsvImportReviewQueue({
   onUpdateDescriptionRef.current = onUpdateDescription
   const activateRow = useCallback((rowId: string) => onActivateRef.current(rowId), [])
   const updateDescription = useCallback(
-    (rowId: string, description: string) =>
-      onUpdateDescriptionRef.current(rowId, description),
+    (rowId: string, description: string) => onUpdateDescriptionRef.current(rowId, description),
     []
   )
   const rowCacheRef = useRef(new Map<string, { signature: string; row: CsvImportRow }>())
@@ -647,6 +708,51 @@ export function CsvImportReviewQueue({
     })
     return adjacency
   }, [selectedIds, visibleIds])
+  const [painting, setPainting] = useState(false)
+  const paintSelectRef = useRef<{
+    active: boolean
+    mode: 'add' | 'remove'
+    visited: Set<string>
+  } | null>(null)
+  const selectedIdsRef = useRef(selectedIds)
+  selectedIdsRef.current = selectedIds
+
+  useEffect(() => {
+    const endPaint = () => {
+      if (!paintSelectRef.current?.active) return
+      paintSelectRef.current = null
+      setPainting(false)
+    }
+    window.addEventListener('pointerup', endPaint)
+    window.addEventListener('pointercancel', endPaint)
+    return () => {
+      window.removeEventListener('pointerup', endPaint)
+      window.removeEventListener('pointercancel', endPaint)
+    }
+  }, [])
+
+  const startPaint = useCallback(
+    (rowId: string) => {
+      const mode = selectedIdsRef.current.has(rowId) ? 'remove' : 'add'
+      paintSelectRef.current = { active: true, mode, visited: new Set([rowId]) }
+      setPainting(true)
+      onToggleSelect(rowId)
+    },
+    [onToggleSelect]
+  )
+
+  const enterPaint = useCallback(
+    (rowId: string) => {
+      const session = paintSelectRef.current
+      if (!session?.active || session.visited.has(rowId)) return
+      session.visited.add(rowId)
+      const selected = selectedIdsRef.current.has(rowId)
+      if ((session.mode === 'add' && !selected) || (session.mode === 'remove' && selected)) {
+        onToggleSelect(rowId)
+      }
+    },
+    [onToggleSelect]
+  )
 
   if (data.items.length === 0) {
     return (
@@ -671,7 +777,7 @@ export function CsvImportReviewQueue({
       <div
         role="table"
         aria-label="CSV rows awaiting review"
-        className="w-full min-w-[1100px] overflow-visible bg-white pl-10"
+        className="w-full min-w-[1028px] overflow-visible bg-white pl-10"
         data-csv-review-queue
       >
         <div
@@ -697,12 +803,8 @@ export function CsvImportReviewQueue({
           <div role="columnheader">Transaction</div>
           <div role="columnheader">Account</div>
           <div role="columnheader">Amount</div>
-          <div role="columnheader" className="text-right">
-            Status
-          </div>
-          <div role="columnheader" className="text-right">
-            Include
-          </div>
+          <div role="columnheader">Type</div>
+          <div role="columnheader">Category</div>
         </div>
 
         <div role="rowgroup">
@@ -717,11 +819,19 @@ export function CsvImportReviewQueue({
               dimmed={dimmedRowIds?.has(row.id) ?? false}
               showRecurringRuns={showRecurringRuns}
               disabled={refreshing}
+              accounts={accounts}
               accountsById={accountsById}
               accountsByName={accountsByName}
+              proposedAccountOptions={proposedAccountOptions}
+              categoryOptions={categoryOptions}
               onActivate={activateRow}
               onUpdateDescription={updateDescription}
+              onAssignEntity={onAssignEntity}
+              onUpdateTransactionType={onUpdateTransactionType}
               onToggleSelect={onToggleSelect}
+              onPaintStart={startPaint}
+              onPaintEnter={enterPaint}
+              painting={painting}
               buttonRefs={buttonRefs}
             />
           ))}

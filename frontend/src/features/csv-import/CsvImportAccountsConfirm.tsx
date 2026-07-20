@@ -1350,8 +1350,8 @@ export function CsvImportAccountsConfirm({
         </div>
       </div>
       {!mergeHold ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-20 z-40 px-6 lg:px-8">
-          <div className="pointer-events-auto mx-auto flex w-full max-w-[97rem] justify-end">
+        <div className="pointer-events-none absolute inset-x-0 bottom-6 z-40 px-6 lg:px-8">
+          <div className="pointer-events-auto mx-auto flex w-full max-w-[97rem] justify-center">
             <CsvImportAccountsMergeBulkBar
               disabled={pending}
               selectedAccounts={selectedDrafts.map((draft) => ({

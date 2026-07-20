@@ -32,6 +32,7 @@ import { MetricCard } from '@/components/ui/MetricCard'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
@@ -85,6 +86,10 @@ import { CsvImportConfirmPill, csvImportCountLabel } from './CsvImportConfirmPil
 import { CsvImportJourney } from './CsvImportJourney'
 import { CsvImportReviewBulkBar } from './CsvImportReviewBulkBar'
 import { CsvImportReviewQueue } from './CsvImportReviewQueue'
+import {
+  CSV_IMPORT_TRANSACTION_TYPE_OPTIONS,
+  CsvImportTransactionTypeSelect,
+} from './CsvImportTransactionTypeSelect'
 import { RowStatusRing } from './RowStatusRing'
 import {
   acceptCsvReviewResolution,
@@ -183,7 +188,10 @@ const MAPPING_ROLE_LABELS: Record<CsvImportMappingRole, string> = {
 /** L1 label for the category mapping branch (opens Multi / Single L2). */
 const CATEGORY_TYPE_GROUP_LABEL = 'Category type'
 const MAPPING_CASCADE_ROW_PX = 32
-const CATEGORY_MULTI_ROLES = ['category_parent', 'category_child'] as const satisfies readonly CsvImportMappingRole[]
+const CATEGORY_MULTI_ROLES = [
+  'category_parent',
+  'category_child',
+] as const satisfies readonly CsvImportMappingRole[]
 /**
  * L1 groups for the column-mapping cascade. Ordered by how bank CSVs are read:
  * what happened → money columns → FX settlement → ledger account → category.
@@ -726,82 +734,6 @@ function PrefillPill({
         </button>
       </span>
     </span>
-  )
-}
-
-const TRANSACTION_TYPE_OPTIONS: Array<{ value: CsvImportRowTransactionType; label: string }> = [
-  { value: 'expense', label: 'Expense' },
-  { value: 'income', label: 'Income' },
-  { value: 'transfer', label: 'Transfer' },
-]
-
-/** Transaction type control: dashed until chosen, then solid editable pill. */
-function TransactionTypeSelect({
-  row,
-  pending,
-  onUpdateTransactionType,
-}: {
-  row: CsvImportRow
-  pending: boolean
-  onUpdateTransactionType: (transactionType: CsvImportRowTransactionType) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const value =
-    row.transaction_type === 'expense' ||
-    row.transaction_type === 'income' ||
-    row.transaction_type === 'transfer'
-      ? row.transaction_type
-      : ''
-  const filled = Boolean(value)
-  const displayLabel =
-    TRANSACTION_TYPE_OPTIONS.find((option) => option.value === value)?.label ?? 'Choose type'
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          disabled={pending}
-          aria-label={`Transaction type for row ${row.row_number}`}
-          aria-expanded={open}
-          data-testid={`csv-row-${row.id}-transaction-type`}
-          className={cn(
-            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-white py-0 pl-2.5 pr-2 text-[12px] font-medium outline-none transition-[border-color,background-color,color] focus-visible:ring-2 focus-visible:ring-zinc-200 disabled:pointer-events-none disabled:opacity-40',
-            filled
-              ? 'border-[0.5px] border-black/[0.08] text-zinc-700 hover:bg-zinc-50'
-              : 'border border-dashed border-zinc-300 text-zinc-500 hover:border-zinc-400'
-          )}
-        >
-          <span className="whitespace-nowrap">{displayLabel}</span>
-          <HugeiconsIcon
-            icon={ArrowDown01Icon}
-            size={11}
-            strokeWidth={1.7}
-            className="shrink-0 text-zinc-700"
-            aria-hidden
-          />
-        </button>
-      </PopoverTrigger>
-      <VestrySelectionMenuContent
-        align="start"
-        side="bottom"
-        sideOffset={8}
-        aria-label={`Choose transaction type for row ${row.row_number}`}
-        className="w-[174px]"
-      >
-        <VestrySelectionMenuLabel>Transaction type</VestrySelectionMenuLabel>
-        {TRANSACTION_TYPE_OPTIONS.map((option) => (
-          <VestrySelectionMenuOption
-            key={option.value}
-            label={option.label}
-            selected={option.value === value}
-            onSelect={() => {
-              onUpdateTransactionType(option.value)
-              setOpen(false)
-            }}
-          />
-        ))}
-      </VestrySelectionMenuContent>
-    </Popover>
   )
 }
 
@@ -1520,8 +1452,9 @@ function RowDetail({
       ? proposedTransactionType
       : null
   const suggestedTransactionTypeLabel = suggestedTransactionType
-    ? (TRANSACTION_TYPE_OPTIONS.find((option) => option.value === suggestedTransactionType)
-        ?.label ?? suggestedTransactionType)
+    ? (CSV_IMPORT_TRANSACTION_TYPE_OPTIONS.find(
+        (option) => option.value === suggestedTransactionType
+      )?.label ?? suggestedTransactionType)
     : null
   const suggestedDestinationName =
     typeof destinationSuggestion?.proposed_value.name === 'string'
@@ -2043,7 +1976,7 @@ function RowDetail({
                   <span>{suggestedTransactionTypeLabel}</span>
                 </PrefillPill>
               ) : (
-                <TransactionTypeSelect
+                <CsvImportTransactionTypeSelect
                   row={row}
                   pending={pending}
                   onUpdateTransactionType={onUpdateTransactionType}
@@ -4624,6 +4557,59 @@ export function CsvImportReviewWorkspace({
     if (updated) setCheckedRowIds(new Set())
   }
 
+  const handleBulkTransactionType = async (transactionType: CsvImportRowTransactionType) => {
+    if (checkedRowIds.size === 0 || bulkPending || pendingRowId || refreshing || !data) return
+    const rowIds = [...checkedRowIds]
+    const targetIds = new Set(rowIds)
+    setBulkPending(true)
+    setRequestError(null)
+    setRequestNotice(null)
+    try {
+      let version = currentVersion
+      let updatedSession: CsvImportSession | null = null
+      for (const rowId of rowIds) {
+        updatedSession = await updateCsvImportRow(session.id, rowId, {
+          version,
+          transaction_type: transactionType,
+        })
+        version = updatedSession.version
+      }
+      setCurrentVersion(version)
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              items: current.items.map((row) =>
+                targetIds.has(row.id)
+                  ? withoutFieldIssues({ ...row, transaction_type: transactionType }, 'direction')
+                  : row
+              ),
+            }
+          : current
+      )
+      setActiveRow((current) =>
+        current && targetIds.has(current.id)
+          ? withoutFieldIssues({ ...current, transaction_type: transactionType }, 'direction')
+          : current
+      )
+      setCheckedRowIds(new Set())
+      requestRowsRefresh({ silent: true })
+      if (updatedSession) onSessionChange(updatedSession)
+      setActionAnnouncement(
+        `${rowIds.length.toLocaleString()} ${rowIds.length === 1 ? 'row' : 'rows'} set to ${transactionType}.`
+      )
+    } catch (error: unknown) {
+      requestRowsRefresh({ silent: true })
+      if (!(await synchronizeAfterConflict(error))) {
+        setRequestError(
+          error instanceof Error ? error.message : 'Unable to update transaction type'
+        )
+      }
+    } finally {
+      setBulkPending(false)
+    }
+  }
+
   const handleRowAssignment = (
     rowId: string,
     field: CsvImportAssignmentField,
@@ -4990,39 +4976,28 @@ export function CsvImportReviewWorkspace({
                 ).map((option) => {
                   const selected = rowFilter === option.value
                   return (
-                    <Button
+                    <VestryFilterPill
                       key={option.value}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-pressed={selected}
-                      aria-label={`${option.label} ${option.count.toLocaleString()}`}
+                      label={option.label}
+                      count={option.count}
+                      selected={selected}
                       onClick={() => {
                         setRowFilter(option.value)
                         setResolutionFilter(null)
                         setPage(1)
                       }}
-                      className={cn(
-                        'h-7 gap-1.5 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
-                        selected
-                          ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
-                          : 'bg-white text-zinc-700 hover:bg-zinc-50'
-                      )}
-                    >
-                      {option.icon ? (
-                        <HugeiconsIcon
-                          icon={option.icon}
-                          size={13}
-                          strokeWidth={1.8}
-                          className={cn('shrink-0', option.iconClassName)}
-                          aria-hidden
-                        />
-                      ) : null}
-                      <span>{option.label}</span>
-                      <span className="text-[11px] text-zinc-500">
-                        {option.count.toLocaleString()}
-                      </span>
-                    </Button>
+                      icon={
+                        option.icon ? (
+                          <HugeiconsIcon
+                            icon={option.icon}
+                            size={13}
+                            strokeWidth={1.8}
+                            className={cn('shrink-0', option.iconClassName)}
+                            aria-hidden
+                          />
+                        ) : undefined
+                      }
+                    />
                   )
                 })}
               </div>
@@ -5049,36 +5024,27 @@ export function CsvImportReviewWorkspace({
                   const selected = transactionTypeFilter === option.value
                   const count = data?.transaction_type_counts?.[option.value] ?? 0
                   return (
-                    <Button
+                    <VestryFilterPill
                       key={option.value}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-pressed={selected}
-                      aria-label={`${option.label} ${count.toLocaleString()}`}
+                      label={option.label}
+                      count={count}
+                      selected={selected}
                       onClick={() => {
                         setTransactionTypeFilter((current) =>
                           current === option.value ? null : option.value
                         )
                         setPage(1)
                       }}
-                      className={cn(
-                        'h-7 gap-1.5 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
-                        selected
-                          ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
-                          : 'bg-white text-zinc-700 hover:bg-zinc-50'
-                      )}
-                    >
-                      <HugeiconsIcon
-                        icon={option.icon}
-                        size={13}
-                        strokeWidth={1.8}
-                        className="shrink-0 text-zinc-500"
-                        aria-hidden
-                      />
-                      <span>{option.label}</span>
-                      <span className="text-[11px] text-zinc-500">{count.toLocaleString()}</span>
-                    </Button>
+                      icon={
+                        <HugeiconsIcon
+                          icon={option.icon}
+                          size={13}
+                          strokeWidth={1.8}
+                          className="shrink-0 text-zinc-500"
+                          aria-hidden
+                        />
+                      }
+                    />
                   )
                 })}
               </div>
@@ -5131,13 +5097,11 @@ export function CsvImportReviewWorkspace({
                   const selected = resolutionFilter === option.value
                   const count = data?.resolution_status_counts?.[option.value] ?? 0
                   return (
-                    <Button
+                    <VestryFilterPill
                       key={option.value}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-pressed={selected}
-                      aria-label={`${option.label} ${count.toLocaleString()}`}
+                      label={option.label}
+                      count={count}
+                      selected={selected}
                       onClick={() => {
                         setResolutionFilter((current) =>
                           current === option.value ? null : option.value
@@ -5146,34 +5110,25 @@ export function CsvImportReviewWorkspace({
                         setRequestedBulkView(null)
                         setPage(1)
                       }}
-                      className={cn(
-                        'h-7 gap-1.5 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
-                        selected
-                          ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
-                          : 'bg-white text-zinc-700 hover:bg-zinc-50'
-                      )}
-                    >
-                      <HugeiconsIcon
-                        icon={option.icon}
-                        size={option.iconSize}
-                        strokeWidth={option.iconStroke}
-                        className={cn('shrink-0', option.iconClassName)}
-                        aria-hidden
-                      />
-                      <span>{option.label}</span>
-                      <span className="text-[11px] text-zinc-500">{count.toLocaleString()}</span>
-                    </Button>
+                      icon={
+                        <HugeiconsIcon
+                          icon={option.icon}
+                          size={option.iconSize}
+                          strokeWidth={option.iconStroke}
+                          className={cn('shrink-0', option.iconClassName)}
+                          aria-hidden
+                        />
+                      }
+                    />
                   )
                 })}
               </div>
               <span aria-hidden className="mx-1 h-4 w-px bg-zinc-200" />
               <div className="flex flex-wrap gap-2" role="group" aria-label="Detection filter">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-pressed={recurringOnly}
-                  aria-label={`Recurring ${recurringCandidateCount.toLocaleString()}`}
+                <VestryFilterPill
+                  label="Recurring"
+                  count={recurringCandidateCount}
+                  selected={recurringOnly}
                   onClick={() => {
                     setRecurringOnly((current) => !current)
                     setResolutionFilter(null)
@@ -5181,25 +5136,16 @@ export function CsvImportReviewWorkspace({
                     setRequestedBulkView(null)
                     setPage(1)
                   }}
-                  className={cn(
-                    'h-7 gap-1.5 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
-                    recurringOnly
-                      ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
-                      : 'bg-white text-zinc-700 hover:bg-zinc-50'
-                  )}
-                >
-                  <HugeiconsIcon
-                    icon={RepeatIcon}
-                    size={13}
-                    strokeWidth={1.7}
-                    className="shrink-0 text-zinc-500"
-                    aria-hidden
-                  />
-                  <span>Recurring</span>
-                  <span className="text-[11px] text-zinc-500">
-                    {recurringCandidateCount.toLocaleString()}
-                  </span>
-                </Button>
+                  icon={
+                    <HugeiconsIcon
+                      icon={RepeatIcon}
+                      size={13}
+                      strokeWidth={1.7}
+                      className="shrink-0 text-zinc-500"
+                      aria-hidden
+                    />
+                  }
+                />
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -5283,6 +5229,8 @@ export function CsvImportReviewWorkspace({
                     <CsvImportReviewQueue
                       data={queueData}
                       accounts={ledgerAccountsState.accounts}
+                      proposedAccountOptions={proposedAccountOptions}
+                      categoryOptions={detailCategoryOptions}
                       showRecurringRuns={recurringOnly || rowFilter === 'to_review'}
                       activeRowId={selectedRowId}
                       selectedIds={checkedRowIds}
@@ -5290,6 +5238,10 @@ export function CsvImportReviewWorkspace({
                       refreshing={refreshing}
                       onActivate={activateRow}
                       onUpdateDescription={handleDescriptionUpdate}
+                      onAssignEntity={handleRowAssignment}
+                      onUpdateTransactionType={(rowId, transactionType) =>
+                        void handleTransactionTypeUpdate(rowId, transactionType)
+                      }
                       onToggleSelect={toggleCheckedRow}
                       onToggleSelectAll={toggleCheckedAll}
                       buttonRefs={queueButtonRefs}
@@ -5312,6 +5264,9 @@ export function CsvImportReviewWorkspace({
                   }
                   onAssignCategory={(option: CsvImportAssignmentOption) =>
                     void handleBulkAssignment('category', option)
+                  }
+                  onAssignType={(transactionType) =>
+                    void handleBulkTransactionType(transactionType)
                   }
                   onInclude={() => void handleBulkDecision('include')}
                   onExclude={() => void handleBulkDecision('exclude')}

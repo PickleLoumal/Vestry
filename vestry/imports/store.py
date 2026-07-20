@@ -254,6 +254,15 @@ def _needs_currency_confirmation(issues: tuple[dict[str, Any], ...]) -> bool:
     )
 
 
+def _required_assignment_currency(assignment: Mapping[str, Any]) -> str:
+    currency = str(assignment.get("currency") or "").strip().upper()
+    if len(currency) != 3:
+        raise CsvImportStateError(
+            "Confirmed account currency is missing; return to File setup"
+        )
+    return currency
+
+
 def _confirmed_account_currency(
     entity: object,
     *,
@@ -2980,7 +2989,7 @@ class InMemoryCsvImportStore:
                 resolution = {
                     "id": str(entity_id) if entity_id else str(uuid.uuid4()),
                     "name": name,
-                    "currency": str(assignment.get("currency") or "HKD").upper(),
+                    "currency": _required_assignment_currency(assignment),
                 }
                 if merge_key:
                     merged_resolutions[merge_key] = resolution
@@ -6358,7 +6367,7 @@ async def _resolve_confirmed_account(
             raise CsvImportStateError("Linked account no longer exists")
         return account
     name = str(assignment.get("name") or assignment.get("source_value") or "").strip()
-    currency = str(assignment.get("currency") or "HKD").upper()
+    currency = _required_assignment_currency(assignment)
     subtype = str(assignment.get("subtype") or "") or None
     account_type = str(assignment.get("account_type") or "asset")
     if subtype == "credit_card":
@@ -6509,7 +6518,7 @@ async def _materialize_entity_proposals(
             ).strip()
             if not name:
                 raise ValueError("Proposed CSV account name is empty")
-            currency = str(match.get("currency") or "HKD").upper()
+            currency = _required_assignment_currency(match)
             existing = await db.scalar(
                 select(AccountModel).where(
                     AccountModel.ledger_id == session_row.ledger_id,
