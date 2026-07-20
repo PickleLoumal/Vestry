@@ -14,6 +14,7 @@
  */
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -63,6 +64,10 @@ vi.mock('@/shared/api', () => ({
 
 vi.mock('@/shared/api/fetcher', () => ({
   customFetch: apiMocks.customFetch,
+}))
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ reportingCurrency: 'HKD' }),
 }))
 
 const wsMocks = vi.hoisted(() => {
@@ -178,9 +183,7 @@ vi.mock('../ThinkingBlock', async () => {
             key={item.callId ?? item.itemId ?? item.groupId ?? `${item.kind}-${index}`}
             data-run-timeline-item={item.kind}
           >
-            {item.kind === 'commentary'
-              ? item.text
-              : renderRunItem?.(item as never)}
+            {item.kind === 'commentary' ? item.text : renderRunItem?.(item as never)}
           </div>
         ))}
       </div>
@@ -193,16 +196,14 @@ vi.mock('@/components/ui/GradualBlur', () => ({
 }))
 
 vi.mock('@/components/widgets', () => ({
-  StructuredDocumentRenderer: ({ parts }: { parts: Record<string, unknown>[] }) => (
-    <div data-testid="structured-document-renderer">
-      <div data-testid="structured-document-parts">{JSON.stringify(parts)}</div>
+  AttributedAnswerRenderer: ({
+    answer,
+  }: {
+    answer: { document: { plain_text: string }; attribution: { graph_id: string } }
+  }) => (
+    <div data-testid="attributed-answer-renderer" data-graph-id={answer.attribution.graph_id}>
+      {answer.document.plain_text}
     </div>
-  ),
-  ReferenceList: ({ facts = [] }: { facts?: { id: string }[] }) => (
-    <div data-testid="evidence-panel">{facts.map((f) => f.id).join(',')}</div>
-  ),
-  Markdown: ({ content }: { content: string }) => (
-    <div data-testid="markdown-fallback">{content}</div>
   ),
   FormulaAccordion: ({ formulas }: { formulas: Record<string, string> }) => (
     <div data-testid="formula-accordion">{Object.keys(formulas).join(',')}</div>
@@ -221,6 +222,7 @@ vi.mock('framer-motion', () => {
   return {
     motion,
     AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+    LayoutGroup: ({ children }: { children?: ReactNode }) => <>{children}</>,
     useReducedMotion: () => true,
   }
 })
@@ -256,15 +258,23 @@ const runStarted = (runId: string, input: string): RuntimeStreamEvent =>
     "graph": "vestry_langgraph", "input": "${input}", "thread_id": "s", "metadata": {}
   }`)
 
-const runCompleted = (runId: string, text: string): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "run_completed", "run_id": "${runId}", "sequence": 3,
-    "output": {
-      "answer": { "format": "markdown", "text": "${text}", "visibility": "user" },
-      "evidence": { "records": [], "provenance": [] },
-      "artifacts": [], "usage": null, "duration_ms": 1200
-    }
-  }`)
+const runCompleted = (runId: string, text: string): RuntimeStreamEvent => {
+  const answer = attributedAnswerFixture(text, { runId, sessionId: 's' })
+  return {
+    event: 'run_completed',
+    run_id: runId,
+    sequence: 3,
+    node: null,
+    output: {
+      document: answer.document,
+      attribution: answer.attribution,
+      artifacts: [],
+      usage: null,
+      duration_ms: 1200,
+      provider_model: null,
+    },
+  }
+}
 
 const runFailed = (runId: string, message: string): RuntimeStreamEvent =>
   parseJson(`{
@@ -325,7 +335,7 @@ const askUserQuestionResult = (runId: string): RuntimeStreamEvent =>
     },
     "status": "success", "summary": "Captured answer.",
     "output": { "answers_by_id": { "question-account": "Checking" } },
-    "provenance": [], "evidence": [], "artifacts": [], "duration_ms": 5
+    "artifacts": [], "duration_ms": 5
   }`)
 
 const onboardingDraftUpdated = (runId: string): RuntimeStreamEvent =>
@@ -333,7 +343,7 @@ const onboardingDraftUpdated = (runId: string): RuntimeStreamEvent =>
     "event": "tool_result", "run_id": "${runId}", "sequence": 2,
     "call_id": "call-draft-1", "tool_name": "onboarding_profile_goals_draft_update",
     "status": "success", "summary": "Updated onboarding draft.",
-    "output": {"profile_focus": "style"}, "provenance": [], "evidence": [], "artifacts": []
+    "output": {"profile_focus": "style"}, "artifacts": []
   }`)
 
 const renderChatPage = (props: React.ComponentProps<typeof ChatPage> = {}) =>
@@ -423,10 +433,9 @@ describe('ChatPage (event-sourced)', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders the personalized greeting', () => {
+  it('renders an actionable empty-state prompt', () => {
     renderChatPage()
-    expect(screen.getByText(/Alex Chen/)).toBeInTheDocument()
-    expect(screen.queryByText(/Jiajun/)).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
   })
 
   it('binds a guided chat to its server-owned session', async () => {
@@ -470,6 +479,10 @@ describe('ChatPage (event-sourced)', () => {
 
   it('hides strategist logos from real onboarding messages', async () => {
     const sessionId = 'onboarding-session-1'
+    const answer = attributedAnswerFixture('Let’s continue your profile.', {
+      runId: 'run-onboarding',
+      sessionId,
+    })
     renderChatPage({ mode: 'onboarding', fixedSessionId: sessionId })
     await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
 
@@ -484,6 +497,8 @@ describe('ChatPage (event-sourced)', () => {
             timestamp: '10:00:00',
             isLoading: false,
             sseComplete: true,
+            document: answer.document,
+            attribution: answer.attribution,
           },
         ])
       )
@@ -889,7 +904,7 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() => {
       expect(
         screen
-          .getAllByTestId('structured-document-parts')
+          .getAllByTestId('attributed-answer-renderer')
           .some((el) => el.textContent?.includes('committed narrative'))
       ).toBe(true)
     })
@@ -925,39 +940,5 @@ describe('ChatPage (event-sourced)', () => {
 
     // b-no-session-switch-interrupt: switching the view never kills the run.
     expect(opNames()).not.toContain('interrupt')
-  })
-
-  it('restores a legacy session transcript via REST when replay reports legacy', async () => {
-    apiMocks.customFetch.mockImplementation((url: string) => {
-      if (url === '/agents/sessions/session-b/history') {
-        return Promise.resolve([
-          {
-            id: 'hist-1',
-            query: 'legacy question',
-            created_at: '2026-03-24T00:00:00Z',
-            response_summary: 'Legacy answer',
-            source_urls: [],
-            references: [],
-            formulas: {},
-            parts: [{ type: 'text', text: 'Legacy answer' }],
-            facts: [],
-            formula_fact_ids: {},
-          },
-        ])
-      }
-      return Promise.resolve([])
-    })
-
-    renderChatPage()
-    selectSession('session-b')
-
-    act(() => {
-      client()?.replayComplete(0, 'legacy')
-    })
-
-    await waitFor(() => {
-      expect(screen.getAllByText('legacy question').length).toBeGreaterThan(0)
-    })
-    expect(apiMocks.customFetch).toHaveBeenCalledWith('/agents/sessions/session-b/history')
   })
 })

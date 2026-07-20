@@ -1,4 +1,3 @@
-import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import type { ProposalGroupView } from '../proposals/types'
 import type { ToolPermissionState } from '../types'
 import type { BudgetAllocationPaletteName } from './budgetPlan/BudgetAllocationSankey'
@@ -13,13 +12,9 @@ export type ProposalCardProps = {
   proposalGroup: ProposalGroupView
   messageId: number
   canAct: boolean
-  facts?: FactRow[]
-  verifiedClaims?: VerifiedClaim[]
-  selectedFactId?: string | null
   budgetAllocationPalette?: BudgetAllocationPaletteName
   compactTransactionTable?: boolean
   hideActions?: boolean
-  onFactSelect?: (factId: string) => void
   onApproveProposalGroup?: (
     messageId: number,
     groupId: string,

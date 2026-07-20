@@ -65,7 +65,7 @@ const groupEnvelopesByRun = (envelopes: RuntimeEnvelope[]): RunGroup[] => {
       // A detached tool-permission continuation resumes the same logical run
       // through LangGraph, whose bootstrap emits another run_started. Keep it
       // on the existing row instead of splitting one interaction in two.
-      if (current?.runId === event.run_id) {
+      if (current !== null && current.runId === event.run_id) {
         current.envelopes.push(envelope)
         current.started ??= event
         continue

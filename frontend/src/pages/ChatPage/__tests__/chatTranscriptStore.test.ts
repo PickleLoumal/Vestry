@@ -11,9 +11,10 @@
  */
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { chatPageActions } from '../chatPageReducer'
-import { buildLoadingMessage, buildUserMessage, deriveMarkdownFromParts } from '../chatStreamUtils'
+import { buildLoadingMessage, buildUserMessage } from '../chatStreamUtils'
 import { ChatTranscriptStore, EMPTY_SESSION_SNAPSHOT } from '../chatTranscriptStore'
 import type { ChatMention } from '../mentions/types'
 import type { ChatMessage } from '../types'
@@ -40,14 +41,21 @@ const runStarted = (
   metadata: options.metadata ?? {},
 })
 
+const attributedFor = (runId: string, text: string) => {
+  const answer = attributedAnswerFixture(text)
+  answer.document.document_id = `doc_${runId}`
+  answer.attribution.document_id = `doc_${runId}`
+  answer.attribution.graph_id = `graph_${runId}`
+  answer.attribution.run_id = runId
+  return answer
+}
+
 const answerDelta = (runId: string, delta: string, sequence = 2): Record<string, unknown> => ({
-  event: 'answer_delta',
+  event: 'answer_document',
   run_id: runId,
   sequence,
-  node: 'synthesis',
-  format: 'markdown',
-  delta,
-  visibility: 'user',
+  node: 'finalize',
+  ...attributedFor(runId, delta),
 })
 
 const runCompleted = (runId: string, text: string, sequence = 3): Record<string, unknown> => ({
@@ -56,8 +64,7 @@ const runCompleted = (runId: string, text: string, sequence = 3): Record<string,
   sequence,
   node: null,
   output: {
-    answer: { format: 'markdown', text, visibility: 'user' },
-    evidence: { records: [], provenance: [] },
+    ...attributedFor(runId, text),
     artifacts: [],
     usage: null,
     duration_ms: 90,
@@ -76,7 +83,7 @@ const strategistRow = (messages: ChatMessage[]): ChatMessage | undefined =>
   messages.find((message) => message.role === 'strategist')
 
 const textOf = (message: ChatMessage | undefined): string =>
-  message ? deriveMarkdownFromParts(message.parts, message.facts) : ''
+  message?.document?.plain_text ?? message?.content ?? ''
 
 const validProposalGroup = () => ({
   group_id: 'pg-1',
@@ -189,7 +196,7 @@ describe('ChatTranscriptStore — live ingest', () => {
     expect(store.getSnapshot('sess-1').latestAttentionGlobalSeq).toBe(43)
   })
 
-  it('binds run_started, streams answer deltas, and finalizes on run_completed', () => {
+  it('binds run_started, accepts the typed answer document, and finalizes on run_completed', () => {
     store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
 
     store.ingestEnvelope('sess-1', envelope(1, runStarted('run-live', { input: 'Prompt' })))
@@ -225,12 +232,27 @@ describe('ChatTranscriptStore — live ingest', () => {
     })
   })
 
+  it('commits a visible terminal error and quarantines a run after a protocol violation', () => {
+    store.startLocalTurn('sess-1', { requestId: 'req-1', query: 'Prompt' })
+    store.ingestEnvelope('sess-1', envelope(1, runStarted('run-corrupt', { input: 'Prompt' })))
+
+    store.reportProtocolViolation('sess-1', 'run-corrupt', 'Invalid runtime event contract')
+    store.ingestEnvelope('sess-1', envelope(2, runCompleted('run-corrupt', 'Must not render')))
+
+    const snapshot = store.getSnapshot('sess-1')
+    expect(snapshot).toMatchObject({ isProcessing: false, lastRunOutcome: 'failed' })
+    expect(strategistRow(snapshot.messages)).toMatchObject({
+      content: 'Error: Protocol violation: Invalid runtime event contract',
+      isLoading: false,
+      sseComplete: true,
+      document: null,
+      attribution: null,
+    })
+  })
+
   it('projects a persisted terminal answer even when local run state was lost', () => {
     store.setActiveSession('sess-1')
-    store.ingestEnvelope(
-      'sess-1',
-      envelope(9, runCompleted('run-recovered', 'Recovered answer'))
-    )
+    store.ingestEnvelope('sess-1', envelope(9, runCompleted('run-recovered', 'Recovered answer')))
 
     const snapshot = store.getSnapshot('sess-1')
     expect(snapshot).toMatchObject({
@@ -255,7 +277,7 @@ describe('ChatTranscriptStore — live ingest', () => {
     store.ingestEnvelope('sess-1', duplicate)
 
     const strategist = strategistRow(store.getSnapshot('sess-1').messages)
-    expect(strategist?.parts).toEqual([{ type: 'text', text: 'X' }])
+    expect(strategist?.document?.plain_text).toBe('X')
     expect(textOf(strategist)).toBe('X')
   })
 
@@ -447,7 +469,7 @@ describe('ChatTranscriptStore — replay (events vs legacy)', () => {
     expect(store.peekActiveRun('sess-1')).toMatchObject({ runId: 'run-A', loadingMessageId: 2 })
 
     // Live tail continues onto the same loading row.
-    store.ingestEnvelope('sess-1', envelope(3, answerDelta('run-A', ' world')))
+    store.ingestEnvelope('sess-1', envelope(3, answerDelta('run-A', 'Hello world')))
     snapshot = store.getSnapshot('sess-1')
     expect(textOf(strategistRow(snapshot.messages))).toBe('Hello world')
     expect(snapshot.isProcessing).toBe(true)

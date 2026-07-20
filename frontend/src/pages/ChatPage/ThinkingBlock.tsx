@@ -1,13 +1,8 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { ChevronRightIcon } from '@/components/ui/Icons'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
-import type {
-  FactRow,
-  LogChunk,
-  NormalizedToolDisplay,
-  UsageSummary,
-  VerifiedClaim,
-} from '@/shared/api/streaming'
+import type { LogChunk, NormalizedToolDisplay, UsageSummary } from '@/shared/api/streaming'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -30,7 +25,7 @@ type IndicatorValueItem = {
   indicator: string
   value?: number | string | null
   currency?: string | null
-  /** FactRow.group from evidence; contiguous runs shape section breaks in the UI */
+  /** Evidence group; contiguous runs shape section breaks in the UI. */
   group?: string | null
   metadata?: Record<string, unknown> | null
 }
@@ -720,7 +715,11 @@ const toBookkeepingMatchItems = (value: unknown): BookkeepingMatchItem[] => {
     .filter((item): item is BookkeepingMatchItem => item !== null)
 }
 
-const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): ToolDisplayData => {
+const extractToolDisplayData = (
+  toolName: string | null,
+  meta: MetadataValue,
+  reportingCurrency: string
+): ToolDisplayData => {
   const out: ToolDisplayData = { indicatorValues: [], tickerValues: [], reasoning: null }
   if (!toolName) return out
   const prefix = toolName.split('.').pop() ?? toolName
@@ -746,7 +745,7 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
   if (prefix === 'quant_get_balance') {
     const b = asRecord(meta.balance)
     if (b) {
-      const cur = typeof b.currency === 'string' ? b.currency : 'HKD'
+      const cur = typeof b.currency === 'string' ? b.currency : reportingCurrency
       const f = fmtCur(cur)
       pushNum(b, 'net_worth', 'Net Worth', f)
       pushNum(b, 'liquid_assets', 'Liquid Assets', f)
@@ -759,7 +758,7 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
   if (prefix === 'quant_get_income') {
     const b = asRecord(meta.income_breakdown)
     if (b) {
-      const cur = typeof b.currency === 'string' ? b.currency : 'HKD'
+      const cur = typeof b.currency === 'string' ? b.currency : reportingCurrency
       const period = typeof b.period === 'string' ? b.period : ''
       const f = fmtCur(cur)
       pushNum(b, 'total_income', `Total Income${period ? ` (${period})` : ''}`, f)
@@ -841,7 +840,7 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
     // `summary` is a lightweight extract that survives _HEAVY_KEYS stripping
     const s = asRecord(meta.summary)
     if (s) {
-      const f = fmtCur('HKD')
+      const f = fmtCur(reportingCurrency)
       pushNum(s, 'net_worth', 'Net Worth', f)
       pushNum(s, 'total_assets', 'Total Assets', f)
       pushNum(s, 'total_liabilities', 'Liabilities', f)
@@ -980,22 +979,24 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
 
   // ── Scout tools + market_snapshot: extracted_price + market_data → ticker_values ──
   if (prefix === 'market_snapshot' || prefix.startsWith('scout_')) {
+    const scoutPriceCurrency =
+      typeof meta.price_currency === 'string' ? meta.price_currency.trim().toUpperCase() : ''
     // extracted_price → single indicator
     const ep = meta.extracted_price
-    if (typeof ep === 'number' && Number.isFinite(ep)) {
+    if (typeof ep === 'number' && Number.isFinite(ep) && scoutPriceCurrency) {
       out.indicatorValues.push({
         indicator: 'Extracted Price',
-        value: `HKD ${formatNumber(ep, { maximumFractionDigits: 0 })}`,
+        value: `${scoutPriceCurrency} ${formatNumber(ep, { maximumFractionDigits: 0 })}`,
       })
     }
     // price_breakdown → indicators
     const pb = asRecord(meta.price_breakdown)
-    if (pb) {
+    if (pb && scoutPriceCurrency) {
       for (const [label, amount] of Object.entries(pb)) {
         if (typeof amount === 'number' && Number.isFinite(amount)) {
           out.indicatorValues.push({
             indicator: label,
-            value: `HKD ${formatNumber(amount, { maximumFractionDigits: 0 })}`,
+            value: `${scoutPriceCurrency} ${formatNumber(amount, { maximumFractionDigits: 0 })}`,
           })
         }
       }
@@ -1768,8 +1769,6 @@ const structuredToolVerb = (display: ToolDisplayMetadata, isActive = false): str
         return 'Running'
       case 'analysis':
         return 'Loading'
-      case 'legacy_unknown':
-        return 'Calling'
     }
   }
   if (display.state === 'success') {
@@ -1786,8 +1785,6 @@ const structuredToolVerb = (display: ToolDisplayMetadata, isActive = false): str
         return 'Loaded'
       case 'action':
         return 'Completed'
-      case 'legacy_unknown':
-        return TOOL_FINISHED_VERB
     }
   }
   if (display.state === 'error') return 'Failed'
@@ -1859,6 +1856,7 @@ export const ToolActivityRow = ({
   const [isExpanded, setIsExpanded] = useState(false)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
+  const { currency: reportingCurrency } = useReportingCurrency()
 
   const metadata = (step.metadata ?? {}) as MetadataValue
   const metadataKeys = Object.keys(metadata).sort()
@@ -1868,12 +1866,15 @@ export const ToolActivityRow = ({
     display?.state !== 'error' &&
     !/^(Failed|Question cancelled|Denied|Rejected|Expired)\b/.test(step.action)
   const displayAction = shouldShimmer ? toInProgressAction(step.action) : step.action
-  const toolDisplay = extractToolDisplayData(toStringValue(metadata.tool), metadata)
+  const toolDisplay = extractToolDisplayData(
+    toStringValue(metadata.tool),
+    metadata,
+    reportingCurrency ?? ''
+  )
   const provider = toStringValue(metadata.provider)
   const sources = uniqueStrings(toStringArray(metadata.sources))
-  const sourceUrls = uniqueStrings(toStringArray(metadata.source_urls))
-  const sourcesTotal = toNumberValue(metadata.sources_total) || 0
-  const sourceUrlsTotal = toNumberValue(metadata.source_urls_total) || 0
+  const sourceUris = uniqueStrings(toStringArray(metadata.source_uris))
+  const sourceCount = toNumberValue(metadata.source_count) || 0
   const tickers = uniqueStrings(toStringArray(metadata.tickers))
   const indicators = uniqueStrings(toStringArray(metadata.indicators))
   const matchedSkills = uniqueStrings(
@@ -1921,8 +1922,8 @@ export const ToolActivityRow = ({
     .join(' · ')
 
   const sourceItems =
-    sourceUrls.length > 0
-      ? sourceUrls.map((url: string) => ({ label: toSourceLabel(url), href: toSourceHref(url) }))
+    sourceUris.length > 0
+      ? sourceUris.map((uri: string) => ({ label: toSourceLabel(uri), href: toSourceHref(uri) }))
       : sources.map((s: string) => ({ label: s, href: undefined as string | undefined }))
   const foundSourcesMatch = step.action.match(/Found\s+\d+\s+results\s+from\s+(\d+)\s+sources/)
   const synthesizingMatch = step.action.match(/Synthesizing\s+(\d+)\s+sources/)
@@ -1931,8 +1932,7 @@ export const ToolActivityRow = ({
     : synthesizingMatch
       ? Number.parseInt(synthesizingMatch[1], 10)
       : 0
-  const metadataTotal = Math.max(sourceUrlsTotal, sourcesTotal)
-  const totalSourceCount = actionCount > 0 ? actionCount : metadataTotal
+  const totalSourceCount = actionCount > 0 ? actionCount : sourceCount
   const sourceOverflowCount =
     totalSourceCount > sourceItems.length ? totalSourceCount - sourceItems.length : 0
 
@@ -1976,7 +1976,7 @@ export const ToolActivityRow = ({
     headerMeta,
     sourceItems,
     sources,
-    sourceUrls,
+    sourceUris,
   ])
 
   const chevronControl = (
@@ -2341,11 +2341,6 @@ interface ThinkingBlockProps {
   usage?: UsageSummary | null
   /** Model id used to price the run (from run_completed.provider_model). */
   pricingModelId?: string | null
-  /** Facts referenced by ordered commentary entries. */
-  facts?: FactRow[]
-  verifiedClaims?: VerifiedClaim[]
-  selectedFactId?: string | null
-  onFactSelect?: (factId: string) => void
   /** Rich renderer used by the ordered runtime timeline (permissions, proposals, etc.). */
   renderRunItem?: (
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
@@ -2364,10 +2359,6 @@ const ThinkingBlockComponent = ({
   completedDurationMs,
   usage,
   pricingModelId,
-  facts,
-  verifiedClaims,
-  selectedFactId,
-  onFactSelect,
   renderRunItem,
   collapseOnComplete = true,
 }: ThinkingBlockProps) => {
@@ -2588,10 +2579,6 @@ const ThinkingBlockComponent = ({
         items={runTimeline}
         active={!isComplete}
         messageScopeId={messageScopeId}
-        facts={facts}
-        verifiedClaims={verifiedClaims}
-        selectedFactId={selectedFactId}
-        onFactSelect={onFactSelect}
         renderItem={
           renderRunItem ??
           ((item, context) =>
@@ -2695,10 +2682,6 @@ const areThinkingBlockPropsEqual = (prev: ThinkingBlockProps, next: ThinkingBloc
   prev.completedDurationMs === next.completedDurationMs &&
   prev.usage === next.usage &&
   prev.pricingModelId === next.pricingModelId &&
-  prev.facts === next.facts &&
-  prev.verifiedClaims === next.verifiedClaims &&
-  prev.selectedFactId === next.selectedFactId &&
-  prev.onFactSelect === next.onFactSelect &&
   prev.renderRunItem === next.renderRunItem &&
   prev.collapseOnComplete === next.collapseOnComplete
 

@@ -137,6 +137,9 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         storeRef.current?.applySessionState(sessionId, message)
       },
       onProposalDecision: (message) => proposalHandlerRef.current?.(message),
+      onProtocolViolation: (error, runId) => {
+        storeRef.current?.reportProtocolViolation(sessionId, runId, error.message)
+      },
       onStatusChange: (nextStatus) => {
         if (nextStatus === 'connecting') {
           // Every socket open starts with an after_seq replay, including the

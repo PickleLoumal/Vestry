@@ -539,13 +539,6 @@ export function useChatPageController({
     setComposerFocusKey((prev) => prev + 1)
   }, [interruptActiveRun])
 
-  const handleFactSelect = useCallback(
-    (messageId: number, factId: string | null) => {
-      dispatchChatHistory(chatPageActions.selectFact(messageId, factId))
-    },
-    [dispatchChatHistory]
-  )
-
   const handleMessageFeedback = useCallback(
     async (messageId: number, feedback: MessageFeedback | null) => {
       const message = chatHistory.find((candidate) => candidate.id === messageId)
@@ -1005,7 +998,6 @@ export function useChatPageController({
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
-    handleFactSelect,
     handleApproveProposalGroup,
     handleApproveProposalGroupItem,
     handleRejectProposalGroup,

@@ -388,7 +388,7 @@ const formatRelativeDueDate = (iso: string): string => {
 }
 
 /** Static current-value facts (account · tags) for fields that did not change. */
-const buildSubscriptionFactRows = (item: ProposalItemView): SubscriptionDiffRow[] => {
+const buildSubscriptionDiffRows = (item: ProposalItemView): SubscriptionDiffRow[] => {
   const details = asRecord(item.current_revision.details)
   const before = asRecord(details.before)
   const after = asRecord(details.after)
@@ -472,7 +472,7 @@ export const renderSubscriptionCard = (
   const bottomRowOrder: Record<string, number> = { next_due_date: 0, account_id: 1, tags: 2 }
   const bottomRows = [
     ...buildSubscriptionChangedRows(item),
-    ...buildSubscriptionFactRows(item),
+    ...buildSubscriptionDiffRows(item),
   ].sort((a, b) => (bottomRowOrder[a.key] ?? 3) - (bottomRowOrder[b.key] ?? 3))
   const guardrail = subscriptionGuardrailNote(item)
   const editableFieldByKey = new Map(editableFields.map((field) => [field.key, field]))

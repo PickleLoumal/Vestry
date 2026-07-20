@@ -16,7 +16,6 @@ import gsap from 'gsap'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
 import { MoneyParts } from '../shared/MoneyParts'
-import { type InlineFactRenderCtx, renderInlineFactRefs } from '../shared/factRefs'
 import { formatCellValue } from '../shared/formatters'
 import {
   type BudgetAllocationPaletteName,
@@ -203,7 +202,7 @@ export const buildBudgetPlanScenarioMeta = (item: ProposalItemView) => {
   const payload = item.current_revision.payload as Record<string, unknown>
   const details = item.current_revision.details as Record<string, unknown>
   const before = readRecord(details.before)
-  const currency = readTrimmedString(payload.currency, details.currency) || 'HKD'
+  const currency = readTrimmedString(payload.currency, details.currency)
 
   return {
     payload,
@@ -1130,7 +1129,6 @@ export const renderBudgetPlanScenarioCard = (
   canApproveItem: boolean,
   canRejectItem: boolean,
   categoryLabelById: ReadonlyMap<string, string>,
-  inlineFactCtx: InlineFactRenderCtx,
   allocationPalette: BudgetAllocationPaletteName = DEFAULT_BUDGET_PLAN_ALLOCATION_PALETTE
 ) => {
   const {
@@ -1200,7 +1198,7 @@ export const renderBudgetPlanScenarioCard = (
           <h3 className="truncate text-xl font-semibold tracking-tight text-zinc-900">{title}</h3>
           {rationale ? (
             <p className="mt-6 text-[12px] leading-relaxed text-zinc-500">
-              {renderInlineFactRefs(rationale, inlineFactCtx, `${item.item_id}-rationale`)}
+              {rationale}
             </p>
           ) : null}
         </div>

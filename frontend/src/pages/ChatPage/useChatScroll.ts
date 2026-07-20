@@ -58,6 +58,9 @@ const objectValue = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null
 
+const objectString = (value: unknown, key: string): string =>
+  stringValue(objectValue(value)?.[key])
+
 const runTimelineLayoutSignature = (value: unknown): string => {
   if (!Array.isArray(value)) {
     return '0'
@@ -209,12 +212,8 @@ export const messageLayoutSignature = (message: unknown): string => {
     stringValue(m.reasoningText),
     arrayLength(m.thinkingSteps),
     runTimelineLayoutSignature(m.runTimeline),
-    arrayLength(m.parts),
-    arrayLength(m.facts),
-    arrayLength(m.sourceUrls),
-    arrayLength(m.sources),
-    arrayLength(m.references),
-    arrayLength(m.verifiedClaims),
+    objectString(m.document, 'digest'),
+    objectString(m.attribution, 'graph_hash'),
     arrayLength(m.proposalGroups),
     arrayLength(m.toolPermissions),
     objectKeyCount(m.formulas),

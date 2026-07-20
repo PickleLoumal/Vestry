@@ -5,11 +5,11 @@
  * {@link ChatTranscriptStore} exposed by {@link ChatStreamProvider}. It no
  * longer REST-loads history on mount — transcripts arrive via WS replay — and,
  * critically, switching/creating/deleting sessions must NOT interrupt an
- * in-flight server run (`b-no-session-switch-interrupt`). REST `/history`
- * survives only as the legacy fallback driven by `transcript_source: "legacy"`.
+ * in-flight server run (`b-no-session-switch-interrupt`).
  */
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -71,11 +71,7 @@ vi.mock('../chatModelSelection', () => ({
     modelId.startsWith('glm') || modelId.startsWith('glm-5.'),
   getModelById: (modelId: string) => ({
     id: modelId,
-    provider: modelId.startsWith('gemini')
-      ? 'gemini'
-      : modelId.startsWith('glm')
-        ? 'glm'
-        : 'xai',
+    provider: modelId.startsWith('gemini') ? 'gemini' : modelId.startsWith('glm') ? 'glm' : 'xai',
     providerModel: modelId.startsWith('glm') ? 'glm-5.2' : 'grok-4.3-latest',
   }),
   providerOptionsForChatModel: (modelId: string) => {
@@ -143,40 +139,32 @@ const runStarted = (runId: string, input: string): RuntimeStreamEvent =>
     "graph": "vestry_langgraph", "input": "${input}", "thread_id": "s", "metadata": {}
   }`)
 
-const runCompleted = (runId: string, text: string): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "run_completed", "run_id": "${runId}", "sequence": 1,
-    "output": {
-      "answer": { "format": "markdown", "text": "${text}", "visibility": "user" },
-      "evidence": { "records": [], "provenance": [] },
-      "artifacts": [], "usage": null, "duration_ms": null
-    }
-  }`)
-
-const runCompletedWithUsage = (runId: string, text: string): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "run_completed", "run_id": "${runId}", "sequence": 1,
-    "output": {
-      "answer": { "format": "markdown", "text": "${text}", "visibility": "user" },
-      "evidence": { "records": [], "provenance": [] },
-      "artifacts": [],
-      "usage": { "input_tokens": 12345, "output_tokens": 678, "reasoning_tokens": 90 },
-      "duration_ms": null
-    }
-  }`)
-
-const buildHistoryItem = () => ({
-  id: 'hist-1',
-  query: 'stored question',
-  created_at: '2026-03-24T00:00:00Z',
-  response_summary: 'Stored answer',
-  source_urls: [],
-  references: [],
-  formulas: {},
-  parts: [{ type: 'text', text: 'Stored answer' }],
-  facts: [],
-  formula_fact_ids: {},
-})
+const runCompleted = (
+  runId: string,
+  text: string,
+  usage: {
+    input_tokens: number
+    cached_input_tokens: number
+    output_tokens: number
+    reasoning_tokens: number
+  } | null = null
+): RuntimeStreamEvent => {
+  const answer = attributedAnswerFixture(text, { runId, sessionId: 's' })
+  return {
+    event: 'run_completed',
+    run_id: runId,
+    sequence: 1,
+    node: null,
+    output: {
+      document: answer.document,
+      attribution: answer.attribution,
+      artifacts: [],
+      usage,
+      duration_ms: null,
+      provider_model: null,
+    },
+  }
+}
 
 let storage: Record<string, string> = {}
 let queryClient: QueryClient
@@ -355,9 +343,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     const prefillWrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter
-          initialEntries={[`/chat?new=1&prefill=${encodeURIComponent(prefill)}`]}
-        >
+        <MemoryRouter initialEntries={[`/chat?new=1&prefill=${encodeURIComponent(prefill)}`]}>
           <ChatStreamProvider>{children}</ChatStreamProvider>
         </MemoryRouter>
       </QueryClientProvider>
@@ -463,7 +449,16 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     })
 
     act(() => {
-      client()?.emitEnvelope(env(runCompletedWithUsage('usage-run', 'Measured answer')))
+      client()?.emitEnvelope(
+        env(
+          runCompleted('usage-run', 'Measured answer', {
+            input_tokens: 12_345,
+            cached_input_tokens: 0,
+            output_tokens: 678,
+            reasoning_tokens: 90,
+          })
+        )
+      )
     })
 
     await waitFor(() => {
@@ -546,29 +541,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       await vi.advanceTimersByTimeAsync(120_000)
     })
     expect(mocks.customFetch).toHaveBeenCalledTimes(1)
-  })
-
-  it('falls back to REST /history when replay reports a legacy transcript', async () => {
-    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'legacy-session'
-    mocks.customFetch.mockImplementation((url: string) => {
-      if (url.includes('/history')) {
-        return Promise.resolve([buildHistoryItem()])
-      }
-      return Promise.resolve([])
-    })
-
-    const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), { wrapper })
-
-    act(() => {
-      client()?.replayComplete(0, 'legacy')
-    })
-
-    await waitFor(() => {
-      expect(result.current.chatHistory.length).toBeGreaterThan(0)
-    })
-    expect(mocks.customFetch).toHaveBeenCalledWith('/agents/sessions/legacy-session/history')
-    expect(result.current.chatHistory[0].content).toBe('stored question')
   })
 
   it('handleNewSession resets to a fresh empty session without interrupting', async () => {

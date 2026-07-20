@@ -2,6 +2,7 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { customFetch } from '@/shared/api'
 import type { SessionOrganizationResponse, SessionSummary } from '@/shared/api/generated/model'
 import { Archive03Icon, ArchiveRestoreIcon, Delete02Icon } from '@hugeicons/core-free-icons'
@@ -12,18 +13,20 @@ function archivedChatTitle(session: SessionSummary): string {
   return session.title?.trim() || `Session ${session.session_id.slice(0, 8)}`
 }
 
-function formatArchivedAt(value: string | null | undefined): string {
+function formatArchivedAt(value: string | null | undefined, timezone: string): string {
   if (!value) return 'Archived'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 'Archived'
   return `Archived ${date.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
-    year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+    year: 'numeric',
+    timeZone: timezone,
   })}`
 }
 
 export function ArchivedChatsPage() {
+  const profileTimezone = useProfileTimezone()
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -171,7 +174,7 @@ export function ArchivedChatsPage() {
                         {title}
                       </p>
                       <p className="mt-1 text-xs text-zinc-400">
-                        {formatArchivedAt(session.archived_at)}
+                        {formatArchivedAt(session.archived_at, profileTimezone)}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">

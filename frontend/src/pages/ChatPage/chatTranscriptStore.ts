@@ -13,11 +13,11 @@
  */
 
 import { isChatSessionAttentionEvent } from '@/features/chat/sessionListLifecycle'
+import { ProtocolViolation } from '@/shared/api/attribution'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import { buildChatHistoryFromEvents, mentionsFromRunStarted } from './chatHistoryFromEvents'
 import { type ChatPageAction, chatPageActions, chatPageReducer } from './chatPageReducer'
 import {
-  EMPTY_PARTS,
   THROTTLE_INTERVAL_MS,
   buildLoadingMessage,
   buildUserMessage,
@@ -99,6 +99,7 @@ interface SessionRuntime {
   replayBuffer: RuntimeEnvelope[]
   pendingSessionState: PendingSessionState | null
   activeRun: ActiveTurn | null
+  protocolFailedRunIds: Set<string>
 }
 
 export interface ActiveRunMeta {
@@ -172,6 +173,7 @@ export class ChatTranscriptStore {
         replayBuffer: [],
         pendingSessionState: null,
         activeRun: null,
+        protocolFailedRunIds: new Set(),
       }
       this.runtimes.set(sessionId, runtime)
       this.snapshots.set(sessionId, { ...EMPTY_SESSION_SNAPSHOT })
@@ -439,13 +441,11 @@ export class ChatTranscriptStore {
               'Could not restore this chat session. Select another session or start a new chat.',
             timestamp: getTimeCode(),
             ref: 'SYS-REPLAY-ERROR',
-            parts: EMPTY_PARTS,
-            facts: [],
-            sources: [],
+            document: null,
+            attribution: null,
             artifacts: [],
             proposalGroups: [],
             toolPermissions: [],
-            verifiedClaims: [],
           },
         ],
         historyReady: true,
@@ -592,6 +592,37 @@ export class ChatTranscriptStore {
 
   // ── Live ingest ──────────────────────────────────────────────────────────
 
+  reportProtocolViolation(sessionId: string, runId: string | null, message: string): void {
+    const runtime = this.ensure(sessionId)
+    if (runId && runtime.protocolFailedRunIds.has(runId)) return
+    if (runId) runtime.protocolFailedRunIds.add(runId)
+    const activeRun = runtime.activeRun
+    if (activeRun && (!runId || activeRun.runId === null || activeRun.runId === runId)) {
+      activeRun.thinkingThrottle.flush()
+      this.dispatch(
+        sessionId,
+        chatPageActions.commitAssistantError(
+          activeRun.loadingMessageId,
+          `Protocol violation: ${message}`
+        )
+      )
+      this.finalizeTurn(sessionId, 'failed')
+      return
+    }
+
+    const messageId = this.allocateMessageId(sessionId)
+    this.dispatch(
+      sessionId,
+      chatPageActions.appendLoadingMessage({
+        ...buildLoadingMessage(messageId, Date.now()),
+        role: 'system',
+        content: `Error: Protocol violation: ${message}`,
+        isLoading: false,
+        sseComplete: true,
+      })
+    )
+  }
+
   ingestEnvelope(sessionId: string, envelope: RuntimeEnvelope): void {
     const runtime = this.ensure(sessionId)
     if (runtime.replaying) {
@@ -600,6 +631,7 @@ export class ChatTranscriptStore {
     }
 
     const { globalSeq, event } = envelope
+    if (runtime.protocolFailedRunIds.has(event.run_id)) return
 
     if (isChatSessionAttentionEvent(event.event)) {
       const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
@@ -617,11 +649,27 @@ export class ChatTranscriptStore {
     }
 
     const now = Date.now()
-    const projection = projectRuntimeEvent(event, run.projection, {
-      globalSeq,
-      timestamp: now,
-      elapsedMs: now - run.thinkingStartTime,
-    })
+    let projection: ReturnType<typeof projectRuntimeEvent>
+    try {
+      projection = projectRuntimeEvent(event, run.projection, {
+        globalSeq,
+        timestamp: now,
+        elapsedMs: now - run.thinkingStartTime,
+      })
+    } catch (error) {
+      if (!(error instanceof ProtocolViolation)) throw error
+      runtime.protocolFailedRunIds.add(event.run_id)
+      run.thinkingThrottle.flush()
+      this.dispatch(
+        sessionId,
+        chatPageActions.commitAssistantError(
+          run.loadingMessageId,
+          `Protocol violation: ${error.message}`
+        )
+      )
+      this.finalizeTurn(sessionId, 'failed')
+      return
+    }
     run.projection = projection.state
     if (projection.startedThinking) {
       run.hasStartedThinking = true

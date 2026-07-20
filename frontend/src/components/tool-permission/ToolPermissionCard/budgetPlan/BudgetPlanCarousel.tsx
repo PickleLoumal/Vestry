@@ -7,7 +7,6 @@ import {
 } from '@/components/layout/appSidebarResizeLifecycle'
 import { cn } from '@/lib/utils'
 import type { ProposalItemView } from '../../proposals/types'
-import type { InlineFactRenderCtx } from '../shared/factRefs'
 import type { BudgetAllocationPaletteName } from './BudgetAllocationSankey'
 import {
   type BudgetPlanScope,
@@ -24,7 +23,6 @@ type BudgetPlanCarouselProps = {
   canApproveItem: boolean
   canRejectItem: boolean
   categoryLabelById: ReadonlyMap<string, string>
-  inlineFactCtx: InlineFactRenderCtx
   allocationPalette?: BudgetAllocationPaletteName
 }
 
@@ -106,7 +104,6 @@ export const BudgetPlanCarousel = ({
   canApproveItem,
   canRejectItem,
   categoryLabelById,
-  inlineFactCtx,
   allocationPalette,
 }: BudgetPlanCarouselProps) => {
   const [activeIndex, setActiveIndex] = useState(0)
@@ -228,7 +225,6 @@ export const BudgetPlanCarousel = ({
       canApproveItem,
       canRejectItem,
       categoryLabelById,
-      inlineFactCtx,
       allocationPalette
     )
 

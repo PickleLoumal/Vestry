@@ -56,7 +56,7 @@ export function ChatSessionHistoryPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white text-zinc-900">
-      <div className="flex h-[45px] shrink-0 items-center justify-end border-b-[0.5px] border-border bg-white/95 px-4 py-0 backdrop-blur supports-[backdrop-filter]:bg-white/60">
+      <div className="flex h-[45px] shrink-0 items-center justify-end bg-white/95 px-4 py-0 backdrop-blur supports-[backdrop-filter]:bg-white/60">
         <Button
           type="button"
           variant="outline"

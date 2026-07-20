@@ -1,16 +1,8 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { RunActivityTimeline } from '../RunActivityTimeline'
 import type { RunTimelineItem } from '../types'
-
-vi.mock('@/components/widgets', () => ({
-  StructuredDocumentRenderer: ({
-    parts,
-  }: {
-    parts: Array<{ type: string; text?: string }>
-  }) => <div>{parts.map((part) => (part.type === 'text' ? part.text : null))}</div>,
-}))
 
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
 

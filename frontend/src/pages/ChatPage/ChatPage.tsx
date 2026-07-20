@@ -5,7 +5,6 @@ import {
   isAppSidebarResizing,
 } from '@/components/layout/appSidebarResizeLifecycle'
 import GradualBlur from '@/components/ui/GradualBlur'
-import { ReferenceList } from '@/components/widgets'
 import {
   CsvImportCard,
   type CsvImportSession,
@@ -16,6 +15,7 @@ import {
   uploadCsvImport,
 } from '@/features/csv-import'
 import { cn } from '@/lib/utils'
+import { createTransientTextAnswer } from '@/shared/api/attribution'
 import {
   Activity01Icon,
   AirplaneTakeOff01Icon,
@@ -71,13 +71,8 @@ import { type ChatSourceBrowseEntry, ChatSourcesBrowsePanel } from './ChatSource
 import { type ChatTranscriptView, ChatTranscriptViewMenu } from './ChatTranscriptViewMenu'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
 import { TranscriptRow } from './TranscriptRow'
-import {
-  deriveSourceUrlsFromFacts,
-  getStorageItem,
-  resolveTimelineToolPermission,
-  setStorageItem,
-} from './chatStreamUtils'
-import { pickRandomSuggestedTasks, type SuggestedTask } from './suggestedTasks'
+import { getStorageItem, resolveTimelineToolPermission, setStorageItem } from './chatStreamUtils'
+import { type SuggestedTask, pickRandomSuggestedTasks } from './suggestedTasks'
 import type { ChatMessage } from './types'
 import { useChatPageController } from './useChatPageController'
 
@@ -90,6 +85,13 @@ const SUGGESTION_ACCENT_CLASSES = [
 ] as const
 const ACTIVE_CSV_IMPORT_STORAGE_KEY = 'vestry:active-csv-import'
 const CSV_IMPORT_POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
+const buildOnboardingGuideAnswer = (text: string, sessionId: string | null) =>
+  createTransientTextAnswer({
+    text,
+    documentId: 'client_onboarding_guide',
+    runId: 'client_onboarding_guide_run',
+    sessionId: sessionId ?? 'client_onboarding_session',
+  })
 
 /** Empty-state greetings — professional, simple financial check-in questions (Mark / Humanizer). */
 const EMPTY_STATE_GREETINGS = [
@@ -192,7 +194,6 @@ export default function ChatPage({
   )
   const [appliedSuggestedTask, setAppliedSuggestedTask] = useState<SuggestedTask | null>(null)
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
-  const [factsMessageId, setFactsMessageId] = useState<number | null>(null)
   const [composerReservePx, setComposerReservePx] = useState(160)
   const [csvImportSession, setCsvImportSession] = useState<CsvImportSession | null>(null)
   const [csvWorkspaceOpen, setCsvWorkspaceOpen] = useState(false)
@@ -332,7 +333,6 @@ export default function ChatPage({
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
-    handleFactSelect,
     handleApproveProposalGroup,
     handleApproveProposalGroupItem,
     handleRejectProposalGroup,
@@ -370,16 +370,18 @@ export default function ChatPage({
 
   const draftUpdateKeysRef = useRef(new Set<string>())
   const showOnboardingIntro = isOnboarding && isEmptySession && Boolean(onboardingIntro)
-  const onboardingGuideMessage = useMemo<ChatMessage>(
-    () => ({
+  const onboardingGuideMessage = useMemo<ChatMessage>(() => {
+    const answer = buildOnboardingGuideAnswer(onboardingIntro ?? '', fixedSessionId)
+    return {
       id: -1,
       role: 'strategist',
-      content: onboardingIntro ?? '',
+      content: answer.document.plain_text,
+      document: answer.document,
+      attribution: answer.attribution,
       timestamp: 'onboarding-guide',
       sseComplete: true,
-    }),
-    [onboardingIntro]
-  )
+    }
+  }, [fixedSessionId, onboardingIntro])
 
   useEffect(() => {
     if (!isOnboarding || !onOnboardingDraftUpdated) return
@@ -474,7 +476,7 @@ export default function ChatPage({
     []
   )
 
-  /** Last strategist row in transcript — Facts / Sources tabs scope to this message only. */
+  /** Last strategist row in transcript — the Sources tab scopes to this message only. */
   const latestStrategistMessage = useMemo(() => {
     for (let i = chatHistory.length - 1; i >= 0; i--) {
       const m = chatHistory[i]
@@ -485,33 +487,9 @@ export default function ChatPage({
     return null
   }, [chatHistory])
 
-  const factsStrategistMessage = useMemo(
-    () =>
-      chatHistory.find(
-        (message) => message.role === 'strategist' && message.id === factsMessageId
-      ) ?? latestStrategistMessage,
-    [chatHistory, factsMessageId, latestStrategistMessage]
-  )
-
-  const handleTranscriptViewChange = useCallback(
-    (view: ChatTranscriptView) => {
-      if (view === 'facts') {
-        setFactsMessageId(latestStrategistMessage?.id ?? null)
-      }
-      setTranscriptView(view)
-    },
-    [latestStrategistMessage]
-  )
-
-  const handleFactNavigation = useCallback(
-    (messageId: number, factId: string) => {
-      handleFactSelect(messageId, factId)
-      if (isOnboarding) return
-      setFactsMessageId(messageId)
-      setTranscriptView('facts')
-    },
-    [handleFactSelect, isOnboarding]
-  )
+  const handleTranscriptViewChange = useCallback((view: ChatTranscriptView) => {
+    setTranscriptView(view)
+  }, [])
 
   /** User prompt for the same turn as the latest strategist message (preceding user row). */
   const promptBeforeLatestStrategist = useMemo(() => {
@@ -538,8 +516,8 @@ export default function ChatPage({
       return []
     }
     const map = new Map<string, ChatSourceBrowseEntry>()
-    for (const s of m.sources ?? []) {
-      const rawUrl = typeof s.url === 'string' ? s.url.trim() : ''
+    for (const source of m.attribution?.sources ?? []) {
+      const rawUrl = typeof source.uri === 'string' ? source.uri.trim() : ''
       if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
         continue
       }
@@ -549,27 +527,13 @@ export default function ChatPage({
       } catch {
         /* keep raw */
       }
-      map.set(rawUrl, { url: rawUrl, title: s.title ?? null, domain })
-    }
-    const urls = deriveSourceUrlsFromFacts(m.facts, m.sourceUrls, m.sources)
-    for (const url of urls) {
-      if (map.has(url)) {
-        continue
-      }
-      let domain = url
-      try {
-        domain = new URL(url).hostname.replace(/^www\./, '')
-      } catch {
-        /* keep raw */
-      }
-      map.set(url, { url, title: null, domain })
+      map.set(rawUrl, { url: rawUrl, title: source.title ?? null, domain })
     }
     return [...map.values()]
   }, [latestStrategistMessage])
 
   useEffect(() => {
     setTranscriptView('answer')
-    setFactsMessageId(null)
   }, [sessionId])
 
   const pendingQuestion = useMemo(() => {
@@ -709,10 +673,6 @@ export default function ChatPage({
               <AskQuestionCard
                 permission={pendingQuestion.permission}
                 className="w-full"
-                facts={pendingQuestion.message.facts}
-                verifiedClaims={pendingQuestion.message.verifiedClaims}
-                selectedFactId={pendingQuestion.message.selectedFactId ?? null}
-                onFactSelect={(factId) => handleFactNavigation(pendingQuestion.message.id, factId)}
                 onSubmit={(answers) =>
                   handleAskUserQuestionSubmit(
                     pendingQuestion.message.id,
@@ -849,9 +809,7 @@ export default function ChatPage({
                                   <span
                                     className={cn(
                                       'text-[13px]/[16px] font-medium tracking-[-0.01em] text-zinc-900',
-                                      isApplied
-                                        ? 'whitespace-nowrap'
-                                        : 'min-w-0 truncate'
+                                      isApplied ? 'whitespace-nowrap' : 'min-w-0 truncate'
                                     )}
                                   >
                                     {task.title}
@@ -871,9 +829,7 @@ export default function ChatPage({
                                       aria-hidden={!isApplied}
                                       className={cn(
                                         'mr-1.5 flex size-5 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[opacity,background-color,color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-zinc-200/80 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 motion-reduce:transition-none',
-                                        isApplied
-                                          ? 'opacity-100'
-                                          : 'pointer-events-none opacity-0'
+                                        isApplied ? 'opacity-100' : 'pointer-events-none opacity-0'
                                       )}
                                       aria-label={`Clear suggestion ${task.title}`}
                                       onClick={dismissAppliedSuggestion}
@@ -978,7 +934,6 @@ export default function ChatPage({
                           >
                             <StructuredStrategistRow
                               msg={onboardingGuideMessage}
-                              onFactSelect={handleFactNavigation}
                               onToolPermissionDecision={handleToolPermissionDecision}
                               showLogo={false}
                             />
@@ -1018,7 +973,6 @@ export default function ChatPage({
                                     {msg.role === 'strategist' ? (
                                       <StructuredStrategistRow
                                         msg={msg}
-                                        onFactSelect={handleFactNavigation}
                                         onApproveProposalGroup={handleApproveProposalGroup}
                                         onApproveProposalGroupItem={handleApproveProposalGroupItem}
                                         onRejectProposalGroup={handleRejectProposalGroup}
@@ -1064,85 +1018,12 @@ export default function ChatPage({
                       </div>
                     </div>
                   </div>
-
-                  <AnimatePresence initial={false}>
-                    {!isOnboarding && transcriptView === 'facts' ? (
-                      <motion.aside
-                        key="facts-side-panel"
-                        data-testid="facts-side-panel"
-                        aria-label="Facts"
-                        initial={{ clipPath: 'inset(0 0 0 100%)', opacity: 0.82 }}
-                        animate={{ clipPath: 'inset(0 0 0 0%)', opacity: 1 }}
-                        exit={{ clipPath: 'inset(0 0 0 100%)', opacity: 0.82 }}
-                        transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
-                        className="absolute inset-y-0 right-0 z-[60] w-[min(27.5rem,calc(100%-0.5rem))] overflow-hidden will-change-[clip-path,opacity]"
-                      >
-                        <div
-                          aria-hidden
-                          className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-transparent to-white"
-                        />
-                        <div className="absolute inset-y-0 right-0 flex w-[calc(100%-1.5rem)] flex-col bg-white">
-                          <div
-                            aria-hidden
-                            className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-10 bg-gradient-to-b from-white via-white/90 to-transparent"
-                          />
-                          <div
-                            aria-hidden
-                            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-12 bg-gradient-to-t from-white via-white/90 to-transparent"
-                          />
-                          <button
-                            type="button"
-                            aria-label="Close facts"
-                            className="absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-[8px] text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-                            onClick={() => setTranscriptView('answer')}
-                          >
-                            <HugeiconsIcon
-                              icon={Cancel01Icon}
-                              size={15}
-                              strokeWidth={1.6}
-                              aria-hidden
-                            />
-                          </button>
-                          <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-10 pb-12 scrollbar-hide">
-                            {factsStrategistMessage ? (
-                              factsStrategistMessage.facts?.length ||
-                              factsStrategistMessage.references?.length ? (
-                                <ReferenceList
-                                  layout="page"
-                                  defaultOpen
-                                  scopeId={`facts-panel-${factsStrategistMessage.id}`}
-                                  facts={factsStrategistMessage.facts ?? []}
-                                  verifiedClaims={factsStrategistMessage.verifiedClaims ?? []}
-                                  references={factsStrategistMessage.references ?? []}
-                                  selectedFactId={factsStrategistMessage.selectedFactId ?? null}
-                                  onFocusRelease={() =>
-                                    handleFactSelect(factsStrategistMessage.id, null)
-                                  }
-                                />
-                              ) : (
-                                <p className="text-[13px] leading-normal text-zinc-500">
-                                  No facts or references for:{' '}
-                                  <span className="font-medium text-zinc-800">
-                                    {promptBeforeLatestStrategist || '—'}
-                                  </span>
-                                </p>
-                              )
-                            ) : (
-                              <p className="text-[13px] leading-normal text-zinc-500">
-                                No assistant reply yet.
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </motion.aside>
-                    ) : null}
-                  </AnimatePresence>
                 </div>
               </div>
 
               {transcriptView !== 'sources' && (
                 <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
-                  {transcriptView !== 'sources' && !isOnboarding ? (
+                  {!isOnboarding ? (
                     <div
                       data-testid="chat-composer-background"
                       className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
@@ -1151,7 +1032,7 @@ export default function ChatPage({
                   ) : null}
                   {renderComposerStack({
                     reserveRef: handleComposerReserveRef,
-                    showInput: transcriptView !== 'sources',
+                    showInput: true,
                   })}
                 </div>
               )}

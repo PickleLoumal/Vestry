@@ -102,50 +102,27 @@ export type {
 
 export {
   // Zod Schemas
-  FactRowSchema,
-  AnalysisTextPartSchema,
-  AnalysisRefPartSchema,
-  AnalysisArtifactRefPartSchema,
-  AnalysisProposalRefPartSchema,
-  AnalysisPartSchema,
-  FormulaFactIdsSchema,
-  SourceRowSchema,
   UsageSummarySchema,
   ApprovalRowSchema,
   LogChunkSchema,
-  DataReferenceSchema,
   normalizeToolDisplay,
   ToolDisplayPayloadSchema,
-  ToolDisplayPayloadV1Schema,
-  ToolDisplayPayloadV2Schema,
   ToolExecutionGroupSchema,
-  // Verification Schemas (Guardian Phase 2)
-  VerifiedClaimSchema,
-  VerificationMapSchema,
+  parseRuntimeStreamEvent,
+  safeParseRuntimeStreamEvent,
 } from './streaming'
 
 export type {
-  FactRow,
-  AnalysisTextPart,
-  AnalysisRefPart,
-  AnalysisArtifactRefPart,
-  AnalysisProposalRefPart,
-  AnalysisPart,
-  FormulaFactIds,
-  SourceRow,
   UsageSummary,
   ApprovalRow,
+  LogChunk as StreamLogChunk,
   // Runtime event types
-  LogChunk as StreamLogChunk, // Aliased to avoid conflict with generated LogChunk
-  DataReference,
   AssistantMessageDeltaEvent,
   AssistantMessageEvent,
   AssistantMessageStartedEvent,
-  AnswerDeltaEvent,
+  AnswerDocumentEvent,
   ArtifactEvent,
   ArtifactPayload,
-  EvidencePayload,
-  EvidenceRecord,
   PhaseEvent,
   ProvenanceLocator,
   ProvenanceRecord,
@@ -161,8 +138,6 @@ export type {
   NormalizedToolDisplay,
   ToolCapabilityKind,
   ToolDisplayPayload,
-  ToolDisplayPayloadV1,
-  ToolDisplayPayloadV2,
   ToolExecutionGroup,
   ToolInteractionKind,
   ToolCallEvent,
@@ -171,12 +146,33 @@ export type {
   ToolResultEvent,
   ToolSurface,
   VerificationEvent,
-  VerificationIssue,
   WorkUpdateEvent,
-  // Verification types (Guardian Phase 2)
-  VerifiedClaim,
-  VerificationMap,
 } from './streaming'
+
+export {
+  AnswerBlockSchema,
+  AnswerDocumentSchema,
+  AttributedAnswerSchema,
+  AttributionGraphSnapshotSchema,
+  ProtocolViolation,
+  collectDocumentReferences,
+  parseAttributedAnswer,
+} from './attribution'
+
+export type {
+  AnswerBlock,
+  AnswerDocument,
+  AttributedAnswer,
+  AttributionGraphSnapshot,
+  AtomicClaim,
+  CanonicalQuantity,
+  ClaimAssessment,
+  ClaimEvidenceEdge,
+  EvidenceItem,
+  EvidenceSpan,
+  InlineNode,
+  SourceRecord as AttributionSourceRecord,
+} from './attribution'
 
 // ============================================================================
 // Orval Zod Schemas (for REST endpoints)

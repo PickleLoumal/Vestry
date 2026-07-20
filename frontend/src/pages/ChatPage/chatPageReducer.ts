@@ -1,23 +1,14 @@
-import type {
-  AnalysisPart,
-  ArtifactPayload,
-  FactRow,
-  SourceRow,
-  UsageSummary,
-  VerifiedClaim,
-} from '@/shared/api/streaming'
 import {
-  EMPTY_PARTS,
-  analysisPartsFromMarkdown,
-  appendAnalysisPart,
+  type AnswerDocument,
+  type AttributionGraphSnapshot,
+  parseAttributedAnswer,
+} from '@/shared/api/attribution'
+import type { ArtifactPayload, UsageSummary } from '@/shared/api/streaming'
+import {
   appendThinkingSteps,
-  deriveMarkdownFromParts,
-  ensureAnalysisParts,
   mergeRunTimelineItems,
   settleRunningRunTimelineTools,
-  upsertFactRows,
   upsertProposalGroups,
-  upsertSourceRows,
   upsertToolPermissions,
 } from './chatStreamUtils'
 import type { ProposalGroupView } from './proposals/types'
@@ -33,17 +24,13 @@ export type ChatHistoryState = ChatMessage[]
 export interface CommitAssistantDonePayload {
   messageId: number
   interactionId: string
-  parts: AnalysisPart[] | null
-  facts: FactRow[]
-  verifiedClaims: VerifiedClaim[]
-  sources: SourceRow[]
+  document: AnswerDocument
+  attribution: AttributionGraphSnapshot
   artifacts: ArtifactPayload[]
   proposalGroups: ProposalGroupView[]
   usage: UsageSummary | null
   durationMs: number | null
   providerModel?: string | null
-  formulas: Record<string, string>
-  formulaFactIds: ChatMessage['formulaFactIds']
   timestamp: string
   ref: string
 }
@@ -62,12 +49,9 @@ export type ChatPageAction =
       isLoading: boolean
       sseComplete: boolean
     }
-  | { type: 'select_fact'; messageId: number; factId: string | null }
   | { type: 'append_thinking_chunks'; messageId: number; chunks: ThinkingTimelineEvent[] }
   | { type: 'upsert_run_timeline_item'; messageId: number; item: RunTimelineItem }
   | { type: 'append_reasoning_text'; messageId: number; text: string }
-  | { type: 'upsert_fact'; messageId: number; fact: FactRow }
-  | { type: 'upsert_source'; messageId: number; source: SourceRow }
   | { type: 'upsert_artifact'; messageId: number; artifact: ArtifactPayload }
   | { type: 'upsert_proposal_group'; messageId: number; group: ProposalGroupView }
   | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
@@ -77,8 +61,12 @@ export type ChatPageAction =
       feedback: ChatMessage['feedback']
       pending: boolean
     }
-  | { type: 'append_text_part'; messageId: number; text: string }
-  | { type: 'append_ref_part'; messageId: number; factId: string }
+  | {
+      type: 'set_attributed_answer'
+      messageId: number
+      document: AnswerDocument
+      attribution: AttributionGraphSnapshot
+    }
   | { type: 'commit_assistant_done'; payload: CommitAssistantDonePayload }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
   | { type: 'settle_run_timeline_tools'; messageId: number; summary: string }
@@ -102,16 +90,6 @@ const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHisto
   message,
 ]
 
-const tokenizedMarkdownFromParts = (parts: AnalysisPart[] | null | undefined): string =>
-  ensureAnalysisParts(parts)
-    .map((part) => {
-      if (part.type === 'text') return part.text
-      if (part.type === 'ref') return `{{FACT:${part.fact_id}}}`
-      if (part.type === 'artifact_ref') return `{{ARTIFACT:${part.artifact_id}}}`
-      return `{{PROPOSAL:${part.group_id}}}`
-    })
-    .join('')
-
 const updateMessageById = (
   state: ChatHistoryState,
   messageId: number,
@@ -134,20 +112,6 @@ const updateMessageById = (
 const removeLoadingMessage = (state: ChatHistoryState, messageId: number): ChatHistoryState =>
   state.filter((message) => message.id !== messageId || !message.isLoading)
 
-const mergeVerifiedClaims = (
-  existing: VerifiedClaim[] | undefined,
-  next: VerifiedClaim[] | undefined
-): VerifiedClaim[] => {
-  const byFactId = new Map<string, VerifiedClaim>()
-  for (const claim of existing ?? []) {
-    byFactId.set(claim.fact_id, claim)
-  }
-  for (const claim of next ?? []) {
-    byFactId.set(claim.fact_id, claim)
-  }
-  return [...byFactId.values()]
-}
-
 const mergeArtifacts = (
   existing: ArtifactPayload[] | undefined,
   next: ArtifactPayload[] | undefined
@@ -161,17 +125,10 @@ const commitAssistantDone = (
   message: ChatMessage,
   payload: CommitAssistantDonePayload
 ): ChatMessage => {
-  const nextFacts = (payload.facts ?? []).reduce(
-    (facts, fact) => upsertFactRows(facts, fact),
-    message.facts ?? []
-  )
-  const nextParts =
-    payload.parts === null ? ensureAnalysisParts(message.parts) : ensureAnalysisParts(payload.parts)
-  const derivedContent = deriveMarkdownFromParts(nextParts, nextFacts)
-  const nextSelectedFactId =
-    message.selectedFactId && nextFacts.some((fact) => fact.id === message.selectedFactId)
-      ? message.selectedFactId
-      : null
+  const answer = parseAttributedAnswer({
+    document: payload.document,
+    attribution: payload.attribution,
+  })
   const persistedReasoningText = message.reasoningText?.trim().length
     ? message.reasoningText
     : undefined
@@ -179,14 +136,9 @@ const commitAssistantDone = (
   return {
     ...message,
     isLoading: false,
-    content: derivedContent,
-    parts: nextParts,
-    facts: nextFacts,
-    verifiedClaims: mergeVerifiedClaims(message.verifiedClaims, payload.verifiedClaims),
-    sources: (payload.sources ?? []).reduce(
-      (sources, source) => upsertSourceRows(sources, source),
-      message.sources ?? []
-    ),
+    content: answer.document.plain_text,
+    document: answer.document,
+    attribution: answer.attribution,
     artifacts: mergeArtifacts(message.artifacts, payload.artifacts),
     proposalGroups: (payload.proposalGroups ?? []).reduce(
       (groups, group) => upsertProposalGroups(groups, group),
@@ -195,10 +147,7 @@ const commitAssistantDone = (
     usage: payload.usage ?? null,
     durationMs: payload.durationMs ?? null,
     providerModel: payload.providerModel ?? null,
-    formulas: payload.formulas ?? {},
-    formulaFactIds: payload.formulaFactIds ?? {},
     reasoningText: persistedReasoningText,
-    selectedFactId: nextSelectedFactId,
     timestamp: payload.timestamp,
     interactionId: payload.interactionId,
     ref: payload.ref,
@@ -244,11 +193,6 @@ export const chatPageActions = {
     isLoading,
     sseComplete,
   }),
-  selectFact: (messageId: number, factId: string | null): ChatPageAction => ({
-    type: 'select_fact',
-    messageId,
-    factId,
-  }),
   appendThinkingChunks: (messageId: number, chunks: ThinkingTimelineEvent[]): ChatPageAction => ({
     type: 'append_thinking_chunks',
     messageId,
@@ -263,16 +207,6 @@ export const chatPageActions = {
     type: 'append_reasoning_text',
     messageId,
     text,
-  }),
-  upsertFact: (messageId: number, fact: FactRow): ChatPageAction => ({
-    type: 'upsert_fact',
-    messageId,
-    fact,
-  }),
-  upsertSource: (messageId: number, source: SourceRow): ChatPageAction => ({
-    type: 'upsert_source',
-    messageId,
-    source,
   }),
   upsertArtifact: (messageId: number, artifact: ArtifactPayload): ChatPageAction => ({
     type: 'upsert_artifact',
@@ -299,15 +233,15 @@ export const chatPageActions = {
     feedback,
     pending,
   }),
-  appendTextPart: (messageId: number, text: string): ChatPageAction => ({
-    type: 'append_text_part',
+  setAttributedAnswer: (
+    messageId: number,
+    document: AnswerDocument,
+    attribution: AttributionGraphSnapshot
+  ): ChatPageAction => ({
+    type: 'set_attributed_answer',
     messageId,
-    text,
-  }),
-  appendRefPart: (messageId: number, factId: string): ChatPageAction => ({
-    type: 'append_ref_part',
-    messageId,
-    factId,
+    document,
+    attribution,
   }),
   commitAssistantDone: (payload: CommitAssistantDonePayload): ChatPageAction => ({
     type: 'commit_assistant_done',
@@ -371,12 +305,6 @@ export const chatPageReducer = (
         sseComplete: action.sseComplete,
       }))
 
-    case 'select_fact':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        selectedFactId: action.factId,
-      }))
-
     case 'append_thinking_chunks':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
@@ -393,18 +321,6 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         reasoningText: (message.reasoningText ?? '') + action.text,
-      }))
-
-    case 'upsert_fact':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        facts: upsertFactRows(message.facts, action.fact),
-      }))
-
-    case 'upsert_source':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        sources: upsertSourceRows(message.sources, action.source),
       }))
 
     case 'upsert_artifact':
@@ -439,20 +355,19 @@ export const chatPageReducer = (
         feedbackPending: action.pending,
       }))
 
-    case 'append_text_part':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        parts: analysisPartsFromMarkdown(tokenizedMarkdownFromParts(message.parts) + action.text),
-      }))
-
-    case 'append_ref_part':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        parts: appendAnalysisPart(message.parts, {
-          type: 'ref',
-          fact_id: action.factId,
-        }),
-      }))
+    case 'set_attributed_answer':
+      return updateMessageById(state, action.messageId, (message) => {
+        const answer = parseAttributedAnswer({
+          document: action.document,
+          attribution: action.attribution,
+        })
+        return {
+          ...message,
+          content: answer.document.plain_text,
+          document: answer.document,
+          attribution: answer.attribution,
+        }
+      })
 
     case 'commit_assistant_done':
       return updateMessageById(state, action.payload.messageId, (message) =>
@@ -465,9 +380,8 @@ export const chatPageReducer = (
         isLoading: false,
         role: 'strategist',
         content: `Error: ${action.errorMessage}`,
-        parts: EMPTY_PARTS,
-        facts: [],
-        sources: [],
+        document: null,
+        attribution: null,
         artifacts: [],
         proposalGroups: [],
         usage: null,

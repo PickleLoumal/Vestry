@@ -11,12 +11,8 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import currencyCodes from '@/shared/currency-codes.json'
 import { currencyAmountInputToWire } from '@/shared/currencyMoney'
-import {
-  PencilEdit02Icon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
+import { PencilEdit02Icon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ProposalItemView } from '../../proposals/types'
 import { ProposalDraftSelect, renderDraftInput } from '../shared/controls'
@@ -458,7 +454,7 @@ function SavingsTargetDraftEditor({
     patch.savings && typeof patch.savings === 'object' && !Array.isArray(patch.savings)
       ? (patch.savings as Record<string, unknown>)
       : {}
-  const currency = savings.currency ?? 'HKD'
+  const currency = savings.currency ?? ''
   const target = savingsPatch.target_amount
   return (
     <div className="space-y-2 sm:col-span-2">
@@ -504,8 +500,8 @@ function GoalSavingsDraftEditor({
   const existingAccount = accounts.find((account) => account.id === existingAccountId) ?? null
   const currency =
     fundingMode === 'existing'
-      ? (existingAccount?.currency_code ?? 'HKD')
-      : String(savings.currency ?? 'HKD').toUpperCase()
+      ? (existingAccount?.currency_code ?? '')
+      : String(savings.currency ?? '').toUpperCase()
   const initial =
     savings.initial_contribution &&
     typeof savings.initial_contribution === 'object' &&

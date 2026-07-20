@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/Select'
 import { cn } from '@/lib/utils'
+import currencyCodes from '@/shared/currency-codes.json'
 import type { DraftValue, ProposalFieldConfig } from './types'
 
 export type ProposalLedgerDraftCtx = {
@@ -315,8 +316,6 @@ export function renderInstallmentDraftControl(
   return renderDraftInput(field, value, onChange, disabled)
 }
 
-const SUBSCRIPTION_CURRENCY_OPTIONS = ['HKD', 'USD', 'CNY', 'EUR', 'GBP', 'JPY', 'SGD', 'AUD']
-
 export function renderSubscriptionDraftControl(
   field: ProposalFieldConfig,
   value: DraftValue,
@@ -330,7 +329,7 @@ export function renderSubscriptionDraftControl(
         value={String(value ?? '')}
         onChange={onChange}
         disabled={disabled}
-        options={SUBSCRIPTION_CURRENCY_OPTIONS.map((currency) => ({
+        options={currencyCodes.map((currency) => ({
           value: currency,
           label: currency,
         }))}

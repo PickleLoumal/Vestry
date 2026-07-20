@@ -6,7 +6,6 @@ import {
   TOOL_PERMISSION_CATEGORIES,
 } from '../ToolPermissionCard/fixtures'
 export {
-  PROPOSAL_FACTS,
   buildBudgetPlanProposalGroup,
   buildInstallmentProposalGroup,
   buildInterleavedMixedProposalGroup,

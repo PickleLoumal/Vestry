@@ -4,63 +4,6 @@
 
 import { z } from 'zod'
 
-export {
-  AnalysisArtifactRefPartSchema,
-  AnalysisPartSchema,
-  AnalysisProposalRefPartSchema,
-  AnalysisRefPartSchema,
-  AnalysisTextPartSchema,
-} from './analysisParts'
-export type {
-  AnalysisArtifactRefPart,
-  AnalysisPart,
-  AnalysisProposalRefPart,
-  AnalysisRefPart,
-  AnalysisTextPart,
-} from './analysisParts'
-
-export const FactSourceSchema = z.enum(['quant', 'calc', 'scout'])
-export const FactKindSchema = z.enum([
-  'metric',
-  'price',
-  'ratio',
-  'cashflow',
-  'simulation',
-  'derived',
-])
-export const FactScopeSchema = z.enum(['user_financial', 'external_market', 'derived'])
-
-export const FactRowSchema = z.object({
-  id: z.string().min(1),
-  source: FactSourceSchema,
-  kind: FactKindSchema,
-  label: z.string().min(1),
-  numeric_value: z.number().nullable().optional(),
-  display_value: z.string().min(1),
-  unit: z.string().nullable().optional(),
-  currency: z.string().nullable().optional(),
-  query_timestamp: z.string().min(1),
-  tool_name: z.string().nullable().optional(),
-  api_endpoint: z.string().nullable().optional(),
-  field_path: z.string().nullable().optional(),
-  raw_fields: z.array(z.string()).nullable().optional(),
-  url: z.string().nullable().optional(),
-  calculation_method: z.string().nullable().optional(),
-  confidence: z.number().nullable().optional(),
-  fact_scope: FactScopeSchema,
-  group: z.string().nullable().optional(),
-  metadata: z.record(z.unknown()).nullable().optional(),
-  display_order: z.number().nullable().optional(),
-})
-
-export const FormulaFactIdsSchema = z.record(z.array(z.string())).default({})
-
-export const SourceRowSchema = z.object({
-  url: z.string().min(1),
-  title: z.string().nullable().optional(),
-  source_type: z.string().default('web'),
-})
-
 export const UsageSummarySchema = z.object({
   input_tokens: z.number().default(0),
   cached_input_tokens: z.number().default(0),
@@ -150,61 +93,17 @@ export const LogChunkSchema = z.object({
   phase: z.enum(['init', 'memory', 'tools', 'synthesis', 'complete']).optional(),
 })
 
-export const DataReferenceSchema = z.object({
-  id: z.number(),
-  source: z.enum(['quant', 'calc', 'scout']),
-  label: z.string(),
-  value: z.string(),
-  api_endpoint: z.string().nullable().optional(),
-  query_timestamp: z.string().nullable().optional(),
-  calculation_method: z.string().nullable().optional(),
-  raw_fields: z.array(z.string()).nullable().optional(),
-  url: z.string().nullable().optional(),
-  confidence: z.number().nullable().optional(),
-})
-
-export const VerifiedClaimSchema = z.object({
-  fact_id: z.string().min(1),
-  label: z.string(),
-  source: z.enum(['quant', 'calc', 'scout']),
-  display_value: z.string().min(1),
-  numeric_value: z.number().nullable().optional(),
-  unit: z.string().nullable().optional(),
-  match_type: z.enum(['exact', 'fuzzy']),
-  confidence: z.number().min(0).max(1),
-  tooltip: z.string(),
-})
-
-export const VerificationMapSchema = z.object({
-  claims: z.array(VerifiedClaimSchema),
-  issues: z.array(
-    z.object({
-      severity: z.enum(['info', 'warning', 'error']),
-      message: z.string().min(1),
-      evidence_id: z.string().nullable().optional(),
-    })
-  ),
-})
-
 export type LogChunk = z.infer<typeof LogChunkSchema>
-export type VerifiedClaim = z.infer<typeof VerifiedClaimSchema>
-export type VerificationMap = z.infer<typeof VerificationMapSchema>
-export type FactRow = z.infer<typeof FactRowSchema>
-export type FormulaFactIds = z.infer<typeof FormulaFactIdsSchema>
-export type SourceRow = z.infer<typeof SourceRowSchema>
 export type UsageSummary = z.infer<typeof UsageSummarySchema>
 export type ApprovalRow = z.infer<typeof ApprovalRowSchema>
-export type DataReference = z.infer<typeof DataReferenceSchema>
 
 export type {
   AssistantMessageDeltaEvent,
   AssistantMessageEvent,
   AssistantMessageStartedEvent,
-  AnswerDeltaEvent,
+  AnswerDocumentEvent,
   ArtifactEvent,
   ArtifactPayload,
-  EvidencePayload,
-  EvidenceRecord,
   PhaseEvent,
   ProvenanceLocator,
   ProvenanceRecord,
@@ -221,8 +120,6 @@ export type {
   NormalizedToolDisplay,
   ToolCapabilityKind,
   ToolDisplayPayload,
-  ToolDisplayPayloadV1,
-  ToolDisplayPayloadV2,
   ToolExecutionGroup,
   ToolInteractionKind,
   ToolCallEvent,
@@ -231,17 +128,15 @@ export type {
   ToolResultEvent,
   ToolSurface,
   VerificationEvent,
-  VerificationIssue,
   WorkUpdateEvent,
 } from './sse'
 
-// Runtime consumers import schemas through the shared API barrel. Re-export the
 // Runtime consumers need these schemas/functions as ESM values, not only their
 // inferred TypeScript types.
 export {
   normalizeToolDisplay,
+  parseRuntimeStreamEvent,
+  safeParseRuntimeStreamEvent,
   ToolDisplayPayloadSchema,
-  ToolDisplayPayloadV1Schema,
-  ToolDisplayPayloadV2Schema,
   ToolExecutionGroupSchema,
 } from './sse'

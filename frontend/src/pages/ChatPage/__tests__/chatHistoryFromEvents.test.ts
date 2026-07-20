@@ -11,9 +11,9 @@
  */
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { describe, expect, it } from 'vitest'
 import { buildChatHistoryFromEvents } from '../chatHistoryFromEvents'
-import { deriveMarkdownFromParts } from '../chatStreamUtils'
 
 const event = (raw: Record<string, unknown>): RuntimeStreamEvent =>
   raw as unknown as RuntimeStreamEvent
@@ -51,14 +51,21 @@ const reasoningDelta = (
   elapsed_ms: elapsedMs,
 })
 
+const attributedFor = (runId: string, text: string) => {
+  const answer = attributedAnswerFixture(text)
+  answer.document.document_id = `doc_${runId}`
+  answer.attribution.document_id = `doc_${runId}`
+  answer.attribution.graph_id = `graph_${runId}`
+  answer.attribution.run_id = runId
+  return answer
+}
+
 const answerDelta = (runId: string, delta: string, sequence = 2): Record<string, unknown> => ({
-  event: 'answer_delta',
+  event: 'answer_document',
   run_id: runId,
   sequence,
-  node: 'synthesis',
-  format: 'markdown',
-  delta,
-  visibility: 'user',
+  node: 'finalize',
+  ...attributedFor(runId, delta),
 })
 
 const assistantMessage = (
@@ -168,19 +175,15 @@ const runCompleted = (runId: string, text: string, sequence = 3): Record<string,
   sequence,
   node: null,
   output: {
-    answer: { format: 'markdown', text, visibility: 'user' },
-    evidence: { records: [], provenance: [] },
+    ...attributedFor(runId, text),
     artifacts: [],
     usage: null,
     duration_ms: 90,
   },
 })
 
-const textOf = (message: { parts?: unknown; facts?: unknown }): string =>
-  deriveMarkdownFromParts(
-    message.parts as Parameters<typeof deriveMarkdownFromParts>[0],
-    message.facts as Parameters<typeof deriveMarkdownFromParts>[1]
-  )
+const textOf = (message: { content?: unknown }): string =>
+  typeof message.content === 'string' ? message.content : ''
 
 describe('buildChatHistoryFromEvents', () => {
   it('keeps streamed commentary at its started position and lets completed text win', () => {

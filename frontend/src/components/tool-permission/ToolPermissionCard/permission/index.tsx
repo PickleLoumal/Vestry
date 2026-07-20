@@ -6,6 +6,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import ReactMarkdown from 'react-markdown'
@@ -95,16 +96,16 @@ const automationActionTitle = (action: unknown) => {
   return labels[value] ?? 'Change Automation'
 }
 
-const formatAutomationTime = (value: unknown) => {
+const formatAutomationTime = (value: unknown, timezone: string) => {
   const raw = textValue(value)
   if (!raw) return null
   const date = new Date(raw)
   return Number.isNaN(date.getTime())
     ? raw
-    : `${date.toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' })} · ${raw}`
+    : `${date.toLocaleString('en-HK', { timeZone: timezone })} · ${raw}`
 }
 
-const formatAutomationTrigger = (value: unknown): string | null => {
+const formatAutomationTrigger = (value: unknown, timezone: string): string | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const expression = value as Record<string, unknown>
   const describe = (raw: unknown): string => {
@@ -113,9 +114,9 @@ const formatAutomationTrigger = (value: unknown): string | null => {
     if (node.kind === 'schedule') {
       const schedule = node.schedule as Record<string, unknown> | undefined
       if (schedule?.kind === 'once') {
-        return `Once at ${String(schedule.run_at || '—')} · ${String(schedule.timezone || 'UTC')}`
+        return `Once at ${String(schedule.run_at || '—')} · ${timezone}`
       }
-      return `Cron ${String(schedule?.expression || '—')} · ${String(schedule?.timezone || 'UTC')}`
+      return `Cron ${String(schedule?.expression || '—')} · ${timezone}`
     }
     if (node.kind === 'event') {
       const condition = node.condition as Record<string, unknown> | undefined
@@ -134,6 +135,7 @@ const formatAutomationTrigger = (value: unknown): string | null => {
 }
 
 const AutomationPermissionPreview = ({ permission }: { permission: ToolPermissionState }) => {
+  const timezone = getActiveProfileTimezone()
   const args = permission.arguments ?? {}
   const capabilities = Array.isArray(args.enabled_tool_names)
     ? args.enabled_tool_names.filter((value): value is string => typeof value === 'string')
@@ -141,14 +143,14 @@ const AutomationPermissionPreview = ({ permission }: { permission: ToolPermissio
   const skills = Array.isArray(args.skill_ids)
     ? args.skill_ids.filter((value): value is string => typeof value === 'string')
     : []
-  const trigger = formatAutomationTrigger(args.triggers)
+  const trigger = formatAutomationTrigger(args.triggers, timezone)
   const grants = capabilities.map((capability) => `${capability} · invoke · current user`)
   const rows = [
     ['Name', args.name],
     ['Automation ID', args.automation_id],
     ['Instruction', args.instruction],
     ['Trigger', trigger],
-    ['First run', formatAutomationTime(args.first_run_at)],
+    ['First run', formatAutomationTime(args.first_run_at, timezone)],
     ['Model', [args.provider, args.model].filter(Boolean).join(' · ') || null],
     ['Skills', skills.length ? skills.join(', ') : null],
     ['Capabilities', capabilities.length ? capabilities.join(', ') : null],

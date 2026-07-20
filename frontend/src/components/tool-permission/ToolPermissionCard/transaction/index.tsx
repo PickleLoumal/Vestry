@@ -225,7 +225,7 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
     const cur =
       typeof payload.currency === 'string' && payload.currency.trim().length > 0
         ? payload.currency.trim()
-        : 'HKD'
+        : ''
     const noteParts = [meta.categoryDisplay].filter((x) => x && x !== '—')
     const txnType = String(payload.type ?? 'expense')
       .trim()
@@ -263,7 +263,7 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
           ? after.currency
           : typeof current.currency === 'string'
             ? current.currency
-            : 'HKD'
+            : ''
     const amount =
       typeof payload.amount === 'number'
         ? payload.amount

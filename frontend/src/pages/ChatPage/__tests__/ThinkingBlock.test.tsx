@@ -45,6 +45,10 @@ vi.mock('@/components/ai-elements/shimmer', async () => {
   }
 })
 
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ reportingCurrency: 'HKD' }),
+}))
+
 import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
 
 describe('ThinkingBlock', () => {
@@ -156,7 +160,6 @@ describe('ThinkingBlock', () => {
         ]}
         startTime={0}
         isComplete
-        reasoningText="**Facts** Runway [ref:q_001]"
       />
     )
 
@@ -165,7 +168,6 @@ describe('ThinkingBlock', () => {
     await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
 
     expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
-    expect(screen.queryByText(/\[ref:q_001\]/)).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
 
@@ -173,14 +175,7 @@ describe('ThinkingBlock', () => {
   })
 
   it('formats completed work duration as integer hours, minutes, and seconds', () => {
-    render(
-      <ThinkingBlock
-        steps={[]}
-        startTime={0}
-        isComplete
-        completedDurationMs={3_748_500}
-      />
-    )
+    render(<ThinkingBlock steps={[]} startTime={0} isComplete completedDurationMs={3_748_500} />)
 
     expect(screen.getByRole('button', { name: /Worked for 1h 2m 29s/ })).toBeInTheDocument()
     expect(screen.queryByText(/\d+\.\d+s/)).not.toBeInTheDocument()
@@ -278,19 +273,6 @@ describe('ThinkingBlock', () => {
     await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
   })
 
-  it('hides inline ref markers from stored reasoning text', () => {
-    render(
-      <ThinkingBlock
-        steps={[]}
-        startTime={0}
-        isComplete={false}
-        reasoningText="**Facts** Runway [ref:q_001]"
-      />
-    )
-
-    expect(screen.queryByText(/\[ref:q_001\]/)).not.toBeInTheDocument()
-  })
-
   it('uses Working as the empty live status', () => {
     render(<ThinkingBlock steps={[]} startTime={0} isComplete={false} />)
 
@@ -338,14 +320,20 @@ describe('ThinkingBlock', () => {
               tool: 'Skill',
               call_id: 'skill_1',
               display: {
+                schema_version: 2,
                 user_facing_name: 'pf finance manager',
                 group: 'runtime',
                 collapse_kind: 'default',
                 result_kind: 'text',
                 transparent_wrapper: false,
                 render_grouped: false,
+                hidden: false,
                 state: 'success',
                 label: null,
+                capability_kind: 'skill',
+                interaction_kind: 'none',
+                activity_surface: 'work',
+                result_surface: 'work',
               },
             },
           },
@@ -553,14 +541,20 @@ describe('ThinkingBlock', () => {
                 },
               ],
               display: {
+                schema_version: 2,
                 user_facing_name: 'Transaction Match',
                 group: 'proposal',
                 collapse_kind: 'default',
                 result_kind: 'text',
                 transparent_wrapper: false,
                 render_grouped: false,
+                hidden: false,
                 state: 'success',
                 label: 'Found a strong recent match on 汇丰One(3197)',
+                capability_kind: 'analysis',
+                interaction_kind: 'none',
+                activity_surface: 'work',
+                result_surface: 'work',
               },
             },
           },
@@ -671,7 +665,7 @@ describe('ThinkingBlock', () => {
                 },
                 {
                   indicator: 'Expense Share: 身体 / 运动与健身',
-                  value: 16.687855985627776,
+                  value: 16.687856,
                   group: 'expense_share',
                   metadata: {
                     period_start_date: '2026-06-01',
@@ -856,14 +850,20 @@ describe('ThinkingBlock', () => {
         tool: 'Skill',
         call_id: 'call_1',
         display: {
+          schema_version: 2,
           user_facing_name: 'pf finance manager',
           group: 'runtime',
           collapse_kind: 'default',
           result_kind: 'text',
           transparent_wrapper: false,
           render_grouped: false,
+          hidden: false,
           state: 'success',
           label: null,
+          capability_kind: 'skill',
+          interaction_kind: 'none',
+          activity_surface: 'work',
+          result_surface: 'work',
         },
       },
     })

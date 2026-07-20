@@ -113,6 +113,18 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     expect(toolCompleted).not.toBe(initial)
   })
 
+  it('invalidates the layout signature when a typed answer document is committed', () => {
+    const base = { id: 1, role: 'strategist', content: '', document: null, attribution: null }
+
+    expect(
+      messageLayoutSignature({
+        ...base,
+        document: { digest: 'document-hash' },
+        attribution: { graph_hash: 'graph-hash' },
+      })
+    ).not.toBe(messageLayoutSignature(base))
+  })
+
   it('pins the active user turn near the top on the next transcript update after a user send', () => {
     const scrollTo = vi.fn()
     const container = document.createElement('div')

@@ -1,4 +1,3 @@
-import type { FactRow } from '@/shared/api/streaming'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ASK_USER_QUESTION_SKIPPED_ANSWER, AskQuestionCard } from '../AskQuestionCard'
@@ -48,16 +47,6 @@ const twoQuestionPermission = (): ToolPermissionState => ({
       },
     ],
   },
-})
-
-const fact = (id: string, displayValue: string): FactRow => ({
-  id,
-  source: 'quant',
-  kind: 'metric',
-  label: 'Budget diagnostic',
-  display_value: displayValue,
-  query_timestamp: '2026-05-09T13:00:00Z',
-  fact_scope: 'user_financial',
 })
 
 describe('AskQuestionCard', () => {
@@ -136,11 +125,7 @@ describe('AskQuestionCard', () => {
 
   it('advances to the next question after picking a single-select option when more questions exist', () => {
     render(
-      <AskQuestionCard
-        permission={twoQuestionPermission()}
-        onSubmit={vi.fn()}
-        onCancel={vi.fn()}
-      />
+      <AskQuestionCard permission={twoQuestionPermission()} onSubmit={vi.fn()} onCancel={vi.fn()} />
     )
 
     expect(screen.getByText('1 of 2')).toBeInTheDocument()
@@ -152,9 +137,7 @@ describe('AskQuestionCard', () => {
   it('clears single-select when clicking the active option again', () => {
     const onSubmit = vi.fn()
 
-    render(
-      <AskQuestionCard permission={basePermission()} onSubmit={onSubmit} onCancel={vi.fn()} />
-    )
+    render(<AskQuestionCard permission={basePermission()} onSubmit={onSubmit} onCancel={vi.fn()} />)
 
     const checking = screen.getByRole('radio', { name: /Checking/i })
     fireEvent.click(checking)
@@ -167,9 +150,7 @@ describe('AskQuestionCard', () => {
   it('submits inline Other text without a second input row', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
 
-    render(
-      <AskQuestionCard permission={basePermission()} onSubmit={onSubmit} onCancel={vi.fn()} />
-    )
+    render(<AskQuestionCard permission={basePermission()} onSubmit={onSubmit} onCancel={vi.fn()} />)
 
     const otherField = screen.getByPlaceholderText(/Other/i)
     fireEvent.focus(otherField)
@@ -185,9 +166,7 @@ describe('AskQuestionCard', () => {
   it('submits Other answer when pressing Enter in the custom text field', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
 
-    render(
-      <AskQuestionCard permission={basePermission()} onSubmit={onSubmit} onCancel={vi.fn()} />
-    )
+    render(<AskQuestionCard permission={basePermission()} onSubmit={onSubmit} onCancel={vi.fn()} />)
 
     const otherField = screen.getByPlaceholderText(/Other/i)
     fireEvent.focus(otherField)
@@ -206,39 +185,6 @@ describe('AskQuestionCard', () => {
     }
     render(<AskQuestionCard permission={bad} onSubmit={vi.fn()} onCancel={vi.fn()} />)
     expect(screen.getByText(/Invalid clarification payload/i)).toBeInTheDocument()
-  })
-
-  it('renders fact references inside question option labels and descriptions', () => {
-    const permission: ToolPermissionState = {
-      ...basePermission(),
-      arguments: {
-        questions: [
-          {
-            header: 'Budget',
-            question: 'Which monthly cap should we use? [ref:q_011]',
-            multiSelect: false,
-            options: [
-              { label: 'Steady [ref:q_012]', description: 'Based on average spending.' },
-              { label: 'Balanced', description: 'Matches average income [ref:q_011].' },
-            ],
-          },
-        ],
-      },
-    }
-
-    render(
-      <AskQuestionCard
-        permission={permission}
-        facts={[fact('q_011', '25,000 HKD'), fact('q_012', '31,000 HKD')]}
-        onSubmit={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    )
-
-    expect(screen.getAllByText('25,000 HKD').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('31,000 HKD').length).toBeGreaterThan(0)
-    expect(screen.queryByText(/\[ref:q_011\]/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/\[ref:q_012\]/)).not.toBeInTheDocument()
   })
 
   it('shows option descriptions inline and reveals overflowing text on hover', () => {

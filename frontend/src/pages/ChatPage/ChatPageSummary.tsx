@@ -1,4 +1,6 @@
-import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import {
   useQuantDeepscan,
   useTransactionCategoryBreakdown,
@@ -39,7 +41,7 @@ type ChatPageSummaryInputs = {
   currency: string
 }
 
-function getLocalIsoDate(date = new Date(), timeZone?: string): string {
+function getLocalIsoDate(date: Date, timeZone: string): string {
   return getLocalDateKey(date, timeZone)
 }
 
@@ -47,12 +49,6 @@ function formatLocalDateShort(iso: string): string {
   const d = new Date(`${iso}T12:00:00`)
   if (Number.isNaN(d.getTime())) return iso
   return d.toLocaleDateString('en-HK', { day: 'numeric', month: 'short', year: 'numeric' })
-}
-
-function getLocalMonthValue(date = new Date()): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  return `${year}-${month}`
 }
 
 function isFiniteNumber(value: number | null | undefined): value is number {
@@ -143,6 +139,7 @@ function TodaySpentBreakdownAnchor({
   currency: string
   todayCategoryItems: TransactionCategoryBreakdownItem[]
 }) {
+  const profileTimezone = useProfileTimezone()
   const [open, setOpen] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -228,7 +225,7 @@ function TodaySpentBreakdownAnchor({
           <div className="flex flex-row items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
             <span className="text-[11px] font-medium text-zinc-500">Today</span>
             <span className="text-[11px] tabular-nums text-zinc-500">
-              {formatLocalDateShort(getLocalIsoDate())}
+              {formatLocalDateShort(getLocalIsoDate(new Date(), profileTimezone))}
             </span>
           </div>
           <ul className="flex flex-col py-1.5">
@@ -473,8 +470,10 @@ export function buildChatPageSummary({
 }
 
 export function ChatPageSummary() {
-  const today = getLocalIsoDate()
-  const budgetMonth = getLocalMonthValue()
+  const { currency: reportingCurrency } = useReportingCurrency()
+  const profileTimezone = useProfileTimezone()
+  const today = getLocalIsoDate(new Date(), profileTimezone)
+  const budgetMonth = getLocalMonthKey(new Date(), profileTimezone)
 
   const quantQuery = useQuantDeepscan()
   const { data: quantReport } = quantQuery
@@ -491,13 +490,11 @@ export function ChatPageSummary() {
   const { data: budgetPlan } = useBudgetPlan(budgetMonth)
 
   const content = useMemo(() => {
+    if (!reportingCurrency) return null
     const netWorth = quantReport?.metrics?.net_worth
     const expenseMtdMonth = quantReport?.metrics?.expense_mtd_month
     const runway = quantReport?.metrics?.survival_runway
-    const todaySummaryCurrency = (todaySummary as { currency?: string } | null | undefined)
-      ?.currency
-    const currency =
-      todaySummaryCurrency ?? netWorth?.reporting_currency ?? budgetPlan?.currency ?? 'HKD'
+    const currency = reportingCurrency
 
     return buildChatPageSummary({
       todaySpent: todaySummary?.expense ?? null,
@@ -512,7 +509,7 @@ export function ChatPageSummary() {
       liabilities: netWorth?.total_liabilities ?? null,
       currency,
     })
-  }, [budgetPlan, quantReport, todayCategoryBreakdown, todaySummary])
+  }, [budgetPlan, quantReport, reportingCurrency, todayCategoryBreakdown, todaySummary])
 
   if (!content) return null
 

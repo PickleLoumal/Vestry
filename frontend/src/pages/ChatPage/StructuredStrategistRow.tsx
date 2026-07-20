@@ -6,7 +6,7 @@ import {
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { FormulaAccordion, Markdown, StructuredDocumentRenderer } from '@/components/widgets'
+import { AttributedAnswerRenderer, FormulaAccordion } from '@/components/widgets'
 import {
   CheckmarkCircle01Icon,
   Copy01Icon,
@@ -30,15 +30,8 @@ import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
 import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
 import { ToolPermissionCard } from './ToolPermissionCard'
-import {
-  EMPTY_PARTS,
-  deriveMarkdownFromParts,
-  deriveSourceUrlsFromFacts,
-  hasAnalysisParts,
-  resolveTimelineToolPermission,
-} from './chatStreamUtils'
+import { resolveTimelineToolPermission } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
-import { useStreamedNarrativeReveal } from './streamedTextReveal'
 import type { ChatMessage, MessageFeedback, RunTimelineItem, ToolPermissionState } from './types'
 
 /** Resolved permissions echoed on the *next* assistant message use empty arguments; hide those without dropping the original request card (still has payload). */
@@ -51,7 +44,6 @@ const shouldShowToolPermissionCard = (permission: ToolPermissionState): boolean 
 
 export interface StructuredStrategistRowProps {
   msg: ChatMessage
-  onFactSelect: (messageId: number, factId: string) => void
   onApproveProposalGroup?: (
     messageId: number,
     groupId: string,
@@ -200,7 +192,6 @@ const ThinkingSection = ({
   msg,
   thinkingSteps,
   renderRunItem,
-  onFactSelect,
 }: {
   msg: ChatMessage
   thinkingSteps: NonNullable<ChatMessage['thinkingSteps']>
@@ -208,7 +199,6 @@ const ThinkingSection = ({
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
     context: { isActive: boolean }
   ) => ReactElement | null
-  onFactSelect: (factId: string) => void
 }) => {
   const allRunTimeline = msg.runTimeline ?? []
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
@@ -235,10 +225,6 @@ const ThinkingSection = ({
         completedDurationMs={msg.durationMs ?? null}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
-        facts={msg.facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
-        onFactSelect={onFactSelect}
         renderRunItem={renderRunItem}
         collapseOnComplete={!hasPendingInteraction}
       />
@@ -254,10 +240,6 @@ const ThinkingSection = ({
         reasoningText={msg.reasoningText}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
-        facts={msg.facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
-        onFactSelect={onFactSelect}
       />
     )
   }
@@ -275,157 +257,37 @@ const ThinkingSection = ({
       completedDurationMs={msg.durationMs ?? null}
       usage={msg.usage}
       pricingModelId={msg.providerModel}
-      facts={msg.facts}
-      verifiedClaims={msg.verifiedClaims}
-      selectedFactId={msg.selectedFactId ?? null}
-      onFactSelect={onFactSelect}
     />
   )
 }
 
 const NarrativeSection = ({
   msg,
-  parts,
-  facts,
-  messageScopeId,
-  onFactSelect,
   renderProposalRef,
 }: {
   msg: ChatMessage
-  parts: NonNullable<ChatMessage['parts']>
-  facts: NonNullable<ChatMessage['facts']>
-  messageScopeId: string
-  onFactSelect: (factId: string) => void
   renderProposalRef: (groupId: string) => ReactNode
 }) => {
-  const hasStructuredNarrative = hasAnalysisParts(parts)
-  const hasFallbackContent = !hasStructuredNarrative && msg.content.trim().length > 0
-  const containerClassName = msg.isLoading ? 'mt-4 max-w-5xl' : 'max-w-5xl'
-  // Streamed answer text flows in progressively (client-side pacing); fully
-  // hydrated history renders instantly because the cursor starts at the
-  // mount-time length.
-  const { visibleParts, visibleContent, revealComplete } = useStreamedNarrativeReveal(
-    parts,
-    msg.content,
-    hasStructuredNarrative,
-    msg.isLoading || msg.sseComplete === false
-  )
-  const referencedArtifactIds = new Set(
-    parts.flatMap((part) => (part.type === 'artifact_ref' ? [part.artifact_id] : []))
-  )
-  const fallbackArtifacts = revealComplete
-    ? (msg.artifacts ?? []).filter((artifact) => !referencedArtifactIds.has(artifact.artifact_id))
-    : []
-  const artifactFallback = fallbackArtifacts.map((artifact) => (
-    <section
-      key={artifact.artifact_id}
-      className="mt-5"
-      aria-label={artifact.title ?? 'Generated artifact'}
-      data-final-answer-artifact={artifact.artifact_id}
-    >
-      <p className="mb-2 text-[12px] font-medium text-zinc-600">
-        {artifact.title ?? `Generated ${artifact.kind} artifact`}
-      </p>
-      <StructuredDocumentRenderer
-        parts={[{ type: 'artifact_ref', artifact_id: artifact.artifact_id }]}
-        artifacts={[{ ...artifact, title: null }]}
-        facts={facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
-        onFactSelect={onFactSelect}
-      />
-    </section>
-  ))
-
-  if (hasStructuredNarrative) {
+  if (msg.document && msg.attribution) {
     return (
-      <div className={containerClassName} data-final-answer-body>
-        <StructuredDocumentRenderer
-          parts={visibleParts}
-          facts={facts}
+      <div className={msg.isLoading ? 'mt-4 max-w-5xl' : 'max-w-5xl'} data-final-answer-body>
+        <AttributedAnswerRenderer
+          answer={{ document: msg.document, attribution: msg.attribution }}
           artifacts={msg.artifacts}
-          verifiedClaims={msg.verifiedClaims}
-          selectedFactId={msg.selectedFactId ?? null}
-          onFactSelect={onFactSelect}
           renderProposalRef={renderProposalRef}
         />
-        {artifactFallback}
       </div>
     )
   }
 
-  if (!hasFallbackContent && fallbackArtifacts.length === 0) {
-    return null
+  if (!msg.isLoading && msg.content.startsWith('Error:')) {
+    return (
+      <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
+        {msg.content}
+      </p>
+    )
   }
-
-  return (
-    <div className={containerClassName} data-final-answer-body>
-      {hasFallbackContent ? (
-        <Markdown
-          content={visibleContent}
-          scopeId={messageScopeId}
-          showFormulaAccordion={false}
-          formulas={msg.formulas}
-          references={msg.references}
-        />
-      ) : null}
-      {artifactFallback}
-    </div>
-  )
-}
-
-const ProposalGroupSection = ({
-  proposalGroups,
-  messageId,
-  canAct,
-  facts,
-  verifiedClaims,
-  selectedFactId,
-  onFactSelect,
-  onApproveProposalGroup,
-  onApproveProposalGroupItem,
-  onRejectProposalGroup,
-  onRejectProposalGroupItem,
-  onEditProposalGroupItem,
-}: {
-  proposalGroups: NonNullable<ChatMessage['proposalGroups']>
-  messageId: number
-  canAct: boolean
-  facts?: ChatMessage['facts']
-  verifiedClaims?: ChatMessage['verifiedClaims']
-  selectedFactId?: string | null
-  onFactSelect?: (factId: string) => void
-  onApproveProposalGroup?: StructuredStrategistRowProps['onApproveProposalGroup']
-  onApproveProposalGroupItem?: StructuredStrategistRowProps['onApproveProposalGroupItem']
-  onRejectProposalGroup?: StructuredStrategistRowProps['onRejectProposalGroup']
-  onRejectProposalGroupItem?: StructuredStrategistRowProps['onRejectProposalGroupItem']
-  onEditProposalGroupItem?: StructuredStrategistRowProps['onEditProposalGroupItem']
-}) => {
-  if (proposalGroups.length === 0) {
-    return null
-  }
-
-  return (
-    <div className="mt-4 max-w-3xl space-y-3">
-      {proposalGroups.map((group) => (
-        <ToolPermissionCard
-          key={group.group_id}
-          proposalGroup={group}
-          messageId={messageId}
-          canAct={canAct}
-          facts={facts}
-          verifiedClaims={verifiedClaims}
-          selectedFactId={selectedFactId}
-          onFactSelect={onFactSelect}
-          onApproveProposalGroup={onApproveProposalGroup}
-          onApproveProposalGroupItem={onApproveProposalGroupItem}
-          onRejectProposalGroup={onRejectProposalGroup}
-          onRejectProposalGroupItem={onRejectProposalGroupItem}
-          onEditProposalGroupItem={onEditProposalGroupItem}
-        />
-      ))}
-    </div>
-  )
+  return null
 }
 
 const ToolPermissionSection = ({
@@ -666,16 +528,8 @@ const MessageFooterToolbar = ({
   const hasSources = sourceUrls.length > 0
 
   const textToCopy = useMemo(() => {
-    const parts = msg.parts ?? EMPTY_PARTS
-    const facts = msg.facts ?? []
-    if (hasAnalysisParts(parts)) {
-      const fromParts = deriveMarkdownFromParts(parts, facts).trim()
-      if (fromParts.length > 0) {
-        return fromParts
-      }
-    }
-    return msg.content.trim()
-  }, [msg.content, msg.facts, msg.parts])
+    return msg.document?.plain_text.trim() ?? msg.content.trim()
+  }, [msg.content, msg.document])
 
   const [copyIconState, setCopyIconState] = useState<'a' | 'b'>('a')
   const copyRevertTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -851,7 +705,6 @@ const MessageFooterToolbar = ({
 
 export const StructuredStrategistRow = ({
   msg,
-  onFactSelect,
   onApproveProposalGroup,
   onApproveProposalGroupItem,
   onRejectProposalGroup,
@@ -864,8 +717,6 @@ export const StructuredStrategistRow = ({
 }: StructuredStrategistRowProps) => {
   const thinkingSteps = msg.thinkingSteps ?? []
   const runTimeline = msg.runTimeline ?? []
-  const parts = msg.parts ?? EMPTY_PARTS
-  const facts = msg.facts ?? []
   const proposalGroups = msg.proposalGroups ?? []
   const toolPermissions = msg.toolPermissions ?? []
   const visibleToolPermissions = toolPermissions.filter(
@@ -875,8 +726,15 @@ export const StructuredStrategistRow = ({
       shouldShowToolPermissionCard(permission)
   )
   const messageScopeId = `message-${msg.id}`
-  const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
-  const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
+  const sourceUrls = [
+    ...new Set(
+      msg.attribution?.sources.flatMap((source) => (source.uri ? [source.uri] : [])) ?? []
+    ),
+  ]
+  const formulaMap = Object.fromEntries(
+    (msg.attribution?.formulas ?? []).map((formula) => [formula.formula_id, formula.expression])
+  )
+  const hasFormulas = Object.keys(formulaMap).length > 0
   const canActOnProposalGroups = msg.sseComplete !== false
   const timelinePermissionIds = new Set(
     runTimeline.flatMap((item) =>
@@ -887,13 +745,6 @@ export const StructuredStrategistRow = ({
     (item) => item.kind === 'final_answer' || item.kind === 'error'
   )
   const displayedProposalGroups = mergeProposalGroupsForDisplay(runTimeline, proposalGroups)
-  const referencedProposalGroupIds = new Set(
-    parts.flatMap((part) => (part.type === 'proposal_ref' ? [part.group_id] : []))
-  )
-  const isCanonicalV2Run = msg.streamVersion === 'langgraph_runtime_v2'
-  const legacyProposalGroups = isCanonicalV2Run
-    ? []
-    : displayedProposalGroups.filter((group) => !referencedProposalGroupIds.has(group.group_id))
   const fallbackToolPermissions = visibleToolPermissions.filter(
     (permission) => !timelinePermissionIds.has(permission.callId)
   )
@@ -921,10 +772,6 @@ export const StructuredStrategistRow = ({
           proposalGroup={proposalGroup}
           messageId={msg.id}
           canAct={canActOnProposalGroups}
-          facts={facts}
-          verifiedClaims={msg.verifiedClaims}
-          selectedFactId={msg.selectedFactId ?? null}
-          onFactSelect={(factId) => onFactSelect(msg.id, factId)}
           onApproveProposalGroup={onApproveProposalGroup}
           onApproveProposalGroupItem={onApproveProposalGroupItem}
           onRejectProposalGroup={onRejectProposalGroup}
@@ -978,7 +825,7 @@ export const StructuredStrategistRow = ({
             : `Asked ${questionCount} ${questionCount === 1 ? 'question' : 'questions'}`
         return (
           <ToolActivityRow
-            isActive={isActive && permission.status === 'pending'}
+            isActive={false}
             step={{
               type: 'log',
               agent: 'orchestrator',
@@ -1032,16 +879,7 @@ export const StructuredStrategistRow = ({
       }
 
       case 'final_answer':
-        return (
-          <NarrativeSection
-            msg={msg}
-            parts={parts}
-            facts={facts}
-            messageScopeId={messageScopeId}
-            onFactSelect={(factId) => onFactSelect(msg.id, factId)}
-            renderProposalRef={renderProposalRef}
-          />
-        )
+        return <NarrativeSection msg={msg} renderProposalRef={renderProposalRef} />
 
       case 'error':
         return (
@@ -1060,48 +898,17 @@ export const StructuredStrategistRow = ({
     <div className="relative py-1">
       {showLogo ? <StrategistRowLogo active={msg.isLoading || msg.sseComplete === false} /> : null}
 
-      <ThinkingSection
-        msg={msg}
-        thinkingSteps={thinkingSteps}
-        renderRunItem={renderTimelineItem}
-        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
-      />
+      <ThinkingSection msg={msg} thinkingSteps={thinkingSteps} renderRunItem={renderTimelineItem} />
 
       <RunActivityTimeline
         items={terminalTimeline}
         messageScopeId={messageScopeId}
-        facts={facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
-        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
         renderItem={renderTimelineItem}
       />
 
       {!hasTimelineTerminal ? (
-        <NarrativeSection
-          msg={msg}
-          parts={parts}
-          facts={facts}
-          messageScopeId={messageScopeId}
-          onFactSelect={(factId) => onFactSelect(msg.id, factId)}
-          renderProposalRef={renderProposalRef}
-        />
+        <NarrativeSection msg={msg} renderProposalRef={renderProposalRef} />
       ) : null}
-
-      <ProposalGroupSection
-        proposalGroups={legacyProposalGroups}
-        messageId={msg.id}
-        canAct={canActOnProposalGroups}
-        facts={facts}
-        verifiedClaims={msg.verifiedClaims}
-        selectedFactId={msg.selectedFactId ?? null}
-        onFactSelect={(factId) => onFactSelect(msg.id, factId)}
-        onApproveProposalGroup={onApproveProposalGroup}
-        onApproveProposalGroupItem={onApproveProposalGroupItem}
-        onRejectProposalGroup={onRejectProposalGroup}
-        onRejectProposalGroupItem={onRejectProposalGroupItem}
-        onEditProposalGroupItem={onEditProposalGroupItem}
-      />
 
       <ToolPermissionSection
         visibleToolPermissions={fallbackToolPermissions}
@@ -1110,9 +917,9 @@ export const StructuredStrategistRow = ({
         onToolPermissionDecision={onToolPermissionDecision}
       />
 
-      {!msg.isLoading && hasFormulas && msg.formulas && (
+      {!msg.isLoading && hasFormulas && (
         <div className="max-w-5xl">
-          <FormulaAccordion formulas={msg.formulas} />
+          <FormulaAccordion formulas={formulaMap} />
         </div>
       )}
 

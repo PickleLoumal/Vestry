@@ -7,10 +7,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { BalanceScaleIcon, Message01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import { Message01Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 
-export type ChatTranscriptView = 'answer' | 'facts' | 'sources'
+export type ChatTranscriptView = 'answer' | 'sources'
 
 interface ChatTranscriptViewMenuProps {
   value: ChatTranscriptView
@@ -45,14 +45,6 @@ export function ChatTranscriptViewMenu({ value, onChange }: ChatTranscriptViewMe
           >
             <HugeiconsIcon icon={Message01Icon} strokeWidth={1.6} aria-hidden />
             Answer
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            data-active={value === 'facts'}
-            className="data-[active=true]:bg-accent"
-            onSelect={() => onChange('facts')}
-          >
-            <HugeiconsIcon icon={BalanceScaleIcon} strokeWidth={1.6} aria-hidden />
-            Facts
           </DropdownMenuItem>
           <DropdownMenuItem
             data-active={value === 'sources'}

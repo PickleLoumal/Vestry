@@ -188,7 +188,7 @@ export const renderInstallmentCard = (
 
   const name = typeof payload.name === 'string' ? payload.name : itemPrimarySummary(item)
   const totalAmount = typeof payload.total_amount === 'number' ? payload.total_amount : null
-  const currency = typeof payload.currency === 'string' ? payload.currency : 'HKD'
+  const currency = typeof payload.currency === 'string' ? payload.currency : ''
   const installmentsTotal =
     typeof payload.installments_total === 'number' ? payload.installments_total : null
   const frequency = typeof payload.frequency === 'string' ? payload.frequency : 'monthly'

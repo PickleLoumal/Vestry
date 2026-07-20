@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { ToolPermissionCard } from '../ToolPermissionCard'
 import type { ToolPermissionState } from '../types'
 
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
 describe('ToolPermissionCard.permission', () => {
   it('renders authorization requests and forwards decisions', () => {
     const onDecision = vi.fn()

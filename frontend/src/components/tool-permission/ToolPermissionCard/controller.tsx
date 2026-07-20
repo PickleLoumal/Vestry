@@ -26,6 +26,7 @@ import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ProposalItemView } from '../proposals/types'
@@ -36,7 +37,6 @@ import { renderInstallmentCard } from './installment'
 import { itemRequiresBudgetTag, normalizedTagValues } from './shared/businessTags'
 import type { ProposalLedgerDraftCtx } from './shared/controls'
 import { buildEditPatch, initialDraftValueForField } from './shared/drafts'
-import { type InlineFactRenderCtx, renderInlineFactRefs } from './shared/factRefs'
 import { editableFieldsForItem } from './shared/fieldConfig'
 import { proposalStatusBadgeVariant, proposalStatusLabel } from './shared/statusLabels'
 import type { DraftValue } from './shared/types'
@@ -124,16 +124,13 @@ export function useProposalGroupController({
   proposalGroup,
   messageId,
   canAct,
-  facts = [],
-  verifiedClaims = [],
-  selectedFactId = null,
-  onFactSelect,
   onApproveProposalGroup,
   onApproveProposalGroupItem,
   onRejectProposalGroup,
   onRejectProposalGroupItem,
   onEditProposalGroupItem,
 }: ProposalCardProps) {
+  const profileTimezone = getActiveProfileTimezone()
   const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
   const [pendingBudgetItemId, setPendingBudgetItemId] = useState<string | null>(null)
   const [pendingBudgetAction, setPendingBudgetAction] = useState<'approve' | 'reject' | null>(null)
@@ -166,20 +163,6 @@ export function useProposalGroupController({
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
   const groupRejectLabel = items.length > 1 ? 'Reject all' : 'Reject'
-  const factLookup = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts])
-  const claimLookup = useMemo(
-    () => new Map(verifiedClaims.map((claim) => [claim.fact_id, claim])),
-    [verifiedClaims]
-  )
-  const inlineFactCtx = useMemo(
-    (): InlineFactRenderCtx => ({
-      factLookup,
-      claimLookup,
-      selectedFactId,
-      onFactSelect,
-    }),
-    [claimLookup, factLookup, onFactSelect, selectedFactId]
-  )
 
   const startEdit = (item: ProposalItemView) => {
     const nextDraftEntries = editableFieldsForItem(item).map(
@@ -340,7 +323,10 @@ export function useProposalGroupController({
 
   const invoiceDate =
     typeof proposalGroup.created_at === 'string' && proposalGroup.created_at.trim().length > 0
-      ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })
+      ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, {
+          dateStyle: 'medium',
+          timeZone: profileTimezone,
+        })
       : null
   const invoiceCurrencyTotals = useMemo((): InvoiceCurrencyTotal[] => {
     if (invoiceLines.length === 0) {
@@ -663,7 +649,6 @@ export function useProposalGroupController({
     canEdit,
     groupApproveLabel,
     groupRejectLabel,
-    inlineFactCtx,
     startEdit,
     cancelEdit,
     toggleInstallmentPolicyField,
@@ -728,7 +713,6 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     canEdit,
     groupApproveLabel,
     groupRejectLabel,
-    inlineFactCtx,
     startEdit,
     cancelEdit,
     toggleInstallmentPolicyField,
@@ -766,7 +750,6 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
           !hideActions && canAct && isPendingGroup && Boolean(onRejectProposalGroupItem)
         }
         categoryLabelById={categoryLabelById}
-        inlineFactCtx={inlineFactCtx}
         allocationPalette={props.budgetAllocationPalette}
       />
     )
@@ -878,11 +861,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                 <div className="mt-5 flex flex-col gap-3 border-t border-zinc-100 pt-4">
                   {proposalGroup.summary ? (
                     <p className="text-pretty text-[12px] leading-relaxed text-zinc-500">
-                      {renderInlineFactRefs(
-                        proposalGroup.summary,
-                        inlineFactCtx,
-                        'goal-proposal-summary'
-                      )}
+                      {proposalGroup.summary}
                     </p>
                   ) : null}
                   {!hideActions && isPendingGroup && hasPendingItems ? (
@@ -959,7 +938,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
               <>
                 <p className="text-[10px] font-medium text-zinc-500">Memo</p>
                 <p className="max-w-[58rem] text-pretty text-[12px] leading-relaxed text-zinc-600">
-                  {renderInlineFactRefs(proposalGroup.summary, inlineFactCtx, 'proposal-summary')}
+                  {proposalGroup.summary}
                 </p>
               </>
             ) : (

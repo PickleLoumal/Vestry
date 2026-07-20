@@ -1,25 +1,24 @@
+import {
+  type AnswerDocument,
+  type AttributionGraphSnapshot,
+  parseAttributedAnswer,
+} from '@/shared/api/attribution'
 import type { ReasoningDeltaEvent, ReasoningEvent } from '@/shared/api/sse'
 import {
-  type AnalysisPart,
   type ArtifactPayload,
-  type EvidencePayload,
-  type EvidenceRecord,
-  type FactRow,
   type LogChunk,
   type ProposalGroupPayload,
-  type ProvenanceRecord,
   type RunCompletedEvent,
   type RuntimeStreamEvent,
-  type SourceRow,
   type ToolPermissionRequestEvent,
   type ToolPermissionResolvedEvent,
   type ToolResultEvent,
   type UsageSummary,
-  type VerifiedClaim,
   normalizeToolDisplay,
   parseProposalGroupFromToolOutput,
   parseProposalGroupPayload,
 } from '@/shared/api/streaming'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import type { ChatMention } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
 import type {
@@ -48,7 +47,6 @@ export interface SessionHistoryItem {
   id: string
   query: string
   created_at: string
-  stream_version?: string | null
   interaction_kind?: string | null
   interaction_metadata?: Record<string, unknown> | null
   success?: boolean | null
@@ -57,19 +55,13 @@ export interface SessionHistoryItem {
   markdown?: string | null
   response_summary?: string | null
   reasoning_text?: string | null
-  source_urls?: string[] | null
-  sources?: SourceRow[] | null
   artifacts?: ArtifactPayload[] | null
   proposal_groups?: unknown
   tool_permissions?: unknown
   usage?: UsageSummary | null
   duration_ms?: number | null
-  references?: ChatMessage['references'] | null
-  formulas?: ChatMessage['formulas'] | null
-  parts?: unknown
-  facts?: FactRow[] | null
-  verified_claims?: VerifiedClaim[] | null
-  formula_fact_ids?: ChatMessage['formulaFactIds'] | null
+  document?: AnswerDocument | null
+  attribution?: AttributionGraphSnapshot | null
   feedback_vote?: 1 | -1 | null
 }
 
@@ -96,100 +88,11 @@ export const setStorageItem = (key: string, value: string): void => {
   }
 }
 
-/** Max fact rows to mirror into each completed-tool row for the thinking panel */
-const TOOL_RESULT_PREVIEW_LIMIT = 28
-const FACT_SOURCE_VALUES = new Set<FactRow['source']>(['quant', 'calc', 'scout'])
-const FACT_KIND_VALUES = new Set<FactRow['kind']>([
-  'metric',
-  'price',
-  'ratio',
-  'cashflow',
-  'simulation',
-  'derived',
-])
-const FACT_SCOPE_VALUES = new Set<FactRow['fact_scope']>([
-  'user_financial',
-  'external_market',
-  'derived',
-])
-
-export function indicatorValuesFromToolEvidence(evidence: unknown): Array<{
-  indicator: string
-  value: string
-  currency?: string
-  group: string | null
-  metadata?: Record<string, unknown>
-}> {
-  if (!Array.isArray(evidence)) {
-    return []
-  }
-  return evidence
-    .filter(
-      (e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object' && !Array.isArray(e)
-    )
-    .filter((e) => typeof e.label === 'string' && typeof e.display_value === 'string')
-    .sort((a, b) => {
-      const da = typeof a.display_order === 'number' ? a.display_order : 10_000
-      const db = typeof b.display_order === 'number' ? b.display_order : 10_000
-      return da - db
-    })
-    .slice(0, TOOL_RESULT_PREVIEW_LIMIT)
-    .map((e) => {
-      const g = e.group
-      const group = typeof g === 'string' && g.trim() ? g.trim() : null
-      const rawMetadata = isPlainRecord(e.metadata) ? e.metadata : null
-      const rawCurrency = typeof e.currency === 'string' ? e.currency.trim() : ''
-      const metadataCurrency =
-        typeof rawMetadata?.currency === 'string' ? rawMetadata.currency.trim() : ''
-      const currency = rawCurrency || metadataCurrency || null
-      const metadata = displayMetadataFromEvidenceMetadata(rawMetadata)
-      return {
-        indicator: e.label as string,
-        value: e.display_value as string,
-        ...(currency ? { currency } : {}),
-        group,
-        ...(metadata ? { metadata } : {}),
-      }
-    })
-}
-
-export function metadataForToolEnd(raw: Record<string, unknown>): Record<string, unknown> {
-  const toolName = raw.tool_name
-  if (typeof toolName !== 'string') {
-    return {}
-  }
-  const evidence = raw.evidence
-  const indicators = indicatorValuesFromToolEvidence(evidence)
-  const meta: Record<string, unknown> = {
-    tool: toolName,
-    call_id: raw.call_id,
-    duration_ms: raw.duration_ms,
-    evidence_count: Array.isArray(evidence) ? evidence.length : 0,
-  }
-  if (typeof raw.summary === 'string' && raw.summary.trim()) {
-    meta.summary = raw.summary.trim()
-  }
-  if (indicators.length > 0) {
-    meta.indicator_values = indicators
-  }
-  return meta
-}
-
 const humanizeRuntimeLabel = (value: string): string =>
   value.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
 
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0
-
-const runtimeSourceUrlFromProvenance = (
-  provenance: Pick<ProvenanceRecord, 'locator'> | null | undefined
-): string | null => {
-  const uri = provenance?.locator?.uri
-  if (!isNonEmptyString(uri)) {
-    return null
-  }
-  return uri.startsWith('http://') || uri.startsWith('https://') ? uri : null
-}
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -220,117 +123,8 @@ const USER_HIDDEN_SKILL_IDS = new Set(['fact-citation'])
 
 const isUserHiddenSkillId = (skillId: string): boolean => USER_HIDDEN_SKILL_IDS.has(skillId.trim())
 
-const numberFromUnknownRecord = (
-  record: Record<string, unknown> | null | undefined,
-  key: string
-): number | null => {
-  const value = record?.[key]
-  return typeof value === 'number' ? value : null
-}
-
 const positiveNumberFromUnknown = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
-
-const FACT_EVIDENCE_RESERVED_METADATA_KEYS = new Set([
-  'tool_name',
-  'display_value',
-  'unit',
-  'currency',
-  'query_timestamp',
-  'api_endpoint',
-  'field_path',
-  'raw_fields',
-  'url',
-  'calculation_method',
-  'source',
-  'fact_kind',
-  'fact_scope',
-  'group',
-  'display_order',
-])
-
-const displayMetadataFromEvidenceMetadata = (
-  metadata: Record<string, unknown> | null
-): Record<string, unknown> | null => {
-  if (!metadata) {
-    return null
-  }
-
-  const nested = metadata.metadata
-  if (isPlainRecord(nested)) {
-    return nested
-  }
-
-  const displayMetadata = Object.fromEntries(
-    Object.entries(metadata).filter(([key, value]) => {
-      if (FACT_EVIDENCE_RESERVED_METADATA_KEYS.has(key)) {
-        return false
-      }
-      return value !== null && value !== undefined
-    })
-  )
-  return Object.keys(displayMetadata).length > 0 ? displayMetadata : null
-}
-
-const cleanDisplayMetadata = (raw: Record<string, unknown>): Record<string, unknown> | null => {
-  const cleaned = Object.fromEntries(
-    Object.entries(raw).filter(([, value]) => value !== null && value !== undefined && value !== '')
-  )
-  return Object.keys(cleaned).length > 0 ? cleaned : null
-}
-
-const currencyTotalIndexFromFieldPath = (fieldPath: string | null): number | null => {
-  const match = fieldPath?.match(/^currency_totals\.(\d+)\.amount$/)
-  if (!match) {
-    return null
-  }
-  const index = Number.parseInt(match[1], 10)
-  return Number.isInteger(index) && index >= 0 ? index : null
-}
-
-const recentSpendingSummaryMetadataFromToolOutput = (
-  toolOutput: unknown,
-  context: {
-    currency: string | null
-    fieldPath: string | null
-    group: string | null
-  }
-): Record<string, unknown> | null => {
-  const { currency, fieldPath, group } = context
-  const isSummary =
-    group === 'recent_spending_summary' || Boolean(fieldPath?.startsWith('currency_totals.'))
-  if (!isSummary || !isPlainRecord(toolOutput)) {
-    return null
-  }
-
-  const totals = Array.isArray(toolOutput.currency_totals) ? toolOutput.currency_totals : []
-  const indexedTotal = currencyTotalIndexFromFieldPath(fieldPath)
-  const totalFromPath = indexedTotal !== null ? totals[indexedTotal] : null
-  const total =
-    (isPlainRecord(totalFromPath) ? totalFromPath : null) ??
-    totals.find(
-      (candidate): candidate is Record<string, unknown> =>
-        isPlainRecord(candidate) &&
-        (!currency || stringFromUnknownRecord(candidate, 'currency') === currency)
-    ) ??
-    null
-
-  const period = isPlainRecord(toolOutput.period) ? toolOutput.period : null
-  const match = isPlainRecord(toolOutput.match) ? toolOutput.match : null
-  const summaryCurrency = stringFromUnknownRecord(total, 'currency') ?? currency
-
-  return cleanDisplayMetadata({
-    metric_type: 'recent_spending_total',
-    currency: summaryCurrency,
-    transaction_count: numberFromUnknownRecord(total, 'count'),
-    period_mode: stringFromUnknownRecord(period, 'mode'),
-    period_start_date: stringFromUnknownRecord(period, 'start_date'),
-    period_end_date: stringFromUnknownRecord(period, 'end_date'),
-    timezone: stringFromUnknownRecord(period, 'timezone'),
-    match_query: stringFromUnknownRecord(match, 'query'),
-    matched_count: numberFromUnknownRecord(match, 'matched_count'),
-  })
-}
 
 const durationMsFromRunCompletedHistory = (thinkingSteps: unknown): number | null => {
   if (!Array.isArray(thinkingSteps)) {
@@ -359,351 +153,9 @@ const durationMsFromRunCompletedHistory = (thinkingSteps: unknown): number | nul
   return null
 }
 
-const stringArrayFromUnknownRecord = (
-  record: Record<string, unknown> | null | undefined,
-  key: string
-): string[] | null => {
-  const value = record?.[key]
-  if (!Array.isArray(value)) {
-    return null
-  }
-
-  const normalized = value.filter((entry): entry is string => isNonEmptyString(entry))
-  return normalized.length > 0 ? normalized : null
-}
-
-const factSourceFromMetadata = (
-  record: Record<string, unknown> | null | undefined,
-  key = 'source'
-): FactRow['source'] | null => {
-  const value = stringFromUnknownRecord(record, key)
-  return value && FACT_SOURCE_VALUES.has(value as FactRow['source'])
-    ? (value as FactRow['source'])
-    : null
-}
-
-const factKindFromMetadata = (
-  record: Record<string, unknown> | null | undefined,
-  key = 'fact_kind'
-): FactRow['kind'] | null => {
-  const value = stringFromUnknownRecord(record, key)
-  return value && FACT_KIND_VALUES.has(value as FactRow['kind']) ? (value as FactRow['kind']) : null
-}
-
-const factScopeFromMetadata = (
-  record: Record<string, unknown> | null | undefined,
-  key = 'fact_scope'
-): FactRow['fact_scope'] | null => {
-  const value = stringFromUnknownRecord(record, key)
-  return value && FACT_SCOPE_VALUES.has(value as FactRow['fact_scope'])
-    ? (value as FactRow['fact_scope'])
-    : null
-}
-
-const firstPrimitiveEntry = (
-  value: unknown
-): { key: string | null; value: string | number | boolean } | null => {
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return { key: null, value }
-  }
-
-  if (!isPlainRecord(value)) {
-    return null
-  }
-
-  for (const [key, candidate] of Object.entries(value)) {
-    if (
-      typeof candidate === 'string' ||
-      typeof candidate === 'number' ||
-      typeof candidate === 'boolean'
-    ) {
-      return { key, value: candidate }
-    }
-  }
-
-  return null
-}
-
-const runtimeSourceFromEvidence = (
-  record: EvidenceRecord,
-  provenance: ProvenanceRecord | null
-): FactRow['source'] => {
-  const metadata = isPlainRecord(record.metadata) ? record.metadata : null
-  const explicit = factSourceFromMetadata(metadata)
-  if (explicit) {
-    return explicit
-  }
-
-  if (provenance?.source_kind === 'ledger') {
-    return 'quant'
-  }
-
-  if (
-    provenance?.source_kind === 'web' ||
-    provenance?.source_kind === 'market' ||
-    provenance?.source_kind === 'document'
-  ) {
-    return 'scout'
-  }
-
-  if (record.kind === 'metric') {
-    return 'quant'
-  }
-
-  return 'calc'
-}
-
-const runtimeKindFromEvidence = (
-  record: EvidenceRecord,
-  provenance: ProvenanceRecord | null
-): FactRow['kind'] => {
-  const metadata = isPlainRecord(record.metadata) ? record.metadata : null
-  const explicit = factKindFromMetadata(metadata)
-  if (explicit) {
-    return explicit
-  }
-
-  if (provenance?.source_kind === 'market') {
-    return 'price'
-  }
-
-  switch (record.kind) {
-    case 'metric':
-      return 'metric'
-    case 'calculation':
-      return 'derived'
-    default:
-      return 'derived'
-  }
-}
-
-const runtimeFactScopeFromEvidence = (
-  record: EvidenceRecord,
-  provenance: ProvenanceRecord | null
-): FactRow['fact_scope'] => {
-  const metadata = isPlainRecord(record.metadata) ? record.metadata : null
-  const explicit = factScopeFromMetadata(metadata)
-  if (explicit) {
-    return explicit
-  }
-
-  if (provenance?.source_kind === 'ledger') {
-    return 'user_financial'
-  }
-
-  if (
-    provenance?.source_kind === 'web' ||
-    provenance?.source_kind === 'market' ||
-    provenance?.source_kind === 'document'
-  ) {
-    return 'external_market'
-  }
-
-  return 'derived'
-}
-
-const runtimeUrlFromEvidence = (
-  record: EvidenceRecord,
-  provenance: ProvenanceRecord | null
-): string | null => {
-  const metadata = isPlainRecord(record.metadata) ? record.metadata : null
-  const explicit = stringFromUnknownRecord(metadata, 'url')
-  if (explicit) {
-    return explicit
-  }
-  return runtimeSourceUrlFromProvenance(provenance)
-}
-
-const runtimeNumericValueFromEvidence = (value: EvidenceRecord['value']): number | null => {
-  if (typeof value === 'number') {
-    return value
-  }
-
-  const primitive = firstPrimitiveEntry(value)
-  return primitive && typeof primitive.value === 'number' ? primitive.value : null
-}
-
-const runtimeDisplayValueFromEvidence = (
-  record: EvidenceRecord
-): { displayValue: string; unit: string | null } => {
-  const metadata = isPlainRecord(record.metadata) ? record.metadata : null
-  const explicitDisplay = stringFromUnknownRecord(metadata, 'display_value')
-  const metadataUnit = stringFromUnknownRecord(metadata, 'unit')
-  if (explicitDisplay) {
-    return { displayValue: explicitDisplay, unit: metadataUnit }
-  }
-
-  const primitive = firstPrimitiveEntry(record.value)
-  if (!primitive) {
-    return { displayValue: record.summary, unit: metadataUnit }
-  }
-
-  const primitiveValue = String(primitive.value)
-  if (metadataUnit) {
-    return {
-      displayValue:
-        typeof primitive.value === 'number' ? `${primitiveValue} ${metadataUnit}` : primitiveValue,
-      unit: metadataUnit,
-    }
-  }
-
-  if (primitive.key && typeof primitive.value === 'number') {
-    return {
-      displayValue: `${primitiveValue} ${humanizeRuntimeLabel(primitive.key)}`,
-      unit: humanizeRuntimeLabel(primitive.key),
-    }
-  }
-
-  return { displayValue: primitiveValue, unit: null }
-}
-
-const linkedRuntimeProvenance = (
-  record: EvidenceRecord,
-  provenanceIndex: Map<string, ProvenanceRecord>
-): ProvenanceRecord | null => {
-  for (const provenanceId of record.provenance_ids ?? []) {
-    const linked = provenanceIndex.get(provenanceId)
-    if (linked) {
-      return linked
-    }
-  }
-
-  return null
-}
-
-export const factRowsFromRuntimeRecords = (
-  records: EvidenceRecord[] | null | undefined,
-  provenance: ProvenanceRecord[] | null | undefined,
-  options: {
-    fallbackTimestamp?: string
-    toolName?: string | null
-    apiEndpoint?: string | null
-    toolOutput?: unknown
-  } = {}
-): FactRow[] => {
-  if (!Array.isArray(records) || records.length === 0) {
-    return []
-  }
-
-  const provenanceIndex = new Map(
-    (provenance ?? []).map((record) => [record.provenance_id, record] as const)
-  )
-  const fallbackTimestamp = options.fallbackTimestamp ?? new Date().toISOString()
-  const rows: FactRow[] = []
-
-  for (const [index, record] of records.entries()) {
-    const metadata = isPlainRecord(record.metadata) ? record.metadata : null
-    const linkedProvenance = linkedRuntimeProvenance(record, provenanceIndex)
-    const { displayValue, unit } = runtimeDisplayValueFromEvidence(record)
-    const fieldPath =
-      stringFromUnknownRecord(metadata, 'field_path') ??
-      stringFromUnknownRecord(linkedProvenance?.locator ?? null, 'path')
-    const group = stringFromUnknownRecord(metadata, 'group')
-    const currency = stringFromUnknownRecord(metadata, 'currency')
-    const displayMetadata =
-      displayMetadataFromEvidenceMetadata(metadata) ??
-      recentSpendingSummaryMetadataFromToolOutput(options.toolOutput, {
-        currency,
-        fieldPath,
-        group,
-      })
-
-    rows.push({
-      id: record.record_id,
-      source: runtimeSourceFromEvidence(record, linkedProvenance),
-      kind: runtimeKindFromEvidence(record, linkedProvenance),
-      label: record.label,
-      numeric_value: runtimeNumericValueFromEvidence(record.value),
-      display_value: displayValue,
-      unit,
-      currency,
-      query_timestamp: stringFromUnknownRecord(metadata, 'query_timestamp') ?? fallbackTimestamp,
-      tool_name:
-        stringFromUnknownRecord(metadata, 'tool_name') ??
-        (isNonEmptyString(options.toolName) ? options.toolName : null),
-      api_endpoint:
-        stringFromUnknownRecord(metadata, 'api_endpoint') ??
-        (isNonEmptyString(options.apiEndpoint) ? options.apiEndpoint : null),
-      field_path: fieldPath,
-      raw_fields: stringArrayFromUnknownRecord(metadata, 'raw_fields'),
-      url: runtimeUrlFromEvidence(record, linkedProvenance),
-      calculation_method:
-        stringFromUnknownRecord(metadata, 'calculation_method') ??
-        (record.kind === 'calculation' ? record.summary : null),
-      confidence: typeof record.confidence === 'number' ? record.confidence : null,
-      fact_scope: runtimeFactScopeFromEvidence(record, linkedProvenance),
-      group,
-      metadata: displayMetadata,
-      display_order: numberFromUnknownRecord(metadata, 'display_order') ?? index + 1,
-    })
-  }
-
-  return rows
-}
-
-export const factRowsFromRuntimeEvidence = (
-  evidence: EvidencePayload | null | undefined,
-  options: {
-    fallbackTimestamp?: string
-    toolName?: string | null
-    apiEndpoint?: string | null
-    toolOutput?: unknown
-  } = {}
-): FactRow[] => factRowsFromRuntimeRecords(evidence?.records, evidence?.provenance, options)
-
-type IndicatorValueProjection = {
-  indicator: string
-  value: string | number
-  currency?: string
-  group: string | null
-  metadata?: Record<string, unknown>
-}
-
-const indicatorValuesFromFactRows = (facts: FactRow[]): IndicatorValueProjection[] =>
-  [...facts]
-    .sort((a, b) => {
-      const da = typeof a.display_order === 'number' ? a.display_order : 10_000
-      const db = typeof b.display_order === 'number' ? b.display_order : 10_000
-      return da - db
-    })
-    .slice(0, TOOL_RESULT_PREVIEW_LIMIT)
-    .map((fact) => ({
-      indicator: fact.label,
-      value: typeof fact.numeric_value === 'number' ? fact.numeric_value : fact.display_value,
-      ...(fact.currency ? { currency: fact.currency } : {}),
-      group: fact.group ?? null,
-      ...(fact.metadata ? { metadata: fact.metadata } : {}),
-    }))
-
-export const sourceRowsFromRuntimeProvenance = (
-  provenance: ProvenanceRecord[] | null | undefined
-): SourceRow[] => {
-  if (!Array.isArray(provenance) || provenance.length === 0) {
-    return []
-  }
-
-  const seen = new Set<string>()
-  const rows: SourceRow[] = []
-
-  for (const record of provenance) {
-    const url = runtimeSourceUrlFromProvenance(record)
-    if (!url || seen.has(url)) {
-      continue
-    }
-    seen.add(url)
-    rows.push({
-      url,
-      title: record.title,
-      source_type: record.source_kind,
-    })
-  }
-
-  return rows
-}
-
-const withRuntimeSourceMetadata = (
+const withAttributedSourceMetadata = (
   metadata: Record<string, unknown>,
-  sources: SourceRow[]
+  sources: Array<{ url: string; title?: string | null; source_type?: string | null }>
 ): Record<string, unknown> => {
   if (sources.length === 0) {
     return metadata
@@ -711,15 +163,13 @@ const withRuntimeSourceMetadata = (
 
   return {
     ...metadata,
-    source_urls: sources.map((source) => source.url),
+    source_uris: sources.map((source) => source.url),
     sources: sources.map((source) => source.title ?? source.url),
-    source_urls_total: sources.length,
+    source_count: sources.length,
   }
 }
 
 export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<string, unknown> => {
-  const evidence = Array.isArray(event.evidence) ? event.evidence : []
-  const provenance = Array.isArray(event.provenance) ? event.provenance : []
   const display = normalizeToolDisplay(event.display)
   const output = isPlainRecord(event.output) ? event.output : null
   const rememberSummary = rememberToolSavedSummary(event.tool_name, output)
@@ -727,7 +177,6 @@ export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<str
     tool: event.tool_name,
     call_id: event.call_id,
     duration_ms: event.duration_ms,
-    evidence_count: evidence.length,
     status: event.status,
   }
   if (event.item_id != null) meta.item_id = event.item_id
@@ -741,15 +190,6 @@ export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<str
     meta.summary = rememberSummary
   }
 
-  const indicators = indicatorValuesFromFactRows(
-    factRowsFromRuntimeRecords(evidence, provenance, {
-      toolName: event.tool_name,
-      toolOutput: event.output,
-    })
-  )
-  if (indicators.length > 0) {
-    meta.indicator_values = indicators
-  }
   if (display) {
     meta.display = rememberSummary ? { ...display, label: rememberSummary } : display
   }
@@ -799,7 +239,7 @@ export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<str
     }
   }
 
-  return withRuntimeSourceMetadata(meta, sourceRowsFromRuntimeProvenance(provenance))
+  return meta
 }
 
 export const toolPermissionFromRuntimeRequest = (
@@ -891,7 +331,7 @@ const metadataForToolPermissionResolved = (
 }
 
 const metadataForRunCompleted = (event: RunCompletedEvent): Record<string, unknown> => {
-  const evidence = event.output.evidence
+  const graph = event.output.attribution
   const meta: Record<string, unknown> = {}
 
   if (event.output.duration_ms != null) {
@@ -903,11 +343,17 @@ const metadataForRunCompleted = (event: RunCompletedEvent): Record<string, unkno
   if (event.output.provider_model) {
     meta.provider_model = event.output.provider_model
   }
-  if (Array.isArray(evidence?.records) && evidence.records.length > 0) {
-    meta.evidence_count = evidence.records.length
+  if (graph.evidence.length > 0) {
+    meta.evidence_count = graph.evidence.length
   }
+  if (graph.claims.length > 0) meta.claim_count = graph.claims.length
 
-  return withRuntimeSourceMetadata(meta, sourceRowsFromRuntimeProvenance(evidence?.provenance))
+  return withAttributedSourceMetadata(
+    meta,
+    graph.sources.flatMap((source) =>
+      source.uri ? [{ url: source.uri, title: source.title, source_type: source.source_kind }] : []
+    )
+  )
 }
 
 type RuntimeThinkingContext = {
@@ -1068,19 +514,23 @@ export const runtimeEventToThinkingTimeline = (
     case 'verification':
       return [
         buildRuntimeLog(
-          event.status === 'passed' ? 'Verification passed' : 'Verification flagged',
+          event.status === 'passed'
+            ? 'Verification passed'
+            : event.status === 'failed'
+              ? 'Verification failed'
+              : 'Verification flagged',
           'guardian',
           context,
-          withRuntimeSourceMetadata(
-            {
-              verifier: event.verifier,
-              status: event.status,
-              summary: event.summary,
-              issue_count: Array.isArray(event.issues) ? event.issues.length : 0,
-              evidence_count: Array.isArray(event.evidence) ? event.evidence.length : 0,
-            },
-            sourceRowsFromRuntimeProvenance(event.provenance)
-          )
+          {
+            verifier: event.verifier,
+            status: event.status,
+            summary: event.summary,
+            graph_hash: event.graph_hash,
+            issue_count: event.issues.length,
+            checked_claim_count: event.checked_claim_count,
+            checked_mention_count: event.checked_mention_count,
+            checked_formula_count: event.checked_formula_count,
+          }
         ),
       ]
 
@@ -1090,14 +540,12 @@ export const runtimeEventToThinkingTimeline = (
           `Generated ${event.artifact.title ?? humanizeRuntimeLabel(event.artifact.kind)} artifact`,
           'strategist',
           context,
-          withRuntimeSourceMetadata(
-            {
-              artifact_id: event.artifact.artifact_id,
-              kind: event.artifact.kind,
-              mime_type: event.artifact.mime_type,
-            },
-            sourceRowsFromRuntimeProvenance(event.provenance)
-          )
+          {
+            artifact_id: event.artifact.artifact_id,
+            kind: event.artifact.kind,
+            mime_type: event.artifact.mime_type,
+            source_ids: event.artifact.source_ids,
+          }
         ),
       ]
 
@@ -1130,7 +578,7 @@ export const runtimeEventToThinkingTimeline = (
     case 'assistant_message':
       return []
 
-    case 'answer_delta':
+    case 'answer_document':
       return []
   }
 
@@ -1195,42 +643,6 @@ export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent
 
     if (raw.type === 'thinking' && typeof raw.reasoning_tokens === 'number') {
       return []
-    }
-
-    if (raw.type === 'tool_start' && typeof raw.tool_name === 'string') {
-      return [
-        {
-          type: 'log' as const,
-          agent: 'orchestrator' as const,
-          action: `Calling ${raw.tool_name}`,
-          timestamp: ts,
-          metadata: { tool: raw.tool_name, call_id: raw.call_id },
-        },
-      ]
-    }
-
-    if (raw.type === 'tool_end' && typeof raw.tool_name === 'string') {
-      return [
-        {
-          type: 'log' as const,
-          agent: 'orchestrator' as const,
-          action: `Completed ${raw.tool_name}`,
-          timestamp: ts,
-          metadata: metadataForToolEnd(raw),
-        },
-      ]
-    }
-
-    if (raw.type === 'source' && typeof raw.url === 'string') {
-      return [
-        {
-          type: 'log' as const,
-          agent: 'scout' as const,
-          action: `Found source: ${typeof raw.title === 'string' ? raw.title : raw.url}`,
-          timestamp: ts,
-          metadata: { source_urls: [raw.url], sources: [raw.url] },
-        },
-      ]
     }
 
     return []
@@ -1432,64 +844,9 @@ export function createBatchedThrottle<T>(
   return { add, flush: flushBatch }
 }
 
-export const EMPTY_PARTS: AnalysisPart[] = []
-const INLINE_TOKEN_RE = /[\{｛]{2}\s*(FACT|ARTIFACT|PROPOSAL)\s*[:：]\s*([^}｝]+?)\s*[\}｝]{2}/gi
-const LEGACY_TRANSIENT_ANSWER_TEXTS = new Set([
-  'Please review and approve the pending request before we continue.',
-  'Please review the proposal below, edit fields there if needed, and approve or reject using those controls.',
-])
-
-const isLegacyTransientAnswerText = (value: string | null | undefined): boolean =>
-  typeof value === 'string' && LEGACY_TRANSIENT_ANSWER_TEXTS.has(value.trim())
-
-export const analysisPartsFromMarkdown = (markdown: string | null | undefined): AnalysisPart[] => {
-  if (!isNonEmptyString(markdown)) {
-    return [...EMPTY_PARTS]
-  }
-
-  const parts: AnalysisPart[] = []
-  let lastIndex = 0
-
-  for (const match of markdown.matchAll(INLINE_TOKEN_RE)) {
-    const tokenType = match[1]?.trim()
-    const tokenId = match[2]?.trim()
-    const tokenIndex = match.index ?? 0
-
-    if (tokenIndex > lastIndex) {
-      parts.push({ type: 'text', text: markdown.slice(lastIndex, tokenIndex) })
-    }
-
-    if (tokenType?.toUpperCase() === 'FACT' && tokenId) {
-      parts.push({ type: 'ref', fact_id: tokenId })
-    } else if (tokenType?.toUpperCase() === 'ARTIFACT' && tokenId) {
-      parts.push({ type: 'artifact_ref', artifact_id: tokenId })
-    } else if (tokenType?.toUpperCase() === 'PROPOSAL' && tokenId) {
-      parts.push({ type: 'proposal_ref', group_id: tokenId })
-    } else {
-      parts.push({ type: 'text', text: match[0] })
-    }
-
-    lastIndex = tokenIndex + match[0].length
-  }
-
-  if (lastIndex < markdown.length) {
-    parts.push({ type: 'text', text: markdown.slice(lastIndex) })
-  }
-
-  return parts.length > 0 ? parts : [{ type: 'text', text: markdown }]
-}
-
-const cloneAnalysisPart = (part: AnalysisPart): AnalysisPart =>
-  part.type === 'text'
-    ? { type: 'text', text: part.text }
-    : part.type === 'ref'
-      ? { type: 'ref', fact_id: part.fact_id }
-      : part.type === 'artifact_ref'
-        ? { type: 'artifact_ref', artifact_id: part.artifact_id }
-        : { type: 'proposal_ref', group_id: part.group_id }
-
 const formatSessionTimestamp = (createdAt: string): string =>
   new Date(createdAt).toLocaleTimeString('en-US', {
+    timeZone: getActiveProfileTimezone(),
     hour12: false,
     hour: '2-digit',
     minute: '2-digit',
@@ -1641,14 +998,6 @@ const mergeAskUserQuestionDecisionIntoPreviousMessage = (
       continue
     }
 
-    const nextFacts = (strategistMessage.facts ?? []).reduce(
-      (facts, fact) => upsertFactRows(facts, fact),
-      candidate.facts ?? []
-    )
-    const nextSources = (strategistMessage.sources ?? []).reduce(
-      (sources, source) => upsertSourceRows(sources, source),
-      candidate.sources ?? []
-    )
     const nextProposalGroups = (strategistMessage.proposalGroups ?? []).reduce(
       (groups, group) => upsertProposalGroups(groups, group),
       candidate.proposalGroups ?? []
@@ -1662,41 +1011,23 @@ const mergeAskUserQuestionDecisionIntoPreviousMessage = (
           )
       ),
     ]
-    const nextVerifiedClaimsByFactId = new Map(
-      (candidate.verifiedClaims ?? []).map((claim) => [claim.fact_id, claim] as const)
-    )
-    for (const claim of strategistMessage.verifiedClaims ?? []) {
-      nextVerifiedClaimsByFactId.set(claim.fact_id, claim)
-    }
-    const nextParts = hasAnalysisParts(strategistMessage.parts)
-      ? strategistMessage.parts
-      : candidate.parts
+    const nextAnswer =
+      strategistMessage.document && strategistMessage.attribution
+        ? parseAttributedAnswer({
+            document: strategistMessage.document,
+            attribution: strategistMessage.attribution,
+          })
+        : null
 
     Object.assign(candidate, {
-      content:
-        deriveMarkdownFromParts(nextParts, nextFacts) ||
-        candidate.content ||
-        strategistMessage.content,
+      content: nextAnswer?.document.plain_text ?? candidate.content,
+      document: nextAnswer?.document ?? candidate.document,
+      attribution: nextAnswer?.attribution ?? candidate.attribution,
       interactionId: strategistMessage.interactionId,
-      sourceUrls: deriveSourceUrlsFromFacts(
-        nextFacts,
-        [...(candidate.sourceUrls ?? []), ...(strategistMessage.sourceUrls ?? [])],
-        nextSources
-      ),
-      sources: nextSources,
       artifacts: nextArtifacts,
       proposalGroups: nextProposalGroups,
       usage: strategistMessage.usage ?? candidate.usage ?? null,
       durationMs: strategistMessage.durationMs ?? candidate.durationMs ?? null,
-      formulas: { ...(candidate.formulas ?? {}), ...(strategistMessage.formulas ?? {}) },
-      parts: nextParts,
-      facts: nextFacts,
-      verifiedClaims: [...nextVerifiedClaimsByFactId.values()],
-      formulaFactIds: {
-        ...(candidate.formulaFactIds ?? {}),
-        ...(strategistMessage.formulaFactIds ?? {}),
-      },
-      references: [...(candidate.references ?? []), ...(strategistMessage.references ?? [])],
       thinkingSteps: appendThinkingSteps(
         candidate.thinkingSteps,
         strategistMessage.thinkingSteps,
@@ -1721,124 +1052,6 @@ const mergeAskUserQuestionDecisionIntoPreviousMessage = (
 
   return false
 }
-
-export const normalizeStoredAnalysisParts = (value: unknown): AnalysisPart[] => {
-  if (!Array.isArray(value)) {
-    return [...EMPTY_PARTS]
-  }
-
-  const normalized: AnalysisPart[] = []
-
-  for (const part of value) {
-    if (!part || typeof part !== 'object') {
-      continue
-    }
-
-    if (
-      (part as { type?: unknown }).type === 'text' &&
-      typeof (part as { text?: unknown }).text === 'string'
-    ) {
-      const text = (part as { text: string }).text
-      const recovered = analysisPartsFromMarkdown(text)
-      normalized.push(...(recovered.length > 0 ? recovered : [{ type: 'text', text } as const]))
-      continue
-    }
-
-    if (
-      (part as { type?: unknown }).type === 'ref' &&
-      typeof (part as { fact_id?: unknown }).fact_id === 'string' &&
-      (part as { fact_id: string }).fact_id.length > 0
-    ) {
-      normalized.push({
-        type: 'ref',
-        fact_id: (part as { fact_id: string }).fact_id,
-      })
-      continue
-    }
-
-    if (
-      (part as { type?: unknown }).type === 'artifact_ref' &&
-      typeof (part as { artifact_id?: unknown }).artifact_id === 'string' &&
-      (part as { artifact_id: string }).artifact_id.length > 0
-    ) {
-      normalized.push({
-        type: 'artifact_ref',
-        artifact_id: (part as { artifact_id: string }).artifact_id,
-      })
-      continue
-    }
-
-    if (
-      (part as { type?: unknown }).type === 'proposal_ref' &&
-      typeof (part as { group_id?: unknown }).group_id === 'string' &&
-      (part as { group_id: string }).group_id.length > 0
-    ) {
-      normalized.push({
-        type: 'proposal_ref',
-        group_id: (part as { group_id: string }).group_id,
-      })
-    }
-  }
-
-  return normalized
-}
-
-const stripLegacyTransientParts = (parts: AnalysisPart[]): AnalysisPart[] => {
-  if (
-    parts.length === 1 &&
-    parts[0]?.type === 'text' &&
-    isLegacyTransientAnswerText(parts[0].text)
-  ) {
-    return [...EMPTY_PARTS]
-  }
-  return parts
-}
-
-export const normalizeStoredVerifiedClaims = (value: unknown): VerifiedClaim[] => {
-  if (!Array.isArray(value)) {
-    return []
-  }
-
-  const normalized: VerifiedClaim[] = []
-  for (const claim of value) {
-    if (!claim || typeof claim !== 'object') {
-      continue
-    }
-
-    const candidate = claim as Partial<VerifiedClaim>
-    if (
-      typeof candidate.fact_id === 'string' &&
-      candidate.fact_id.length > 0 &&
-      typeof candidate.label === 'string' &&
-      typeof candidate.source === 'string' &&
-      typeof candidate.display_value === 'string' &&
-      typeof candidate.match_type === 'string' &&
-      typeof candidate.confidence === 'number' &&
-      typeof candidate.tooltip === 'string'
-    ) {
-      normalized.push({
-        fact_id: candidate.fact_id,
-        label: candidate.label,
-        source: candidate.source as VerifiedClaim['source'],
-        display_value: candidate.display_value,
-        numeric_value: typeof candidate.numeric_value === 'number' ? candidate.numeric_value : null,
-        unit: typeof candidate.unit === 'string' ? candidate.unit : null,
-        match_type: candidate.match_type as VerifiedClaim['match_type'],
-        confidence: candidate.confidence,
-        tooltip: candidate.tooltip,
-      })
-    }
-  }
-
-  return normalized
-}
-
-export const hasAnalysisParts = (
-  parts: AnalysisPart[] | null | undefined
-): parts is AnalysisPart[] => Array.isArray(parts) && parts.length > 0
-
-export const ensureAnalysisParts = (parts: AnalysisPart[] | null | undefined): AnalysisPart[] =>
-  normalizeStoredAnalysisParts(parts).map(cloneAnalysisPart)
 
 export const appendThinkingSteps = (
   existing: ThinkingTimelineEvent[] | null | undefined,
@@ -2012,54 +1225,6 @@ const coalesceAdjacentReasoningDeltas = (
   return out
 }
 
-export const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRow): FactRow[] => {
-  const current = existing ?? []
-  const nextIndex = current.findIndex((fact) => fact.id === nextFact.id)
-
-  if (nextIndex < 0) {
-    return [...current, nextFact]
-  }
-
-  const previousFact = current[nextIndex]
-  const mergedFact: FactRow = {
-    ...previousFact,
-    ...nextFact,
-    source: previousFact.source,
-    kind: previousFact.kind,
-    fact_scope: previousFact.fact_scope,
-    numeric_value: nextFact.numeric_value ?? previousFact.numeric_value,
-    unit: nextFact.unit ?? previousFact.unit,
-    currency: nextFact.currency ?? previousFact.currency,
-    query_timestamp: nextFact.query_timestamp || previousFact.query_timestamp,
-    tool_name: nextFact.tool_name ?? previousFact.tool_name,
-    api_endpoint: nextFact.api_endpoint ?? previousFact.api_endpoint,
-    field_path: nextFact.field_path ?? previousFact.field_path,
-    raw_fields: nextFact.raw_fields ?? previousFact.raw_fields,
-    url: nextFact.url ?? previousFact.url,
-    calculation_method: nextFact.calculation_method ?? previousFact.calculation_method,
-    confidence: nextFact.confidence ?? previousFact.confidence,
-    group: nextFact.group ?? previousFact.group,
-    metadata: nextFact.metadata ?? previousFact.metadata,
-    display_order: nextFact.display_order ?? previousFact.display_order,
-  }
-
-  return current.map((fact, index) => (index === nextIndex ? mergedFact : fact))
-}
-
-export const upsertSourceRows = (
-  existing: SourceRow[] | undefined,
-  nextSource: SourceRow
-): SourceRow[] => {
-  const current = existing ?? []
-  const nextIndex = current.findIndex((source) => source.url === nextSource.url)
-
-  if (nextIndex < 0) {
-    return [...current, nextSource]
-  }
-
-  return current.map((source, index) => (index === nextIndex ? nextSource : source))
-}
-
 export const upsertToolPermissions = (
   existing: ToolPermissionState[] | undefined,
   nextPermission: ToolPermissionState
@@ -2107,33 +1272,6 @@ export const resolveTimelineToolPermission = (
 ): ToolPermissionState => {
   if (!storedPermission) return timelinePermission
   return upsertToolPermissions([timelinePermission], storedPermission)[0] ?? timelinePermission
-}
-
-export const appendAnalysisPart = (
-  parts: AnalysisPart[] | null | undefined,
-  part: AnalysisPart
-): AnalysisPart[] => [...ensureAnalysisParts(parts), cloneAnalysisPart(part)]
-
-export const deriveMarkdownFromParts = (
-  parts: AnalysisPart[] | null | undefined,
-  facts: FactRow[] | undefined
-): string => {
-  if (!parts?.length) {
-    return ''
-  }
-
-  const factLookup = new Map((facts ?? []).map((fact) => [fact.id, fact.display_value]))
-  return parts
-    .map((part) => {
-      if (part.type === 'text') {
-        return part.text
-      }
-      if (part.type === 'artifact_ref' || part.type === 'proposal_ref') {
-        return ''
-      }
-      return factLookup.get(part.fact_id) ?? `[${part.fact_id}]`
-    })
-    .join('')
 }
 
 export type LlmPricingTier = {
@@ -2221,48 +1359,6 @@ export const formatReasoningTokenSummary = (
   return `Used ${reasoningTokens.toLocaleString()} reasoning tokens.`
 }
 
-/** Keep only browser-openable web URLs; drop blanks and internal locators. */
-const dedupeHttpSourceUrls = (raw: Iterable<string | null | undefined>): string[] => {
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const item of raw) {
-    if (typeof item !== 'string') {
-      continue
-    }
-    const url = item.trim()
-    if (!url.startsWith('http://') && !url.startsWith('https://')) {
-      continue
-    }
-    if (seen.has(url)) {
-      continue
-    }
-    seen.add(url)
-    out.push(url)
-  }
-  return out
-}
-
-export const deriveSourceUrlsFromFacts = (
-  facts: FactRow[] | undefined,
-  existing: string[] | undefined,
-  sources?: SourceRow[]
-): string[] => {
-  const fromExisting = dedupeHttpSourceUrls(existing ?? [])
-  if (fromExisting.length > 0) {
-    return fromExisting
-  }
-
-  if (sources && sources.length > 0) {
-    return dedupeHttpSourceUrls(sources.map((source) => source.url))
-  }
-
-  if (!facts?.length) {
-    return []
-  }
-
-  return dedupeHttpSourceUrls(facts.map((fact) => fact.url))
-}
-
 /** Optimistic user bubble appended the instant a turn is sent (and rebuilt on replay). */
 export const buildUserMessage = (
   messageId: number,
@@ -2283,22 +1379,17 @@ export const buildLoadingMessage = (messageId: number, thinkingStartTime: number
   content: '',
   timestamp: getTimeCode(),
   isLoading: true,
-  streamVersion: 'langgraph_runtime_v2',
   sseComplete: false,
   thinkingSteps: [],
   runTimeline: [],
   thinkingStartTime,
-  parts: EMPTY_PARTS,
-  facts: [],
-  sources: [],
+  document: null,
+  attribution: null,
   artifacts: [],
   proposalGroups: [],
   toolPermissions: [],
   usage: null,
   durationMs: null,
-  verifiedClaims: [],
-  formulaFactIds: {},
-  selectedFactId: null,
 })
 
 export const buildChatHistoryFromHistory = (
@@ -2326,37 +1417,20 @@ export const buildChatHistoryFromHistory = (
         ? item.duration_ms
         : durationMsFromRunCompletedHistory(item.thinking_steps)
 
-    const sourceUrls = succeeded && Array.isArray(item.source_urls) ? item.source_urls : []
-    const sources = succeeded && Array.isArray(item.sources) ? item.sources : []
     const artifacts = succeeded && Array.isArray(item.artifacts) ? item.artifacts : []
     const proposalGroups = succeeded ? normalizeStoredProposalGroups(item.proposal_groups) : []
     const toolPermissions = succeeded ? normalizeStoredToolPermissions(item.tool_permissions) : []
-    const legacyQuestionTimeline: RunTimelineItem[] = toolPermissions.flatMap((permission) =>
+    const questionTimeline: RunTimelineItem[] = toolPermissions.flatMap((permission) =>
       permission.toolName === 'ask_user_question'
         ? [{ kind: 'ask_question', callId: permission.callId, permission }]
         : []
     )
-    const references = succeeded && Array.isArray(item.references) ? item.references : []
-    const formulas = succeeded ? (item.formulas ?? {}) : {}
-    const storedParts = succeeded
-      ? stripLegacyTransientParts(normalizeStoredAnalysisParts(item.parts))
-      : [...EMPTY_PARTS]
-    const facts = succeeded && Array.isArray(item.facts) ? item.facts : []
-    const verifiedClaims = succeeded ? normalizeStoredVerifiedClaims(item.verified_claims) : []
-    const formulaFactIds = succeeded ? (item.formula_fact_ids ?? {}) : {}
+    const attributedAnswer = succeeded
+      ? parseAttributedAnswer({ document: item.document, attribution: item.attribution })
+      : null
     const feedback = item.feedback_vote === 1 ? 'up' : item.feedback_vote === -1 ? 'down' : null
-    const rawMarkdown = isNonEmptyString(item.markdown) ? item.markdown : null
-    const markdown = isLegacyTransientAnswerText(rawMarkdown) ? null : rawMarkdown
-    const responseSummary = isLegacyTransientAnswerText(item.response_summary)
-      ? null
-      : item.response_summary
-    const parts = succeeded
-      ? hasAnalysisParts(storedParts)
-        ? storedParts
-        : analysisPartsFromMarkdown(markdown ?? responseSummary)
-      : [...EMPTY_PARTS]
     const content = succeeded
-      ? deriveMarkdownFromParts(parts, facts) || markdown || responseSummary || 'Analysis complete.'
+      ? (attributedAnswer?.document.plain_text ?? '')
       : failedHistoryContent(item)
 
     const strategistMessage: ChatMessage = {
@@ -2364,28 +1438,20 @@ export const buildChatHistoryFromHistory = (
       role: succeeded ? 'strategist' : 'system',
       content,
       interactionId: item.id,
-      streamVersion: item.stream_version ?? null,
-      sourceUrls,
-      sources,
       artifacts,
       proposalGroups,
       toolPermissions,
       usage: succeeded ? (item.usage ?? null) : null,
       durationMs: succeeded ? restoredDurationMs : null,
-      formulas,
-      parts,
-      facts,
-      verifiedClaims,
-      formulaFactIds,
-      selectedFactId: null,
+      document: attributedAnswer?.document ?? null,
+      attribution: attributedAnswer?.attribution ?? null,
       feedback,
       feedbackPending: false,
-      references,
       timestamp,
       ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
       thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
       thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
-      runTimeline: legacyQuestionTimeline.length > 0 ? legacyQuestionTimeline : undefined,
+      runTimeline: questionTimeline.length > 0 ? questionTimeline : undefined,
     }
 
     const askUserQuestionDecisionMeta = isAskUserQuestionDecisionHistoryRow(item)

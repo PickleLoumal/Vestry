@@ -1,6 +1,11 @@
 import { z } from 'zod'
 
-import { AnalysisPartSchema } from './analysisParts'
+import {
+  AnswerDocumentSchema,
+  AttributedAnswerSchema,
+  AttributionGraphSnapshotSchema,
+  AttributionIssueSchema,
+} from './attribution'
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
@@ -54,150 +59,63 @@ export const ProvenanceRecordSchema = z.object({
   metadata: JsonObjectSchema.optional().default({}),
 })
 
-export const EvidenceRecordSchema = z.object({
-  record_id: z.string().min(1),
-  kind: z.enum(['fact', 'metric', 'finding', 'verification', 'calculation', 'quote']),
-  label: z.string().min(1),
-  summary: z.string().min(1),
-  value: JsonValueSchema.nullable().optional().default(null),
-  confidence: z.number().min(0).max(1).nullable().optional().default(null),
-  provenance_ids: z.array(z.string()).default([]),
-  metadata: JsonObjectSchema.optional().default({}),
-})
-
-export const ArtifactPayloadSchema = z.object({
-  artifact_id: z.string().min(1),
-  kind: z.enum(['table', 'chart', 'json', 'markdown', 'text', 'formula', 'timeseries', 'other']),
-  title: z.string().nullable().optional().default(null),
-  mime_type: z.string().min(1),
-  data: JsonValueSchema,
-  provenance_ids: z.array(z.string()).default([]),
-  metadata: JsonObjectSchema.optional().default({}),
-})
+export const ArtifactPayloadSchema = z
+  .object({
+    artifact_id: z.string().min(1),
+    kind: z.enum(['table', 'chart', 'json', 'markdown', 'text', 'formula', 'timeseries', 'other']),
+    title: z.string().nullable().optional().default(null),
+    mime_type: z.string().min(1),
+    data: JsonValueSchema,
+    source_ids: z.array(z.string().min(1)).default([]),
+    metadata: JsonObjectSchema.optional().default({}),
+  })
+  .strict()
 
 export const RetrievalItemSchema = z.object({
   provenance: ProvenanceRecordSchema,
   score: z.number().min(0).max(1).nullable().optional().default(null),
 })
 
-export const VerificationIssueSchema = z.object({
-  severity: z.enum(['info', 'warning', 'error']),
-  message: z.string().min(1),
-  evidence_id: z.string().nullable().optional().default(null),
-})
-
-export const VerifiedClaimSchema = z.object({
-  fact_id: z.string().min(1),
-  label: z.string().min(1),
-  source: z.enum(['quant', 'calc', 'scout']),
-  display_value: z.string().min(1),
-  numeric_value: z.number().nullable().optional().default(null),
-  unit: z.string().nullable().optional().default(null),
-  match_type: z.enum(['exact', 'fuzzy']),
-  confidence: z.number().min(0).max(1),
-  tooltip: z.string().min(1),
-})
-
-type EvidenceLinkageEnvelope = {
-  records: Array<{ record_id: string; provenance_ids: string[] }>
-  provenance: Array<{ provenance_id: string }>
-  artifacts?: Array<{ artifact_id: string; provenance_ids: string[] }>
-  issues?: Array<{ evidence_id: string | null }>
-}
-
-const collectEvidenceLinkageIssues = (envelope: EvidenceLinkageEnvelope): z.ZodIssue[] => {
-  const issues: z.ZodIssue[] = []
-  const seenProvenanceIds = new Set<string>()
-  for (const [index, record] of envelope.provenance.entries()) {
-    if (seenProvenanceIds.has(record.provenance_id)) {
-      issues.push({
-        code: z.ZodIssueCode.custom,
-        message: `Duplicate provenance_id "${record.provenance_id}"`,
-        path: ['provenance', index, 'provenance_id'],
-      })
-      continue
-    }
-
-    seenProvenanceIds.add(record.provenance_id)
-  }
-
-  const seenEvidenceIds = new Set<string>()
-  for (const [index, record] of envelope.records.entries()) {
-    if (seenEvidenceIds.has(record.record_id)) {
-      issues.push({
-        code: z.ZodIssueCode.custom,
-        message: `Duplicate record_id "${record.record_id}"`,
-        path: ['records', index, 'record_id'],
-      })
-    } else {
-      seenEvidenceIds.add(record.record_id)
-    }
-
-    for (const [provenanceIndex, provenanceId] of record.provenance_ids.entries()) {
-      if (!seenProvenanceIds.has(provenanceId)) {
-        issues.push({
-          code: z.ZodIssueCode.custom,
-          message: `Evidence record "${record.record_id}" references unknown provenance "${provenanceId}"`,
-          path: ['records', index, 'provenance_ids', provenanceIndex],
-        })
-      }
-    }
-  }
-
-  for (const [index, artifact] of (envelope.artifacts ?? []).entries()) {
-    for (const [provenanceIndex, provenanceId] of artifact.provenance_ids.entries()) {
-      if (!seenProvenanceIds.has(provenanceId)) {
-        issues.push({
-          code: z.ZodIssueCode.custom,
-          message: `Artifact "${artifact.artifact_id}" references unknown provenance "${provenanceId}"`,
-          path: ['artifacts', index, 'provenance_ids', provenanceIndex],
-        })
-      }
-    }
-  }
-
-  for (const [index, issue] of (envelope.issues ?? []).entries()) {
-    if (issue.evidence_id && !seenEvidenceIds.has(issue.evidence_id)) {
-      issues.push({
-        code: z.ZodIssueCode.custom,
-        message: `Verification issue references unknown evidence "${issue.evidence_id}"`,
-        path: ['issues', index, 'evidence_id'],
-      })
-    }
-  }
-
-  return issues
-}
-
 export const TokenUsageSchema = z.object({
   input_tokens: z.number().default(0),
+  cached_input_tokens: z.number().default(0),
   output_tokens: z.number().default(0),
   reasoning_tokens: z.number().default(0),
 })
 
-export const AnswerPayloadSchema = z.object({
-  format: z.enum(['markdown', 'text']).default('markdown'),
-  text: NonBlankStringSchema,
-  visibility: z.enum(['user', 'transient']).default('user'),
-})
-
-export const EvidencePayloadSchema = z.object({
-  records: z.array(EvidenceRecordSchema).default([]),
-  provenance: z.array(ProvenanceRecordSchema).default([]),
-})
-
-export const RunOutputSchema = z.object({
-  answer: AnswerPayloadSchema,
-  parts: z.array(AnalysisPartSchema).default([]),
-  evidence: EvidencePayloadSchema.optional().default({
-    records: [],
-    provenance: [],
-  }),
-  artifacts: z.array(ArtifactPayloadSchema).default([]),
-  usage: TokenUsageSchema.nullable().optional().default(null),
-  duration_ms: z.number().int().min(0).nullable().optional().default(null),
-  provider_model: z.string().nullable().optional().default(null),
-})
+export const RunOutputSchema = z
+  .object({
+    document: AnswerDocumentSchema,
+    attribution: AttributionGraphSnapshotSchema,
+    artifacts: z.array(ArtifactPayloadSchema).default([]),
+    usage: TokenUsageSchema.nullable().optional().default(null),
+    duration_ms: z.number().int().min(0).nullable().optional().default(null),
+    provider_model: z.string().nullable().optional().default(null),
+  })
+  .strict()
+  .superRefine((output, ctx) => {
+    const parsed = AttributedAnswerSchema.safeParse({
+      document: output.document,
+      attribution: output.attribution,
+    })
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        ctx.addIssue({ ...issue, path: issue.path })
+      }
+    }
+    const sourceIds = new Set(output.attribution.sources.map((source) => source.source_id))
+    for (const [artifactIndex, artifact] of output.artifacts.entries()) {
+      for (const [sourceIndex, sourceId] of artifact.source_ids.entries()) {
+        if (!sourceIds.has(sourceId)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Artifact "${artifact.artifact_id}" references unknown source "${sourceId}"`,
+            path: ['artifacts', artifactIndex, 'source_ids', sourceIndex],
+          })
+        }
+      }
+    }
+  })
 
 export const RunErrorSchema = z.object({
   code: z.string().nullable().optional().default(null),
@@ -285,24 +203,8 @@ const ToolCapabilityKindSchema = z.enum([
 const ToolInteractionKindSchema = z.enum(['none', 'question', 'permission', 'proposal'])
 const ToolSurfaceSchema = z.enum(['work', 'interaction', 'answer_body'])
 
-/**
- * Legacy tool displays predate semantic ownership metadata. They remain
- * replayable, but are explicitly versioned so new events cannot silently fall
- * through the compatibility path.
- */
-export const ToolDisplayPayloadV1Schema = z
-  .object({
-    schema_version: z.literal(1).optional().default(1),
-    ...ToolDisplayBaseShape,
-  })
-  .passthrough()
-
-/**
- * Runtime v2 display contract. All semantic and surface fields are mandatory;
- * missing metadata is a contract violation, not an invitation to guess from a
- * tool name or user-facing label.
- */
-export const ToolDisplayPayloadV2Schema = z
+/** Current display contract; semantic ownership and surfaces are mandatory. */
+export const ToolDisplayPayloadSchema = z
   .object({
     schema_version: z.literal(2),
     ...ToolDisplayBaseShape,
@@ -313,89 +215,9 @@ export const ToolDisplayPayloadV2Schema = z
   })
   .passthrough()
 
-export const ToolDisplayPayloadSchema = z.union([
-  ToolDisplayPayloadV2Schema,
-  ToolDisplayPayloadV1Schema,
-])
-
-const LEGACY_ANALYSIS_GROUPS = new Set([
-  'cashflow',
-  'market',
-  'quant',
-  'risk',
-  'scoring',
-  'travel',
-  'valuation',
-])
-const LEGACY_ACTION_GROUPS = new Set([
-  'action',
-  'automation',
-  'memory',
-  'onboarding',
-  'profile',
-  'write',
-])
-
-const normalizedLegacyGroup = (group: string): string =>
-  group.trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_')
-
-const legacyCapabilityKind = (
-  display: ToolDisplayPayloadV1
-): NormalizedToolDisplay['capability_kind'] => {
-  if (display.collapse_kind === 'skill') return 'skill'
-  if (display.collapse_kind === 'read' || display.collapse_kind === 'list') return 'read'
-  if (display.collapse_kind === 'search') return 'search'
-
-  const group = normalizedLegacyGroup(display.group)
-  if (display.result_kind === 'approval') return 'action'
-  if (group === 'ledger') return 'read'
-  if (group === 'native') return 'command'
-  if (group === 'proposal') return 'analysis'
-  if (group === 'runtime' && display.result_kind === 'artifact_ref') return 'read'
-  if (LEGACY_ANALYSIS_GROUPS.has(group)) return 'analysis'
-  if (LEGACY_ACTION_GROUPS.has(group) || group === 'chat') return 'action'
-  return 'legacy_unknown'
-}
-
-const legacyInteractionKind = (
-  display: ToolDisplayPayloadV1
-): NormalizedToolDisplay['interaction_kind'] => {
-  const group = normalizedLegacyGroup(display.group)
-  if (group === 'chat') return 'question'
-  if (group === 'proposal' && display.result_kind === 'approval') return 'proposal'
-  if (
-    display.result_kind === 'approval' ||
-    ['pending', 'ask', 'allow', 'deny', 'passthrough'].includes(display.state)
-  ) {
-    return 'permission'
-  }
-  return 'none'
-}
-
-/**
- * The only legacy compatibility boundary for tool display payloads. V1 data is
- * upgraded once from stable legacy fields; renderers consume this normalized
- * result and never infer semantics from names or labels.
- */
 export const normalizeToolDisplay = (value: unknown): NormalizedToolDisplay | null => {
   const parsed = ToolDisplayPayloadSchema.safeParse(value)
-  if (!parsed.success) return null
-  const display = parsed.data
-  if (display.schema_version === 2) return display
-
-  const interactionKind = legacyInteractionKind(display)
-  return {
-    ...display,
-    capability_kind: legacyCapabilityKind(display),
-    interaction_kind: interactionKind,
-    activity_surface: 'work',
-    result_surface:
-      interactionKind !== 'none'
-        ? 'interaction'
-        : display.result_kind === 'artifact_ref' || display.artifact_ref !== null
-          ? 'answer_body'
-          : 'work',
-  }
+  return parsed.success ? parsed.data : null
 }
 
 export const ToolExecutionGroupSchema = z
@@ -458,8 +280,6 @@ export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
   status: z.enum(['success', 'error']),
   summary: z.string().nullable().optional().default(null),
   output: JsonValueSchema.nullable().optional().default(null),
-  provenance: z.array(ProvenanceRecordSchema).default([]),
-  evidence: z.array(EvidenceRecordSchema).default([]),
   artifacts: z.array(ArtifactPayloadSchema).default([]),
   duration_ms: z.number().int().min(0).nullable().optional().default(null),
   display: ToolDisplayPayloadSchema.nullable().optional().default(null),
@@ -471,10 +291,11 @@ export const VerificationEventSchema = RuntimeEventBaseSchema.extend({
   verifier: z.string().default('guardian'),
   status: z.enum(['passed', 'flagged', 'failed']),
   summary: z.string().min(1),
-  provenance: z.array(ProvenanceRecordSchema).default([]),
-  claims: z.array(VerifiedClaimSchema).default([]),
-  issues: z.array(VerificationIssueSchema).default([]),
-  evidence: z.array(EvidenceRecordSchema).default([]),
+  graph_hash: z.string().regex(/^[a-f0-9]{64}$/),
+  issues: z.array(AttributionIssueSchema).default([]),
+  checked_claim_count: z.number().int().min(0),
+  checked_mention_count: z.number().int().min(0),
+  checked_formula_count: z.number().int().min(0),
 })
 
 export const ReasoningDeltaEventSchema = RuntimeEventBaseSchema.extend({
@@ -514,16 +335,14 @@ export const AssistantMessageEventSchema = RuntimeEventBaseSchema.extend({
   text: NonBlankStringSchema,
 })
 
-export const AnswerDeltaEventSchema = RuntimeEventBaseSchema.extend({
-  event: z.literal('answer_delta'),
-  format: z.enum(['markdown', 'text']).default('markdown'),
-  delta: z.string(),
-  visibility: z.enum(['user', 'transient']).default('user'),
+export const AnswerDocumentEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('answer_document'),
+  document: AnswerDocumentSchema,
+  attribution: AttributionGraphSnapshotSchema,
 })
 
 export const ArtifactEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('artifact'),
-  provenance: z.array(ProvenanceRecordSchema).default([]),
   artifact: ArtifactPayloadSchema,
 })
 
@@ -552,7 +371,7 @@ export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   AssistantMessageStartedEventSchema,
   AssistantMessageDeltaEventSchema,
   AssistantMessageEventSchema,
-  AnswerDeltaEventSchema,
+  AnswerDocumentEventSchema,
   ArtifactEventSchema,
   RunCompletedEventSchema,
   RunFailedEventSchema,
@@ -562,34 +381,31 @@ const validateRuntimeEventLinkage = (event: RuntimeStreamEvent): RuntimeStreamEv
   let issues: z.ZodIssue[] = []
 
   switch (event.event) {
-    case 'tool_result':
-      issues = collectEvidenceLinkageIssues({
-        records: event.evidence,
-        provenance: event.provenance,
-        artifacts: event.artifacts,
+    case 'answer_document': {
+      const parsed = AttributedAnswerSchema.safeParse({
+        document: event.document,
+        attribution: event.attribution,
       })
+      if (!parsed.success) issues = parsed.error.issues
+      if (event.run_id !== event.attribution.run_id) {
+        issues.push({
+          code: z.ZodIssueCode.custom,
+          message: 'Answer document run_id differs from attribution run_id',
+          path: ['attribution', 'run_id'],
+        })
+      }
       break
-    case 'verification':
-      issues = collectEvidenceLinkageIssues({
-        records: event.evidence,
-        provenance: event.provenance,
-        issues: event.issues,
-      })
+    }
+    case 'run_completed': {
+      if (event.run_id !== event.output.attribution.run_id) {
+        issues.push({
+          code: z.ZodIssueCode.custom,
+          message: 'Run completion run_id differs from attribution run_id',
+          path: ['output', 'attribution', 'run_id'],
+        })
+      }
       break
-    case 'artifact':
-      issues = collectEvidenceLinkageIssues({
-        records: [],
-        provenance: event.provenance,
-        artifacts: [event.artifact],
-      })
-      break
-    case 'run_completed':
-      issues = collectEvidenceLinkageIssues({
-        records: event.output.evidence.records,
-        provenance: event.output.evidence.provenance,
-        artifacts: event.output.artifacts,
-      })
-      break
+    }
     default:
       break
   }
@@ -599,6 +415,25 @@ const validateRuntimeEventLinkage = (event: RuntimeStreamEvent): RuntimeStreamEv
   }
 
   return event
+}
+
+export const safeParseRuntimeStreamEvent = (
+  value: unknown
+): { success: true; data: RuntimeStreamEvent } | { success: false; error: z.ZodError } => {
+  const parsed = RuntimeStreamEventSchema.safeParse(value)
+  if (!parsed.success) return parsed
+  try {
+    return { success: true, data: validateRuntimeEventLinkage(parsed.data) }
+  } catch (error) {
+    if (error instanceof z.ZodError) return { success: false, error }
+    throw error
+  }
+}
+
+export const parseRuntimeStreamEvent = (value: unknown): RuntimeStreamEvent => {
+  const parsed = safeParseRuntimeStreamEvent(value)
+  if (!parsed.success) throw parsed.error
+  return parsed.data
 }
 
 export type RunStartedEvent = z.infer<typeof RunStartedEventSchema>
@@ -615,7 +450,7 @@ export type ReasoningEvent = z.infer<typeof ReasoningEventSchema>
 export type AssistantMessageStartedEvent = z.infer<typeof AssistantMessageStartedEventSchema>
 export type AssistantMessageDeltaEvent = z.infer<typeof AssistantMessageDeltaEventSchema>
 export type AssistantMessageEvent = z.infer<typeof AssistantMessageEventSchema>
-export type AnswerDeltaEvent = z.infer<typeof AnswerDeltaEventSchema>
+export type AnswerDocumentEvent = z.infer<typeof AnswerDocumentEventSchema>
 export type ArtifactEvent = z.infer<typeof ArtifactEventSchema>
 export type RunCompletedEvent = z.infer<typeof RunCompletedEventSchema>
 export type RunFailedEvent = z.infer<typeof RunFailedEventSchema>
@@ -633,26 +468,15 @@ export interface RuntimeEnvelope {
 }
 export type ProvenanceLocator = z.infer<typeof ProvenanceLocatorSchema>
 export type ProvenanceRecord = z.infer<typeof ProvenanceRecordSchema>
-export type EvidenceRecord = z.infer<typeof EvidenceRecordSchema>
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>
-export type ToolDisplayPayloadV1 = z.infer<typeof ToolDisplayPayloadV1Schema>
-export type ToolDisplayPayloadV2 = z.infer<typeof ToolDisplayPayloadV2Schema>
 export type ToolDisplayPayload = z.infer<typeof ToolDisplayPayloadSchema>
 export type ToolCapabilityKind = z.infer<typeof ToolCapabilityKindSchema>
 export type ToolInteractionKind = z.infer<typeof ToolInteractionKindSchema>
 export type ToolSurface = z.infer<typeof ToolSurfaceSchema>
-export type NormalizedToolDisplay = ToolDisplayPayload & {
-  capability_kind: ToolCapabilityKind | 'legacy_unknown'
-  interaction_kind: ToolInteractionKind
-  activity_surface: ToolSurface
-  result_surface: ToolSurface
-}
+export type NormalizedToolDisplay = ToolDisplayPayload
 export type ToolExecutionGroup = z.infer<typeof ToolExecutionGroupSchema>
 export type RetrievalItem = z.infer<typeof RetrievalItemSchema>
-export type VerificationIssue = z.infer<typeof VerificationIssueSchema>
 export type TokenUsage = z.infer<typeof TokenUsageSchema>
-export type AnswerPayload = z.infer<typeof AnswerPayloadSchema>
-export type EvidencePayload = z.infer<typeof EvidencePayloadSchema>
 export type RunOutput = z.infer<typeof RunOutputSchema>
 export type RunError = z.infer<typeof RunErrorSchema>
 
@@ -673,7 +497,7 @@ export interface SseParserOptions {
   onAssistantMessageStarted?: (payload: AssistantMessageStartedEvent) => void
   onAssistantMessageDelta?: (payload: AssistantMessageDeltaEvent) => void
   onAssistantMessage?: (payload: AssistantMessageEvent) => void
-  onAnswerDelta?: (payload: AnswerDeltaEvent) => void
+  onAnswerDocument?: (payload: AnswerDocumentEvent) => void
   onArtifact?: (payload: ArtifactEvent) => void
   onRunCompleted?: (payload: RunCompletedEvent) => void
   onRunFailed?: (payload: RunFailedEvent) => void
@@ -734,7 +558,7 @@ const parseFrame = (rawFrame: string): { event: string; data: string } | null =>
 }
 
 const validateSseEvent = (event: string, payload: unknown): RuntimeStreamEvent | null => {
-  const parsedEvent = validateRuntimeEventLinkage(RuntimeStreamEventSchema.parse(payload))
+  const parsedEvent = parseRuntimeStreamEvent(payload)
 
   if (event && event !== parsedEvent.event) {
     if (import.meta.env?.DEV) {
@@ -836,8 +660,8 @@ function processFrame(
     case 'assistant_message':
       options.onAssistantMessage?.(parsedEvent)
       break
-    case 'answer_delta':
-      options.onAnswerDelta?.(parsedEvent)
+    case 'answer_document':
+      options.onAnswerDocument?.(parsedEvent)
       break
     case 'artifact':
       options.onArtifact?.(parsedEvent)

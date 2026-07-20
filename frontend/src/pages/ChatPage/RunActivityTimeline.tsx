@@ -1,7 +1,6 @@
 import { ChevronRightIcon } from '@/components/ui/Icons'
-import { StructuredDocumentRenderer } from '@/components/widgets'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
-import type { FactRow, NormalizedToolDisplay, VerifiedClaim } from '@/shared/api/streaming'
+import type { NormalizedToolDisplay } from '@/shared/api/streaming'
 import { Fragment, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { RunTimelineItem } from './types'
@@ -9,7 +8,7 @@ import type { RunTimelineItem } from './types'
 type ToolTimelineItem = Extract<RunTimelineItem, { kind: 'tool' }>
 type NonCommentaryTimelineItem = Exclude<RunTimelineItem, { kind: 'commentary' }>
 type TimelineRenderContext = { isActive: boolean }
-type ToolCapability = NormalizedToolDisplay['capability_kind']
+type ToolCapability = NormalizedToolDisplay['capability_kind'] | 'unknown'
 type CapabilitySummaryPart = {
   verb: string
   count: number
@@ -51,7 +50,7 @@ const toolDisplay = (item: ToolTimelineItem): NormalizedToolDisplay | null =>
   item.display ?? normalizeToolDisplay(asRecord(item.step.metadata)?.display)
 
 const resolveToolCapability = (item: ToolTimelineItem): ToolCapability =>
-  toolDisplay(item)?.capability_kind ?? 'legacy_unknown'
+  toolDisplay(item)?.capability_kind ?? 'unknown'
 
 const isToolTerminal = (item: ToolTimelineItem): boolean => {
   const metadata = asRecord(item.step.metadata)
@@ -86,7 +85,7 @@ const capabilitySummaryPart = (
       return { verb: active ? 'Running' : 'Completed', count, unit: plural('action') }
     case 'analysis':
       return { verb: active ? 'Loading' : 'Loaded', count, unit: plural('tool') }
-    case 'legacy_unknown':
+    case 'unknown':
       return { verb: active ? 'Running' : 'Ran', count, unit: plural('tool') }
   }
 }
@@ -103,7 +102,7 @@ const summarizeParallelTools = (
   }
   const notYetObserved = Math.max(0, size - tools.length)
   if (notYetObserved > 0) {
-    orderedCounts.set('legacy_unknown', (orderedCounts.get('legacy_unknown') ?? 0) + notYetObserved)
+    orderedCounts.set('unknown', (orderedCounts.get('unknown') ?? 0) + notYetObserved)
   }
 
   return [...orderedCounts.entries()].map(([capability, count]) =>
@@ -148,7 +147,11 @@ const ParallelToolSummaryText = ({
 const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
   const segments: TimelineSegment[] = []
   for (const item of items) {
-    const group = item.kind === 'tool' ? item.executionGroup : undefined
+    if (item.kind !== 'tool') {
+      segments.push({ kind: 'item', item })
+      continue
+    }
+    const group = item.executionGroup
     if (!group || group.mode !== 'parallel' || group.size <= 1) {
       segments.push({ kind: 'item', item })
       continue
@@ -175,11 +178,8 @@ const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
       return [segment]
     }
 
-    // Scheduler-authored groups are emitted before their results. Once a later
-    // timeline boundary exists, or every visible member is terminal, no further
-    // visible member can legitimately join this segment. Older events could
-    // count hidden runtime calls in `size`; normalize those histories to the
-    // members the user can actually inspect instead of leaving a phantom runner.
+    // Once a later timeline boundary exists, or every visible member is terminal,
+    // no further visible member can legitimately join this segment.
     const isSealed = index < segments.length - 1 || segment.tools.every(isToolTerminal)
     if (!isSealed) {
       return [segment]
@@ -261,19 +261,11 @@ export const RunActivityTimeline = ({
   messageScopeId,
   renderItem,
   active = false,
-  facts = [],
-  verifiedClaims = [],
-  selectedFactId,
-  onFactSelect,
 }: {
   items: RunTimelineItem[]
   messageScopeId: string
   renderItem: (item: NonCommentaryTimelineItem, context: TimelineRenderContext) => ReactNode
   active?: boolean
-  facts?: FactRow[]
-  verifiedClaims?: VerifiedClaim[]
-  selectedFactId?: string | null
-  onFactSelect?: (factId: string) => void
 }) => {
   if (items.length === 0) {
     return null
@@ -318,13 +310,9 @@ export const RunActivityTimeline = ({
         if (item.kind === 'commentary') {
           return (
             <div key={timelineItemKey(item)} className="my-4" data-run-timeline-item="commentary">
-              <StructuredDocumentRenderer
-                parts={[{ type: 'text', text: item.text }]}
-                facts={facts}
-                verifiedClaims={verifiedClaims}
-                selectedFactId={selectedFactId}
-                onFactSelect={onFactSelect}
-              />
+              <p className="whitespace-pre-wrap text-[14px] font-normal leading-7 text-zinc-900">
+                {item.text}
+              </p>
             </div>
           )
         }

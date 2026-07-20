@@ -1,35 +1,23 @@
-import type {
-  AnalysisPart,
-  ArtifactPayload,
-  FactRow,
-  RuntimeStreamEvent,
-  SourceRow,
-  UsageSummary,
-  VerifiedClaim,
-} from '@/shared/api/streaming'
+import type { AnswerDocument, AttributionGraphSnapshot } from '@/shared/api/attribution'
+import { ProtocolViolation, parseAttributedAnswer } from '@/shared/api/attribution'
+import type { ArtifactPayload, RuntimeStreamEvent, UsageSummary } from '@/shared/api/streaming'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
-  EMPTY_PARTS,
-  analysisPartsFromMarkdown,
-  factRowsFromRuntimeEvidence,
-  factRowsFromRuntimeRecords,
   proposalGroupFromToolOutput,
   runtimeEventToThinkingTimeline,
-  sourceRowsFromRuntimeProvenance,
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
-  upsertFactRows,
   upsertProposalGroups,
-  upsertSourceRows,
 } from './chatStreamUtils'
 import type { ProposalGroupView } from './proposals/types'
 import type { RunTimelineItem, ThinkingTimelineEvent, ToolPermissionState } from './types'
 import { getTimeCode } from './utils'
 
 export interface RuntimeEventProjectionState {
-  hasCommittedParts: boolean
-  streamedMarkdown: string
+  hasCommittedAnswer: boolean
+  pendingDocument: AnswerDocument | null
+  pendingAttribution: AttributionGraphSnapshot | null
   assistantMessageItems: Record<
     string,
     {
@@ -37,9 +25,6 @@ export interface RuntimeEventProjectionState {
       status: 'streaming' | 'completed'
     }
   >
-  collectedFacts: FactRow[]
-  collectedVerifiedClaims: VerifiedClaim[]
-  collectedSources: SourceRow[]
   collectedArtifacts: ArtifactPayload[]
   collectedProposalGroups: ProposalGroupView[]
   /**
@@ -55,24 +40,24 @@ export type RuntimeEventProjectionEffect =
   | { type: 'thinking_chunks'; chunks: ThinkingTimelineEvent[] }
   | { type: 'tool_permission'; permission: ToolPermissionState }
   | { type: 'proposal_group'; group: ProposalGroupView }
-  | { type: 'sources'; sources: SourceRow[] }
-  | { type: 'facts'; facts: FactRow[] }
   | { type: 'artifacts'; artifacts: ArtifactPayload[] }
   | { type: 'run_timeline_item'; item: RunTimelineItem }
-  | { type: 'answer_delta'; delta: string }
+  | {
+      type: 'answer_document'
+      document: AnswerDocument
+      attribution: AttributionGraphSnapshot
+    }
   | { type: 'reasoning_text'; text: string }
   | {
       type: 'assistant_done'
       interactionId: string
-      parts: AnalysisPart[] | null
-      facts: FactRow[]
-      sources: SourceRow[]
+      document: AnswerDocument
+      attribution: AttributionGraphSnapshot
       artifacts: ArtifactPayload[]
       proposalGroups: ProposalGroupView[]
       usage: UsageSummary | null
       durationMs: number | null
       providerModel: string | null
-      verifiedClaims: VerifiedClaim[]
     }
   | { type: 'run_failed'; errorMessage: string }
 
@@ -95,12 +80,10 @@ export interface RuntimeEventProjection {
 }
 
 export const createRuntimeEventProjectionState = (): RuntimeEventProjectionState => ({
-  hasCommittedParts: false,
-  streamedMarkdown: '',
+  hasCommittedAnswer: false,
+  pendingDocument: null,
+  pendingAttribution: null,
   assistantMessageItems: {},
-  collectedFacts: [],
-  collectedVerifiedClaims: [],
-  collectedSources: [],
   collectedArtifacts: [],
   collectedProposalGroups: [],
   maxSeenGlobalSeq: 0,
@@ -128,50 +111,6 @@ const stringMap = (value: unknown): Record<string, string> => {
   )
 }
 
-const buildCanonicalAssistantParts = (
-  event: Extract<RuntimeStreamEvent, { event: 'run_completed' }>,
-  streamedMarkdown: string
-): AnalysisPart[] | null => {
-  if (event.output.answer.visibility === 'transient') {
-    return null
-  }
-
-  if (event.output.parts?.length > 0) {
-    return event.output.parts.map((part) => ({ ...part }))
-  }
-
-  const answerText = event.output.answer.text.trim()
-  if (answerText.length > 0) {
-    return analysisPartsFromMarkdown(event.output.answer.text)
-  }
-
-  if (streamedMarkdown.trim().length > 0) {
-    return analysisPartsFromMarkdown(streamedMarkdown)
-  }
-
-  return [...EMPTY_PARTS]
-}
-
-const mergeVerifiedClaims = (
-  existingClaims: VerifiedClaim[],
-  claims: VerifiedClaim[] | null | undefined
-): VerifiedClaim[] => {
-  if (!Array.isArray(claims) || claims.length === 0) {
-    return existingClaims
-  }
-
-  let nextClaims = existingClaims
-  for (const claim of claims) {
-    const nextIndex = nextClaims.findIndex((existing) => existing.fact_id === claim.fact_id)
-    if (nextIndex < 0) {
-      nextClaims = [...nextClaims, claim]
-      continue
-    }
-    nextClaims = nextClaims.map((existing, index) => (index === nextIndex ? claim : existing))
-  }
-  return nextClaims
-}
-
 const upsertArtifacts = (
   artifacts: ArtifactPayload[],
   artifact: ArtifactPayload
@@ -181,38 +120,6 @@ const upsertArtifacts = (
     return [...artifacts, artifact]
   }
   return artifacts.map((existing, index) => (index === nextIndex ? artifact : existing))
-}
-
-const withSources = (
-  state: RuntimeEventProjectionState,
-  sources: SourceRow[],
-  effects: RuntimeEventProjectionEffect[]
-): RuntimeEventProjectionState => {
-  if (sources.length === 0) {
-    return state
-  }
-  let collectedSources = state.collectedSources
-  for (const source of sources) {
-    collectedSources = upsertSourceRows(collectedSources, source)
-  }
-  effects.push({ type: 'sources', sources })
-  return { ...state, collectedSources }
-}
-
-const withFacts = (
-  state: RuntimeEventProjectionState,
-  facts: FactRow[],
-  effects: RuntimeEventProjectionEffect[]
-): RuntimeEventProjectionState => {
-  if (facts.length === 0) {
-    return state
-  }
-  let collectedFacts = state.collectedFacts
-  for (const fact of facts) {
-    collectedFacts = upsertFactRows(collectedFacts, fact)
-  }
-  effects.push({ type: 'facts', facts })
-  return { ...state, collectedFacts }
 }
 
 const withArtifacts = (
@@ -294,18 +201,6 @@ export const applyProjectionEffects = (
         }
         break
 
-      case 'sources':
-        for (const source of effect.sources) {
-          dispatch(chatPageActions.upsertSource(loadingMessageId, source))
-        }
-        break
-
-      case 'facts':
-        for (const fact of effect.facts) {
-          dispatch(chatPageActions.upsertFact(loadingMessageId, fact))
-        }
-        break
-
       case 'artifacts':
         for (const artifact of effect.artifacts) {
           dispatch(chatPageActions.upsertArtifact(loadingMessageId, artifact))
@@ -324,8 +219,10 @@ export const applyProjectionEffects = (
         dispatch(chatPageActions.upsertToolPermission(loadingMessageId, effect.permission))
         break
 
-      case 'answer_delta':
-        dispatch(chatPageActions.appendTextPart(loadingMessageId, effect.delta))
+      case 'answer_document':
+        dispatch(
+          chatPageActions.setAttributedAnswer(loadingMessageId, effect.document, effect.attribution)
+        )
         break
 
       case 'reasoning_text':
@@ -339,17 +236,13 @@ export const applyProjectionEffects = (
         dispatch(
           chatPageActions.commitAssistantDone({
             messageId: loadingMessageId,
-            parts: effect.parts,
-            facts: effect.facts,
-            sources: effect.sources,
+            document: effect.document,
+            attribution: effect.attribution,
             artifacts: effect.artifacts,
             proposalGroups: effect.proposalGroups,
             usage: effect.usage,
             durationMs: effect.durationMs,
             providerModel: effect.providerModel,
-            verifiedClaims: effect.verifiedClaims,
-            formulas: {},
-            formulaFactIds: {},
             interactionId: effect.interactionId,
             timestamp: timestamp ?? getTimeCode(),
             ref: makeRef(effect.interactionId),
@@ -402,6 +295,7 @@ export const projectRuntimeEvent = (
     event.event === 'assistant_message_started' ||
     event.event === 'assistant_message_delta' ||
     event.event === 'assistant_message' ||
+    event.event === 'answer_document' ||
     event.event === 'verification' ||
     event.event === 'artifact' ||
     event.event === 'run_completed' ||
@@ -478,11 +372,6 @@ export const projectRuntimeEvent = (
       break
 
     case 'retrieval':
-      nextState = withSources(
-        nextState,
-        sourceRowsFromRuntimeProvenance(event.items.map((item) => item.provenance)),
-        effects
-      )
       break
 
     case 'tool_permission_request':
@@ -617,15 +506,6 @@ export const projectRuntimeEvent = (
         effects.push({ type: 'proposal_group', group: proposalGroup })
       }
       nextState = withArtifacts(nextState, event.artifacts, effects)
-      nextState = withSources(nextState, sourceRowsFromRuntimeProvenance(event.provenance), effects)
-      nextState = withFacts(
-        nextState,
-        factRowsFromRuntimeRecords(event.evidence, event.provenance, {
-          toolName: event.tool_name,
-          toolOutput: event.output,
-        }),
-        effects
-      )
       break
     }
 
@@ -648,19 +528,6 @@ export const projectRuntimeEvent = (
           })
         }
       }
-      nextState = withSources(nextState, sourceRowsFromRuntimeProvenance(event.provenance), effects)
-      nextState = withFacts(
-        nextState,
-        factRowsFromRuntimeRecords(event.evidence, event.provenance),
-        effects
-      )
-      nextState = {
-        ...nextState,
-        collectedVerifiedClaims: mergeVerifiedClaims(
-          nextState.collectedVerifiedClaims,
-          event.claims
-        ),
-      }
       break
 
     case 'reasoning_delta':
@@ -671,71 +538,81 @@ export const projectRuntimeEvent = (
 
     case 'artifact':
       nextState = withArtifacts(nextState, [event.artifact], effects)
-      nextState = withSources(nextState, sourceRowsFromRuntimeProvenance(event.provenance), effects)
       break
 
-    case 'answer_delta':
-      if (event.visibility !== 'transient') {
-        const text = nextState.streamedMarkdown + event.delta
-        nextState = {
-          ...nextState,
-          streamedMarkdown: text,
-        }
+    case 'answer_document': {
+      const answer = parseAttributedAnswer({
+        document: event.document,
+        attribution: event.attribution,
+      })
+      nextState = {
+        ...nextState,
+        pendingDocument: answer.document,
+        pendingAttribution: answer.attribution,
+      }
+      effects.push({
+        type: 'answer_document',
+        document: answer.document,
+        attribution: answer.attribution,
+      })
+      if (answer.document.visibility === 'user') {
         effects.push({
           type: 'run_timeline_item',
           item: {
             kind: 'final_answer',
             itemId: `answer:${event.run_id}`,
-            text,
-            status: 'streaming',
+            text: answer.document.plain_text,
+            status: 'completed',
           },
         })
-        effects.push({ type: 'answer_delta', delta: event.delta })
       }
       break
+    }
 
     case 'run_completed': {
       terminal = 'completed'
-      if (nextState.hasCommittedParts) {
+      if (nextState.hasCommittedAnswer) {
         break
       }
-      nextState = withSources(
-        nextState,
-        sourceRowsFromRuntimeProvenance(event.output.evidence.provenance),
-        effects
-      )
-      nextState = withFacts(nextState, factRowsFromRuntimeEvidence(event.output.evidence), effects)
-      const committedArtifacts = event.output.artifacts?.length
-        ? event.output.artifacts
-        : [...nextState.collectedArtifacts]
-      const canonicalParts = buildCanonicalAssistantParts(event, nextState.streamedMarkdown)
-      if (canonicalParts !== null) {
+      const answer = parseAttributedAnswer({
+        document: event.output.document,
+        attribution: event.output.attribution,
+      })
+      if (
+        nextState.pendingDocument &&
+        (nextState.pendingDocument.digest !== answer.document.digest ||
+          nextState.pendingAttribution?.graph_hash !== answer.attribution.graph_hash)
+      ) {
+        throw new ProtocolViolation('answer_document and run_completed payloads differ')
+      }
+      const committedArtifacts = event.output.artifacts
+      if (answer.document.visibility === 'user' && nextState.pendingDocument === null) {
         effects.push({
           type: 'run_timeline_item',
           item: {
             kind: 'final_answer',
             itemId: `answer:${event.run_id}`,
-            text: event.output.answer.text || nextState.streamedMarkdown,
+            text: answer.document.plain_text,
             status: 'completed',
           },
         })
       }
       const nextCommittedState = {
         ...nextState,
-        hasCommittedParts: true,
+        hasCommittedAnswer: true,
+        pendingDocument: answer.document,
+        pendingAttribution: answer.attribution,
       }
       effects.push({
         type: 'assistant_done',
         interactionId: event.run_id,
-        parts: canonicalParts,
-        facts: nextState.collectedFacts,
-        sources: nextState.collectedSources,
+        document: answer.document,
+        attribution: answer.attribution,
         artifacts: committedArtifacts,
         proposalGroups: [...nextState.collectedProposalGroups],
         usage: event.output.usage ?? null,
         durationMs: event.output.duration_ms ?? null,
         providerModel: event.output.provider_model ?? null,
-        verifiedClaims: nextState.collectedVerifiedClaims,
       })
       nextState = nextCommittedState
       break
@@ -763,7 +640,7 @@ export const projectRuntimeEvent = (
     event.event === 'assistant_message_started' ||
     event.event === 'assistant_message_delta' ||
     event.event === 'assistant_message' ||
-    event.event === 'answer_delta' ||
+    event.event === 'answer_document' ||
     event.event === 'run_completed' ||
     event.event === 'run_failed'
 

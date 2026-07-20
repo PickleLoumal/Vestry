@@ -169,6 +169,27 @@ describe('ChatWsClient (ws.ts) cursor + replay semantics (VES-168)', () => {
     )
   })
 
+  it('surfaces invalid runtime contracts as protocol violations without consuming the cursor', async () => {
+    const onEnvelope = vi.fn()
+    const onProtocolViolation = vi.fn()
+    const client = new ChatWsClient({ onEnvelope, onProtocolViolation })
+    const socket = await drive(client, 's1')
+
+    socket.emit({
+      type: 'event',
+      seq: 7,
+      data: { event: 'run_started', run_id: 'run-corrupt', sequence: 0 },
+    })
+
+    expect(client.getLastSeq()).toBe(0)
+    expect(onEnvelope).not.toHaveBeenCalled()
+    expect(onProtocolViolation).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'ProtocolViolation' }),
+      'run-corrupt',
+      7
+    )
+  })
+
   it('keeps v2 tool semantic metadata intact across the websocket validation boundary', async () => {
     const onEnvelope = vi.fn()
     const onToolCall = vi.fn()

@@ -8,12 +8,13 @@
  */
 
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
+import { ProtocolViolation } from './attribution'
 import { getApiBaseUrl, isLocalAppMode } from './runtime'
 import {
   type RuntimeEnvelope,
   type RuntimeStreamEvent,
-  RuntimeStreamEventSchema,
   type SseParserOptions,
+  safeParseRuntimeStreamEvent,
 } from './sse'
 
 export type ChatClientOp =
@@ -25,7 +26,7 @@ export type ChatClientOp =
       provider_model?: string | null
       provider_options?: {
         thinking?: boolean
-        reasoning_effort?: 'high' | 'max'
+        reasoning_effort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
       } | null
       current_route?: string | null
       active_ledger_id?: string | null
@@ -67,6 +68,7 @@ export interface ChatWsHandlers extends SseParserOptions {
   onSessionState?: (message: SessionStateMessage) => void
   /** Proposal approve/reject result broadcast by the actor (B4). */
   onProposalDecision?: (message: ProposalDecisionMessage) => void
+  onProtocolViolation?: (error: ProtocolViolation, runId: string | null, seq: number) => void
   onServerError?: (detail: string) => void
   onStatusChange?: (status: ChatWsStatus) => void
 }
@@ -148,8 +150,8 @@ const dispatchRuntimeEvent = (
     case 'assistant_message':
       handlers.onAssistantMessage?.(event)
       break
-    case 'answer_delta':
-      handlers.onAnswerDelta?.(event)
+    case 'answer_document':
+      handlers.onAnswerDocument?.(event)
       break
     case 'artifact':
       handlers.onArtifact?.(event)
@@ -324,8 +326,17 @@ export class ChatWsClient {
       case 'event': {
         const seq = typeof message.seq === 'number' ? message.seq : 0
         if (seq <= this.lastSeq) return
-        const parsed = RuntimeStreamEventSchema.safeParse(message.data)
+        const parsed = safeParseRuntimeStreamEvent(message.data)
         if (!parsed.success) {
+          const rawEvent =
+            message.data && typeof message.data === 'object' && !Array.isArray(message.data)
+              ? (message.data as Record<string, unknown>)
+              : null
+          this.handlers.onProtocolViolation?.(
+            new ProtocolViolation('Invalid runtime event contract', parsed.error.issues),
+            typeof rawEvent?.run_id === 'string' ? rawEvent.run_id : null,
+            seq
+          )
           if (import.meta.env?.DEV) {
             console.warn('[ChatWs] event validation failed', parsed.error.format(), message.data)
           }
