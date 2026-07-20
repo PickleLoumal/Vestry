@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { ChatModelEffortPicker } from '@/pages/ChatPage/ChatModelEffortPicker'
 import {
@@ -71,14 +72,6 @@ type FormState = {
 const MODEL_IDS = new Set(
   CHAT_MODEL_PROVIDERS.flatMap((provider) => chatModelModeIdsForProvider(provider))
 )
-
-function systemTimezone() {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-  } catch {
-    return 'UTC'
-  }
-}
 
 function datePartsInTimezone(date: Date, timezone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -153,9 +146,9 @@ function selectedModelMode(automation: Automation | null) {
   return DEFAULT_CHAT_MODEL_ID
 }
 
-function formFromAutomation(automation: Automation | null): FormState {
+function formFromAutomation(automation: Automation | null, profileTimezone: string): FormState {
   const schedule = automation ? automationPrimarySchedule(automation) : null
-  const timezone = schedule?.timezone ?? systemTimezone()
+  const timezone = profileTimezone
   return {
     name: automation?.name ?? '',
     instruction: automation?.instruction ?? '',
@@ -222,7 +215,8 @@ export function AutomationFormDialog({
   onOpenChange,
   onSubmit,
 }: AutomationFormDialogProps) {
-  const [form, setForm] = useState<FormState>(() => formFromAutomation(automation))
+  const profileTimezone = useProfileTimezone()
+  const [form, setForm] = useState<FormState>(() => formFromAutomation(automation, profileTimezone))
   const [skillSearch, setSkillSearch] = useState('')
   const [capabilitySearch, setCapabilitySearch] = useState('')
   const [reviewedSignature, setReviewedSignature] = useState<string | null>(null)
@@ -241,7 +235,7 @@ export function AutomationFormDialog({
 
   useEffect(() => {
     if (!open) return
-    const nextForm = formFromAutomation(automation)
+    const nextForm = formFromAutomation(automation, profileTimezone)
     const nextGrants = automation?.grants ?? []
     setForm(nextForm)
     setSkillSearch('')
@@ -252,7 +246,7 @@ export function AutomationFormDialog({
       automation ? signatureForReview(automation.execution_config.enabled_tool_names) : null
     )
     resetGrantInference()
-  }, [automation, open, resetGrantInference])
+  }, [automation, open, profileTimezone, resetGrantInference])
 
   const filteredSkills = useMemo(() => {
     const query = skillSearch.trim().toLowerCase()
@@ -484,27 +478,21 @@ export function AutomationFormDialog({
                       />
                     </label>
                   )}
-                  <label htmlFor="automation-timezone-input" className="block space-y-1.5">
+                  <div className="block space-y-1.5">
                     <span className="text-[12px] font-medium text-zinc-600">Timezone</span>
-                    <div className="relative">
+                    <div className="relative flex h-10 items-center rounded-[10px] border border-zinc-200 bg-zinc-50 pl-9 pr-3 text-[13px] text-zinc-600">
                       <HugeiconsIcon
                         icon={Clock03Icon}
                         size={14}
                         strokeWidth={1.7}
                         className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
                       />
-                      <Input
-                        id="automation-timezone-input"
-                        value={form.timezone}
-                        onChange={(event) =>
-                          setForm((current) => ({ ...current, timezone: event.target.value }))
-                        }
-                        className="h-10 rounded-[10px] border-zinc-200 pl-9 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
-                        placeholder="Asia/Hong_Kong"
-                        data-testid="automation-timezone"
-                      />
+                      <span data-testid="automation-timezone">{profileTimezone}</span>
                     </div>
-                  </label>
+                    <span className="block text-[11px] leading-4 text-zinc-400">
+                      Managed in Settings and shared across Vestry.
+                    </span>
+                  </div>
                 </div>
                 {!schedule ? (
                   <p className="mt-2 text-[10px] leading-4 text-red-600" role="alert">

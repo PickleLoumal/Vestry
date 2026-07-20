@@ -14,11 +14,29 @@ import type {
   AutomationToolCapability,
   AutomationTriggerCompileInput,
   AutomationTriggerCompileResult,
+  AutomationTriggerEvidence,
   AutomationTriggers,
   AutomationUpsertInput,
 } from './types'
 
 const AUTOMATIONS_BASE = '/automations'
+const EVIDENCE_SOURCES = new Set<AutomationTriggerEvidence['source']>([
+  'quant',
+  'calc',
+  'scout',
+  'ledger',
+  'web',
+  'user',
+])
+const EVIDENCE_KINDS = new Set<AutomationTriggerEvidence['kind']>([
+  'metric',
+  'price',
+  'context',
+  'ratio',
+  'derived',
+  'simulation',
+  'observation',
+])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -40,6 +58,65 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string')
     : []
+}
+
+type AutomationDerivationInput = NonNullable<
+  AutomationTriggerEvidence['derivation']
+>['inputs'][number]
+
+const DERIVATION_ALIAS_PATTERN = /^e_[a-f0-9]{20}$/
+
+function normalizeDerivationInput(value: unknown): AutomationDerivationInput {
+  const raw = asRecord(value)
+  if (Object.keys(raw).some((key) => key !== 'locator' && key !== 'alias')) {
+    throw new Error('Automation run contains an invalid evidence derivation')
+  }
+  const locator = asNullableString(raw.locator)?.trim() || null
+  const alias = asNullableString(raw.alias)?.trim() || null
+  if ((locator === null) === (alias === null) || (alias && !DERIVATION_ALIAS_PATTERN.test(alias))) {
+    throw new Error('Automation run contains an invalid evidence derivation')
+  }
+  return locator ? { locator } : { alias }
+}
+
+function normalizeDerivation(
+  value: unknown
+): NonNullable<AutomationTriggerEvidence['derivation']> | null {
+  if (value == null) return null
+  const raw = asRecord(value)
+  const expression = asString(raw.expression)
+  const evaluatorVersion = asString(raw.evaluator_version)
+  if (!expression || !evaluatorVersion || !Array.isArray(raw.inputs) || raw.inputs.length === 0) {
+    throw new Error('Automation run contains an invalid evidence derivation')
+  }
+  return {
+    expression,
+    evaluator_version: evaluatorVersion,
+    inputs: raw.inputs.map(normalizeDerivationInput),
+  }
+}
+
+function normalizeUnresolvedDerivation(
+  value: unknown
+): NonNullable<AutomationTriggerEvidence['unresolved_derivation']> | null {
+  if (value == null) return null
+  const raw = asRecord(value)
+  const expression = asString(raw.expression)
+  const evaluatorVersion = asString(raw.evaluator_version)
+  const unresolvedReason = raw.unresolved_reason
+  if (
+    !expression ||
+    !evaluatorVersion ||
+    (unresolvedReason != null && unresolvedReason !== 'input_evidence_not_materialized')
+  ) {
+    throw new Error('Automation run contains an invalid unresolved evidence derivation')
+  }
+  return {
+    expression,
+    evaluator_version: evaluatorVersion,
+    input_names: asStringArray(raw.input_names),
+    ...(unresolvedReason ? { unresolved_reason: unresolvedReason } : {}),
+  }
 }
 
 function normalizeTriggers(value: unknown): AutomationTriggers {
@@ -154,10 +231,58 @@ function normalizeAutomationRun(value: unknown): AutomationRun {
     attempts: Array.isArray(raw.attempts) ? raw.attempts.map(normalizeAutomationAttempt) : [],
     attempt_count: typeof raw.attempt_count === 'number' ? raw.attempt_count : 0,
     coalesced_count: typeof raw.coalesced_count === 'number' ? raw.coalesced_count : 0,
-    trigger_facts_snapshot: listPayload(raw.trigger_facts_snapshot, []),
+    trigger_evidence_snapshot: listPayload(raw.trigger_evidence_snapshot, []).map(
+      normalizeTriggerEvidence
+    ),
     contributing_event_ids: asStringArray(raw.contributing_event_ids),
     created_at: asString(raw.created_at),
     updated_at: asString(raw.updated_at),
+  }
+}
+
+function normalizeTriggerEvidence(value: unknown): AutomationTriggerEvidence {
+  const raw = asRecord(value)
+  const source = asString(raw.source)
+  const kind = asString(raw.kind)
+  const label = asString(raw.label)
+  const displayValue = asString(raw.display_value)
+  const locator = asString(raw.locator)
+  if (
+    !EVIDENCE_SOURCES.has(source as AutomationTriggerEvidence['source']) ||
+    !EVIDENCE_KINDS.has(kind as AutomationTriggerEvidence['kind']) ||
+    !label ||
+    !displayValue ||
+    !locator
+  ) {
+    throw new Error('Automation run contains invalid trigger evidence')
+  }
+  return {
+    source: source as AutomationTriggerEvidence['source'],
+    kind: kind as AutomationTriggerEvidence['kind'],
+    label,
+    display_value: displayValue,
+    locator,
+    numeric_value: asNullableString(raw.numeric_value),
+    unit: asNullableString(raw.unit),
+    currency: asNullableString(raw.currency),
+    scope: asNullableString(raw.scope),
+    api_endpoint: asNullableString(raw.api_endpoint),
+    raw_fields: raw.raw_fields ?? null,
+    url: asNullableString(raw.url),
+    calculation_method: asNullableString(raw.calculation_method),
+    group: asNullableString(raw.group),
+    captured_at: asNullableString(raw.captured_at),
+    query_timestamp: asNullableString(raw.query_timestamp),
+    confidence: typeof raw.confidence === 'number' ? raw.confidence : null,
+    metadata: isRecord(raw.metadata) ? raw.metadata : null,
+    temporal_scope: asNullableString(raw.temporal_scope),
+    entity_scope: asNullableString(raw.entity_scope),
+    aggregation: asNullableString(raw.aggregation),
+    scenario_id: asNullableString(raw.scenario_id),
+    per_unit: asNullableString(raw.per_unit),
+    measure: asNullableString(raw.measure),
+    derivation: normalizeDerivation(raw.derivation),
+    unresolved_derivation: normalizeUnresolvedDerivation(raw.unresolved_derivation),
   }
 }
 

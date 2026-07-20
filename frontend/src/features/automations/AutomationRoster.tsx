@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import {
   Delete02Icon,
@@ -178,6 +179,7 @@ function AutomationRosterRow({
   onSelect,
   ...actionProps
 }: AutomationRosterRowProps) {
+  const profileTimezone = useProfileTimezone()
   const nextRun = relativeNextRun(automation.next_run_at)
   return (
     <div
@@ -201,7 +203,7 @@ function AutomationRosterRow({
             {automation.name}
           </span>
           <span className="mt-0.5 block truncate text-[12px] leading-4 text-zinc-400">
-            {automationScheduleLabel(automation)}
+            {automationScheduleLabel(automation, profileTimezone)}
             {nextRun && automation.status === 'active' ? ` · Next run ${nextRun}` : ''}
           </span>
         </span>

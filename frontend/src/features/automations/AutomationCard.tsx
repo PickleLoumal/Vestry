@@ -1,4 +1,6 @@
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import {
   CHAT_MODEL_PROVIDERS,
@@ -15,9 +17,6 @@ import {
   PlayIcon,
   RepeatIcon,
 } from '@hugeicons/core-free-icons'
-import {
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link } from 'react-router-dom'
 import type { Automation, AutomationSchedule, AutomationTriggerNode } from './types'
@@ -118,12 +117,12 @@ function cronLabel(expression: string) {
   return label ?? `Custom schedule · ${expression}`
 }
 
-export function automationScheduleLabel(automation: Automation) {
+export function automationScheduleLabel(automation: Automation, timezone: string) {
   const schedule = automationPrimarySchedule(automation)
   if (!schedule) return 'Event triggered'
   return schedule.kind === 'cron'
     ? cronLabel(schedule.expression)
-    : `Once · ${formatDateTime(schedule.run_at, schedule.timezone)}`
+    : `Once · ${formatDateTime(schedule.run_at, timezone)}`
 }
 
 function findSchedule(node: AutomationTriggerNode): AutomationSchedule | null {
@@ -179,7 +178,7 @@ export function AutomationCard({
 }: AutomationCardProps) {
   const status = statusMeta(automation)
   const schedule = automationPrimarySchedule(automation)
-  const timezone = schedule?.timezone ?? 'Asia/Hong_Kong'
+  const timezone = useProfileTimezone()
   const isBusy = busyAction?.startsWith(`${automation.id}:`) ?? false
   const isRunnable = automation.status !== 'completed'
 
@@ -230,7 +229,7 @@ export function AutomationCard({
             className="shrink-0 text-zinc-400"
           />
           <span className="truncate font-medium text-zinc-700">
-            {automationScheduleLabel(automation)}
+            {automationScheduleLabel(automation, timezone)}
           </span>
         </div>
         <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-zinc-50 px-2.5 py-2">
