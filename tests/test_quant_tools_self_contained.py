@@ -14,8 +14,18 @@ class _StubSqlRepo:
     async def get_monthly_cashflow(self, months: int = 6):
         self.cashflow_calls.append(months)
         return [
-            {"period": "2026-01", "income": 10_000.0, "expense": 6_000.0, "net": 4_000.0},
-            {"period": "2026-02", "income": 10_000.0, "expense": 6_800.0, "net": 3_200.0},
+            {
+                "period": "2026-01",
+                "income": 10_000.0,
+                "expense": 6_000.0,
+                "net": 4_000.0,
+            },
+            {
+                "period": "2026-02",
+                "income": 10_000.0,
+                "expense": 6_800.0,
+                "net": 3_200.0,
+            },
         ]
 
     async def get_net_worth(self, avg_monthly_expense: float = 0.0):
@@ -24,7 +34,7 @@ class _StubSqlRepo:
             "net_worth": 500_000.0,
             "total_assets": 600_000.0,
             "total_liabilities": 100_000.0,
-            "base_currency": "HKD",
+            "reporting_currency": "USD",
             "financial_structure": {"liquid_assets": 200_000.0},
         }
 
@@ -125,7 +135,9 @@ class _StubMarketDataEngine:
 async def test_cashflow_project_runway_impl_resolves_none_params_from_ledger() -> None:
     from vestry.agents.quant import tools as qt
 
-    agent = SimpleNamespace(sql_repo=_StubSqlRepo(), cashflow_engine=_StubCashflowEngine())
+    agent = SimpleNamespace(
+        sql_repo=_StubSqlRepo(), cashflow_engine=_StubCashflowEngine()
+    )
 
     out = await qt.cashflow_project_runway_impl(agent)
     assert agent.cashflow_engine.last_kwargs is not None
@@ -134,6 +146,7 @@ async def test_cashflow_project_runway_impl_resolves_none_params_from_ledger() -
     assert kw["monthly_income"] == 10_000.0
     assert kw["monthly_expense"] == 6_400.0
     assert out["base_scenario_months"] == 12.0
+    assert out["reporting_currency"] == "USD"
 
 
 @pytest.mark.asyncio
@@ -182,7 +195,13 @@ async def test_scoring_burn_stats_impl_auto_series_from_ledger() -> None:
     class _SE:
         def calculate_burn_stats(self, series):
             self.series = series
-            return {"mean": 1.0, "median": 1.0, "std": 0.0, "mad": 0.0, "volatility": "low"}
+            return {
+                "mean": 1.0,
+                "median": 1.0,
+                "std": 0.0,
+                "mad": 0.0,
+                "volatility": "low",
+            }
 
     se = _SE()
     agent = SimpleNamespace(sql_repo=_StubSqlRepo(), scoring_engine=se)
@@ -190,6 +209,7 @@ async def test_scoring_burn_stats_impl_auto_series_from_ledger() -> None:
     out = await qt.scoring_burn_stats_impl(agent, burn_series=None, months=6)
     assert se.series == [0.0, 0.0]  # max(-net, 0) for net positive months
     assert out["mean"] == 1.0
+    assert out["reporting_currency"] == "USD"
 
 
 @pytest.mark.asyncio
@@ -229,32 +249,36 @@ class _StubGoalRepo:
 
     async def list(self, *, active_only: bool = False) -> list[dict]:
         self.list_calls.append(active_only)
-        return self._rows if not active_only else [
-            row for row in self._rows if row.get("status") == "active"
-        ]
+        return (
+            self._rows
+            if not active_only
+            else [row for row in self._rows if row.get("status") == "active"]
+        )
 
 
 @pytest.mark.asyncio
 async def test_quant_get_goals_impl_lists_active_goals(monkeypatch) -> None:
     from vestry.agents.quant import tools as qt
 
-    repo = _StubGoalRepo([
-        {
-            "id": "g-1",
-            "title": "Emergency Fund",
-            "status": "active",
-            "priority": "critical",
-            "scope_type": "ledger",
-            "primary_metric": {
-                "metric_id": "liquid_assets",
-                "operator": "gte",
-                "target_value": 100000,
-                "unit": "HKD",
+    repo = _StubGoalRepo(
+        [
+            {
+                "id": "g-1",
+                "title": "Emergency Fund",
+                "status": "active",
+                "priority": "critical",
+                "scope_type": "ledger",
+                "primary_metric": {
+                    "metric_id": "liquid_assets",
+                    "operator": "gte",
+                    "target_value": 100000,
+                    "unit": "HKD",
+                },
+                "target_date": "2026-12-31",
+                "latest_snapshot": {"status": "on_track"},
             },
-            "target_date": "2026-12-31",
-            "latest_snapshot": {"status": "on_track"},
-        },
-    ])
+        ]
+    )
     monkeypatch.setattr(qt, "LedgerGoalRepository", lambda *a, **k: repo)
     monkeypatch.setattr(qt, "get_runtime_user_id", lambda: "user-1")
 
@@ -275,41 +299,43 @@ async def test_quant_get_goals_impl_preserves_savings_goal_account_progress(
 ) -> None:
     from vestry.agents.quant import tools as qt
 
-    repo = _StubGoalRepo([
-        {
-            "id": "g-save-1",
-            "title": "Japan trip",
-            "kind": "savings",
-            "status": "active",
-            "priority": "standard",
-            "scope_type": "account",
-            "primary_metric": None,
-            "target_date": None,
-            "savings": {
-                "funding_mode": "virtual",
-                "funding_account": {
-                    "id": "account-goal-jpy",
-                    "name": "Japan trip savings",
-                    "currency_code": "JPY",
-                    "is_virtual": True,
-                    "current_balance": 19000,
+    repo = _StubGoalRepo(
+        [
+            {
+                "id": "g-save-1",
+                "title": "Japan trip",
+                "kind": "savings",
+                "status": "active",
+                "priority": "standard",
+                "scope_type": "account",
+                "primary_metric": None,
+                "target_date": None,
+                "savings": {
+                    "funding_mode": "virtual",
+                    "funding_account": {
+                        "id": "account-goal-jpy",
+                        "name": "Japan trip savings",
+                        "currency_code": "JPY",
+                        "is_virtual": True,
+                        "current_balance": 19000,
+                    },
+                    "target_amount": 500000,
+                    "current_amount": 19000,
+                    "percentage": 3.8,
+                    "funded": False,
+                    "source_breakdown": [
+                        {
+                            "source_id": "funding-source-1",
+                            "account_id": "hsbc-hkd",
+                            "account_name": "HSBC Savings",
+                            "contributed_amount": 1000,
+                            "outstanding_amount": 1000,
+                        }
+                    ],
                 },
-                "target_amount": 500000,
-                "current_amount": 19000,
-                "percentage": 3.8,
-                "funded": False,
-                "source_breakdown": [
-                    {
-                        "source_id": "funding-source-1",
-                        "account_id": "hsbc-hkd",
-                        "account_name": "HSBC Savings",
-                        "contributed_amount": 1000,
-                        "outstanding_amount": 1000,
-                    }
-                ],
             },
-        },
-    ])
+        ]
+    )
     monkeypatch.setattr(qt, "LedgerGoalRepository", lambda *a, **k: repo)
     monkeypatch.setattr(qt, "get_runtime_user_id", lambda: "user-1")
 

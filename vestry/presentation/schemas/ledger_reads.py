@@ -73,6 +73,8 @@ class LedgerAccountRepaymentSummary(BaseModel):
     minimum_payment_due: float | None = None
     status: str
     source: str
+    amount_kind: Literal["open_cycle_forecast", "settlement_remaining_due"]
+    recommendation_allowed: bool
 
 
 class LedgerAccountReadItem(BaseModel):

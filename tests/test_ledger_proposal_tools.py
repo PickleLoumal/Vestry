@@ -178,7 +178,7 @@ async def test_propose_goal_change_create_returns_approval_group() -> None:
         "type": "proposal_ref",
         "group_id": group["group_id"],
     }
-    assert result["answer_token"] == f"{{{{PROPOSAL:{group['group_id']}}}}}"
+    assert result["answer_token"] == f"[proposal:{group['group_id']}]"
     assert "exactly once" in result["render_contract"]
 
 
@@ -2121,7 +2121,6 @@ async def test_propose_subscription_change_create_rejects_missing_name(
 @pytest.mark.parametrize(
     ("missing_field", "expected_error"),
     [
-        ("currency", "currency is required"),
         ("frequency", "frequency is required"),
         ("amount", "amount must be positive"),
         ("billing_anchor_date", "billing_anchor_date is required"),
@@ -2169,6 +2168,70 @@ async def test_propose_subscription_change_create_rejects_missing_required_field
             session_id="sess-1",
             actor="dev-token",
         )
+
+
+@pytest.mark.asyncio
+async def test_propose_subscription_change_create_defaults_currency_from_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    class FakeTransactionRepo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                    "name": "Payment card",
+                    "currency_code": "JPY",
+                }
+            ]
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": "11111111-2222-3333-4444-555555555555",
+                    "name": "Streaming",
+                    "full_path": "Subscriptions / Streaming",
+                    "type": "expense",
+                }
+            ]
+
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+    )
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+
+    result = await handlers["propose_subscription_change"](
+        {
+            "changes": [
+                {
+                    "action": "create",
+                    "name": "Netflix",
+                    "amount": 18,
+                    "frequency": "monthly",
+                    "billing_anchor_date": "2026-05-03",
+                    "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                    "category_id": "11111111-2222-3333-4444-555555555555",
+                    "tags": [],
+                    "auto_post": False,
+                    "active": True,
+                }
+            ]
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert payload["currency"] == "JPY"
 
 
 @pytest.mark.asyncio

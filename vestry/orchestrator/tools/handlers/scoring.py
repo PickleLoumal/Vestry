@@ -8,7 +8,7 @@ from vestry.agents.quant.tools import (
     scoring_anomaly_detection_impl,
     scoring_burn_stats_impl,
 )
-from vestry.orchestrator.tools.facts import _attach_facts
+from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
 def build_scoring_handlers(quant_agent) -> dict[str, Any]:
@@ -16,13 +16,13 @@ def build_scoring_handlers(quant_agent) -> dict[str, Any]:
         result = await scoring_anomaly_detection_impl(agent=quant_agent, **arguments)
         if not isinstance(result, dict):
             result = {"anomalies": result}
-        return _attach_facts("scoring_anomaly_detection", result)
+        return _attach_evidence("scoring_anomaly_detection", result)
 
     async def scoring_burn_stats(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await scoring_burn_stats_impl(agent=quant_agent, **arguments)
         if not isinstance(result, dict):
             result = {"result": result}
-        return _attach_facts("scoring_burn_stats", result)
+        return _attach_evidence("scoring_burn_stats", result)
 
     return {
         "scoring_anomaly_detection": scoring_anomaly_detection,

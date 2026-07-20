@@ -40,6 +40,7 @@ def test_derive_first_due_date_reconstructs_original_anchor(
 
 def test_derive_fee_inputs_accepts_one_cent_rounding_difference() -> None:
     fee_total, fee_per_period = derive_fee_inputs(
+        currency="USD",
         installments_total=6,
         fee_total=Decimal("49.79"),
         fee_per_period=Decimal("8.30"),
@@ -52,6 +53,7 @@ def test_derive_fee_inputs_accepts_one_cent_rounding_difference() -> None:
 def test_derive_fee_inputs_rejects_fee_difference_above_tolerance() -> None:
     with pytest.raises(ValueError, match=r"differ by more than 0\.01"):
         derive_fee_inputs(
+            currency="USD",
             installments_total=6,
             fee_total=Decimal("49.79"),
             fee_per_period=Decimal("8.31"),
@@ -77,6 +79,7 @@ def test_derive_fee_inputs_rejects_negative_fees(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         derive_fee_inputs(
+            currency="USD",
             installments_total=6,
             fee_total=fee_total,
             fee_per_period=fee_per_period,
@@ -85,6 +88,7 @@ def test_derive_fee_inputs_rejects_negative_fees(
 
 def test_contract_total_must_equal_principal_plus_fee() -> None:
     validated = validate_installment_contract(
+        currency="USD",
         installments_total=3,
         total_amount=Decimal("3099.00"),
         original_amount=Decimal("3000.00"),
@@ -101,6 +105,7 @@ def test_contract_total_must_equal_principal_plus_fee() -> None:
         match="total_amount must equal original_amount plus fee_total",
     ):
         validate_installment_contract(
+            currency="USD",
             installments_total=3,
             total_amount=Decimal("3000.00"),
             original_amount=Decimal("3000.00"),
@@ -112,6 +117,7 @@ def test_contract_total_must_equal_principal_plus_fee() -> None:
 
 def test_contract_derives_principal_when_only_total_and_fee_are_known() -> None:
     validated = validate_installment_contract(
+        currency="USD",
         installments_total=3,
         total_amount=Decimal("3099.00"),
         original_amount=None,
@@ -126,6 +132,7 @@ def test_contract_derives_principal_when_only_total_and_fee_are_known() -> None:
 def test_payment_split_keeps_principal_and_fee_separate_through_last_period() -> None:
     payments = [
         resolve_installment_payment(
+            currency="USD",
             total_amount=Decimal("3013.59"),
             regular_amount=Decimal("502.27"),
             installments_total=6,

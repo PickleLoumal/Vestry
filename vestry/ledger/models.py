@@ -78,7 +78,9 @@ class AutomationEventOutboxModel(Base):
     event_type: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     source_ref: Mapped[str] = mapped_column(String(255), nullable=False)
     payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
-    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
     delivered_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
@@ -97,8 +99,10 @@ class LedgerModel(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    reporting_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
-    owner_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    reporting_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    owner_user_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -139,7 +143,7 @@ class AccountModel(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     type: Mapped[str] = mapped_column(String(32), nullable=False, default="asset")
     subtype: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
     opening_balance: Mapped[Decimal] = mapped_column(
         Numeric(24, 4), nullable=False, default=Decimal("0")
     )
@@ -306,6 +310,10 @@ class CreditCardStatementModel(Base):
             "('open', 'closed', 'unpaid', 'partially_paid', 'paid', 'overdue')",
             name="ck_credit_card_statements_status_valid",
         ),
+        CheckConstraint(
+            "reminder_disposition IN ('active', 'user_suppressed')",
+            name="ck_credit_card_statements_reminder_disposition_valid",
+        ),
     )
 
     def __init__(self, **kwargs):
@@ -318,6 +326,7 @@ class CreditCardStatementModel(Base):
         kwargs.setdefault("source", "derived")
         kwargs.setdefault("is_confirmed", False)
         kwargs.setdefault("carry_forward_disabled", False)
+        kwargs.setdefault("reminder_disposition", "active")
         super().__init__(**kwargs)
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -407,6 +416,24 @@ class CreditCardStatementModel(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    reminder_disposition: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="active",
+        server_default="active",
+    )
+    reminder_suppression_reason: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+    reminder_disposition_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    reminder_suppressed_by_actor: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -468,7 +495,9 @@ class CreditCardStatementPaymentModel(Base):
     statement: Mapped["CreditCardStatementModel"] = relationship(
         back_populates="payments"
     )
-    transaction: Mapped["TransactionModel"] = relationship(foreign_keys=[transaction_id])
+    transaction: Mapped["TransactionModel"] = relationship(
+        foreign_keys=[transaction_id]
+    )
 
 
 class CategoryModel(Base):
@@ -588,9 +617,7 @@ class JournalEntryModel(Base):
     status_changed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    status_change_reason: Mapped[str | None] = mapped_column(
-        String(64), nullable=True
-    )
+    status_change_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -790,7 +817,7 @@ class TransactionModel(Base):
         index=True,
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
     type: Mapped[str] = mapped_column(String(32), nullable=False, default="expense")
     date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -798,12 +825,8 @@ class TransactionModel(Base):
     external_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
     source_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     source_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    idempotency_key: Mapped[str | None] = mapped_column(
-        String(255), nullable=True
-    )
-    request_fingerprint: Mapped[str | None] = mapped_column(
-        String(64), nullable=True
-    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     exclude_from_budget: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -902,8 +925,7 @@ class BudgetModel(Base):
             name="ck_budgets_scope_type_valid",
         ),
         CheckConstraint(
-            "amount > 0 AND budget_amount_original > 0 "
-            "AND comparison_amount_base > 0",
+            "amount > 0 AND budget_amount_original > 0 AND comparison_amount_base > 0",
             name="ck_budgets_amounts_positive",
         ),
         CheckConstraint(
@@ -977,23 +999,19 @@ class BudgetModel(Base):
         default=lambda context: context.get_current_parameters().get("category_id"),
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
     budget_amount_original: Mapped[Decimal] = mapped_column(
         Numeric(24, 4),
         nullable=False,
         default=Decimal("0"),
     )
-    budget_currency_original: Mapped[str] = mapped_column(
-        String(3), nullable=False, default="HKD"
-    )
+    budget_currency_original: Mapped[str] = mapped_column(String(3), nullable=False)
     comparison_amount_base: Mapped[Decimal] = mapped_column(
         Numeric(24, 4),
         nullable=False,
         default=Decimal("0"),
     )
-    comparison_currency: Mapped[str] = mapped_column(
-        String(3), nullable=False, default="HKD"
-    )
+    comparison_currency: Mapped[str] = mapped_column(String(3), nullable=False)
     comparison_fx_rate_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("fx_rates.id", ondelete="SET NULL"),
@@ -1030,7 +1048,7 @@ class SubscriptionModel(Base):
     icon_key: Mapped[str | None] = mapped_column(String(96), nullable=True)
     icon_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
     frequency: Mapped[str] = mapped_column(
         String(16), nullable=False, default="monthly"
     )
@@ -1110,7 +1128,7 @@ class InstallmentModel(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     original_amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
     frequency: Mapped[str] = mapped_column(
         String(16), nullable=False, default="monthly"
     )
@@ -1451,22 +1469,34 @@ class ProposalLegacyRecordModel(Base):
     actor: Mapped[str] = mapped_column(String(256), nullable=False)
     action_type: Mapped[str] = mapped_column(String(64), nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    details: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
     impact_snapshot: Mapped[dict] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
-    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    payload: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
     status: Mapped[str] = mapped_column(String(32), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    executed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     execution_result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
 
 class ProposalGroupORM(Base):
     __tablename__ = "proposal_groups"
 
-    __table_args__ = (Index("ix_proposal_groups_session_created", "session_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_proposal_groups_session_created", "session_id", "created_at"),
+    )
 
     group_id: Mapped[str] = mapped_column(String(80), primary_key=True)
     session_id: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -1476,10 +1506,18 @@ class ProposalGroupORM(Base):
     title: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    executed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     items: Mapped[list["ProposalItemORM"]] = relationship(
         "ProposalItemORM",
@@ -1493,7 +1531,9 @@ class ProposalItemORM(Base):
     __tablename__ = "proposal_items"
 
     __table_args__ = (
-        UniqueConstraint("group_id", "display_order", name="uq_proposal_items_group_display_order"),
+        UniqueConstraint(
+            "group_id", "display_order", name="uq_proposal_items_group_display_order"
+        ),
     )
 
     item_id: Mapped[str] = mapped_column(String(80), primary_key=True)
@@ -1522,7 +1562,9 @@ class ProposalItemORM(Base):
 class ProposalRevisionORM(Base):
     __tablename__ = "proposal_revisions"
 
-    __table_args__ = (Index("ix_proposal_revisions_item_created", "item_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_proposal_revisions_item_created", "item_id", "created_at"),
+    )
 
     revision_id: Mapped[str] = mapped_column(String(80), primary_key=True)
     item_id: Mapped[str] = mapped_column(
@@ -1532,14 +1574,22 @@ class ProposalRevisionORM(Base):
         index=True,
     )
     summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    details: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
     impact_snapshot: Mapped[dict] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
-    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    payload: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
     status: Mapped[str] = mapped_column(String(32), nullable=False)
-    supersedes_revision_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    supersedes_revision_id: Mapped[str | None] = mapped_column(
+        String(80), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
 
     item: Mapped["ProposalItemORM"] = relationship(back_populates="revisions")
 

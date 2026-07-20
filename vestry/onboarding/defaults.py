@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from vestry.onboarding.budgeting import (
@@ -56,8 +55,7 @@ def budget_draft_from_reviewed_stages(
         state.stage(OnboardingStep.ACCOUNTS).draft,
     )
     installment_monthly = sum(
-        float(row["installment_amount"])
-        for row in accounts.get("installments") or []
+        float(row["installment_amount"]) for row in accounts.get("installments") or []
     )
     income = float(baseline["average_monthly_take_home_income"])
     all_in_expenses = float(baseline["average_monthly_all_in_expenses"])
@@ -85,7 +83,10 @@ def budget_draft_from_confirmed_categories(
     confirmed_categories_draft: dict[str, Any],
 ) -> dict[str, Any]:
     accounts_draft = state.stage(OnboardingStep.ACCOUNTS).draft
-    currency = str(accounts_draft.get("reporting_currency") or "HKD").upper()
+    reporting_currency = accounts_draft.get("reporting_currency")
+    if not reporting_currency:
+        raise ValueError("onboarding reporting currency must be selected in Settings")
+    currency = str(reporting_currency).upper()
     allocations = [
         {"category_id": str(row["entity_id"]), "amount": 0}
         for row in confirmed_categories_draft.get("categories", [])

@@ -15,6 +15,7 @@ from vestry.ledger.services.installment_exposure import (
 
 def test_compute_credit_card_current_balance_includes_installment_commitments() -> None:
     balance = compute_credit_card_current_balance(
+        currency="USD",
         ledger_balance=Decimal("-123.69"),
         installment_outstanding_amount=Decimal("5923.00"),
     )
@@ -26,6 +27,7 @@ def test_adjusted_card_balance_plus_future_exposure_equals_contract_total() -> N
     """The original purchase principal must not be counted twice after conversion."""
 
     balance = compute_credit_card_current_balance(
+        currency="USD",
         ledger_balance=Decimal("-1033.00"),
         installment_outstanding_amount=Decimal("2066.00"),
     )

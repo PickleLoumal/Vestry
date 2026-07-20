@@ -6,16 +6,37 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from vestry.application.services.facts import FactCollector
+from vestry.agents.ledger.evidence import extract_accounts_read_evidence
+from vestry.attribution.run import AttributionRun
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.handlers import ledger_reads as ledger_read_handlers
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import accounts, ledgers, subscriptions, transactions
-from vestry.runtime.chat_service import (
-    _evidence_from_runtime_facts,
-    _fact_rows_from_records,
-)
+
+
+def test_accounts_fact_labels_profile_amount_as_forecast_not_due() -> None:
+    evidence = extract_accounts_read_evidence(
+        {
+            "accounts": [
+                {
+                    "name": "Pulse CNY",
+                    "currency_code": "CNY",
+                    "current_balance": -930.0,
+                    "repayment_summary": {
+                        "currency": "CNY",
+                        "amount_due": 930.0,
+                        "status": "forecast",
+                        "source": "profile_forecast",
+                    },
+                }
+            ]
+        }
+    )
+
+    labels = [fact.label for fact in evidence]
+    assert "Pulse CNY next statement forecast" in labels
+    assert "Pulse CNY card amount due" not in labels
 
 
 class _FakeReadService:
@@ -150,9 +171,7 @@ def test_ledger_read_endpoints_return_response_models(monkeypatch) -> None:
         client.get("/transactions/recent-spending", headers=headers).status_code == 200
     )
     assert client.get("/accounts/read-summary", headers=headers).status_code == 200
-    assert (
-        client.get("/subscriptions/read-summary", headers=headers).status_code == 200
-    )
+    assert client.get("/subscriptions/read-summary", headers=headers).status_code == 200
     assert (
         client.get(
             "/accounts/credit-cards/statement-preview",
@@ -254,7 +273,7 @@ def test_ledger_read_tools_register_as_read_only() -> None:
 
 
 @pytest.mark.asyncio
-async def test_card_statement_read_materializes_forecast_facts(monkeypatch) -> None:
+async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -> None:
     class _FakeCardStatementReadService:
         async def card_statement_preview(self, **_kwargs):
             return {
@@ -286,24 +305,25 @@ async def test_card_statement_read_materializes_forecast_facts(monkeypatch) -> N
         "LedgerReadService",
         _FakeCardStatementReadService,
     )
-    collector = FactCollector(id_prefix="q")
+    attribution_run = AttributionRun.open(run_id="run-card", session_id="session")
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
-        fact_collector=collector,
+        attribution_run=attribution_run,
     )
 
-    output = await handlers["ledger_card_statement_read"]({})
+    output = await handlers["ledger_card_statement_read"]({}, call_id="call-card")
 
-    labels = [fact["label"] for fact in output["facts"]]
+    labels = [entry["item"]["label"] for entry in output["evidence"]]
     assert labels == [
         "HSBC Pulse HKD next statement forecast",
         "HSBC Pulse HKD open-cycle new charges",
         "HSBC Pulse HKD pending statement remaining due",
     ]
-    assert output["facts"][0]["id"] == "q_0001"
-    assert output["facts"][0]["display_value"] == "HKD 1,200.00"
-    assert output["facts"][0]["field_path"] == "cards.0.forecast.statement_amount"
-    assert [fact.display_value for fact in collector.get_facts()] == [
+    first_item = output["evidence"][0]["item"]
+    assert first_item["evidence_id"].startswith("ev_run-card_")
+    assert first_item["display_value"] == "HKD 1,200.00"
+    assert first_item["locator"] == "cards.0.forecast.statement_amount"
+    assert [item.display_value for item in attribution_run.freeze().evidence] == [
         "HKD 1,200.00",
         "HKD 300.00",
         "HKD 88.50",
@@ -311,7 +331,9 @@ async def test_card_statement_read_materializes_forecast_facts(monkeypatch) -> N
 
 
 @pytest.mark.asyncio
-async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) -> None:
+async def test_all_ledger_read_tools_materialize_financial_evidence(
+    monkeypatch,
+) -> None:
     class _FakeLedgerReadService:
         async def recent_spending(self, **_kwargs):
             return {
@@ -328,9 +350,7 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
                 ],
                 "total": 1,
                 "limit": 20,
-                "currency_totals": [
-                    {"currency": "HKD", "amount": 42.5, "count": 1}
-                ],
+                "currency_totals": [{"currency": "HKD", "amount": 42.5, "count": 1}],
                 "period": {
                     "mode": "this_week",
                     "start_date": "2026-06-08",
@@ -433,34 +453,38 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
         "LedgerReadService",
         _FakeLedgerReadService,
     )
-    collector = FactCollector(id_prefix="q")
+    attribution_run = AttributionRun.open(
+        run_id="run-ledger",
+        session_id="session",
+    )
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
-        fact_collector=collector,
+        attribution_run=attribution_run,
     )
 
-    for tool_name in (
-        "ledger_recent_spending_read",
-        "ledger_accounts_read",
-        "ledger_subscriptions_read",
-        "ledger_card_statement_read",
-        "ledger_upcoming_payments_read",
+    for index, tool_name in enumerate(
+        (
+            "ledger_recent_spending_read",
+            "ledger_accounts_read",
+            "ledger_subscriptions_read",
+            "ledger_card_statement_read",
+            "ledger_upcoming_payments_read",
+        )
     ):
-        output = await handlers[tool_name]({})
-        assert output["facts"], tool_name
+        output = await handlers[tool_name]({}, call_id=f"call-{index}")
+        assert output["evidence"], tool_name
 
-    labels = [fact.label for fact in collector.get_facts()]
+    evidence = attribution_run.freeze().evidence
+    labels = [item.label for item in evidence]
     assert "Recent spending total (HKD)" in labels
     assert "HSBC Pulse HKD account balance" in labels
     assert "Netflix subscription amount" in labels
     assert "HSBC Pulse HKD next statement forecast" in labels
     assert "Netflix due (2026-06-12)" in labels
     recent_item = next(
-        fact
-        for fact in collector.get_facts()
-        if fact.label == "Coffee expense (2026-06-10)"
+        item for item in evidence if item.label == "Coffee expense (2026-06-10)"
     )
-    assert recent_item.metadata == {
+    expected_transaction_metadata = {
         "transaction_id": "tx-1",
         "transaction_description": "Coffee",
         "transaction_type": "expense",
@@ -468,20 +492,7 @@ async def test_all_ledger_read_tools_materialize_financial_facts(monkeypatch) ->
         "account_id": "acct-1",
         "account_name": "HSBC Pulse HKD",
     }
-    evidence, provenance = _evidence_from_runtime_facts(
-        [recent_item.model_dump(mode="json")],
-        fallback_tool_name="ledger_recent_spending_read",
+    assert all(
+        recent_item.metadata[key] == value
+        for key, value in expected_transaction_metadata.items()
     )
-    ws_rows = _fact_rows_from_records(
-        evidence,
-        provenance,
-        fallback_tool_name="ledger_recent_spending_read",
-    )
-    assert ws_rows[0]["metadata"] == {
-        "transaction_id": "tx-1",
-        "transaction_description": "Coffee",
-        "transaction_type": "expense",
-        "transaction_date": "2026-06-10",
-        "account_id": "acct-1",
-        "account_name": "HSBC Pulse HKD",
-    }

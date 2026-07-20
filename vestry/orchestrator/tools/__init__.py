@@ -1,19 +1,15 @@
 """Responses-native tool registry package.
 
-This package was split out of the former single-module ``tools.py``. The public
-surface is re-exported here so existing imports such as
-``from vestry.orchestrator.tools import create_all_tools`` and
-``import vestry.orchestrator.tools as ot`` (including the test-accessed
-underscore symbols ``ot._attach_facts`` / ``ot._ASK_USER_QUESTION_TOOL``)
-continue to resolve unchanged.
+The package exposes registry construction and strict evidence materialization as
+one cohesive tool-runtime surface.
 """
 
 from __future__ import annotations
 
-from vestry.orchestrator.tools.facts import (
-    TOOL_FACT_CONFIGS,
-    ToolFactConfig,
-    _attach_facts,
+from vestry.orchestrator.tools.evidence import (
+    TOOL_EVIDENCE_CONFIGS,
+    ToolEvidenceConfig,
+    _attach_evidence,
 )
 from vestry.orchestrator.tools.registry import (
     ResponseToolRegistry,
@@ -24,11 +20,11 @@ from vestry.orchestrator.tools.registry import (
 from vestry.orchestrator.tools.spec import _ASK_USER_QUESTION_TOOL
 
 __all__ = [
-    "TOOL_FACT_CONFIGS",
+    "TOOL_EVIDENCE_CONFIGS",
     "_ASK_USER_QUESTION_TOOL",
     "ResponseToolRegistry",
-    "ToolFactConfig",
-    "_attach_facts",
+    "ToolEvidenceConfig",
+    "_attach_evidence",
     "create_all_tools",
     "create_request_tool_pool",
     "create_tool_registry",

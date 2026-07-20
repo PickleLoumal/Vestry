@@ -28,7 +28,11 @@ def _normalize_budget_scope_payload(data: Any) -> Any:
         payload["scope_ref_id"] = category_id
         scope_ref_id = category_id
 
-    if category_id is None and scope_ref_id is not None and scope_type in (None, "category"):
+    if (
+        category_id is None
+        and scope_ref_id is not None
+        and scope_type in (None, "category")
+    ):
         payload["category_id"] = scope_ref_id
 
     if scope_type is None:
@@ -44,7 +48,11 @@ def _validate_budget_scope_model(model: TBudgetScopeModel) -> TBudgetScopeModel:
     category_id = getattr(model, "category_id", None)
 
     if scope_type == "total":
-        if scope_value is not None or scope_ref_id is not None or category_id is not None:
+        if (
+            scope_value is not None
+            or scope_ref_id is not None
+            or category_id is not None
+        ):
             raise ValueError(
                 "total scope cannot include scope_value, scope_ref_id, or category_id"
             )
@@ -84,7 +92,7 @@ class BudgetUpsertRequest(BaseModel):
         description="Budget month in YYYY-MM format",
     )
     amount: float = Field(..., gt=0)
-    currency: str = Field(default="HKD", min_length=3, max_length=3)
+    currency: str = Field(..., min_length=3, max_length=3)
     comparison_amount_base: float | None = Field(
         default=None,
         gt=0,
@@ -99,7 +107,9 @@ class BudgetUpsertRequest(BaseModel):
     comparison_policy: Literal["fixed_at_create"] = Field(default="fixed_at_create")
     category_id: str | None = Field(default=None, description="Optional category scope")
     scope_type: BudgetScopeType = Field(default="total")
-    scope_value: str | None = Field(default=None, description="Budget scope string value")
+    scope_value: str | None = Field(
+        default=None, description="Budget scope string value"
+    )
     scope_ref_id: str | None = Field(
         default=None,
         description="Optional category UUID for category-backed scopes",
@@ -333,7 +343,7 @@ class BudgetPlanSaveRequest(BaseModel):
     scope: BudgetPlanSaveScope
     month: str = Field(..., pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     total_amount: float = Field(gt=0)
-    currency: str = Field(default="HKD", min_length=3, max_length=3)
+    currency: str = Field(..., min_length=3, max_length=3)
     allocations: list[BudgetPlanCategoryAllocation] = Field(default_factory=list)
     tag_allocations: list[BudgetPlanTagAllocation] = Field(default_factory=list)
 

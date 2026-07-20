@@ -87,18 +87,29 @@ class _InstallmentRepo:
         return self.rows
 
 
+class _StatementRepo:
+    def __init__(self, rows_by_account: dict[str, list[dict[str, Any]]]) -> None:
+        self.rows_by_account = rows_by_account
+
+    async def list_statements(self, account_id: str, *, as_of: date | None = None):
+        del as_of
+        return self.rows_by_account.get(account_id, [])
+
+
 def _service(
     *,
     transactions: list[Transaction] | None = None,
     accounts: list[dict[str, Any]] | None = None,
     subscriptions: list[dict[str, Any]] | None = None,
     installments: list[dict[str, Any]] | None = None,
+    statements_by_account: dict[str, list[dict[str, Any]]] | None = None,
 ) -> LedgerReadService:
     return LedgerReadService(
         transaction_repo=_TransactionRepo(transactions or []),
         account_repo=_AccountRepo(accounts or []),
         subscription_repo=_SubscriptionRepo(subscriptions or []),
         installment_repo=_InstallmentRepo(installments or []),
+        statement_repo=_StatementRepo(statements_by_account or {}),
         today_provider=lambda: date(2026, 6, 10),
     )
 
@@ -231,6 +242,8 @@ async def test_accounts_summary_includes_credit_card_repayment_forecast() -> Non
     summary = out["credit_card_repayment_summaries"][0]
     assert summary["due_date"] == "2026-06-25"
     assert summary["source"] == "profile_forecast"
+    assert summary["amount_kind"] == "open_cycle_forecast"
+    assert summary["recommendation_allowed"] is False
 
 
 @pytest.mark.asyncio
@@ -337,6 +350,91 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
     assert out["summary"] == [
         {"source_type": "installment", "currency": "HKD", "amount": 500.0, "count": 1},
         {"source_type": "subscription", "currency": "HKD", "amount": 28.0, "count": 1},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_upcoming_payments_excludes_suppressed_and_open_card_statements() -> None:
+    out = await _service(
+        accounts=[
+            {
+                "id": "card-1",
+                "name": "Pulse CNY",
+                "type": "liability",
+                "subtype": "credit_card",
+                "currency_code": "CNY",
+            }
+        ],
+        statements_by_account={
+            "card-1": [
+                {
+                    "id": "forecast-930",
+                    "due_date": "2026-07-18",
+                    "settlement_remaining_due": 930.0,
+                    "reminder_state": "not_eligible",
+                    "recommendation_allowed": False,
+                },
+                {
+                    "id": "closed-282",
+                    "due_date": "2026-07-03",
+                    "settlement_remaining_due": 282.0,
+                    "reminder_state": "suppressed",
+                    "recommendation_allowed": False,
+                },
+            ]
+        },
+    ).upcoming_payments(horizon_days=40, include_overdue=True)
+
+    assert out["obligations"] == []
+    assert out["summary"] == []
+
+
+@pytest.mark.asyncio
+async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> None:
+    out = await _service(
+        accounts=[
+            {
+                "id": "card-1",
+                "name": "Pulse CNY",
+                "type": "liability",
+                "subtype": "credit_card",
+                "currency_code": "CNY",
+            }
+        ],
+        statements_by_account={
+            "card-1": [
+                {
+                    "id": "closed-282",
+                    "closing_date": "2026-05-18",
+                    "due_date": "2026-06-08",
+                    "statement_balance": 282.0,
+                    "minimum_payment_due": 282.0,
+                    "effective_paid_amount": 0.0,
+                    "settlement_remaining_due": 282.0,
+                    "source": "derived",
+                    "is_confirmed": False,
+                    "cycle_state": "naturally_closed",
+                    "obligation_state": "unpaid",
+                    "payment_attribution_basis": "effective_fifo_allocated",
+                    "reminder_state": "overdue",
+                    "reminder_reason": "positive_remaining_after_due_date",
+                    "recommendation_allowed": True,
+                }
+            ]
+        },
+    ).upcoming_payments(horizon_days=7, include_overdue=True)
+
+    assert out["obligations"] == [
+        {
+            "source_type": "card_statement",
+            "source_id": "closed-282",
+            "name": "Pulse CNY statement",
+            "amount": 282.0,
+            "currency": "CNY",
+            "due_date": "2026-06-08",
+            "account_id": "card-1",
+            "status": "overdue",
+        }
     ]
 
 

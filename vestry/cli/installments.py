@@ -28,7 +28,9 @@ def _repo(ledger_id: str | None) -> LedgerInstallmentRepository:
 
 @app.command("list")
 def list_installments(
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
 ) -> None:
     """List installment plans."""
     try:
@@ -47,21 +49,28 @@ def create_installment(
     installment_amount: str = typer.Option(
         ..., "--installment-amount", help="Per-installment amount."
     ),
-    start_date: date = typer.Option(..., "--start-date", click_type=DATE_TYPE, help="Start date (YYYY-MM-DD)."),
+    start_date: date = typer.Option(
+        ..., "--start-date", click_type=DATE_TYPE, help="Start date (YYYY-MM-DD)."
+    ),
     account_id: str = typer.Option(..., "--account-id", help="Account ID."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
-    currency: str = typer.Option("HKD", "--currency", help="Currency code."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
+    currency: str = typer.Option(..., "--currency", help="Currency code."),
     next_due_date: date | None = typer.Option(
-        None, "--next-due-date", click_type=DATE_TYPE, help="Next due date (YYYY-MM-DD)."
+        None,
+        "--next-due-date",
+        click_type=DATE_TYPE,
+        help="Next due date (YYYY-MM-DD).",
     ),
     category_id: str | None = typer.Option(
         None, "--category-id", help="Optional category ID."
     ),
 ) -> None:
     """Create an installment plan."""
-    total_amount_decimal = parse_decimal(total_amount, field_name="total_amount") or Decimal(
-        "0"
-    )
+    total_amount_decimal = parse_decimal(
+        total_amount, field_name="total_amount"
+    ) or Decimal("0")
     installment_amount_decimal = parse_decimal(
         installment_amount, field_name="installment_amount"
     ) or Decimal("0")
@@ -92,12 +101,17 @@ def create_installment(
 @app.command("pay")
 def pay_installment(
     installment_id: str = typer.Argument(..., help="Installment ID."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     payment_date: date | None = typer.Option(
         None, "--payment-date", click_type=DATE_TYPE, help="Payment date (YYYY-MM-DD)."
     ),
     next_due_date: date | None = typer.Option(
-        None, "--next-due-date", click_type=DATE_TYPE, help="Override next due date (YYYY-MM-DD)."
+        None,
+        "--next-due-date",
+        click_type=DATE_TYPE,
+        help="Override next due date (YYYY-MM-DD).",
     ),
 ) -> None:
     """Record one installment payment."""
@@ -121,7 +135,9 @@ def pay_installment(
 @app.command("delete")
 def delete_installment(
     installment_id: str = typer.Argument(..., help="Installment ID."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     yes: bool = typer.Option(
         False, "--yes", help="Skip confirmation prompt for delete."
     ),

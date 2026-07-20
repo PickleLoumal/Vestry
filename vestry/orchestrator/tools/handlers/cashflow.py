@@ -9,7 +9,7 @@ from vestry.agents.quant.tools import (
     cashflow_project_runway_impl,
     cashflow_simulate_life_event_impl,
 )
-from vestry.orchestrator.tools.facts import _attach_facts
+from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
 def build_cashflow_handlers(quant_agent) -> dict[str, Any]:
@@ -17,19 +17,19 @@ def build_cashflow_handlers(quant_agent) -> dict[str, Any]:
         result = await cashflow_project_runway_impl(agent=quant_agent, **arguments)
         if not isinstance(result, dict):
             result = {"result": result}
-        return _attach_facts("cashflow_project_runway", result)
+        return _attach_evidence("cashflow_project_runway", result)
 
     async def cashflow_simulate_life_event(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await cashflow_simulate_life_event_impl(agent=quant_agent, **arguments)
         if not isinstance(result, dict):
             result = {"result": result}
-        return _attach_facts("cashflow_simulate_life_event", result)
+        return _attach_evidence("cashflow_simulate_life_event", result)
 
     async def cashflow_bankruptcy_prob(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await cashflow_bankruptcy_prob_impl(agent=quant_agent, **arguments)
         if not isinstance(result, dict):
             result = {"result": result}
-        return _attach_facts("cashflow_bankruptcy_prob", result)
+        return _attach_evidence("cashflow_bankruptcy_prob", result)
 
     return {
         "cashflow_project_runway": cashflow_project_runway,

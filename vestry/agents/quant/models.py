@@ -27,8 +27,12 @@ class BurnRate(BaseModel):
     mean: float = Field(..., description="Average monthly burn rate")
     median: float = Field(..., description="Median monthly burn rate")
     std: float = Field(..., description="Standard deviation")
-    mad: float = Field(default=0.0, description="Median Absolute Deviation - robust outlier metric")
-    volatility: str = Field(default="Unknown", description="Volatility level: Low, High, Unknown")
+    mad: float = Field(
+        default=0.0, description="Median Absolute Deviation - robust outlier metric"
+    )
+    volatility: str = Field(
+        default="Unknown", description="Volatility level: Low, High, Unknown"
+    )
 
 
 class SurvivalRunway(BaseModel):
@@ -42,7 +46,9 @@ class SurvivalRunway(BaseModel):
         ),
     )
     status: str = Field(..., description="Status: Safe, Warning, Critical")
-    recommendation: str = Field(default="", description="Actionable recommendation based on status")
+    recommendation: str = Field(
+        default="", description="Actionable recommendation based on status"
+    )
 
 
 class CashFlowItem(BaseModel):
@@ -223,7 +229,7 @@ class SimulationResult(BaseModel):
 
     expense_original: float
     expense_currency: str
-    reporting_currency: str = "HKD"
+    reporting_currency: str
     fx_rate_used: float
     expense_reporting_amount: float | None = None
     expense_buffered_reporting_amount: float | None = None
@@ -257,6 +263,7 @@ class AssetBreakdownItem(BaseModel):
 
 class FinancialStructure(BaseModel):
     """Financial structure analysis from ledger-derived metrics."""
+
     operational_net_worth: float
     liquidity_coverage_months: float
     debt_quality_score: float  # 0-100, higher = more mortgage vs credit card debt
@@ -270,7 +277,7 @@ class NetWorth(BaseModel):
     total_assets: float
     total_liabilities: float
     net_worth: float
-    reporting_currency: str = "HKD"
+    reporting_currency: str
     mom_change: float | None = None  # Month-over-month change percentage
     assets_breakdown: list[AssetBreakdownItem]
     financial_structure: FinancialStructure | None = None
@@ -488,7 +495,9 @@ class ResilienceFloor(BaseModel):
         ...,
         description="Minimum credit-card and installment service due in the next 30 days",
     )
-    horizon_days: int = Field(default=30, description="Forward-looking obligation window")
+    horizon_days: int = Field(
+        default=30, description="Forward-looking obligation window"
+    )
     as_of: str = Field(..., description="ISO date used as the floor calculation anchor")
     method: str = Field(..., description="Human-readable calculation method")
 
@@ -516,10 +525,12 @@ class QuantMetrics(BaseModel):
     avg_monthly_expense: float | None = None
     avg_monthly_net_flow: float | None = None
     resilience_floor: ResilienceFloor | None = None
-    
+
     # Derived metrics (calculated in Quant, not in frontend)
-    savings_rate: float | None = None  # (avg_net_flow / avg_income) * 100, or None if no income
-    
+    savings_rate: float | None = (
+        None  # (avg_net_flow / avg_income) * 100, or None if no income
+    )
+
     # Historical data for trend visualization
     monthly_snapshots: list[MonthlySnapshot] | None = None
 
@@ -561,7 +572,7 @@ class SpendingSimulationReport(BaseModel):
     """
     Report for discrete spending simulation.
     Used by ChatAnalysisService.
-    
+
     v2.0: Now includes comprehensive risk_assessment from CashFlowEngine.
     """
 

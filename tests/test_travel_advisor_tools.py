@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -35,33 +36,28 @@ class FakeScoutTotalOnlyAgent:
 
 
 def test_registry_exposes_travel_tools() -> None:
-    from vestry.orchestrator.tools import TOOL_FACT_CONFIGS, create_all_tools
+    from vestry.orchestrator.tools import TOOL_EVIDENCE_CONFIGS, create_all_tools
 
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
         scout_agent=FakeScoutAgent(),
         proposal_service=None,
     )
-    tool_names = {
-        tool["name"] for tool in registry.tools if tool.get("type") == "function"
-    }
-
-    exposed_expected = {
+    expected = {
+        "travel_destination_cost_search",
         "travel_budget_builder",
         "travel_scenario_compare",
         "travel_budget_affordability_table",
         "travel_recovery_plan",
     }
-    assert exposed_expected <= tool_names
-    assert "travel_destination_cost_search" not in tool_names
-    assert exposed_expected <= set(registry.custom_tool_handlers)
-    assert "travel_destination_cost_search" not in registry.custom_tool_handlers
+    definition_names = {tool_def.name for tool_def in registry.tool_defs}
+    assert expected <= definition_names
+    assert all(registry.get_tool_def(name).custom_handler for name in expected)
     affordability_tool = registry.get_tool_def("travel_budget_affordability_table")
     assert affordability_tool is not None
     assert affordability_tool.results.never_persist is True
     assert affordability_tool.display.result_kind == "table"
-    expected = exposed_expected | {"travel_destination_cost_search"}
-    assert expected <= set(TOOL_FACT_CONFIGS)
+    assert expected <= set(TOOL_EVIDENCE_CONFIGS)
 
 
 def test_travel_affordability_artifact_survives_tool_result_fetch_output() -> None:
@@ -76,7 +72,7 @@ def test_travel_affordability_artifact_survives_tool_result_fetch_output() -> No
             "columns": [{"key": "label", "label": "Scenario"}],
             "rows": [{"scenario_id": "economy", "label": "Base"}],
         },
-        "provenance_ids": [],
+        "source_ids": [],
         "metadata": {"inline": True, "table_kind": "travel_budget_affordability"},
     }
 
@@ -143,12 +139,35 @@ async def test_destination_cost_search_does_not_relabel_total_price_as_daily() -
     result = await travel_destination_cost_search_impl(
         scout_agent=FakeScoutTotalOnlyAgent(),
         destination="Paris, France",
-        currency="USD",
+        currency="HKD",
     )
 
     assert result["daily_cost_estimates"] == []
     assert result["budget_scenarios"] == []
     assert "budget_scenarios" in result["missing_inputs"]
+
+
+@pytest.mark.asyncio
+async def test_destination_cost_search_converts_legacy_scout_prices_to_settings_currency(
+    monkeypatch,
+) -> None:
+    from vestry.agents.travel.tools import travel_destination_cost_search_impl
+    from vestry.ledger.repositories.fx import LedgerFxService
+
+    async def fake_rate(_self, from_currency, to_currency, **_kwargs):
+        assert (from_currency, to_currency) == ("HKD", "USD")
+        return Decimal("0.125")
+
+    monkeypatch.setattr(LedgerFxService, "get_rate", fake_rate)
+    result = await travel_destination_cost_search_impl(
+        scout_agent=FakeScoutAgent(),
+        destination="Tokyo, Japan",
+        duration_days=2,
+        currency="USD",
+    )
+
+    assert result["daily_cost_estimates"][0]["amount"] == 40.62
+    assert result["daily_cost_estimates"][0]["currency"] == "USD"
 
 
 @pytest.mark.asyncio
@@ -168,10 +187,10 @@ async def test_travel_recovery_plan_impl_accepts_currency_argument() -> None:
     assert result["recovery"]["cash_recovery_months"] == 2
 
 
-def test_travel_fact_extractor_emits_budget_and_recovery_facts() -> None:
-    from vestry.agents.travel.facts import extract_travel_facts
+def test_travel_evidence_extractor_emits_budget_and_recovery_evidence() -> None:
+    from vestry.agents.travel.evidence import extract_travel_evidence
 
-    rows = extract_travel_facts(
+    rows = extract_travel_evidence(
         {
             "currency": "HKD",
             "scenarios": [
@@ -192,17 +211,17 @@ def test_travel_fact_extractor_emits_budget_and_recovery_facts() -> None:
         }
     )
 
-    labels = {row["label"] for row in rows}
+    labels = {row.label for row in rows}
     assert "Trip Total (base)" in labels
     assert "Remaining To Pay (base)" in labels
     assert "Cash Recovery Gap" in labels
     assert "Overall Recovery Months" in labels
 
 
-def test_travel_fact_extractor_emits_destination_budget_scenario_facts() -> None:
-    from vestry.agents.travel.facts import extract_travel_facts
+def test_travel_evidence_extractor_emits_destination_budget_scenario_evidence() -> None:
+    from vestry.agents.travel.evidence import extract_travel_evidence
 
-    rows = extract_travel_facts(
+    rows = extract_travel_evidence(
         {
             "currency": "HKD",
             "budget_scenarios": [
@@ -218,17 +237,15 @@ def test_travel_fact_extractor_emits_destination_budget_scenario_facts() -> None
         }
     )
 
-    labels = {row["label"] for row in rows}
+    labels = {row.label for row in rows}
     assert "Destination Budget Midpoint (minimum)" in labels
     assert "Destination Budget Low (minimum)" in labels
     assert "Destination Budget High (minimum)" in labels
     midpoint = next(
-        row
-        for row in rows
-        if row["label"] == "Destination Budget Midpoint (minimum)"
+        row for row in rows if row.label == "Destination Budget Midpoint (minimum)"
     )
-    assert midpoint["numeric_value"] == 12000
-    assert midpoint["url"] == "https://example.com/source"
+    assert midpoint.numeric_value == 12000
+    assert midpoint.url == "https://example.com/source"
 
 
 @pytest.mark.asyncio
@@ -274,7 +291,7 @@ async def test_travel_budget_affordability_table_fills_backend_columns() -> None
         "artifact_id": result["artifact"]["artifact_id"],
     }
     assert result["answer_token"] == (
-        f"{{{{ARTIFACT:{result['artifact']['artifact_id']}}}}}"
+        f"[artifact:{result['artifact']['artifact_id']}]"
     )
     assert "Do not recreate" in result["render_contract"]
 
@@ -318,10 +335,10 @@ async def test_travel_budget_affordability_table_rejects_non_finite_totals() -> 
     assert "trip_total:user_budget" in result["missing_inputs"]
 
 
-def test_travel_fact_extractor_prefers_scenario_currency() -> None:
-    from vestry.agents.travel.facts import extract_travel_facts
+def test_travel_evidence_extractor_prefers_scenario_currency() -> None:
+    from vestry.agents.travel.evidence import extract_travel_evidence
 
-    rows = extract_travel_facts(
+    rows = extract_travel_evidence(
         {
             "currency": "HKD",
             "scenarios": [
@@ -334,6 +351,6 @@ def test_travel_fact_extractor_prefers_scenario_currency() -> None:
         }
     )
 
-    trip_total = next(row for row in rows if row["label"] == "Trip Total (tokyo)")
-    assert trip_total["currency"] == "JPY"
-    assert trip_total["display_value"].startswith("JPY")
+    trip_total = next(row for row in rows if row.label == "Trip Total (tokyo)")
+    assert trip_total.currency == "JPY"
+    assert trip_total.display_value.startswith("JPY")

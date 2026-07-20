@@ -992,10 +992,7 @@ class TransactionWriteService(LedgerRepositoryBase):
     def _assert_transaction_user_mutable(self, journal_row) -> None:
         source_type = str(getattr(journal_row, "source_type", "") or "").lower()
         entry_kind = str(getattr(journal_row, "entry_kind", "") or "").lower()
-        if (
-            source_type in DOMAIN_MANAGED_SOURCE_TYPES
-            or entry_kind == "reconciliation"
-        ):
+        if source_type in DOMAIN_MANAGED_SOURCE_TYPES or entry_kind == "reconciliation":
             raise ValueError(
                 "This transaction is managed by a domain workflow and cannot be "
                 "edited or deleted directly"
@@ -1251,7 +1248,7 @@ class TransactionWriteService(LedgerRepositoryBase):
             [
                 (
                     self._to_decimal(tx_row.amount),
-                    str(tx_row.currency or "HKD"),
+                    str(tx_row.currency),
                     tx_row.date,
                 )
             ],

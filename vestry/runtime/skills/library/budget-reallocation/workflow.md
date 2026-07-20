@@ -4,7 +4,7 @@ A budget proposal is incomplete until the user has selected a goal, selected a t
 
 ## Required order
 
-1. Load `budget-reallocation`, then load `fact-citation` if the final answer will cite numeric tool facts.
+1. Load `budget-reallocation`, then load `fact-citation` if the final answer will contain tool-backed quantities or claims.
 2. Fetch the target month with `budget_get_plan`.
 3. Fetch recent diagnostics with `quant_get_budget_diagnostics`, default `months=3`.
 4. If the user did not state the primary goal, the next tool call must be `ask_user_question` before budget math. Valid goal choices include sustainable spending control, savings improvement, cash-flow stress reduction, or preserving lifestyle with minimal cuts. Do not ask for this in prose.

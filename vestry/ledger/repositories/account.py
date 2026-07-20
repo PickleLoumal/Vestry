@@ -52,9 +52,7 @@ from vestry.ledger.services.installment_exposure import (
     load_active_installment_exposures,
 )
 
-_CARD_NETWORKS = frozenset(
-    {"generic", "visa", "mastercard", "amex", "unionpay", "jcb"}
-)
+_CARD_NETWORKS = frozenset({"generic", "visa", "mastercard", "amex", "unionpay", "jcb"})
 _ACCOUNT_SUBTYPES = frozenset(
     {
         "checking",
@@ -68,9 +66,7 @@ _ACCOUNT_SUBTYPES = frozenset(
     }
 )
 _ACCOUNT_TYPES = frozenset({"asset", "liability"})
-_ASSET_SUBTYPES = frozenset(
-    {"checking", "savings", "cash", "e_wallet", "goal_savings"}
-)
+_ASSET_SUBTYPES = frozenset({"checking", "savings", "cash", "e_wallet", "goal_savings"})
 _LIABILITY_SUBTYPES = frozenset({"credit_card", "loan", "line_of_credit"})
 _AUTOPAY_MODES = frozenset({"off", "minimum_due", "statement_balance", "full_balance"})
 _MINIMUM_PAYMENT_RULES = frozenset({"issuer_default", "fixed_amount"})
@@ -129,7 +125,7 @@ def compute_credit_card_statement_summary(
     minimum_payment_fixed_amount: Decimal | None = None,
     carry_forward_disabled_closing_dates: set[date] | None = None,
     manual_close_dates_by_closing_date: dict[date, date] | None = None,
-    currency: str = "HKD",
+    currency: str,
 ) -> dict[str, Any] | None:
     # Single source of truth: derive the open-cycle headline from the same
     # draft pipeline the statement list uses, so the top-of-page number and the
@@ -269,7 +265,7 @@ def _normalize_optional_uuid(value: Any) -> uuid.UUID | None:
 def _normalize_credit_card_payload(
     payload: dict[str, Any] | None,
     *,
-    currency: str = "HKD",
+    currency: str,
 ) -> dict[str, Any] | None:
     if payload is None:
         return None
@@ -315,8 +311,8 @@ def _normalize_credit_card_payload(
         amount = Decimal(str(fixed_amount))
         if amount <= 0:
             raise ValueError("minimum_payment_fixed_amount must be greater than zero")
-        normalized["minimum_payment_fixed_amount"] = (
-            validate_currency_amount_precision(amount, currency)
+        normalized["minimum_payment_fixed_amount"] = validate_currency_amount_precision(
+            amount, currency
         )
     else:
         normalized["minimum_payment_fixed_amount"] = None
@@ -462,9 +458,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
     async def create_account(
         self,
         name: str,
+        currency_code: str,
         account_type: str = "asset",
         subtype: str | None = None,
-        currency_code: str = "HKD",
         opening_balance: float = 0.0,
         opening_balance_as_of: date | None = None,
         include_net_worth: bool = True,
@@ -935,14 +931,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             rows = (await session.execute(stmt)).scalars().all()
 
             ledger_id = await self._resolve_ledger_id(session)
-            reporting_currency = (
-                await session.scalar(
-                    select(LedgerModel.reporting_currency).where(
-                        LedgerModel.id == ledger_id
-                    )
+            reporting_currency = await session.scalar(
+                select(LedgerModel.reporting_currency).where(
+                    LedgerModel.id == ledger_id
                 )
-                or "HKD"
-            ).upper()
+            )
+            if not reporting_currency:
+                raise RuntimeError("canonical ledger reporting currency is missing")
+            reporting_currency = reporting_currency.upper()
             fx_service = LedgerFxService(self._ledger_id)
             today = ledger_business_date()
             rate_cache: dict[tuple[str, str], Decimal] = {}
@@ -1237,9 +1233,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         ).all()
         for account_id, closing_date, manual_close_date in manual_close_rows:
             if manual_close_date is not None:
-                manual_close_by_account.setdefault(account_id, {})[
-                    closing_date
-                ] = manual_close_date
+                manual_close_by_account.setdefault(account_id, {})[closing_date] = (
+                    manual_close_date
+                )
 
         for account in credit_accounts:
             profile = account.credit_card_profile
@@ -1381,9 +1377,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             ),
             "repayment_behavior": profile.repayment_behavior if profile else None,
             "apr": (
-                float(profile.apr)
-                if profile and profile.apr is not None
-                else None
+                float(profile.apr) if profile and profile.apr is not None else None
             ),
             "planned_monthly_payment": (
                 float(profile.planned_monthly_payment)

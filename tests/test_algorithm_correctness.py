@@ -204,6 +204,7 @@ class TestDiscreteExpenseSimulation:
             monthly_burn=10000,
             expense_amount=50000,
             expense_currency="HKD",
+            reporting_currency="HKD",
             fx_rate=1.0,
             safety_margin_pct=0.05,
         )
@@ -223,6 +224,7 @@ class TestDiscreteExpenseSimulation:
             monthly_burn=10000,
             expense_amount=50000,
             expense_currency="HKD",
+            reporting_currency="HKD",
             fx_rate=1.0,
             safety_margin_pct=0.05,
         )
@@ -241,6 +243,7 @@ class TestDiscreteExpenseSimulation:
             monthly_burn=5000,
             expense_amount=50000,
             expense_currency="HKD",
+            reporting_currency="HKD",
             fx_rate=1.0,
             safety_margin_pct=0.05,
         )
@@ -258,6 +261,7 @@ class TestDiscreteExpenseSimulation:
             monthly_burn=5000,
             expense_amount=1000,  # 1000 USD
             expense_currency="USD",
+            reporting_currency="HKD",
             fx_rate=7.8,  # 1 USD = 7.8 HKD
             safety_margin_pct=0.05,
         )

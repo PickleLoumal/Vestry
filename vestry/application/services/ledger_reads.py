@@ -11,8 +11,6 @@ from difflib import SequenceMatcher
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from sqlalchemy import select
-
 from vestry.application.services.bookkeeping_defaults import rank_matching_transactions
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.business_date import (
@@ -24,9 +22,10 @@ from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
 )
-from vestry.ledger.db import session_scope
-from vestry.ledger.models import CreditCardStatementModel
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.repositories.credit_card_statement import (
+    CreditCardStatementRepository,
+)
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
@@ -47,16 +46,25 @@ class LedgerReadService:
         account_repo: LedgerAccountRepository | None = None,
         subscription_repo: LedgerSubscriptionRepository | None = None,
         installment_repo: LedgerInstallmentRepository | None = None,
+        statement_repo: CreditCardStatementRepository | None = None,
         today_provider: Callable[[], date] | None = None,
     ) -> None:
         self._transaction_repo = transaction_repo or LedgerTransactionRepository()
         self._account_repo = account_repo or LedgerAccountRepository()
         self._subscription_repo = subscription_repo or LedgerSubscriptionRepository()
         self._installment_repo = installment_repo or LedgerInstallmentRepository()
+        self._statement_repo = statement_repo or CreditCardStatementRepository()
         self._today_provider = today_provider or ledger_business_date
 
     def _today(self) -> date:
         return self._today_provider()
+
+    @staticmethod
+    def _required_currency(value: Any, *, source: str) -> str:
+        currency = str(value or "").strip().upper()
+        if not currency:
+            raise RuntimeError(f"{source} currency is missing")
+        return currency
 
     async def recent_spending(
         self,
@@ -208,8 +216,8 @@ class LedgerReadService:
         pending_by_account = await self._pending_card_statement_by_account(
             [str(account.get("id") or "") for account in card_accounts],
             currencies_by_account={
-                str(account.get("id") or ""): str(
-                    account.get("currency_code") or "HKD"
+                str(account.get("id") or ""): self._required_currency(
+                    account.get("currency_code"), source="account"
                 )
                 for account in card_accounts
             },
@@ -261,8 +269,8 @@ class LedgerReadService:
         pending_by_account = await self._pending_card_statement_by_account(
             [str(account.get("id") or "") for account in accounts],
             currencies_by_account={
-                str(account.get("id") or ""): str(
-                    account.get("currency_code") or "HKD"
+                str(account.get("id") or ""): self._required_currency(
+                    account.get("currency_code"), source="account"
                 )
                 for account in accounts
             },
@@ -327,8 +335,8 @@ class LedgerReadService:
         pending_by_account = await self._pending_card_statement_by_account(
             [str(account.get("id") or "") for account in accounts],
             currencies_by_account={
-                str(account.get("id") or ""): str(
-                    account.get("currency_code") or "HKD"
+                str(account.get("id") or ""): self._required_currency(
+                    account.get("currency_code"), source="account"
                 )
                 for account in accounts
             },
@@ -338,7 +346,9 @@ class LedgerReadService:
             for account in accounts
         }
         currency_by_id = {
-            str(account.get("id") or ""): str(account.get("currency_code") or "HKD")
+            str(account.get("id") or ""): self._required_currency(
+                account.get("currency_code"), source="account"
+            )
             for account in accounts
         }
         for account_id, statement in pending_by_account.items():
@@ -350,7 +360,9 @@ class LedgerReadService:
                         source_id=str(statement.get("id") or account_id),
                         name=f"{name_by_id.get(account_id, 'Credit card')} statement",
                         amount=statement.get("remaining_due"),
-                        currency=currency_by_id.get(account_id, "HKD"),
+                        currency=self._required_currency(
+                            currency_by_id.get(account_id), source="account"
+                        ),
                         due_date=due,
                         account_id=account_id,
                         status=str(statement.get("status") or "pending"),
@@ -462,7 +474,7 @@ class LedgerReadService:
 
     @staticmethod
     def _normalize_amount(value: Any, currency: Any) -> float:
-        code = str(currency or "HKD").upper()
+        code = LedgerReadService._required_currency(currency, source="money")
         amount = Decimal(str(value or 0))
         validate_currency_amount_precision(amount, code)
         return float(quantize_currency_amount(amount, code))
@@ -727,7 +739,9 @@ class LedgerReadService:
             "status": status,
             "name": name,
             "amount": LedgerReadService._normalize_amount(amount, currency),
-            "currency": str(currency or "HKD").upper(),
+            "currency": LedgerReadService._required_currency(
+                currency, source=source_type
+            ),
             "account_id": str(account_id or ""),
             "category_id": str(category_id) if category_id else None,
             "tags": normalize_tags_for_api(tags),
@@ -841,23 +855,31 @@ class LedgerReadService:
             return {
                 "account_id": str(account.get("id") or ""),
                 "account_name": str(account.get("name") or "Credit card"),
-                "currency": str(account.get("currency_code") or "HKD"),
+                "currency": self._required_currency(
+                    account.get("currency_code"), source="account"
+                ),
                 "due_date": pending_statement.get("due_date"),
                 "amount_due": pending_statement.get("remaining_due"),
                 "minimum_payment_due": pending_statement.get("minimum_payment_due"),
                 "status": pending_statement.get("status"),
                 "source": "pending_statement",
+                "amount_kind": "settlement_remaining_due",
+                "recommendation_allowed": True,
             }
         due_date = self._forecast_due_date(credit_card)
         return {
             "account_id": str(account.get("id") or ""),
             "account_name": str(account.get("name") or "Credit card"),
-            "currency": str(account.get("currency_code") or "HKD"),
+            "currency": self._required_currency(
+                account.get("currency_code"), source="account"
+            ),
             "due_date": due_date,
             "amount_due": credit_card.get("next_statement_amount"),
             "minimum_payment_due": None,
             "status": "forecast",
             "source": "profile_forecast",
+            "amount_kind": "open_cycle_forecast",
+            "recommendation_allowed": False,
         }
 
     def _card_statement_preview_payload(
@@ -881,7 +903,9 @@ class LedgerReadService:
         return {
             "account_id": str(account.get("id") or ""),
             "account_name": str(account.get("name") or "Credit card"),
-            "currency": str(account.get("currency_code") or "HKD"),
+            "currency": self._required_currency(
+                account.get("currency_code"), source="account"
+            ),
             "forecast": forecast,
             "pending_statement": pending_statement,
         }
@@ -905,56 +929,58 @@ class LedgerReadService:
         *,
         currencies_by_account: Mapping[str, str] | None = None,
     ) -> dict[str, dict[str, Any]]:
-        ids = [
-            self._account_repo._coerce_uuid(account_id)
-            for account_id in account_ids
-            if account_id
-        ]
-        ids = [account_id for account_id in ids if account_id is not None]
+        ids = [str(account_id) for account_id in account_ids if str(account_id)]
         if not ids:
             return {}
-        async with session_scope() as session:
-            rows = (
-                (
-                    await session.execute(
-                        select(CreditCardStatementModel)
-                        .where(CreditCardStatementModel.account_id.in_(ids))
-                        .order_by(CreditCardStatementModel.due_date.asc())
-                    )
-                )
-                .scalars()
-                .all()
-            )
         pending: dict[str, dict[str, Any]] = {}
         currency_map = currencies_by_account or {}
         today = self._today()
-        for row in rows:
-            remaining = Decimal(str(row.statement_balance or 0)) - Decimal(
-                str(row.paid_amount or 0)
+        for account_id in ids:
+            currency = self._required_currency(
+                currency_map.get(account_id), source="account"
             )
-            if remaining <= Decimal("0.00"):
+            statements = await self._statement_repo.list_statements(
+                account_id,
+                as_of=today,
+            )
+            actionable = [
+                row
+                for row in statements
+                if row.get("recommendation_allowed") is True
+                and row.get("reminder_state") in {"upcoming", "overdue"}
+            ]
+            if not actionable:
                 continue
-            account_id = str(row.account_id)
-            currency = str(currency_map.get(account_id) or "HKD").upper()
-            status = "overdue" if row.due_date < today else "pending"
+            row = min(
+                actionable,
+                key=lambda item: self._parse_date(item.get("due_date")) or date.max,
+            )
+            remaining = Decimal(str(row.get("settlement_remaining_due") or 0))
             payload = {
-                "id": str(row.id),
+                "id": str(row.get("id") or ""),
                 "account_id": account_id,
-                "due_date": row.due_date.isoformat(),
-                "closing_date": row.closing_date.isoformat(),
+                "due_date": str(row.get("due_date") or ""),
+                "closing_date": str(row.get("closing_date") or ""),
                 "statement_balance": self._normalize_amount(
-                    row.statement_balance, currency
+                    row.get("statement_balance"), currency
                 ),
                 "remaining_due": self._normalize_amount(remaining, currency),
                 "minimum_payment_due": self._normalize_amount(
-                    row.minimum_payment_due, currency
+                    row.get("minimum_payment_due"), currency
                 ),
-                "paid_amount": self._normalize_amount(row.paid_amount, currency),
-                "status": status,
-                "source": row.source,
-                "is_confirmed": row.is_confirmed,
+                "paid_amount": self._normalize_amount(
+                    row.get("effective_paid_amount"), currency
+                ),
+                "status": str(row.get("reminder_state") or "upcoming"),
+                "source": row.get("source"),
+                "is_confirmed": bool(row.get("is_confirmed")),
+                "cycle_state": row.get("cycle_state"),
+                "obligation_state": row.get("obligation_state"),
+                "payment_attribution_basis": row.get("payment_attribution_basis"),
+                "reminder_reason": row.get("reminder_reason"),
+                "recommendation_allowed": True,
             }
-            pending.setdefault(account_id, payload)
+            pending[account_id] = payload
         return pending
 
     @staticmethod
@@ -994,13 +1020,15 @@ class LedgerReadService:
         left: dict[str, Any],
         right: dict[str, Any],
     ) -> str | None:
-        if str(left.get("currency") or "").upper() != str(
-            right.get("currency") or ""
-        ).upper():
+        if (
+            str(left.get("currency") or "").upper()
+            != str(right.get("currency") or "").upper()
+        ):
             return None
-        if str(left.get("frequency") or "").lower() != str(
-            right.get("frequency") or ""
-        ).lower():
+        if (
+            str(left.get("frequency") or "").lower()
+            != str(right.get("frequency") or "").lower()
+        ):
             return None
         left_amount = Decimal(str(left.get("amount") or 0))
         right_amount = Decimal(str(right.get("amount") or 0))
@@ -1057,7 +1085,9 @@ class LedgerReadService:
             "source_id": source_id,
             "name": name,
             "amount": LedgerReadService._normalize_amount(amount, currency),
-            "currency": str(currency or "HKD").upper(),
+            "currency": LedgerReadService._required_currency(
+                currency, source=source_type
+            ),
             "due_date": due_date.isoformat(),
             "account_id": str(account_id or ""),
             "status": status,

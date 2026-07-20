@@ -66,7 +66,7 @@ class InstallmentCreateRequest(BaseModel):
     original_amount: float | None = Field(
         default=None, gt=0, description="Original consumption amount before fees"
     )
-    currency: str = Field(default="HKD", min_length=3, max_length=3)
+    currency: str = Field(..., min_length=3, max_length=3)
     frequency: InstallmentFrequency = Field(default="monthly")
     installments_total: int = Field(..., gt=0, le=600)
     installments_paid: int = Field(default=0, ge=0)
@@ -236,7 +236,7 @@ class InstallmentSettleBaseRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     total_amount: float = Field(..., gt=0)
     original_amount: float | None = Field(default=None, gt=0)
-    currency: str = Field(default="HKD", min_length=3, max_length=3)
+    currency: str = Field(..., min_length=3, max_length=3)
     frequency: InstallmentFrequency = Field(default="monthly")
     installments_total: int = Field(..., gt=0, le=600)
     installment_amount: float = Field(..., gt=0)

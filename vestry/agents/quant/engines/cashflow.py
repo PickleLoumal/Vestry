@@ -44,21 +44,17 @@ def validate_monte_carlo_controls(
 
     if simulations < 1 or simulations > MAX_MONTE_CARLO_SIMULATIONS:
         raise ValueError(
-            "num_simulations must be between 1 and "
-            f"{MAX_MONTE_CARLO_SIMULATIONS}"
+            f"num_simulations must be between 1 and {MAX_MONTE_CARLO_SIMULATIONS}"
         )
     if horizon_months < 1 or horizon_months > MAX_MONTE_CARLO_MONTHS:
-        raise ValueError(
-            "months must be between 1 and "
-            f"{MAX_MONTE_CARLO_MONTHS}"
-        )
+        raise ValueError(f"months must be between 1 and {MAX_MONTE_CARLO_MONTHS}")
     return simulations, horizon_months
 
 
 def _create_liquidity_runway_model():
     """
     Factory function to create LiquidityRunwayModel only when Cashflower is available.
-    
+
     Cashflower uses FUNCTIONAL programming style:
     - @variable() decorated functions must have signature (t, stoch) - NO self parameter
     - Model parameters are passed via ModelPointSet
@@ -71,13 +67,13 @@ def _create_liquidity_runway_model():
     class _LiquidityRunwayModel(Model):
         """
         Actuarial-grade liquidity model using Cashflower DAG.
-        
+
         Models liquid asset evolution over time with:
         - Monthly income/expense flows
         - Inflation-adjusted expenses
         - Investment returns on liquid assets
         - Income interruption scenarios (job loss, etc.)
-        
+
         Model parameters (passed via ModelPointSet):
         - initial_liquid_assets: Starting liquid assets
         - base_monthly_income: Monthly income before interruption
@@ -85,7 +81,7 @@ def _create_liquidity_runway_model():
         - inflation_rate: Annual inflation rate (default 0.025)
         - expected_return: Annual expected return (default 0.07)
         - income_stop_month: Month when income stops (default 9999)
-        
+
         Usage:
             model = _LiquidityRunwayModel()
             model_points = ModelPointSet(data=[{
@@ -103,10 +99,10 @@ def _create_liquidity_runway_model():
         def liquid_assets(t, stoch):
             """
             Liquid assets at time t, considering investment returns.
-            
+
             Formula: A(t) = A(t-1) + Income(t) - Expense(t) + Returns(t)
             where Returns(t) = A(t-1) * monthly_return_rate
-            
+
             Note: cashflower provides model instance and other variables in execution context.
             Variable functions access parameters via model.get() and call other variables by name.
             """
@@ -129,7 +125,7 @@ def _create_liquidity_runway_model():
         def monthly_expense(t, stoch):
             """
             Monthly expense considering inflation.
-            
+
             Formula: E(t) = E(0) * (1 + monthly_inflation)^t
             """
             base_expense = model.get("base_monthly_expense", 0.0)  # type: ignore[name-defined]
@@ -141,7 +137,7 @@ def _create_liquidity_runway_model():
         def monthly_income(t, stoch):
             """
             Monthly income (can be interrupted by events like job loss).
-            
+
             Returns 0 after income_stop_month to simulate job loss.
             """
             income_stop_month = model.get("income_stop_month", 9999)  # type: ignore[name-defined]
@@ -158,7 +154,7 @@ def _create_liquidity_runway_model():
         def runway_status(t, stoch):
             """
             Real-time status assessment based on liquidity coverage.
-            
+
             Status levels:
             - BANKRUPT: Assets <= 0
             - CRITICAL: Assets < 3 months expenses
@@ -254,42 +250,60 @@ class CashFlowEngine:
             model = LiquidityRunwayModel()
 
             # Base scenario - create ModelPointSet with parameters
-            base_model_points = ModelPointSet(data=[{
-                "initial_liquid_assets": liquid_assets,
-                "base_monthly_income": monthly_income,
-                "base_monthly_expense": monthly_expense,
-                "inflation_rate": inflation_rate,
-                "expected_return": expected_return,
-                "income_stop_month": 9999,  # No interruption
-            }])
+            base_model_points = ModelPointSet(
+                data=[
+                    {
+                        "initial_liquid_assets": liquid_assets,
+                        "base_monthly_income": monthly_income,
+                        "base_monthly_expense": monthly_expense,
+                        "inflation_rate": inflation_rate,
+                        "expected_return": expected_return,
+                        "income_stop_month": 9999,  # No interruption
+                    }
+                ]
+            )
 
             # Run model and find bankruptcy month
             base_results = model.run(base_model_points, max_t=max_months)
-            base_months = self._find_bankruptcy_month_from_results(base_results, max_months)
+            base_months = self._find_bankruptcy_month_from_results(
+                base_results, max_months
+            )
 
             # Optimistic scenario (lower inflation, higher returns)
-            optimistic_model_points = ModelPointSet(data=[{
-                "initial_liquid_assets": liquid_assets,
-                "base_monthly_income": monthly_income,
-                "base_monthly_expense": monthly_expense,
-                "inflation_rate": inflation_rate * 0.8,
-                "expected_return": expected_return * 1.2,
-                "income_stop_month": 9999,
-            }])
+            optimistic_model_points = ModelPointSet(
+                data=[
+                    {
+                        "initial_liquid_assets": liquid_assets,
+                        "base_monthly_income": monthly_income,
+                        "base_monthly_expense": monthly_expense,
+                        "inflation_rate": inflation_rate * 0.8,
+                        "expected_return": expected_return * 1.2,
+                        "income_stop_month": 9999,
+                    }
+                ]
+            )
             optimistic_results = model.run(optimistic_model_points, max_t=max_months)
-            optimistic_months = self._find_bankruptcy_month_from_results(optimistic_results, max_months)
+            optimistic_months = self._find_bankruptcy_month_from_results(
+                optimistic_results, max_months
+            )
 
             # Pessimistic scenario (higher inflation, lower returns)
-            pessimistic_model_points = ModelPointSet(data=[{
-                "initial_liquid_assets": liquid_assets,
-                "base_monthly_income": monthly_income,
-                "base_monthly_expense": monthly_expense,
-                "inflation_rate": inflation_rate * 1.5,
-                "expected_return": expected_return * 0.5,
-                "income_stop_month": 9999,
-            }])
+            pessimistic_model_points = ModelPointSet(
+                data=[
+                    {
+                        "initial_liquid_assets": liquid_assets,
+                        "base_monthly_income": monthly_income,
+                        "base_monthly_expense": monthly_expense,
+                        "inflation_rate": inflation_rate * 1.5,
+                        "expected_return": expected_return * 0.5,
+                        "income_stop_month": 9999,
+                    }
+                ]
+            )
             pessimistic_results = model.run(pessimistic_model_points, max_t=max_months)
-            pessimistic_months = self._find_bankruptcy_month_from_results(pessimistic_results, max_months)
+            pessimistic_months = self._find_bankruptcy_month_from_results(
+                pessimistic_results, max_months
+            )
 
             # Calculate bankruptcy probability (simplified: based on scenario weights)
             bankruptcy_prob = 0.0
@@ -326,7 +340,9 @@ class CashFlowEngine:
                 liquid_assets, monthly_income, monthly_expense, monthly_burn
             )
 
-    def _find_bankruptcy_month_from_results(self, results, max_months: int = 120) -> float:
+    def _find_bankruptcy_month_from_results(
+        self, results, max_months: int = 120
+    ) -> float:
         """
         Find month when bankruptcy occurs from Cashflower model results.
 
@@ -343,7 +359,9 @@ class CashFlowEngine:
             if hasattr(results, "get"):
                 liquid_assets = results.get("liquid_assets", {})
             elif hasattr(results, "__getitem__"):
-                liquid_assets = results["liquid_assets"] if "liquid_assets" in results else {}
+                liquid_assets = (
+                    results["liquid_assets"] if "liquid_assets" in results else {}
+                )
             else:
                 return 999.0
 
@@ -359,7 +377,7 @@ class CashFlowEngine:
                         assets = liquid_assets[0].get(month, None)
                     else:
                         continue
-                    
+
                     if assets is not None and assets <= 0:
                         return float(month)
 
@@ -367,7 +385,6 @@ class CashFlowEngine:
         except Exception:
             return 999.0
 
-    
     def _project_runway_fallback(
         self,
         liquid_assets: float,
@@ -450,31 +467,39 @@ class CashFlowEngine:
         params = event_params or {}
         income_reduction_pct = params.get("income_reduction_pct", 0.0)
         expense_increase_pct = params.get("expense_increase_pct", 0.0)
-        
+
         # Calculate baseline
         baseline_net = monthly_income - monthly_expense
         baseline_burn = abs(baseline_net) if baseline_net < 0 else 0.0
-        
+
         # Apply event impact
         shocked_income = monthly_income * (1 - income_reduction_pct)
         shocked_expense = monthly_expense * (1 + expense_increase_pct)
         shocked_net = shocked_income - shocked_expense
-        
+
         # Calculate runway before and after
         if baseline_net >= 0:
-            runway_before = liquid_assets / monthly_expense if monthly_expense > 0 else 999.0
+            runway_before = (
+                liquid_assets / monthly_expense if monthly_expense > 0 else 999.0
+            )
         else:
-            runway_before = liquid_assets / baseline_burn if baseline_burn > 0 else 999.0
-        
+            runway_before = (
+                liquid_assets / baseline_burn if baseline_burn > 0 else 999.0
+            )
+
         if shocked_net >= 0:
-            runway_after = liquid_assets / shocked_expense if shocked_expense > 0 else 999.0
+            runway_after = (
+                liquid_assets / shocked_expense if shocked_expense > 0 else 999.0
+            )
         else:
             shocked_burn = abs(shocked_net)
             runway_after = liquid_assets / shocked_burn if shocked_burn > 0 else 0.0
-        
+
         # Calculate recovery months (when would the user recover to normal)
         if shocked_net < 0:
-            recovery_months = int(max(0, (liquid_assets * 0.5) / abs(shocked_net)))  # Time to half liquidity
+            recovery_months = int(
+                max(0, (liquid_assets * 0.5) / abs(shocked_net))
+            )  # Time to half liquidity
         else:
             recovery_months = 0  # No recovery needed if still positive
 
@@ -535,17 +560,25 @@ class CashFlowEngine:
             num_simulations=num_simulations,
             months=months,
         )
-        
+
         # Run Monte Carlo simulation
-        bankruptcy_prob, final_assets, yearly_paths = self._monte_carlo_bankruptcy_detailed(
-            liquid_assets, monthly_income, monthly_expense, num_simulations, months
+        bankruptcy_prob, final_assets, yearly_paths = (
+            self._monte_carlo_bankruptcy_detailed(
+                liquid_assets, monthly_income, monthly_expense, num_simulations, months
+            )
         )
-        
+
         return {
             "bankruptcy_probability": bankruptcy_prob,
-            "median_final_assets": float(np.median(final_assets)) if final_assets else 0.0,
-            "percentile_5": float(np.percentile(final_assets, 5)) if final_assets else 0.0,
-            "percentile_95": float(np.percentile(final_assets, 95)) if final_assets else 0.0,
+            "median_final_assets": float(np.median(final_assets))
+            if final_assets
+            else 0.0,
+            "percentile_5": float(np.percentile(final_assets, 5))
+            if final_assets
+            else 0.0,
+            "percentile_95": float(np.percentile(final_assets, 95))
+            if final_assets
+            else 0.0,
             "num_simulations": num_simulations,
             "yearly_paths": yearly_paths,  # For chart visualization
         }
@@ -562,18 +595,16 @@ class CashFlowEngine:
         Run Monte Carlo simulation for bankruptcy probability.
 
         Uses numpy for efficient vectorized simulation.
-        
+
         Returns:
             Tuple of (bankruptcy_probability, list of final assets, yearly_paths with p10/p50/p90)
         """
         bankruptcies = 0
         final_assets_list = []
-        
+
         # Track assets at each year-end for all simulations
         last_year_bucket = (months + 11) // 12
-        yearly_snapshots: list[list[float]] = [
-            [] for _ in range(last_year_bucket + 1)
-        ]
+        yearly_snapshots: list[list[float]] = [[] for _ in range(last_year_bucket + 1)]
 
         # Volatility assumptions (calibrated for stable employment)
         income_volatility = 0.05  # 5% monthly income volatility (was 10%)
@@ -590,12 +621,18 @@ class CashFlowEngine:
             for month in range(months):
                 # Stochastic income (can drop to 0 with small probability)
                 income_shock = rng.normal(1.0, income_volatility)
-                job_loss = rng.random() < 0.001  # 0.1% monthly job loss risk (~1.2% annual)
+                job_loss = (
+                    rng.random() < 0.001
+                )  # 0.1% monthly job loss risk (~1.2% annual)
                 income = 0.0 if job_loss else monthly_income * max(0, income_shock)
 
                 # Stochastic expense (inflation + volatility)
                 expense_shock = rng.normal(1.0, expense_volatility)
-                expense = monthly_expense * (1 + inflation_rate) ** month * max(0.8, expense_shock)
+                expense = (
+                    monthly_expense
+                    * (1 + inflation_rate) ** month
+                    * max(0.8, expense_shock)
+                )
 
                 # Update assets
                 assets = assets + income - expense
@@ -608,7 +645,7 @@ class CashFlowEngine:
                     for y in range(current_year, last_year_bucket + 1):
                         yearly_snapshots[y].append(0.0)
                     break
-                
+
                 # Record year-end snapshots
                 if (month + 1) % 12 == 0 or month + 1 == months:
                     year_idx = min((month + 12) // 12, last_year_bucket)
@@ -625,12 +662,14 @@ class CashFlowEngine:
         for year_idx in range(last_year_bucket + 1):
             snapshots = yearly_snapshots[year_idx]
             if snapshots:
-                yearly_paths.append({
-                    "year": year_idx,
-                    "p10": float(np.percentile(snapshots, 10)),
-                    "p50": float(np.percentile(snapshots, 50)),
-                    "p90": float(np.percentile(snapshots, 90)),
-                })
+                yearly_paths.append(
+                    {
+                        "year": year_idx,
+                        "p10": float(np.percentile(snapshots, 10)),
+                        "p50": float(np.percentile(snapshots, 50)),
+                        "p90": float(np.percentile(snapshots, 90)),
+                    }
+                )
 
         return bankruptcies / iterations, final_assets_list, yearly_paths
 
@@ -639,16 +678,17 @@ class CashFlowEngine:
         current_liquid_assets: float,
         monthly_burn: float,
         expense_amount: float,
-        expense_currency: str = "HKD",
+        expense_currency: str,
+        reporting_currency: str,
         fx_rate: float = 1.0,
         safety_margin_pct: float = 0.05,
         monthly_expense: float = 0.0,
     ) -> dict[str, float | str]:
         """
         Simulate a one-off (discrete) expense impact on liquidity and runway.
-        
+
         Includes FX buffer logic for cross-currency purchases.
-        
+
         Args:
             current_liquid_assets: Net liquid assets (cash + liquid investments)
             monthly_burn: Average monthly burn rate (positive number). If 0 (saving), use monthly_expense.
@@ -657,7 +697,7 @@ class CashFlowEngine:
             fx_rate: Exchange rate to Base Currency (e.g. JPY/HKD).
             safety_margin_pct: Buffer for FX volatility (default 5%).
             monthly_expense: Average monthly expense (for runway if income stops).
-            
+
         Returns:
             Dictionary with expense details and runway impact.
         """
@@ -667,7 +707,9 @@ class CashFlowEngine:
 
         # 2. Pre-Expense State - use monthly_expense for emergency runway if no burn
         effective_burn = monthly_burn if monthly_burn > 0 else monthly_expense
-        runway_pre = current_liquid_assets / effective_burn if effective_burn > 0 else 9999.0
+        runway_pre = (
+            current_liquid_assets / effective_burn if effective_burn > 0 else 9999.0
+        )
         theoretical_runway_pre = 9999.0 if monthly_burn <= 0 else runway_pre
 
         # 3. Post-Expense State
@@ -693,7 +735,7 @@ class CashFlowEngine:
         return {
             "expense_original": expense_amount,
             "expense_currency": expense_currency,
-            "reporting_currency": "HKD",
+            "reporting_currency": reporting_currency,
             "fx_rate_used": fx_rate,
             "expense_reporting_amount": round(base_cost, 2),
             "expense_buffered_reporting_amount": round(buffered_cost, 2),
@@ -703,7 +745,9 @@ class CashFlowEngine:
             "liquid_assets_pre": round(current_liquid_assets, 2),
             "liquid_assets_post": round(liquid_post, 2),
             "runway_pre_months": round(runway_pre, 1) if runway_pre < 9999.0 else "Inf",
-            "runway_post_months": round(runway_post, 1) if runway_post < 9999.0 else "Inf",
+            "runway_post_months": round(runway_post, 1)
+            if runway_post < 9999.0
+            else "Inf",
             "theoretical_runway": theoretical_runway_pre,
             "status": status,
         }
@@ -712,7 +756,7 @@ class CashFlowEngine:
         self,
         financial_snapshot: dict,
         expense_amount: float,
-        expense_currency: str = "HKD",
+        expense_currency: str,
         fx_rate: float = 1.0,
         safety_margin_pct: float = 0.05,
         investment_return_rate: float = 0.07,
@@ -720,16 +764,16 @@ class CashFlowEngine:
     ) -> SpendingRiskAssessment:
         """
         Comprehensive spending simulation with multi-dimensional risk assessment.
-        
+
         Aggregates existing engine calculations into a complete risk profile.
         This is the PRIMARY simulation method for spending decisions.
-        
+
         Architecture:
         - Uses simulate_discrete_expense() for core simulation
         - Uses calculate_bankruptcy_probability() for Monte Carlo
         - Calculates concentration risk and opportunity cost using numpy-financial
         - Returns structured SpendingRiskAssessment for Strategist
-        
+
         Args:
             financial_snapshot: From analytics.get_financial_snapshot()
             expense_amount: Expense amount in original currency
@@ -738,7 +782,7 @@ class CashFlowEngine:
             safety_margin_pct: FX volatility buffer
             investment_return_rate: Annual return assumption for opportunity cost
             projection_years: Years for opportunity cost projection
-        
+
         Returns:
             SpendingRiskAssessment with complete risk profile
         """
@@ -748,11 +792,20 @@ class CashFlowEngine:
         avg_expense = financial_snapshot.get("avg_expense", 0.0)
         avg_net = financial_snapshot.get("avg_net", 0.0)
         net_worth_data = financial_snapshot.get("net_worth_data", {})
-        
+        reporting_currency = (
+            str(net_worth_data.get("reporting_currency") or "").strip().upper()
+        )
+        if not reporting_currency:
+            raise ValueError("financial snapshot reporting currency is required")
+
         net_worth = net_worth_data.get("net_worth", 0.0)
         financial_structure = net_worth_data.get("financial_structure", {})
-        debt_quality_score = financial_structure.get("debt_quality_score") if financial_structure else None
-        
+        debt_quality_score = (
+            financial_structure.get("debt_quality_score")
+            if financial_structure
+            else None
+        )
+
         # === Core Simulation (existing method) ===
         actual_burn = max(0, avg_expense - avg_income)
         sim_result = self.simulate_discrete_expense(
@@ -760,11 +813,12 @@ class CashFlowEngine:
             monthly_burn=actual_burn,
             expense_amount=expense_amount,
             expense_currency=expense_currency,
+            reporting_currency=reporting_currency,
             fx_rate=fx_rate,
             safety_margin_pct=safety_margin_pct,
             monthly_expense=avg_expense,
         )
-        
+
         # Parse simulation results
         expense_base = sim_result.get(
             "expense_buffered_reporting_amount",
@@ -777,18 +831,12 @@ class CashFlowEngine:
         # Separate the two assumptions explicitly:
         # - emergency coverage assumes income stops and monthly expenses continue
         # - net-burn runway assumes income continues at the recent average
-        emergency_coverage_pre = (
-            liquid_pre / avg_expense if avg_expense > 0 else 9999.0
-        )
+        emergency_coverage_pre = liquid_pre / avg_expense if avg_expense > 0 else 9999.0
         emergency_coverage_post = (
             liquid_post / avg_expense if avg_expense > 0 else 9999.0
         )
-        net_burn_runway_pre = (
-            liquid_pre / actual_burn if actual_burn > 0 else 9999.0
-        )
-        net_burn_runway_post = (
-            liquid_post / actual_burn if actual_burn > 0 else 9999.0
-        )
+        net_burn_runway_pre = liquid_pre / actual_burn if actual_burn > 0 else 9999.0
+        net_burn_runway_post = liquid_post / actual_burn if actual_burn > 0 else 9999.0
         recovery_months_to_restore_spend = (
             expense_base / avg_net if avg_net > 0 else None
         )
@@ -797,7 +845,7 @@ class CashFlowEngine:
         # gated on liquidity under a zero-income stress assumption.
         runway_pre = emergency_coverage_pre
         runway_post = emergency_coverage_post
-        
+
         # === Concentration Risk ===
         if net_worth > 0:
             concentration_ratio = min(1.0, expense_base / net_worth)
@@ -805,7 +853,7 @@ class CashFlowEngine:
             concentration_ratio = min(1.0, expense_base / liquid_assets)
         else:
             concentration_ratio = 1.0
-        
+
         if concentration_ratio < 0.10:
             concentration_risk_level = "Low"
         elif concentration_ratio < 0.20:
@@ -814,24 +862,31 @@ class CashFlowEngine:
             concentration_risk_level = "High"
         else:
             concentration_risk_level = "Extreme"
-        
+
         # === Opportunity Cost (using numpy-financial) ===
         # Future value of expense_base at investment_return_rate over projection_years
         try:
             import numpy_financial as npf
+
             # FV = PV * (1 + r)^n
-            opportunity_cost_10yr = float(npf.fv(
-                rate=investment_return_rate,
-                nper=projection_years,
-                pmt=0,
-                pv=-expense_base,  # Negative because it's an investment
-            ))
+            opportunity_cost_10yr = float(
+                npf.fv(
+                    rate=investment_return_rate,
+                    nper=projection_years,
+                    pmt=0,
+                    pv=-expense_base,  # Negative because it's an investment
+                )
+            )
         except Exception:
             # Fallback: simple compound interest
-            opportunity_cost_10yr = expense_base * ((1 + investment_return_rate) ** projection_years)
-        
-        opportunity_cost_ratio = opportunity_cost_10yr / expense_base if expense_base > 0 else 0
-        
+            opportunity_cost_10yr = expense_base * (
+                (1 + investment_return_rate) ** projection_years
+            )
+
+        opportunity_cost_ratio = (
+            opportunity_cost_10yr / expense_base if expense_base > 0 else 0
+        )
+
         if liquid_post <= 0:
             status = "Bankrupt"
         elif emergency_coverage_post < 3:
@@ -844,7 +899,7 @@ class CashFlowEngine:
         # === Liquidity Coverage ===
         liquidity_coverage_pre = emergency_coverage_pre
         liquidity_coverage_post = emergency_coverage_post
-        
+
         if liquidity_coverage_post >= 6:
             emergency_fund_status = "Healthy"
         elif liquidity_coverage_post >= 3:
@@ -853,15 +908,15 @@ class CashFlowEngine:
             emergency_fund_status = "Low"
         else:
             emergency_fund_status = "Critical"
-        
+
         # === Savings Rate ===
         savings_rate = (avg_net / avg_income) if avg_income > 0 else None
-        
+
         # === Monte Carlo (optional, only if meaningful) ===
         success_rate_pre = None
         success_rate_post = None
         success_rate_impact = None
-        
+
         if liquid_assets > 0 and avg_expense > 0:
             try:
                 mc_pre = self.calculate_bankruptcy_probability(
@@ -878,16 +933,20 @@ class CashFlowEngine:
                     num_simulations=1000,
                     months=60,
                 )
-                success_rate_pre = round((1 - mc_pre.get("bankruptcy_probability", 0)) * 100, 1)
-                success_rate_post = round((1 - mc_post.get("bankruptcy_probability", 0)) * 100, 1)
+                success_rate_pre = round(
+                    (1 - mc_pre.get("bankruptcy_probability", 0)) * 100, 1
+                )
+                success_rate_post = round(
+                    (1 - mc_post.get("bankruptcy_probability", 0)) * 100, 1
+                )
                 success_rate_impact = success_rate_post - success_rate_pre
             except Exception:
                 pass
-        
+
         # === Generate Bull/Bear Factors ===
         bull_factors = []
         bear_factors = []
-        
+
         # Bull factors (reasons to approve)
         if runway_post > 18:
             bull_factors.append(
@@ -901,37 +960,55 @@ class CashFlowEngine:
             bull_factors.append(
                 f"Strong income-stable runway: {net_burn_runway_post:.1f} months remaining"
             )
-        if recovery_months_to_restore_spend is not None and recovery_months_to_restore_spend <= 3:
+        if (
+            recovery_months_to_restore_spend is not None
+            and recovery_months_to_restore_spend <= 3
+        ):
             bull_factors.append(
                 f"Fast recovery: {recovery_months_to_restore_spend:.1f} months to restore spend"
             )
         if concentration_ratio < 0.10:
-            bull_factors.append(f"Low concentration: only {concentration_ratio*100:.1f}% of net worth")
+            bull_factors.append(
+                f"Low concentration: only {concentration_ratio * 100:.1f}% of net worth"
+            )
         if savings_rate and savings_rate > 0.20:
-            bull_factors.append(f"Healthy savings rate: {savings_rate*100:.1f}%")
+            bull_factors.append(f"Healthy savings rate: {savings_rate * 100:.1f}%")
         if emergency_fund_status == "Healthy":
-            bull_factors.append(f"Emergency fund intact: {liquidity_coverage_post:.1f} months")
+            bull_factors.append(
+                f"Emergency fund intact: {liquidity_coverage_post:.1f} months"
+            )
         if debt_quality_score and debt_quality_score > 80:
             bull_factors.append(f"Healthy debt structure: {debt_quality_score:.0f}/100")
-        
+
         # Bear factors (reasons to reject)
         if runway_post < 6:
             bear_factors.append(
                 f"Low emergency coverage: only {runway_post:.1f} months remaining"
             )
         if concentration_ratio > 0.20:
-            bear_factors.append(f"High concentration: {concentration_ratio*100:.1f}% of net worth")
+            bear_factors.append(
+                f"High concentration: {concentration_ratio * 100:.1f}% of net worth"
+            )
         if opportunity_cost_ratio > 1.5:
-            bear_factors.append(f"High opportunity cost: {expense_currency} {opportunity_cost_10yr:,.0f} in 10 years")
+            bear_factors.append(
+                f"High opportunity cost: {expense_currency} {opportunity_cost_10yr:,.0f} in 10 years"
+            )
         if emergency_fund_status in ("Low", "Critical"):
-            bear_factors.append(f"Emergency fund depleted: only {liquidity_coverage_post:.1f} months")
-        if recovery_months_to_restore_spend is not None and recovery_months_to_restore_spend > 6:
+            bear_factors.append(
+                f"Emergency fund depleted: only {liquidity_coverage_post:.1f} months"
+            )
+        if (
+            recovery_months_to_restore_spend is not None
+            and recovery_months_to_restore_spend > 6
+        ):
             bear_factors.append(
                 f"Slow recovery: {recovery_months_to_restore_spend:.1f} months to restore spend"
             )
         if success_rate_impact and success_rate_impact < -5:
-            bear_factors.append(f"Increased bankruptcy risk: {abs(success_rate_impact):.1f}% higher")
-        
+            bear_factors.append(
+                f"Increased bankruptcy risk: {abs(success_rate_impact):.1f}% higher"
+            )
+
         # === Overall Recommendation ===
         if status == "Bankrupt":
             recommendation = "Reject"
@@ -941,7 +1018,7 @@ class CashFlowEngine:
             recommendation = "Caution"
         else:
             recommendation = "Approve"
-        
+
         # === Generate LaTeX Formulas ===
         formulas = {
             "opportunity_cost": (
@@ -952,7 +1029,7 @@ class CashFlowEngine:
             "concentration_ratio": (
                 f"\\text{{Concentration}} = \\frac{{\\text{{Expense}}}}{{\\text{{Net Worth}}}} = "
                 f"\\frac{{{expense_currency}\\,{expense_base:,.0f}}}{{{expense_currency}\\,{net_worth:,.0f}}} = "
-                f"{concentration_ratio*100:.1f}\\%"
+                f"{concentration_ratio * 100:.1f}\\%"
             ),
             "emergency_coverage_post": (
                 f"\\text{{Emergency Coverage}}_{{\\text{{post}}}} = "
@@ -969,7 +1046,7 @@ class CashFlowEngine:
                 f"\\frac{{{expense_currency}\\,{expense_base:,.0f}}}{{{expense_currency}\\,{avg_net:,.0f}}} = "
                 f"{recovery_months_to_restore_spend:.1f}\\text{{ months}}"
             )
-        
+
         return SpendingRiskAssessment(
             expense_amount=expense_base,
             expense_currency=expense_currency,

@@ -22,7 +22,7 @@ from vestry.agents.quant.tools import (
     quant_get_income_impl,
     quant_simulate_spending_impl,
 )
-from vestry.orchestrator.tools.facts import _attach_facts
+from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
 def build_quant_handlers(quant_agent) -> dict[str, Any]:
@@ -32,23 +32,23 @@ def build_quant_handlers(quant_agent) -> dict[str, Any]:
         if "cash_flow_months" in arguments:
             arguments["cash_flow_months"] = int(arguments["cash_flow_months"])
         result = await quant_deep_scan_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_deep_scan", result)
+        return _attach_evidence("quant_deep_scan", result)
 
     async def quant_get_balance(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_balance_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_get_balance", result)
+        return _attach_evidence("quant_get_balance", result)
 
     async def quant_get_expenses(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_expenses_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_get_expenses", result)
+        return _attach_evidence("quant_get_expenses", result)
 
     async def quant_get_income(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_income_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_get_income", result)
+        return _attach_evidence("quant_get_income", result)
 
     async def quant_get_cashflow(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_cashflow_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_get_cashflow", result)
+        return _attach_evidence("quant_get_cashflow", result)
 
     async def quant_get_budget_diagnostics(
         arguments: dict[str, Any],
@@ -57,33 +57,33 @@ def build_quant_handlers(quant_agent) -> dict[str, Any]:
             agent=quant_agent,
             **arguments,
         )
-        return _attach_facts("quant_get_budget_diagnostics", result)
+        return _attach_evidence("quant_get_budget_diagnostics", result)
 
     async def quant_simulate_spending(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_simulate_spending_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_simulate_spending", result)
+        return _attach_evidence("quant_simulate_spending", result)
 
     async def quant_analyze_drawdown(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_analyze_drawdown_impl(agent=quant_agent, **arguments)
         if not isinstance(result, dict):
             result = {"result": result}
-        return _attach_facts("quant_analyze_drawdown", result)
+        return _attach_evidence("quant_analyze_drawdown", result)
 
     async def quant_get_accounts(_arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_accounts_impl(agent=quant_agent)
-        return _attach_facts("quant_get_accounts", result)
+        return _attach_evidence("quant_get_accounts", result)
 
     async def quant_account_snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_account_snapshot_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_account_snapshot", result)
+        return _attach_evidence("quant_account_snapshot", result)
 
     async def quant_get_goals(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_goals_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_get_goals", result)
+        return _attach_evidence("quant_get_goals", result)
 
     async def quant_eval_formula(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_eval_formula_impl(agent=quant_agent, **arguments)
-        return _attach_facts("quant_eval_formula", result)
+        return _attach_evidence("quant_eval_formula", result)
 
     return {
         "quant_deep_scan": quant_deep_scan,

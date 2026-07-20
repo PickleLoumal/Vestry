@@ -6,7 +6,7 @@ from datetime import date
 from typing import Any
 
 from vestry.application.services.ledger_reads import LedgerReadService
-from vestry.orchestrator.tools.facts import _attach_facts
+from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
 def _parse_optional_string_list(value: Any) -> list[str] | None:
@@ -38,30 +38,32 @@ def build_ledger_read_handlers() -> dict[str, Any]:
             match_query=arguments.get("match_query"),
             period=str(arguments.get("period") or "this_week"),
         )
-        return _attach_facts("ledger_recent_spending_read", result)
+        return _attach_evidence("ledger_recent_spending_read", result)
 
     async def ledger_accounts_read(_arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().accounts_summary()
-        return _attach_facts("ledger_accounts_read", result)
+        return _attach_evidence("ledger_accounts_read", result)
 
     async def ledger_subscriptions_read(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().subscriptions_summary(
             active_only=bool(arguments.get("active_only", True))
         )
-        return _attach_facts("ledger_subscriptions_read", result)
+        return _attach_evidence("ledger_subscriptions_read", result)
 
     async def ledger_card_statement_read(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().card_statement_preview(
             account_id=arguments.get("account_id")
         )
-        return _attach_facts("ledger_card_statement_read", result)
+        return _attach_evidence("ledger_card_statement_read", result)
 
-    async def ledger_upcoming_payments_read(arguments: dict[str, Any]) -> dict[str, Any]:
+    async def ledger_upcoming_payments_read(
+        arguments: dict[str, Any],
+    ) -> dict[str, Any]:
         result = await LedgerReadService().upcoming_payments(
             horizon_days=int(arguments.get("horizon_days") or 7),
             include_overdue=bool(arguments.get("include_overdue", True)),
         )
-        return _attach_facts("ledger_upcoming_payments_read", result)
+        return _attach_evidence("ledger_upcoming_payments_read", result)
 
     return {
         "ledger_recent_spending_read": ledger_recent_spending_read,

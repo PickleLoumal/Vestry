@@ -65,7 +65,9 @@ def create_budget(
     ledger_id: str | None = typer.Option(
         None, "--ledger-id", help="Optional ledger ID."
     ),
-    currency: str = typer.Option("HKD", "--currency", help="Currency code."),
+    currency: str = typer.Option(
+        ..., "--currency", help="Settings reporting currency."
+    ),
     category_id: str | None = typer.Option(
         None, "--category-id", help="Optional category ID."
     ),

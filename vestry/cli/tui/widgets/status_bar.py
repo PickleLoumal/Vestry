@@ -18,7 +18,7 @@ class StatusBar(Static):
         self,
         *,
         ledger_name: str = "All Ledgers",
-        currency: str = "HKD",
+        currency: str = "—",
         connected: bool = True,
         version: str = "v0.11.0",
     ) -> None:

@@ -1,10 +1,8 @@
 """Tests for the number-free qualitative summary_text helper in quant tools.
 
-These guard the Task 2.2 citation-fix contract: every quant tool gains a
-``summary_text`` key that is a SHORT, qualitative, *number-free* string. The
-single source of truth for "numbers" is
-``vestry.utils.number_extraction.extract_numbers`` — a string is number-free
-iff it extracts to ``[]``.
+These guard the qualitative tool-summary contract: summary text must remain
+short and number-free. Visible quantities are detected by the same exact
+parser used by attribution validation.
 """
 
 from __future__ import annotations
@@ -12,7 +10,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
-from vestry.utils.number_extraction import extract_numbers
+from vestry.attribution.quantity_parser import parse_visible_quantities
 
 _KINDS = (
     "deep_scan",
@@ -57,7 +55,7 @@ def test_qualitative_summary_text_is_number_free_for_all_kinds():
         text = helper(kind)
         assert isinstance(text, str)
         assert text.strip(), f"summary_text for {kind!r} must be non-empty"
-        assert extract_numbers(text) == [], (
+        assert parse_visible_quantities(text) == (), (
             f"summary_text for {kind!r} must be number-free, got: {text!r}"
         )
 
@@ -67,6 +65,6 @@ def test_qualitative_summary_text_status_clause_is_number_free():
     text = helper("deep_scan", status="Warning")
     assert isinstance(text, str)
     assert text.strip()
-    assert extract_numbers(text) == [], (
+    assert parse_visible_quantities(text) == (), (
         f"status-clause summary_text must be number-free, got: {text!r}"
     )

@@ -27,7 +27,7 @@ def compute_credit_card_current_balance(
     *,
     ledger_balance: Decimal,
     installment_outstanding_amount: Decimal,
-    currency: str = "HKD",
+    currency: str,
 ) -> Decimal:
     """
     Credit-card current balance semantics shown to users.

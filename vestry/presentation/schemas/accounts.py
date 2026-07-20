@@ -45,6 +45,16 @@ PaymentMode = Literal["minimum", "full", "custom"]
 OverUnderDecision = Literal["carry", "overpay", "reconcile"]
 TimelineSegmentState = Literal["pending", "active", "inactive"]
 PaymentProgressKind = Literal["paid", "overpaid"]
+CreditCardCycleState = Literal["open", "naturally_closed", "manually_closed"]
+CreditCardObligationState = Literal["forecast", "unpaid", "partially_paid", "paid"]
+CreditCardReminderDisposition = Literal["active", "user_suppressed"]
+CreditCardReminderState = Literal[
+    "not_eligible",
+    "upcoming",
+    "overdue",
+    "suppressed",
+    "resolved",
+]
 
 
 def normalize_card_last4(value: str | None) -> str | None:
@@ -164,8 +174,10 @@ class CreditCardStatementResponse(BaseModel):
     minimum_payment_due: float
     paid_amount: float
     cash_paid_amount: float = 0
+    effective_paid_amount: float = 0
     statement_credit_amount: float = 0
     remaining_due: float = 0
+    settlement_remaining_due: float = 0
     payment_progress_label: str
     payment_progress_kind: PaymentProgressKind
     payment_progress_paid_percent: int = Field(..., ge=0, le=100)
@@ -184,6 +196,16 @@ class CreditCardStatementResponse(BaseModel):
     manual_close_note: str | None = None
     manual_close_updated_at: str | None = None
     manual_close_actionable: bool = False
+    cycle_state: CreditCardCycleState
+    obligation_state: CreditCardObligationState
+    payment_attribution_basis: Literal["effective_fifo_allocated"]
+    reminder_disposition: CreditCardReminderDisposition = "active"
+    reminder_suppression_reason: str | None = None
+    reminder_disposition_updated_at: str | None = None
+    reminder_suppressed_by_actor: str | None = None
+    reminder_state: CreditCardReminderState
+    reminder_reason: str
+    recommendation_allowed: bool
     notes: str | None = None
 
 
@@ -294,7 +316,7 @@ class AccountCreateRequest(BaseModel):
         default=None,
         description="Optional semantic subtype for the account",
     )
-    currency_code: str = Field(default="HKD", min_length=3, max_length=3)
+    currency_code: str = Field(..., min_length=3, max_length=3)
     opening_balance: float = Field(default=0.0)
     opening_balance_as_of: date | None = Field(default=None)
     include_net_worth: bool = Field(default=True)

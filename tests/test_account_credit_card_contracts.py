@@ -50,6 +50,7 @@ async def test_account_create_router_forwards_opening_balance_date() -> None:
 
     request = AccountCreateRequest(
         name="Current account",
+        currency_code="USD",
         account_type="asset",
         subtype="checking",
         opening_balance=123,
@@ -137,6 +138,7 @@ async def test_account_structural_changes_reject_existing_balance_or_history() -
 def test_account_create_request_accepts_credit_card_profile() -> None:
     request = AccountCreateRequest(
         name="HSBC Red",
+        currency_code="USD",
         account_type="liability",
         subtype="credit_card",
         card_last4="1234",
@@ -165,6 +167,7 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
 def test_account_create_request_accepts_unionpay_card_network() -> None:
     request = AccountCreateRequest(
         name="BOC UnionPay",
+        currency_code="USD",
         account_type="liability",
         subtype="credit_card",
         card_network="unionpay",
@@ -273,6 +276,7 @@ def test_fixed_minimum_payment_rule_requires_positive_amount(
 def test_account_create_request_accepts_credit_card_seed_statement() -> None:
     request = AccountCreateRequest(
         name="HSBC Red",
+        currency_code="USD",
         account_type="liability",
         subtype="credit_card",
         opening_balance=-2000,
@@ -347,6 +351,14 @@ def test_credit_card_statement_api_schemas() -> None:
         carry_forward_note="Bank treats this as external balance only",
         carry_forward_updated_at="2026-06-14T10:00:00",
         manual_close_actionable=True,
+        cycle_state="naturally_closed",
+        obligation_state="unpaid",
+        payment_attribution_basis="effective_fifo_allocated",
+        reminder_disposition="user_suppressed",
+        reminder_suppression_reason="carry_forward_disabled",
+        reminder_state="suppressed",
+        reminder_reason="user_suppressed",
+        recommendation_allowed=False,
     )
     carry_request = CreditCardStatementCarryForwardRequest(
         disabled=True,
@@ -365,6 +377,9 @@ def test_credit_card_statement_api_schemas() -> None:
     assert statement.carry_forward_disabled is True
     assert statement.carry_forward_note == "Bank treats this as external balance only"
     assert statement.manual_close_actionable is True
+    assert statement.reminder_disposition == "user_suppressed"
+    assert statement.reminder_state == "suppressed"
+    assert statement.recommendation_allowed is False
     assert carry_request.disabled is True
     assert payment.mode == "custom"
     assert payment.funding_amount == 200
@@ -445,7 +460,9 @@ async def test_account_create_loads_credit_card_relation_before_serializing(
         "vestry.ledger.repositories.account.session_scope",
         _fake_session_scope,
     )
-    monkeypatch.setattr(LedgerAccountRepository, "_resolve_ledger_id", _resolve_ledger_id)
+    monkeypatch.setattr(
+        LedgerAccountRepository, "_resolve_ledger_id", _resolve_ledger_id
+    )
     monkeypatch.setattr(
         LedgerAccountRepository,
         "_ensure_account_name_available",
@@ -464,6 +481,7 @@ async def test_account_create_loads_credit_card_relation_before_serializing(
 
     result = await LedgerAccountRepository().create_account(
         name="Daily account",
+        currency_code="USD",
         subtype="checking",
         opening_balance=100,
     )
@@ -759,6 +777,7 @@ def test_credit_card_statement_summary_uses_open_cycle_and_ignores_reconciliatio
     None
 ):
     summary = compute_credit_card_statement_summary(
+        currency="USD",
         statement_day=16,
         payment_due_day=8,
         as_of=date(2026, 4, 28),
@@ -812,6 +831,7 @@ def test_credit_card_statement_summary_includes_carryover_in_headline() -> None:
     # Prior unpaid balance carries into the open-cycle headline (B / current
     # balance), but "this cycle new" reflects only the open cycle's net charges.
     summary = compute_credit_card_statement_summary(
+        currency="USD",
         statement_day=16,
         payment_due_day=8,
         as_of=date(2026, 3, 1),
@@ -840,6 +860,7 @@ def test_credit_card_statement_summary_includes_carryover_in_headline() -> None:
 def test_credit_card_statement_summary_returns_none_without_due_day() -> None:
     assert (
         compute_credit_card_statement_summary(
+            currency="USD",
             statement_day=16,
             payment_due_day=None,
             as_of=date(2026, 4, 28),

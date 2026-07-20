@@ -143,7 +143,7 @@ class InstallmentSettlementCommand:
     @classmethod
     def from_mapping(cls, payload: dict[str, Any]) -> InstallmentSettlementCommand:
         repo = LedgerRepositoryBase()
-        currency = normalize_currency_code(str(payload.get("currency") or "HKD"))
+        currency = normalize_currency_code(str(payload["currency"]))
         installments_total = validate_installment_tenor(
             int(payload["installments_total"])
         )
@@ -256,7 +256,7 @@ def build_preview(
     installments_total: int,
     installment_amount: Decimal,
     name: str = "",
-    currency: str = "HKD",
+    currency: str,
     total_amount: Decimal | None = None,
     account_id: str = "",
     category_id: str | None = None,
@@ -314,7 +314,7 @@ def build_preview(
                     payment_number=sequence,
                     currency=currency,
                 ),
-                currency=(currency or "HKD").strip().upper(),
+                currency=currency.strip().upper(),
                 recorded_at_settle=record_first_payment and sequence == 1,
             )
         )
@@ -322,7 +322,7 @@ def build_preview(
         "name": name,
         "account_id": account_id,
         "category_id": category_id,
-        "currency": (currency or "HKD").strip().upper(),
+        "currency": currency.strip().upper(),
         "total_amount": float(contractual_total),
         "installments_total": installments_total,
         "installment_amount": float(installment_amount),

@@ -10,11 +10,11 @@ from vestry.agents.quant.tools import (
     market_macro_indicators_impl,
     market_quote_history_impl,
 )
-from vestry.orchestrator.tools.facts import _attach_facts
+from vestry.orchestrator.tools.evidence import _attach_evidence
 
 # Fixed, number-free qualitative phrases. These become the model-visible summary
-# once these tools are projected to facts-only, so they must contain zero
-# extractable numbers (verified via number_extraction.extract_numbers).
+# once these tools are projected to evidence-only, so they must contain no
+# visible quantities under the attribution parser.
 _MARKET_SUMMARY_TEXT_BASE: dict[str, str] = {
     "market_snapshot": (
         "Latest market quote snapshot retrieved for the requested tickers."
@@ -38,18 +38,14 @@ def _market_summary_text(tool_name: str) -> str:
     """Return a SHORT, qualitative, number-free summary for a market tool.
 
     Pure and deterministic: never interpolates a numeric field, so the phrase
-    stays safe to surface once the tool output is projected to facts-only.
+    stays safe to surface once the tool output is projected to evidence-only.
     """
     return _MARKET_SUMMARY_TEXT_BASE.get(
         tool_name, "Market data retrieved from the market-data stack."
     )
 
 
-def build_market_handlers(quant_agent, scout_agent) -> dict[str, Any]:
-    # Retained in the factory signature for registry compatibility. Market
-    # handlers deliberately no longer depend on Scout/OpenBB execution.
-    _ = scout_agent
-
+def build_market_handlers(quant_agent) -> dict[str, Any]:
     async def market_snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
         # Keep the public quote-only contract while bypassing Scout/OpenBB's
         # slower provider chain. Quote and history tools now share the same
@@ -61,15 +57,15 @@ def build_market_handlers(quant_agent, scout_agent) -> dict[str, Any]:
         )
         if not isinstance(result, dict):
             result = {"market_data": result}
-        enriched = _attach_facts("market_snapshot", result)
-        if not enriched.get("facts"):
-            raise RuntimeError("Market snapshot returned no verifiable facts")
+        enriched = _attach_evidence("market_snapshot", result)
+        if not enriched.get("evidence"):
+            raise RuntimeError("Market snapshot returned no verifiable evidence")
         enriched["summary_text"] = _market_summary_text("market_snapshot")
         return enriched
 
     async def market_fx_rates(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await market_fx_rates_impl(agent=quant_agent, **arguments)
-        enriched = _attach_facts("market_fx_rates", result)
+        enriched = _attach_evidence("market_fx_rates", result)
         enriched["summary_text"] = _market_summary_text("market_fx_rates")
         return enriched
 
@@ -77,9 +73,9 @@ def build_market_handlers(quant_agent, scout_agent) -> dict[str, Any]:
         result = await market_macro_indicators_impl(agent=quant_agent)
         if not isinstance(result, dict):
             result = {"result": result}
-        enriched = _attach_facts("market_macro_indicators", result)
-        if not enriched.get("facts"):
-            raise RuntimeError("Macro indicators returned no verifiable facts")
+        enriched = _attach_evidence("market_macro_indicators", result)
+        if not enriched.get("evidence"):
+            raise RuntimeError("Macro indicators returned no verifiable evidence")
         enriched["summary_text"] = _market_summary_text("market_macro_indicators")
         return enriched
 
@@ -87,9 +83,9 @@ def build_market_handlers(quant_agent, scout_agent) -> dict[str, Any]:
         result = await market_quote_history_impl(agent=quant_agent, **arguments)
         if not isinstance(result, dict):
             result = {"market_data": result}
-        enriched = _attach_facts("market_quote_history", result)
-        if not enriched.get("facts"):
-            raise RuntimeError("Market quote/history returned no verifiable facts")
+        enriched = _attach_evidence("market_quote_history", result)
+        if not enriched.get("evidence"):
+            raise RuntimeError("Market quote/history returned no verifiable evidence")
         enriched["summary_text"] = _market_summary_text("market_quote_history")
         return enriched
 
@@ -101,9 +97,9 @@ def build_market_handlers(quant_agent, scout_agent) -> dict[str, Any]:
             "period": str(arguments.get("period") or "5y"),
             "returns": result,
         }
-        enriched = _attach_facts("market_historical_returns", payload)
-        if not enriched.get("facts"):
-            raise RuntimeError("Historical returns returned no verifiable facts")
+        enriched = _attach_evidence("market_historical_returns", payload)
+        if not enriched.get("evidence"):
+            raise RuntimeError("Historical returns returned no verifiable evidence")
         enriched["summary_text"] = _market_summary_text("market_historical_returns")
         return enriched
 

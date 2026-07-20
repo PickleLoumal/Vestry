@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -13,6 +14,11 @@ from vestry.agents.travel.calcs import (
     compare_travel_scenarios,
     compute_recovery_plan,
 )
+from vestry.attribution.anchors import (
+    BLOCK_ANCHOR_RENDER_CONTRACT,
+    artifact_anchor,
+)
+from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.orchestrator.models import ScoutDirectives
 
 if TYPE_CHECKING:
@@ -187,11 +193,38 @@ def _daily_cost_estimate(payload: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+async def _convert_scout_prices_to_reporting_currency(
+    payload: dict[str, Any], reporting_currency: str
+) -> dict[str, Any]:
+    """Convert Scout's legacy HKD-normalized price fields before financial use."""
+    normalized = dict(payload)
+    if reporting_currency == "HKD":
+        normalized["price_currency"] = reporting_currency
+        return normalized
+
+    rate = await LedgerFxService().get_rate("HKD", reporting_currency)
+
+    def convert(value: Any) -> Any:
+        amount = _coerce_float(value)
+        if amount is None:
+            return value
+        return _money(float(Decimal(str(amount)) * rate))
+
+    normalized["extracted_price"] = convert(normalized.get("extracted_price"))
+    breakdown = normalized.get("price_breakdown")
+    if isinstance(breakdown, dict):
+        normalized["price_breakdown"] = {
+            key: convert(value) for key, value in breakdown.items()
+        }
+    normalized["price_currency"] = reporting_currency
+    return normalized
+
+
 def _budget_scenarios_from_daily_cost(
     *,
     daily_cost_estimates: list[dict[str, Any]],
     duration_days: int | None,
-    currency: str,
+    currency: str | None = None,
     confidence: str,
     sources: list[dict[str, str]],
     style: str,
@@ -210,9 +243,7 @@ def _budget_scenarios_from_daily_cost(
     base_daily = sum(daily_values) / len(daily_values)
     base_total = base_daily * duration_days
     source_urls = [
-        url
-        for source in sources
-        if isinstance((url := source.get("url")), str) and url
+        url for source in sources if isinstance((url := source.get("url")), str) and url
     ]
 
     scenarios: list[dict[str, Any]] = []
@@ -250,13 +281,16 @@ def _budget_scenarios_from_daily_cost(
 async def travel_destination_cost_search_impl(
     scout_agent: ScoutAgent,
     destination: str,
+    *,
     origin: str = "",
     duration_days: int | None = None,
     style: str = "base",
     lodging_style: str = "normal hotel",
-    currency: str = "HKD",
+    currency: str,
     include_flights: bool = True,
 ) -> dict[str, Any]:
+    if not currency:
+        raise ValueError("travel output currency must come from Settings")
     queries = [
         (
             f"{destination} travel cost daily budget food hotel local transport "
@@ -282,6 +316,9 @@ async def travel_destination_cost_search_impl(
         )
         normalized = _normalize_output(payload)
         if isinstance(normalized, dict):
+            normalized = await _convert_scout_prices_to_reporting_currency(
+                normalized, currency
+            )
             sources.extend(_source_rows(normalized))
             estimate = _daily_cost_estimate(normalized)
             if estimate is not None:
@@ -329,7 +366,7 @@ async def travel_destination_cost_search_impl(
 
 async def travel_budget_builder_impl(
     scenarios: list[dict[str, Any]],
-    currency: str = "HKD",
+    currency: str,
 ) -> dict[str, Any]:
     built = [
         _normalize_output(build_travel_budget(TravelBudgetInput(**scenario)))
@@ -356,7 +393,7 @@ async def travel_scenario_compare_impl(
 async def travel_budget_affordability_table_impl(
     scenarios: list[dict[str, Any]],
     *,
-    currency: str = "HKD",
+    currency: str,
     liquid_assets: float | None = None,
     prepaid_amount: float = 0.0,
     monthly_recovery_capacity: float | None = None,
@@ -456,14 +493,13 @@ async def travel_budget_affordability_table_impl(
             "rows": rows,
             "currency": currency,
         },
-        "provenance_ids": [],
+        "source_ids": [],
         "metadata": {
             "inline": True,
             "placement": "after_intro",
             "table_kind": "travel_budget_affordability",
         },
     }
-    answer_token = f"{{{{ARTIFACT:{artifact['artifact_id']}}}}}"
     return {
         "table_kind": "travel_budget_affordability",
         "currency": currency,
@@ -477,16 +513,16 @@ async def travel_budget_affordability_table_impl(
             "type": "artifact_ref",
             "artifact_id": artifact["artifact_id"],
         },
-        "answer_token": answer_token,
+        "answer_token": artifact_anchor(str(artifact["artifact_id"])),
         "render_contract": (
-            "Place answer_token exactly once in the final answer where this GenUI "
-            "table should appear. Do not recreate these rows as a Markdown table."
+            BLOCK_ANCHOR_RENDER_CONTRACT
+            + " Do not recreate these rows as a Markdown table."
         ),
     }
 
 
 async def travel_recovery_plan_impl(**kwargs: Any) -> dict[str, Any]:
-    currency = str(kwargs.pop("currency", "HKD"))
+    currency = str(kwargs.pop("currency"))
     recovery = compute_recovery_plan(**kwargs)
     return {
         "currency": currency,

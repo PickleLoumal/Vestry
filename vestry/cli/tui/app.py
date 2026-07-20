@@ -70,7 +70,7 @@ class VestryApp(App[None]):
 
         self._active_ledger_id: str | None = None
         self._active_ledger_name: str = "All Ledgers"
-        self._active_currency: str = "HKD"
+        self._active_currency: str = "—"
 
         self._pending_ledger: PendingLedgerSelection | None = None
         self._pending_booking: PendingBooking | None = None
@@ -207,9 +207,7 @@ class VestryApp(App[None]):
 
         curated = get_curated_memory_service()
         if curated is None:
-            self._write_line(
-                "[#ef4444]Curated memory service is unavailable.[/]"
-            )
+            self._write_line("[#ef4444]Curated memory service is unavailable.[/]")
             return
 
         memory_service = get_memory_service()
@@ -221,13 +219,9 @@ class VestryApp(App[None]):
 
         result: SlashCommandResult
         if command == "/memory":
-            result = await cmd_memory(
-                user_id=user_id, curated=curated, args=args
-            )
+            result = await cmd_memory(user_id=user_id, curated=curated, args=args)
         elif command == "/forget":
-            result = await cmd_forget(
-                user_id=user_id, curated=curated, args=args
-            )
+            result = await cmd_forget(user_id=user_id, curated=curated, args=args)
         else:
             raise AssertionError(f"unsupported memory command: {command}")
 
@@ -257,7 +251,9 @@ class VestryApp(App[None]):
             title = "This Month"
 
         repo = LedgerTransactionRepository(ledger_id=self._active_ledger_id or "all")
-        transactions = await repo.get_by_date_range(start_date=start_date, end_date=end_date)
+        transactions = await repo.get_by_date_range(
+            start_date=start_date, end_date=end_date
+        )
         if not transactions:
             self._write_line(f"[#a1a1aa]No transactions found for {title.lower()}.[/]")
             return
@@ -298,8 +294,10 @@ class VestryApp(App[None]):
     async def _prepare_booking(self, *, text: str, ledger: dict[str, Any]) -> None:
         ledger_id = str(ledger.get("id"))
         ledger_name = str(ledger.get("name") or "Default")
-        ledger_currency = str(ledger.get("reporting_currency") or ledger.get("base_currency") or "HKD")
-        self._set_active_ledger(ledger_id=ledger_id, ledger_name=ledger_name, currency=ledger_currency)
+        ledger_currency = str(ledger["reporting_currency"])
+        self._set_active_ledger(
+            ledger_id=ledger_id, ledger_name=ledger_name, currency=ledger_currency
+        )
 
         repo = LedgerTransactionRepository(ledger_id=ledger_id)
         defaults = await HabitService().get_defaults(text, ledger_id=ledger_id)
@@ -333,9 +331,13 @@ class VestryApp(App[None]):
             self._write_line("[#ef4444]Unable to determine source account.[/]")
             return
 
-        account_row = next((acc for acc in accounts if str(acc.get("id")) == source_id), None)
+        account_row = next(
+            (acc for acc in accounts if str(acc.get("id")) == source_id), None
+        )
         source_name = str(account_row.get("name") if account_row else "Unknown")
-        account_currency = str(account_row.get("currency_code") if account_row else ledger_currency)
+        account_currency = str(
+            account_row.get("currency_code") if account_row else ledger_currency
+        )
 
         pending = PendingBooking(
             ledger_id=ledger_id,
@@ -404,7 +406,9 @@ class VestryApp(App[None]):
 
         def _invoke() -> tuple[str, int]:
             runner = CliRunner()
-            result = runner.invoke(typer_app, shlex.split(command_line), catch_exceptions=False)
+            result = runner.invoke(
+                typer_app, shlex.split(command_line), catch_exceptions=False
+            )
             return result.output, result.exit_code
 
         try:
@@ -428,10 +432,16 @@ class VestryApp(App[None]):
         self._write_line(f"[#71717a]Auto-running:[/] {initial}")
         self.run_worker(self._handle_line(initial), exclusive=True)
 
-    def _resolve_default_ledger(self, ledgers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    def _resolve_default_ledger(
+        self, ledgers: list[dict[str, Any]]
+    ) -> dict[str, Any] | None:
         if self._active_ledger_id:
             active = next(
-                (ledger for ledger in ledgers if str(ledger.get("id")) == self._active_ledger_id),
+                (
+                    ledger
+                    for ledger in ledgers
+                    if str(ledger.get("id")) == self._active_ledger_id
+                ),
                 None,
             )
             if active is not None:
@@ -440,7 +450,9 @@ class VestryApp(App[None]):
             return ledgers[0]
         return None
 
-    def _set_active_ledger(self, *, ledger_id: str, ledger_name: str, currency: str) -> None:
+    def _set_active_ledger(
+        self, *, ledger_id: str, ledger_name: str, currency: str
+    ) -> None:
         self._active_ledger_id = ledger_id
         self._active_ledger_name = ledger_name
         self._active_currency = currency
@@ -464,7 +476,7 @@ class VestryApp(App[None]):
 
         for index, ledger in enumerate(ledgers):
             name = str(ledger.get("name") or "Unnamed")
-            currency = str(ledger.get("reporting_currency") or ledger.get("base_currency") or "HKD")
+            currency = str(ledger["reporting_currency"])
             picker.add_option(f"{name} [{currency}]")
             self._ledger_index_map[index] = ledger
 
@@ -489,7 +501,9 @@ class VestryApp(App[None]):
         rows.add_row("Account", pending.source_name)
         rows.add_row("Category", pending.category_name or "-")
         rows.add_row("Date", pending.tx_date.isoformat())
-        return Panel(rows, title="[bold #ffb000]Transaction Preview[/]", border_style="#3f3f46")
+        return Panel(
+            rows, title="[bold #ffb000]Transaction Preview[/]", border_style="#3f3f46"
+        )
 
     def _write_help(self) -> None:
         table = Table(show_header=True, header_style="bold #ffb000", box=None)
@@ -497,8 +511,12 @@ class VestryApp(App[None]):
         table.add_column("Description")
         table.add_row("/book <desc> [amount]", "Parse and preview a transaction")
         table.add_row("/query [today|week|month]", "Query transactions")
-        table.add_row("/memory [type]", "List curated memories (optionally filter by type)")
-        table.add_row("/forget <id> [--force]", "Delete a curated memory by id or prefix")
+        table.add_row(
+            "/memory [type]", "List curated memories (optionally filter by type)"
+        )
+        table.add_row(
+            "/forget <id> [--force]", "Delete a curated memory by id or prefix"
+        )
         table.add_row(": <typer command>", "Run existing Typer subcommands")
         table.add_row("/help", "Show command help")
         table.add_row("/exit", "Exit the TUI")

@@ -491,7 +491,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     LedgerModel.id == ledger_id
                 )
             )
-            return (currency or "HKD").upper()
+            if not currency:
+                raise RuntimeError("canonical ledger reporting currency is missing")
+            return currency.upper()
 
     async def get_all_accounts(self) -> list[dict[str, Any]]:
         repo = LedgerAccountRepository(ledger_id=self._ledger_id)
@@ -751,7 +753,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         return Transaction(
             id=str(payload.get("id") or ""),
             amount=self._to_decimal(payload.get("amount")),
-            currency=str(payload.get("currency") or "HKD"),
+            currency=str(payload["currency"]),
             transaction_type=tx_type,
             date=self._to_date(payload.get("date")),
             description=str(payload.get("description") or ""),

@@ -387,7 +387,7 @@ class TransactionSummaryResponse(BaseModel):
     expense: float
     balance: float
     entries: int
-    currency: str = "HKD"
+    currency: str
 
 
 class TransactionCategoryBreakdownItem(BaseModel):
@@ -411,7 +411,7 @@ class TransactionCategoryBreakdownResponse(BaseModel):
 
     items: list[TransactionCategoryBreakdownItem]
     total: int
-    currency: str = "HKD"
+    currency: str
 
 
 class TransactionCreateResponse(BaseModel):

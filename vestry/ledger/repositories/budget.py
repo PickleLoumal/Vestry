@@ -131,7 +131,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         scope: str,
         month: str,
         total_amount: Decimal,
-        currency: str = "HKD",
+        currency: str,
         allocations: list[dict[str, Any]] | None = None,
         tag_allocations: list[dict[str, Any]] | None = None,
         allow_nested_category_allocations: bool = False,
@@ -189,9 +189,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 if not category_id:
                     raise ValueError("allocation category_id is required")
                 if category_id not in allowed_category_ids:
-                    raise ValueError(
-                        "allocations may only target expense categories"
-                    )
+                    raise ValueError("allocations may only target expense categories")
                 amount = self._to_decimal(allocation.get("amount"))
                 if amount < 0:
                     raise ValueError("allocation amounts must be non-negative")
@@ -433,8 +431,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
 
             def allocation_stats(monthly_amounts: dict[str, Decimal]) -> dict[str, Any]:
                 values = [
-                    float(monthly_amounts.get(key, Decimal("0")))
-                    for key in month_keys
+                    float(monthly_amounts.get(key, Decimal("0"))) for key in month_keys
                 ]
                 total = sum(values)
                 mean = total / month_count
@@ -1363,7 +1360,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         period_type: str,
         period_value: str,
         amount: Decimal,
-        currency: str = "HKD",
+        currency: str,
         comparison_amount_base: Decimal | None = None,
         comparison_currency: str | None = None,
         comparison_policy: str = DEFAULT_BUDGET_COMPARISON_POLICY,
@@ -2000,9 +1997,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
 
         total_remaining = total_budget - total_spent_base
         total_utilization_pct = (
-            (total_spent_base / total_budget * 100)
-            if total_budget > 0
-            else 0.0
+            (total_spent_base / total_budget * 100) if total_budget > 0 else 0.0
         )
         return {
             "period_type": period_type,
@@ -2176,9 +2171,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             total_scope_budget
             if total_scope_budget > 0
             else (
-                category_scope_budget
-                if category_scope_budget > 0
-                else tag_scope_budget
+                category_scope_budget if category_scope_budget > 0 else tag_scope_budget
             )
         )
         total_spent = total_spent_base

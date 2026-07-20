@@ -1,12 +1,12 @@
 """
 Simple simulation utilities for QuantAgent.
 
-██████╗ ███████╗██████╗ ██████╗ ███████╗ ██████╗ █████╗ ████████╗███████╗██████╗ 
+██████╗ ███████╗██████╗ ██████╗ ███████╗ ██████╗ █████╗ ████████╗███████╗██████╗
 ██╔══██╗██╔════╝██╔══██╗██╔══██╗██╔════╝██╔════╝██╔══██╗╚══██╔══╝██╔════╝██╔══██╗
 ██║  ██║█████╗  ██████╔╝██████╔╝█████╗  ██║     ███████║   ██║   █████╗  ██║  ██║
 ██║  ██║██╔══╝  ██╔═══╝ ██╔══██╗██╔══╝  ██║     ██╔══██║   ██║   ██╔══╝  ██║  ██║
 ██████╔╝███████╗██║     ██║  ██║███████╗╚██████╗██║  ██║   ██║   ███████╗██████╔╝
-╚═════╝ ╚══════╝╚═╝     ╚═╝  ╚═╝╚══════╝ ╚═════╝╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═════╝ 
+╚═════╝ ╚══════╝╚═╝     ╚═╝  ╚═╝╚══════╝ ╚═════╝╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═════╝
 
 THIS MODULE IS DEPRECATED - DO NOT USE FOR NEW CODE.
 
@@ -75,7 +75,9 @@ def simulate_runway(
         if monthly_expense > 0:
             months_without_income = current_cash / monthly_expense
             return {
-                "months": round(months_without_income, 1),  # Practical: how long if income stops
+                "months": round(
+                    months_without_income, 1
+                ),  # Practical: how long if income stops
                 "status": "Safe",
                 "net_flow": round(net_flow, 2),
                 "scenario": "positive_cash_flow",
@@ -161,7 +163,8 @@ def simulate_discrete_expense(
     current_liquid_assets: float,
     monthly_burn: float,
     expense_amount: float,
-    expense_currency: str = "HKD",
+    expense_currency: str,
+    reporting_currency: str,
     fx_rate: float = 1.0,
     safety_margin_pct: float = 0.05,
     monthly_expense: float = 0.0,
@@ -184,7 +187,9 @@ def simulate_discrete_expense(
 
     # 2. Pre-Expense State - use monthly_expense for emergency runway if no burn
     effective_burn = monthly_burn if monthly_burn > 0 else monthly_expense
-    runway_pre = current_liquid_assets / effective_burn if effective_burn > 0 else 9999.0
+    runway_pre = (
+        current_liquid_assets / effective_burn if effective_burn > 0 else 9999.0
+    )
     theoretical_runway_pre = 9999.0 if monthly_burn <= 0 else runway_pre
 
     # 3. Post-Expense State
@@ -213,7 +218,7 @@ def simulate_discrete_expense(
     return {
         "expense_original": expense_amount,
         "expense_currency": expense_currency,
-        "reporting_currency": "HKD",
+        "reporting_currency": reporting_currency,
         "fx_rate_used": fx_rate,
         "expense_reporting_amount": round(base_cost, 2),
         "expense_buffered_reporting_amount": round(buffered_cost, 2),

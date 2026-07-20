@@ -12,9 +12,6 @@ SDUI v2 Changes:
 - SQL failures return PARTIAL/UNAVAILABLE status instead of throwing
 - Empty data returns EMPTY status for onboarding flow
 
-v3.1 Citation Reference System:
-- Optional ReferenceCollector for provenance tracking
-- Registers data sources at fetch points (no prompt changes)
 """
 
 from __future__ import annotations
@@ -22,16 +19,13 @@ from __future__ import annotations
 import time
 from datetime import date
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from langfuse import observe
 
 from vestry.domain.health import DataHealthReport
 from vestry.logging import get_logger
 from vestry.ledger.business_date import ledger_business_date
-
-if TYPE_CHECKING:
-    from vestry.application.services.references import ReferenceCollector
 
 # Data query layer (NO calculations - all delegated to engines)
 from vestry.agents.quant.analytics import (
@@ -172,17 +166,13 @@ class QuantAgent:
     - specific_query: Targeted category query (cheap)
     - simulation: Future scenario projection
     - balance_check: Simple balance lookup (cheapest)
-    
-    Citation Reference System (v3.1):
-    - Optional ref_collector for provenance tracking
-    - Registers data sources during data fetch (backend injection)
+
     """
 
     def __init__(
         self,
         limit: int = 1000,
         max_pages: int = 50,
-        ref_collector: "ReferenceCollector | None" = None,
     ):
         self.limit = limit
         self.max_pages = max_pages
@@ -191,9 +181,6 @@ class QuantAgent:
         self._account_set: set[str] | None = None
         self._default_sql_repo = LedgerAnalyticsRepository()
         self._sql_repo_override: Any | None = None
-        
-        # Citation reference collector (optional, for provenance tracking)
-        self.ref_collector = ref_collector
 
         # Initialize professional financial engines
         # Note: MarketDataEngine requires Scout's AsyncMarketDataClient
@@ -218,9 +205,9 @@ class QuantAgent:
     def sql_repo(self, value: Any) -> None:
         self._sql_repo_override = value
 
-    async def _resolve_reporting_fx_rate(self, currency: str) -> float:
-        from_currency = (currency or "HKD").upper()
-        reporting_currency = await detect_primary_currency(fallback_currency="HKD")
+    async def _resolve_reporting_fx_rate(self, currency: str | None) -> float:
+        reporting_currency = await detect_primary_currency()
+        from_currency = (currency or reporting_currency).upper()
         if from_currency == reporting_currency:
             return 1.0
         try:
@@ -327,7 +314,7 @@ class QuantAgent:
         Returns:
             QuantResultWithHealth containing both the report and health metadata
         """
-        
+
         total_start = time.time()
         mode = directives.analysis_mode
         logger.info("quant_execute_with_health_start", mode=mode)
@@ -413,7 +400,7 @@ class QuantAgent:
     ) -> tuple[QuantReport, DataHealthReport]:
         """
         Deep scan with health reporting - no exceptions thrown.
-        
+
         CRITICAL: This method delegates to perform_deep_scan() to ensure
         consistency with /quant/deepscan endpoint (sidebar data source).
         Single source of truth for all financial calculations.
@@ -449,7 +436,11 @@ class QuantAgent:
             total_assets = net_worth.total_assets if net_worth else 0.0
             cash_flow = report.metrics.cash_flow
             expenses = report.metrics.top_expenses
-            avg_income = sum(cf.income for cf in cash_flow) / len(cash_flow) if cash_flow else 0.0
+            avg_income = (
+                sum(cf.income for cf in cash_flow) / len(cash_flow)
+                if cash_flow
+                else 0.0
+            )
 
             # Check for empty data (new user scenario)
             has_cash_flow = len(cash_flow) > 0
@@ -497,7 +488,7 @@ class QuantAgent:
         """
         params = directives.simulation_params or {}
         amount = float(params.get("amount", 0))
-        currency = params.get("currency", "HKD")
+        currency = params.get("currency")
         fx_rate = 1.0
 
         try:
@@ -515,8 +506,8 @@ class QuantAgent:
             empty_sim = SpendingSimulationReport(
                 simulation=SimulationResult(
                     expense_original=amount,
-                    expense_currency=currency,
-                    reporting_currency=currency,
+                    expense_currency=currency or "",
+                    reporting_currency=currency or "",
                     fx_rate_used=fx_rate,
                     expense_reporting_amount=amount * fx_rate,
                     expense_buffered_reporting_amount=amount * fx_rate * 1.05,
@@ -633,63 +624,31 @@ class QuantAgent:
         )
 
     @staticmethod
-    def _format_currency(value: float, currency: str = "HKD") -> str:
+    def _format_currency(value: float, currency: str) -> str:
         """
         Format currency value for citation display.
-        
+
         Uses compact notation for large values:
         - >= 1M: "HKD 3.48M"
-        - >= 1K: "HKD 348K"  
+        - >= 1K: "HKD 348K"
         - < 1K: "HKD 348.00"
-        
+
         Args:
             value: Numeric value to format
-            currency: Currency code (default "HKD")
-        
+            currency: Currency code supplied by the user's ledger settings.
+
         Returns:
             Formatted string like "HKD 3.48M" or "USD 1.2K"
         """
         abs_value = abs(value)
         sign = "-" if value < 0 else ""
-        
+
         if abs_value >= 1_000_000:
             return f"{sign}{currency} {abs_value / 1_000_000:.2f}M"
         elif abs_value >= 1_000:
             return f"{sign}{currency} {abs_value / 1_000:.1f}K"
         else:
             return f"{sign}{currency} {abs_value:.2f}"
-
-    def _register_ref_quant(
-        self,
-        label: str,
-        value: str,
-        api_endpoint: str,
-        raw_fields: list[str] | None = None,
-    ) -> None:
-        """Register a quant reference if collector is available."""
-        if self.ref_collector:
-            self.ref_collector.add_quant(
-                label=label,
-                value=value,
-                api_endpoint=api_endpoint,
-                raw_fields=raw_fields,
-            )
-
-    def _register_ref_calc(
-        self,
-        label: str,
-        value: str,
-        calculation_method: str,
-        confidence: float = 1.0,
-    ) -> None:
-        """Register a calc reference if collector is available."""
-        if self.ref_collector:
-            self.ref_collector.add_calc(
-                label=label,
-                value=value,
-                calculation_method=calculation_method,
-                confidence=confidence,
-            )
 
     async def _execute_specific_query(self, directives: QuantDirectives) -> QuantReport:
         """
@@ -727,9 +686,13 @@ class QuantAgent:
         ]
 
         # Build minimal report
-        cash_flow = await self.sql_repo.get_monthly_cashflow(directives.time_window_months)
+        cash_flow = await self.sql_repo.get_monthly_cashflow(
+            directives.time_window_months
+        )
         # Delegate to ScoringEngine for burn statistics
-        burn_stats = self.scoring_engine.calculate_burn_stats([max(-cf["net"], 0.0) for cf in cash_flow])
+        burn_stats = self.scoring_engine.calculate_burn_stats(
+            [max(-cf["net"], 0.0) for cf in cash_flow]
+        )
         avg_expense = (
             sum(cf.get("expense", 0.0) for cf in cash_flow) / len(cash_flow)
             if cash_flow
@@ -775,7 +738,7 @@ class QuantAgent:
         params = directives.simulation_params or {}
 
         amount = float(params.get("amount", 0))
-        currency = params.get("currency", "HKD")
+        currency = params.get("currency")
 
         fx_rate = await self._resolve_reporting_fx_rate(currency)
 
@@ -830,37 +793,37 @@ class QuantAgent:
     ) -> float:
         """
         Extract liquid assets from net_worth data structure.
-        
+
         Priority order (most accurate to least accurate):
         1. financial_structure.liquid_assets (most accurate - excludes illiquid assets)
         2. total_assets (fallback - includes all assets)
         3. fallback_value (default fallback)
-        
+
         This method ensures we always use the most accurate liquidity data available
         from the user's actual account balances, avoiding hardcoded values.
-        
+
         Args:
             net_worth: Net worth dictionary from query_net_worth() or SQL repo
             fallback_value: Value to return if no liquid assets found
-        
+
         Returns:
             Liquid assets amount in reporting currency
         """
         if not net_worth or not isinstance(net_worth, dict):
             return fallback_value
-        
+
         # Priority 1: financial_structure.liquid_assets (most accurate)
         financial_structure = net_worth.get("financial_structure")
         if financial_structure and isinstance(financial_structure, dict):
             liquid_assets = financial_structure.get("liquid_assets")
             if liquid_assets is not None and liquid_assets > 0:
                 return float(liquid_assets)
-        
+
         # Priority 2: total_assets (fallback - less accurate but better than nothing)
         total_assets = net_worth.get("total_assets")
         if total_assets is not None and total_assets > 0:
             return float(total_assets)
-        
+
         # Priority 3: fallback_value
         return fallback_value
 
@@ -869,85 +832,126 @@ class QuantAgent:
     ) -> dict[str, float]:
         """
         Extract investment portfolio holdings from ledger asset breakdown.
-        
+
         Attempts to identify investment accounts and map to market tickers.
         Falls back to market indices if specific tickers cannot be identified.
-        
+
         Args:
             net_worth: Net worth dictionary from query_net_worth() or SQL repo
-            
+
         Returns:
             Dictionary of ticker -> weight (0-1 normalized)
         """
         import re
-        
+
         if not net_worth or not isinstance(net_worth, dict):
             return {}
-        
+
         breakdown = net_worth.get("assets_breakdown", [])
         if not breakdown:
             return {}
-        
+
         # Keywords indicating investment accounts
         investment_keywords = [
-            "brokerage", "ibkr", "stock", "etf", "fund", "investment",
-            "securities", "portfolio", "equity", "crypto", "btc", "eth",
-            "retirement", "401k", "ira", "pension", "mpf",
+            "brokerage",
+            "ibkr",
+            "stock",
+            "etf",
+            "fund",
+            "investment",
+            "securities",
+            "portfolio",
+            "equity",
+            "crypto",
+            "btc",
+            "eth",
+            "retirement",
+            "401k",
+            "ira",
+            "pension",
+            "mpf",
         ]
-        
+
         # Keywords indicating non-investment accounts (exclude)
         exclude_keywords = [
-            "cash", "checking", "savings", "wallet", "deposit",
-            "mortgage", "loan", "credit", "debt",
+            "cash",
+            "checking",
+            "savings",
+            "wallet",
+            "deposit",
+            "mortgage",
+            "loan",
+            "credit",
+            "debt",
         ]
-        
+
         investment_holdings: dict[str, float] = {}
         total_investment_value = 0.0
-        
+
         for asset in breakdown:
             name = str(asset.get("name", "")).lower()
             value = float(asset.get("value", 0))
-            
+
             if value <= 0:
                 continue
-            
+
             is_investment = any(kw in name for kw in investment_keywords)
             is_excluded = any(kw in name for kw in exclude_keywords)
-            
+
             if not is_investment or is_excluded:
                 continue
-            
+
             # Try to extract ticker from account name
             ticker = None
             original_name = str(asset.get("name", ""))
-            
+
             # Common words to exclude from ticker detection
             common_words = {
-                "USD", "HKD", "CNY", "EUR", "GBP", "JPY", "CAD", "AUD",  # Currencies
-                "MPF", "IRA", "ETF", "IBKR", "HSBC", "BOC", "UBS",       # Brokerages/Institutions
-                "BANK", "CASH", "FUND", "STOCK", "BOND", "ASSET",       # Generic words
+                "USD",
+                "HKD",
+                "CNY",
+                "EUR",
+                "GBP",
+                "JPY",
+                "CAD",
+                "AUD",  # Currencies
+                "MPF",
+                "IRA",
+                "ETF",
+                "IBKR",
+                "HSBC",
+                "BOC",
+                "UBS",  # Brokerages/Institutions
+                "BANK",
+                "CASH",
+                "FUND",
+                "STOCK",
+                "BOND",
+                "ASSET",  # Generic words
             }
-            
+
             # Pattern 1: Crypto tickers with hyphen (BTC-USD, ETH-USD)
-            crypto_match = re.search(r'\b([A-Z]{2,5})-([A-Z]{2,5})\b', original_name)
+            crypto_match = re.search(r"\b([A-Z]{2,5})-([A-Z]{2,5})\b", original_name)
             if crypto_match:
                 ticker = f"{crypto_match.group(1)}-{crypto_match.group(2)}"
-            
+
             # Pattern 2: Ticker in parentheses - highest priority after crypto
             if not ticker:
-                paren_match = re.search(r'\(([A-Z]{2,5})\)', original_name)
+                paren_match = re.search(r"\(([A-Z]{2,5})\)", original_name)
                 if paren_match:
                     ticker = paren_match.group(1)
-            
+
             # Pattern 3: Last uppercase word is likely the ticker (after broker name)
             # e.g., "Assets:Brokerage:IBKR AAPL" -> AAPL is last
             if not ticker:
-                all_tickers = re.findall(r'\b([A-Z]{2,5})\b', original_name)
+                all_tickers = re.findall(r"\b([A-Z]{2,5})\b", original_name)
                 # Filter out common words and take the LAST valid ticker
                 valid_tickers = [t for t in all_tickers if t not in common_words]
                 if valid_tickers:
-                    ticker = valid_tickers[-1]  # Last one is most likely the actual ticker
-            
+                    ticker = valid_tickers[
+                        -1
+                    ]  # Last one is most likely the actual ticker
+
             # Fallback: Use market proxy based on account type
             if not ticker:
                 if "crypto" in name or "btc" in name:
@@ -956,21 +960,21 @@ class QuantAgent:
                     ticker = "ETH-USD"
                 else:
                     ticker = "SPY"  # Default: S&P 500
-            
+
             # Accumulate holdings
             if ticker in investment_holdings:
                 investment_holdings[ticker] += value
             else:
                 investment_holdings[ticker] = value
             total_investment_value += value
-        
+
         # Normalize weights to 0-1
         if total_investment_value > 0:
             return {
                 ticker: value / total_investment_value
                 for ticker, value in investment_holdings.items()
             }
-        
+
         return {}
 
     async def analyze_historical_drawdown(
@@ -980,21 +984,21 @@ class QuantAgent:
     ):
         """
         Analyze historical drawdown using Riskfolio-Lib.
-        
+
         Calculates how much the user's current portfolio would have lost
         during historical crisis scenarios. Returns raw numerical data only.
-        
+
         Args:
             scenario: Historical scenario ("2020_covid", "2008_gfc", "2022_rate_hike")
             use_sql: Use SQL fast path (default True)
-            
+
         Returns:
             HistoricalDrawdownAnalysis with crisis impact metrics
         """
         from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis
-        
+
         logger.info("quant_analyze_drawdown_start", scenario=scenario)
-        
+
         try:
             await self.sql_repo.connect()
             cash_flow = await self.sql_repo.get_monthly_cashflow(months=3)
@@ -1003,13 +1007,19 @@ class QuantAgent:
                 if cash_flow
                 else 0.0
             )
-            net_worth = await self.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
-            
+            net_worth = await self.sql_repo.get_net_worth(
+                avg_monthly_expense=avg_expense
+            )
+
             # Extract portfolio holdings
-            portfolio_holdings = self._extract_portfolio_holdings_from_net_worth(net_worth)
+            portfolio_holdings = self._extract_portfolio_holdings_from_net_worth(
+                net_worth
+            )
             current_net_worth = float(net_worth.get("net_worth", 0))
-            current_liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
-            
+            current_liquid_assets = self._extract_liquid_assets_from_net_worth(
+                net_worth, fallback_value=0.0
+            )
+
             # Delegate to RiskModelEngine
             analysis = await self.risk_model_engine.analyze_historical_drawdown(
                 portfolio_holdings=portfolio_holdings,
@@ -1017,7 +1027,7 @@ class QuantAgent:
                 current_liquid_assets=current_liquid_assets,
                 scenario=scenario,
             )
-            
+
             logger.info(
                 "quant_analyze_drawdown_complete",
                 scenario=scenario,
@@ -1025,11 +1035,13 @@ class QuantAgent:
                 peak_to_trough_pct=analysis.peak_to_trough_loss_pct,
                 worst_month_pct=analysis.worst_month_return_pct,
             )
-            
+
             return analysis
-            
+
         except Exception as e:
-            logger.exception("quant_analyze_drawdown_failed", scenario=scenario, error=str(e))
+            logger.exception(
+                "quant_analyze_drawdown_failed", scenario=scenario, error=str(e)
+            )
             # Return empty analysis on error
             return HistoricalDrawdownAnalysis(
                 scenario_id=scenario,
@@ -1098,7 +1110,10 @@ class QuantAgent:
                 # Pre-connect to ensure pool is warm
                 connect_start = time.time()
                 await self.sql_repo.connect()
-                logger.debug("quant_pool_connected", elapsed_ms=int((time.time() - connect_start)*1000))
+                logger.debug(
+                    "quant_pool_connected",
+                    elapsed_ms=int((time.time() - connect_start) * 1000),
+                )
 
                 repo = self.sql_repo
                 await repo.connect()
@@ -1172,9 +1187,18 @@ class QuantAgent:
                     unexpected_cash_flow,
                     resilience_floor_inputs,
                 ) = await asyncio.gather(
-                    _timed("monthly_cashflow", repo.get_monthly_cashflow(cash_flow_months, tag=tag_norm)),
-                    _timed("category_breakdown_expense", repo.get_category_breakdown("Expense", tag=tag_norm)),
-                    _timed("category_breakdown_revenue", repo.get_category_breakdown("Revenue", tag=tag_norm)),
+                    _timed(
+                        "monthly_cashflow",
+                        repo.get_monthly_cashflow(cash_flow_months, tag=tag_norm),
+                    ),
+                    _timed(
+                        "category_breakdown_expense",
+                        repo.get_category_breakdown("Expense", tag=tag_norm),
+                    ),
+                    _timed(
+                        "category_breakdown_revenue",
+                        repo.get_category_breakdown("Revenue", tag=tag_norm),
+                    ),
                     _timed(
                         "expense_daily_windows_1m",
                         repo.get_expense_daily_windows_1m(
@@ -1183,7 +1207,10 @@ class QuantAgent:
                             range_start=overview_start,
                         ),
                     ),
-                    _timed("expense_mtd_vs_prior", repo.get_expense_mtd_vs_prior_mtd(tag_norm)),
+                    _timed(
+                        "expense_mtd_vs_prior",
+                        repo.get_expense_mtd_vs_prior_mtd(tag_norm),
+                    ),
                     _timed(
                         "income_daily_windows_1m",
                         repo.get_income_daily_windows_1m(
@@ -1192,10 +1219,15 @@ class QuantAgent:
                             range_start=overview_start,
                         ),
                     ),
-                    _timed("income_mtd_vs_prior", repo.get_income_mtd_vs_prior_mtd(tag_norm)),
+                    _timed(
+                        "income_mtd_vs_prior",
+                        repo.get_income_mtd_vs_prior_mtd(tag_norm),
+                    ),
                     _timed(
                         "necessary_fixed_cashflow",
-                        repo.get_monthly_cashflow(cash_flow_months, tag="Fixed Expenses"),
+                        repo.get_monthly_cashflow(
+                            cash_flow_months, tag="Fixed Expenses"
+                        ),
                     ),
                     _timed(
                         "daily_cashflow",
@@ -1220,7 +1252,9 @@ class QuantAgent:
                     ),
                 )
                 parallel_elapsed_ms = int((time.time() - query_start) * 1000)
-                logger.info("quant_parallel_block_complete", elapsed_ms=parallel_elapsed_ms)
+                logger.info(
+                    "quant_parallel_block_complete", elapsed_ms=parallel_elapsed_ms
+                )
 
                 from vestry.onboarding.baseline_resolver import (
                     FinancialBaselineResolver,
@@ -1254,27 +1288,24 @@ class QuantAgent:
                     query="net_worth",
                     elapsed_ms=int((time.time() - net_worth_start) * 1000),
                 )
-                
-                query_elapsed_ms = int((time.time() - query_start)*1000)
+
+                query_elapsed_ms = int((time.time() - query_start) * 1000)
                 total_elapsed_s = time.time() - sql_start
                 logger.info(
                     "quant_sql_fetch_complete",
                     query_elapsed_ms=query_elapsed_ms,
                     total_elapsed_s=round(total_elapsed_s, 2),
-                    net_worth=net_worth.get('total_assets', 0),
+                    net_worth=net_worth.get("total_assets", 0),
                     cash_flow_months=len(cash_flow),
                     expense_categories=len(expenses),
                     income_sources=len(incomes),
                 )
-                
-                # Register Net Worth reference (citation provenance tracking)
-                net_worth_value = net_worth.get("net_worth", 0)
-                self._register_ref_quant(
-                    label="Net Worth",
-                    value=self._format_currency(net_worth_value),
-                    api_endpoint="ledger_sql/get_net_worth",
-                    raw_fields=["total_assets", "total_liabilities"],
+
+                reporting_currency = (
+                    str(net_worth.get("reporting_currency") or "").strip().upper()
                 )
+                if not reporting_currency:
+                    raise RuntimeError("canonical ledger reporting currency is missing")
 
                 # Calculations
                 if count > 0:
@@ -1292,7 +1323,8 @@ class QuantAgent:
                 }
                 if cash_flow_periods:
                     necessary_monthly_expense = sum(
-                        necessary_by_period.get(period, 0.0) for period in cash_flow_periods
+                        necessary_by_period.get(period, 0.0)
+                        for period in cash_flow_periods
                     ) / len(cash_flow_periods)
                 elif necessary_by_period:
                     necessary_monthly_expense = sum(necessary_by_period.values()) / len(
@@ -1302,21 +1334,28 @@ class QuantAgent:
                     necessary_monthly_expense = 0.0
                 if baseline_resolution is not None:
                     percentages = baseline_resolution["expense_tag_percentages"]
-                    necessary_monthly_expense = avg_expense * (
-                        float(percentages["Fixed Expenses"])
-                        + float(percentages["Daily Expenses"])
-                    ) / 100
+                    necessary_monthly_expense = (
+                        avg_expense
+                        * (
+                            float(percentages["Fixed Expenses"])
+                            + float(percentages["Daily Expenses"])
+                        )
+                        / 100
+                    )
 
                 target_months = resilience_floor_inputs.get("target_months")
                 resilience_floor = None
                 if target_months is not None:
                     target_months_float = float(target_months)
                     upcoming_30d = float(
-                        resilience_floor_inputs.get("upcoming_deterministic_payments_30d", 0.0)
+                        resilience_floor_inputs.get(
+                            "upcoming_deterministic_payments_30d", 0.0
+                        )
                         or 0.0
                     )
                     debt_service_30d = float(
-                        resilience_floor_inputs.get("minimum_debt_service_30d", 0.0) or 0.0
+                        resilience_floor_inputs.get("minimum_debt_service_30d", 0.0)
+                        or 0.0
                     )
                     floor_value = (
                         necessary_monthly_expense * target_months_float
@@ -1326,13 +1365,17 @@ class QuantAgent:
                     resilience_floor = {
                         "value": round(floor_value, 2),
                         "currency": resilience_floor_inputs.get(
-                            "currency", net_worth.get("reporting_currency", "HKD")
+                            "currency", reporting_currency
                         ),
-                        "necessary_monthly_expense": round(necessary_monthly_expense, 2),
+                        "necessary_monthly_expense": round(
+                            necessary_monthly_expense, 2
+                        ),
                         "target_months": target_months_float,
                         "upcoming_deterministic_payments_30d": round(upcoming_30d, 2),
                         "minimum_debt_service_30d": round(debt_service_30d, 2),
-                        "horizon_days": int(resilience_floor_inputs.get("horizon_days", 30) or 30),
+                        "horizon_days": int(
+                            resilience_floor_inputs.get("horizon_days", 30) or 30
+                        ),
                         "as_of": str(
                             resilience_floor_inputs.get(
                                 "as_of",
@@ -1360,25 +1403,10 @@ class QuantAgent:
                 current_burn = abs(avg_net) if avg_net < 0 else 0.0
 
                 # Extract liquid assets from net_worth (prioritizes financial_structure.liquid_assets)
-                liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
-                cash_for_runway = current_cash if current_cash > 0 else liquid_assets
-                
-                # Register Liquid Assets reference
-                self._register_ref_quant(
-                    label="Liquid Assets",
-                    value=self._format_currency(liquid_assets),
-                    api_endpoint="ledger_sql/get_net_worth",
-                    raw_fields=["financial_structure.liquid_assets"],
+                liquid_assets = self._extract_liquid_assets_from_net_worth(
+                    net_worth, fallback_value=0.0
                 )
-                
-                # Register Burn Rate reference (monthly average)
-                if current_burn > 0:
-                    self._register_ref_quant(
-                        label="Burn Rate",
-                        value=f"{self._format_currency(current_burn)}/mo",
-                        api_endpoint="ledger_sql/get_monthly_cashflow",
-                        raw_fields=["income", "expense", "net"],
-                    )
+                cash_for_runway = current_cash if current_cash > 0 else liquid_assets
 
                 # Delegate to CashFlowEngine for runway projection
                 runway_result = self.cashflow_engine.project_runway(
@@ -1393,22 +1421,6 @@ class QuantAgent:
                     "recommendation": runway_result.recommendation,
                     "monthly_burn": current_burn,  # Actual burn rate used for runway calc
                 }
-                # Register net-burn runway reference (calculated from liquid assets / net burn)
-                if runway_result.months_until_zero > 0:
-                    runway_ref_value = (
-                        "not depleting"
-                        if runway_result.months_until_zero >= 9999.0
-                        else f"{runway_result.months_until_zero:.1f} months"
-                    )
-                    self._register_ref_calc(
-                        label="Net-Burn Runway",
-                        value=runway_ref_value,
-                        calculation_method=(
-                            "CashFlowEngine: liquid_assets / monthly net burn "
-                            "with inflation adjustment"
-                        ),
-                    )
-
                 # Delegate to CashFlowEngine for shock simulation
                 shock_result = self.cashflow_engine.simulate_life_event(
                     event_type="income_shock",
@@ -1427,7 +1439,9 @@ class QuantAgent:
                     "shock_income": avg_income * (1 - shock_income_drop_pct),
                     "shock_expense": avg_expense * (1 + shock_expense_increase_pct),
                     "shock_net": shock_result.monthly_impact,
-                    "shock_burn": abs(shock_result.monthly_impact) if shock_result.monthly_impact < 0 else 0,
+                    "shock_burn": abs(shock_result.monthly_impact)
+                    if shock_result.monthly_impact < 0
+                    else 0,
                     "income_drop_pct": shock_income_drop_pct,
                     "expense_increase_pct": shock_expense_increase_pct,
                     "recovery_months": shock_result.recovery_months,
@@ -1439,7 +1453,9 @@ class QuantAgent:
                 )
 
                 # Delegate to CashFlowEngine for Monte Carlo simulation
-                liquid_assets_for_mc = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
+                liquid_assets_for_mc = self._extract_liquid_assets_from_net_worth(
+                    net_worth, fallback_value=0.0
+                )
                 mc_result = self.cashflow_engine.calculate_bankruptcy_probability(
                     liquid_assets=liquid_assets_for_mc,
                     monthly_income=avg_income,
@@ -1448,7 +1464,9 @@ class QuantAgent:
                     months=60,
                 )
                 # Convert to MonteCarloResult format
-                mc_success_rate = round((1 - mc_result.get("bankruptcy_probability", 0)) * 100, 1)
+                mc_success_rate = round(
+                    (1 - mc_result.get("bankruptcy_probability", 0)) * 100, 1
+                )
                 monte_carlo = {
                     "iterations": mc_result.get("num_simulations", 1000),
                     "confidence_interval_95": (
@@ -1457,16 +1475,10 @@ class QuantAgent:
                     ),
                     "median_outcome": mc_result.get("median_final_assets", 0.0),
                     "success_rate": mc_success_rate,
-                    "simulated_paths": mc_result.get("yearly_paths", []),  # Yearly percentile paths for chart
+                    "simulated_paths": mc_result.get(
+                        "yearly_paths", []
+                    ),  # Yearly percentile paths for chart
                 }
-                
-                # Register Monte Carlo Success Rate reference
-                self._register_ref_calc(
-                    label="5-Year Success Rate",
-                    value=f"{mc_success_rate}%",
-                    calculation_method="Monte Carlo simulation (1000 iterations, 60 months)",
-                    confidence=0.95,  # 95% confidence interval
-                )
 
                 anomalies = {
                     "monthly_expense_spikes": detect_monthly_anomalies(cash_flow),
@@ -1478,16 +1490,22 @@ class QuantAgent:
                 historical_drawdown = None
                 try:
                     # Extract holdings and assets for risk engine
-                    portfolio_holdings = self._extract_portfolio_holdings_from_net_worth(net_worth)
-                    current_liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
+                    portfolio_holdings = (
+                        self._extract_portfolio_holdings_from_net_worth(net_worth)
+                    )
+                    current_liquid_assets = self._extract_liquid_assets_from_net_worth(
+                        net_worth, fallback_value=0.0
+                    )
                     current_total_net_worth = float(net_worth.get("net_worth", 0))
-                    
+
                     if portfolio_holdings and current_total_net_worth > 0:
-                        historical_drawdown = await self.risk_model_engine.analyze_historical_drawdown(
-                            portfolio_holdings=portfolio_holdings,
-                            current_net_worth=current_total_net_worth,
-                            current_liquid_assets=current_liquid_assets,
-                            scenario="2020_covid", # Default crisis scenario
+                        historical_drawdown = (
+                            await self.risk_model_engine.analyze_historical_drawdown(
+                                portfolio_holdings=portfolio_holdings,
+                                current_net_worth=current_total_net_worth,
+                                current_liquid_assets=current_liquid_assets,
+                                scenario="2020_covid",  # Default crisis scenario
+                            )
                         )
                         logger.info(
                             "quant_deep_scan_drawdown_complete",
@@ -1512,8 +1530,12 @@ class QuantAgent:
                                 AccountActivityDayPoint(**pt) for pt in raw_act["days"]
                             ],
                             period_total_gross=raw_act["period_total_gross"],
-                            today_vs_yesterday_delta=raw_act["today_vs_yesterday_delta"],
-                            half_over_half_trend_pct=raw_act["half_over_half_trend_pct"],
+                            today_vs_yesterday_delta=raw_act[
+                                "today_vs_yesterday_delta"
+                            ],
+                            half_over_half_trend_pct=raw_act[
+                                "half_over_half_trend_pct"
+                            ],
                         )
                     except Exception as exc:
                         logger.warning(
@@ -1557,7 +1579,11 @@ class QuantAgent:
                     incomes=[],
                     cash_flow=[],
                     burn_stats={"mean": 0, "median": 0, "std": 0, "volatility": "N/A"},
-                    runway={"months": 0, "status": "error", "recommendation": f"SQL failed: {e}"},
+                    runway={
+                        "months": 0,
+                        "status": "error",
+                        "recommendation": f"SQL failed: {e}",
+                    },
                     shock_case={
                         "baseline_income": 0.0,
                         "baseline_expense": 0.0,
@@ -1569,9 +1595,17 @@ class QuantAgent:
                         "income_drop_pct": 0.0,
                         "expense_increase_pct": 0.0,
                     },
-                    anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+                    anomalies={
+                        "monthly_expense_spikes": [],
+                        "duplicate_transactions": [],
+                    },
                     tx_count=-1,
-                    net_worth={"total_assets": 0, "total_liabilities": 0, "net_worth": 0, "assets_breakdown": []},
+                    net_worth={
+                        "total_assets": 0,
+                        "total_liabilities": 0,
+                        "net_worth": 0,
+                        "assets_breakdown": [],
+                    },
                     rebalancing={"targets": [], "total_rebalance_amount": 0},
                     monte_carlo={
                         "iterations": 0,
@@ -1598,7 +1632,7 @@ class QuantAgent:
     async def simulate_spending_plan(
         self,
         expense_amount: float,
-        expense_currency: str = "HKD",
+        expense_currency: str | None = None,
         fx_rate: float = 1.0,
         safety_margin_pct: float = 0.05,
         source: str = "sql",
@@ -1617,11 +1651,13 @@ class QuantAgent:
             fx_rate: Exchange rate to reporting currency
             safety_margin_pct: Safety margin percentage
             source: Data source - "sql" (fast) or "api" (fallback, deprecated)
-        
+
         Returns:
             SpendingSimulationReport with simulation result, metrics, and risk_assessment
         """
         total_start = time.time()
+        reporting_currency = await detect_primary_currency()
+        expense_currency = expense_currency or reporting_currency
         logger.info(
             "quant_simulate_spending_plan_start",
             expense_amount=expense_amount,
@@ -1634,9 +1670,23 @@ class QuantAgent:
         # =====================================================
         try:
             from vestry.agents.quant.analytics import get_financial_snapshot
-            
+
             snapshot = await get_financial_snapshot(months=12)
-            
+            snapshot_reporting_currency = (
+                str(
+                    (snapshot.get("net_worth_data") or {}).get("reporting_currency")
+                    or ""
+                )
+                .strip()
+                .upper()
+            )
+            if not snapshot_reporting_currency:
+                raise RuntimeError("canonical ledger reporting currency is missing")
+            if snapshot_reporting_currency != reporting_currency:
+                raise RuntimeError(
+                    "financial snapshot reporting currency is inconsistent"
+                )
+
             logger.debug(
                 "quant_simulate_snapshot_complete",
                 liquid_assets=snapshot.get("liquid_assets", 0),
@@ -1652,9 +1702,13 @@ class QuantAgent:
                     reporting_currency=expense_currency,
                     fx_rate_used=fx_rate,
                     expense_reporting_amount=expense_amount * fx_rate,
-                    expense_buffered_reporting_amount=expense_amount * fx_rate * (1 + safety_margin_pct),
+                    expense_buffered_reporting_amount=expense_amount
+                    * fx_rate
+                    * (1 + safety_margin_pct),
                     expense_base_hkd=expense_amount * fx_rate,
-                    expense_buffered_hkd=expense_amount * fx_rate * (1 + safety_margin_pct),
+                    expense_buffered_hkd=expense_amount
+                    * fx_rate
+                    * (1 + safety_margin_pct),
                     safety_margin_pct=safety_margin_pct,
                     liquid_assets_pre=0,
                     liquid_assets_post=0,
@@ -1685,82 +1739,6 @@ class QuantAgent:
             bull_factors_count=len(risk_assessment.bull_factors),
             bear_factors_count=len(risk_assessment.bear_factors),
         )
-        
-        # Register simulation references (citation provenance tracking)
-        self._register_ref_quant(
-            label="Liquid Assets",
-            value=self._format_currency(risk_assessment.liquid_assets_pre),
-            api_endpoint="ledger_sql/get_net_worth",
-            raw_fields=["financial_structure.liquid_assets"],
-        )
-        
-        self._register_ref_calc(
-            label="Emergency Coverage (Pre-Spend)",
-            value=f"{risk_assessment.emergency_coverage_pre_months:.1f} months",
-            calculation_method=(
-                "Liquid assets / avg monthly expenses; assumes no income"
-            ),
-        )
-        
-        self._register_ref_calc(
-            label="Emergency Coverage (Post-Spend)",
-            value=f"{risk_assessment.emergency_coverage_post_months:.1f} months",
-            calculation_method=(
-                "Liquid assets after candidate spend / avg monthly expenses; "
-                "assumes no income"
-            ),
-        )
-
-        if risk_assessment.net_burn_runway_pre_months >= 9999.0:
-            net_burn_pre_value = "not depleting"
-        else:
-            net_burn_pre_value = (
-                f"{risk_assessment.net_burn_runway_pre_months:.1f} months"
-            )
-        self._register_ref_calc(
-            label="Net-Burn Runway (Pre-Spend)",
-            value=net_burn_pre_value,
-            calculation_method=(
-                "Liquid assets / avg monthly net burn; assumes income continues"
-            ),
-        )
-
-        if risk_assessment.net_burn_runway_post_months >= 9999.0:
-            net_burn_post_value = "not depleting"
-        else:
-            net_burn_post_value = (
-                f"{risk_assessment.net_burn_runway_post_months:.1f} months"
-            )
-        self._register_ref_calc(
-            label="Net-Burn Runway (Post-Spend)",
-            value=net_burn_post_value,
-            calculation_method=(
-                "Post-spend liquid assets / avg monthly net burn; assumes income continues"
-            ),
-        )
-
-        if risk_assessment.recovery_months_to_restore_spend is not None:
-            self._register_ref_calc(
-                label="Recovery Months To Restore Spend",
-                value=(
-                    f"{risk_assessment.recovery_months_to_restore_spend:.1f} months"
-                ),
-                calculation_method="Candidate spend / avg monthly net flow",
-            )
-        
-        if risk_assessment.concentration_ratio is not None:
-            self._register_ref_calc(
-                label="Concentration Ratio",
-                value=f"{risk_assessment.concentration_ratio:.1%}",
-                calculation_method="expense_amount / liquid_assets",
-            )
-        
-        if risk_assessment.opportunity_cost_10yr is not None and risk_assessment.opportunity_cost_10yr > 0:
-            self._register_ref_calc(
-                label="Opportunity Cost (10yr)",
-                value=self._format_currency(risk_assessment.opportunity_cost_10yr),
-                calculation_method="FV = PV × (1 + r)^n with r=7% annual return",
-            )
 
         # =====================================================
         # Phase 3: Build Report (backward compatible)
@@ -1786,12 +1764,8 @@ class QuantAgent:
             emergency_coverage_post_months=(
                 risk_assessment.emergency_coverage_post_months
             ),
-            net_burn_runway_pre_months=(
-                risk_assessment.net_burn_runway_pre_months
-            ),
-            net_burn_runway_post_months=(
-                risk_assessment.net_burn_runway_post_months
-            ),
+            net_burn_runway_pre_months=(risk_assessment.net_burn_runway_pre_months),
+            net_burn_runway_post_months=(risk_assessment.net_burn_runway_post_months),
             recovery_months_to_restore_spend=(
                 risk_assessment.recovery_months_to_restore_spend
             ),
@@ -1802,7 +1776,9 @@ class QuantAgent:
         metrics = {
             "liquid_assets_breakdown": {
                 "liquid_assets": snapshot.get("liquid_assets", 0),
-                "breakdown": snapshot.get("net_worth_data", {}).get("assets_breakdown", []),
+                "breakdown": snapshot.get("net_worth_data", {}).get(
+                    "assets_breakdown", []
+                ),
             },
             "avg_monthly_income": snapshot.get("avg_income", 0),
             "avg_monthly_expense": snapshot.get("avg_expense", 0),

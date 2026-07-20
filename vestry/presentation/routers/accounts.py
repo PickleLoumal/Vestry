@@ -60,7 +60,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         name=account_data.get("name", ""),
         type=account_data.get("type", ""),
         subtype=account_data.get("subtype"),
-        currency_code=account_data.get("currency_code", "HKD"),
+        currency_code=account_data["currency_code"],
         current_balance=float(account_data.get("current_balance", 0) or 0),
         opening_balance_as_of=account_data.get("opening_balance_as_of"),
         current_balance_reporting=(
