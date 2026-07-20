@@ -1,16 +1,313 @@
 {
+  "evidence_configs": {
+    "Skill": {
+      "extractors": [
+        "extract_no_evidence"
+      ],
+      "source_override": null,
+      "summary": "Learning skill"
+    },
+    "ask_user_question": {
+      "extractors": [
+        "extract_no_evidence"
+      ],
+      "source_override": null,
+      "summary": "Ask user question"
+    },
+    "cashflow_bankruptcy_prob": {
+      "extractors": [
+        "extract_bankruptcy_prob_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Bankruptcy Monte Carlo"
+    },
+    "cashflow_project_runway": {
+      "extractors": [
+        "extract_runway_projection_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Runway projection"
+    },
+    "cashflow_simulate_life_event": {
+      "extractors": [
+        "extract_life_event_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Life event simulation"
+    },
+    "ledger_accounts_read": {
+      "extractors": [
+        "extract_accounts_read_evidence"
+      ],
+      "source_override": null,
+      "summary": "Ledger accounts"
+    },
+    "ledger_card_statement_read": {
+      "extractors": [
+        "extract_card_statement_read_evidence"
+      ],
+      "source_override": null,
+      "summary": "Card statement preview"
+    },
+    "ledger_recent_spending_read": {
+      "extractors": [
+        "extract_recent_spending_read_evidence"
+      ],
+      "source_override": null,
+      "summary": "Recent spending"
+    },
+    "ledger_subscriptions_read": {
+      "extractors": [
+        "extract_subscriptions_read_evidence"
+      ],
+      "source_override": null,
+      "summary": "Ledger subscriptions"
+    },
+    "ledger_upcoming_payments_read": {
+      "extractors": [
+        "extract_upcoming_payments_read_evidence"
+      ],
+      "source_override": null,
+      "summary": "Upcoming payments"
+    },
+    "market_fx_rates": {
+      "extractors": [
+        "extract_fx_rate_evidence"
+      ],
+      "source_override": "scout",
+      "summary": "FX rates"
+    },
+    "market_historical_returns": {
+      "extractors": [
+        "extract_historical_return_evidence"
+      ],
+      "source_override": "scout",
+      "summary": "Historical return data"
+    },
+    "market_macro_indicators": {
+      "extractors": [
+        "extract_macro_evidence"
+      ],
+      "source_override": "scout",
+      "summary": "Macro indicators"
+    },
+    "market_quote_history": {
+      "extractors": [
+        "extract_market_evidence",
+        "extract_market_history_evidence"
+      ],
+      "source_override": "scout",
+      "summary": "Market quote and history"
+    },
+    "market_snapshot": {
+      "extractors": [
+        "extract_market_evidence",
+        "extract_scout_evidence"
+      ],
+      "source_override": "scout",
+      "summary": "Live market snapshot"
+    },
+    "quant_account_snapshot": {
+      "extractors": [
+        "extract_account_snapshot_evidence"
+      ],
+      "source_override": "quant",
+      "summary": "Account snapshot"
+    },
+    "quant_analyze_drawdown": {
+      "extractors": [
+        "extract_drawdown_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Drawdown analysis"
+    },
+    "quant_deep_scan": {
+      "extractors": [
+        "extract_quant_evidence",
+        "extract_deep_scan_balance_evidence"
+      ],
+      "source_override": null,
+      "summary": "Analyzing financials"
+    },
+    "quant_eval_formula": {
+      "extractors": [
+        "extract_formula_evidence"
+      ],
+      "source_override": null,
+      "summary": "Formula evaluation"
+    },
+    "quant_get_accounts": {
+      "extractors": [
+        "extract_no_evidence"
+      ],
+      "source_override": null,
+      "summary": "Account schema"
+    },
+    "quant_get_balance": {
+      "extractors": [
+        "extract_balance_evidence"
+      ],
+      "source_override": "quant",
+      "summary": "Checking balance"
+    },
+    "quant_get_budget_diagnostics": {
+      "extractors": [
+        "extract_quant_evidence"
+      ],
+      "source_override": null,
+      "summary": "Budget diagnostics"
+    },
+    "quant_get_cashflow": {
+      "extractors": [
+        "extract_quant_evidence"
+      ],
+      "source_override": null,
+      "summary": "Cash flow analysis"
+    },
+    "quant_get_expenses": {
+      "extractors": [
+        "extract_quant_evidence"
+      ],
+      "source_override": null,
+      "summary": "Expense breakdown"
+    },
+    "quant_get_goals": {
+      "extractors": [
+        "extract_no_evidence"
+      ],
+      "source_override": null,
+      "summary": "Listing goals"
+    },
+    "quant_get_income": {
+      "extractors": [
+        "extract_quant_evidence"
+      ],
+      "source_override": null,
+      "summary": "Income breakdown"
+    },
+    "quant_simulate_spending": {
+      "extractors": [
+        "extract_quant_evidence"
+      ],
+      "source_override": null,
+      "summary": "Spending simulation"
+    },
+    "risk_analyze_drawdown": {
+      "extractors": [
+        "extract_drawdown_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Portfolio drawdown analysis"
+    },
+    "risk_optimize_allocation": {
+      "extractors": [
+        "extract_allocation_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Allocation optimization"
+    },
+    "risk_portfolio_analysis": {
+      "extractors": [
+        "extract_portfolio_risk_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Portfolio risk metrics"
+    },
+    "risk_stress_test": {
+      "extractors": [
+        "extract_stress_test_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Stress test"
+    },
+    "scoring_anomaly_detection": {
+      "extractors": [
+        "extract_anomaly_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Anomaly detection"
+    },
+    "scoring_burn_stats": {
+      "extractors": [
+        "extract_burn_stats_evidence"
+      ],
+      "source_override": "quant",
+      "summary": "Burn rate statistics"
+    },
+    "tool_result_fetch": {
+      "extractors": [
+        "extract_no_evidence"
+      ],
+      "source_override": null,
+      "summary": "Fetch persisted tool result"
+    },
+    "tool_search": {
+      "extractors": [
+        "extract_no_evidence"
+      ],
+      "source_override": null,
+      "summary": "Tool search"
+    },
+    "travel_budget_affordability_table": {
+      "extractors": [
+        "extract_travel_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Building travel affordability table"
+    },
+    "travel_budget_builder": {
+      "extractors": [
+        "extract_travel_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Building travel budget"
+    },
+    "travel_destination_cost_search": {
+      "extractors": [
+        "extract_travel_evidence"
+      ],
+      "source_override": "scout",
+      "summary": "Researching destination costs"
+    },
+    "travel_recovery_plan": {
+      "extractors": [
+        "extract_travel_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Calculating travel recovery plan"
+    },
+    "travel_scenario_compare": {
+      "extractors": [
+        "extract_travel_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Comparing travel scenarios"
+    },
+    "valuation_debt_score": {
+      "extractors": [
+        "extract_debt_score_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Debt quality score"
+    },
+    "valuation_prepay_vs_invest": {
+      "extractors": [
+        "extract_prepay_vs_invest_evidence"
+      ],
+      "source_override": "calc",
+      "summary": "Prepay vs invest comparison"
+    }
+  },
   "exposed_tool_names": [
     "Skill",
     "ask_user_question",
     "bookkeeping_suggest_defaults",
     "budget_get_plan",
-    "cashflow_project_runway",
     "ledger_accounts_read",
     "ledger_card_statement_read",
     "ledger_recent_spending_read",
     "ledger_subscriptions_read",
     "ledger_upcoming_payments_read",
-    "market_snapshot",
     "propose_budget_plan",
     "propose_goal_change",
     "propose_goal_funds_transfer",
@@ -19,315 +316,19 @@
     "propose_transaction",
     "propose_transactions",
     "quant_account_snapshot",
-    "quant_analyze_drawdown",
-    "quant_deep_scan",
+    "quant_get_accounts",
     "quant_get_balance",
     "quant_get_budget_diagnostics",
     "quant_get_cashflow",
     "quant_get_expenses",
     "quant_get_goals",
     "quant_get_income",
-    "quant_simulate_spending",
-    "scoring_burn_stats",
     "subscription_search",
     "tool_result_fetch",
     "tool_search",
-    "travel_budget_affordability_table",
-    "travel_budget_builder",
-    "travel_recovery_plan",
-    "travel_scenario_compare"
+    "travel_destination_cost_search",
+    "use_tool"
   ],
-  "fact_configs": {
-    "Skill": {
-      "extractors": [
-        "extract_no_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Learning skill"
-    },
-    "ask_user_question": {
-      "extractors": [
-        "extract_no_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Ask user question"
-    },
-    "cashflow_bankruptcy_prob": {
-      "extractors": [
-        "extract_bankruptcy_prob_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Bankruptcy Monte Carlo"
-    },
-    "cashflow_project_runway": {
-      "extractors": [
-        "extract_runway_projection_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Runway projection"
-    },
-    "cashflow_simulate_life_event": {
-      "extractors": [
-        "extract_life_event_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Life event simulation"
-    },
-    "ledger_accounts_read": {
-      "extractors": [
-        "extract_accounts_read_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Ledger accounts"
-    },
-    "ledger_card_statement_read": {
-      "extractors": [
-        "extract_card_statement_read_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Card statement preview"
-    },
-    "ledger_recent_spending_read": {
-      "extractors": [
-        "extract_recent_spending_read_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Recent spending"
-    },
-    "ledger_subscriptions_read": {
-      "extractors": [
-        "extract_subscriptions_read_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Ledger subscriptions"
-    },
-    "ledger_upcoming_payments_read": {
-      "extractors": [
-        "extract_upcoming_payments_read_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Upcoming payments"
-    },
-    "market_fx_rates": {
-      "extractors": [
-        "extract_fx_rate_facts"
-      ],
-      "fact_source_override": "scout",
-      "summary": "FX rates"
-    },
-    "market_historical_returns": {
-      "extractors": [
-        "extract_no_facts"
-      ],
-      "fact_source_override": "scout",
-      "summary": "Historical return data"
-    },
-    "market_macro_indicators": {
-      "extractors": [
-        "extract_macro_facts"
-      ],
-      "fact_source_override": "scout",
-      "summary": "Macro indicators"
-    },
-    "market_snapshot": {
-      "extractors": [
-        "extract_market_facts",
-        "extract_scout_facts"
-      ],
-      "fact_source_override": "scout",
-      "summary": "Live market snapshot"
-    },
-    "quant_account_snapshot": {
-      "extractors": [
-        "extract_account_snapshot_facts"
-      ],
-      "fact_source_override": "quant",
-      "summary": "Account snapshot"
-    },
-    "quant_analyze_drawdown": {
-      "extractors": [
-        "extract_drawdown_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Drawdown analysis"
-    },
-    "quant_deep_scan": {
-      "extractors": [
-        "extract_quant_facts",
-        "extract_deep_scan_balance_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Analyzing financials"
-    },
-    "quant_eval_formula": {
-      "extractors": [
-        "extract_formula_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Formula evaluation"
-    },
-    "quant_get_accounts": {
-      "extractors": [
-        "extract_no_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Account schema"
-    },
-    "quant_get_balance": {
-      "extractors": [
-        "extract_balance_facts"
-      ],
-      "fact_source_override": "quant",
-      "summary": "Checking balance"
-    },
-    "quant_get_budget_diagnostics": {
-      "extractors": [
-        "extract_quant_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Budget diagnostics"
-    },
-    "quant_get_cashflow": {
-      "extractors": [
-        "extract_quant_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Cash flow analysis"
-    },
-    "quant_get_expenses": {
-      "extractors": [
-        "extract_quant_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Expense breakdown"
-    },
-    "quant_get_goals": {
-      "extractors": [
-        "extract_no_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Listing goals"
-    },
-    "quant_get_income": {
-      "extractors": [
-        "extract_quant_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Income breakdown"
-    },
-    "quant_simulate_spending": {
-      "extractors": [
-        "extract_quant_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Spending simulation"
-    },
-    "risk_analyze_drawdown": {
-      "extractors": [
-        "extract_drawdown_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Portfolio drawdown analysis"
-    },
-    "risk_optimize_allocation": {
-      "extractors": [
-        "extract_allocation_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Allocation optimization"
-    },
-    "risk_portfolio_analysis": {
-      "extractors": [
-        "extract_portfolio_risk_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Portfolio risk metrics"
-    },
-    "risk_stress_test": {
-      "extractors": [
-        "extract_stress_test_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Stress test"
-    },
-    "scoring_anomaly_detection": {
-      "extractors": [
-        "extract_anomaly_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Anomaly detection"
-    },
-    "scoring_burn_stats": {
-      "extractors": [
-        "extract_burn_stats_facts"
-      ],
-      "fact_source_override": "quant",
-      "summary": "Burn rate statistics"
-    },
-    "tool_result_fetch": {
-      "extractors": [
-        "extract_no_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Fetch persisted tool result"
-    },
-    "tool_search": {
-      "extractors": [
-        "extract_no_facts"
-      ],
-      "fact_source_override": null,
-      "summary": "Tool search"
-    },
-    "travel_budget_affordability_table": {
-      "extractors": [
-        "extract_travel_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Building travel affordability table"
-    },
-    "travel_budget_builder": {
-      "extractors": [
-        "extract_travel_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Building travel budget"
-    },
-    "travel_destination_cost_search": {
-      "extractors": [
-        "extract_travel_facts"
-      ],
-      "fact_source_override": "scout",
-      "summary": "Researching destination costs"
-    },
-    "travel_recovery_plan": {
-      "extractors": [
-        "extract_travel_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Calculating travel recovery plan"
-    },
-    "travel_scenario_compare": {
-      "extractors": [
-        "extract_travel_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Comparing travel scenarios"
-    },
-    "valuation_debt_score": {
-      "extractors": [
-        "extract_debt_score_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Debt quality score"
-    },
-    "valuation_prepay_vs_invest": {
-      "extractors": [
-        "extract_prepay_vs_invest_facts"
-      ],
-      "fact_source_override": "calc",
-      "summary": "Prepay vs invest comparison"
-    }
-  },
   "handler_keys": [
     "Skill",
     "ask_user_question",
@@ -344,6 +345,7 @@
     "market_fx_rates",
     "market_historical_returns",
     "market_macro_indicators",
+    "market_quote_history",
     "market_snapshot",
     "onboarding_accounts_draft_update",
     "onboarding_baseline_draft_update",
@@ -383,6 +385,7 @@
     "tool_search",
     "travel_budget_affordability_table",
     "travel_budget_builder",
+    "travel_destination_cost_search",
     "travel_recovery_plan",
     "travel_scenario_compare",
     "valuation_debt_score",
@@ -405,6 +408,7 @@
     "market_fx_rates",
     "market_historical_returns",
     "market_macro_indicators",
+    "market_quote_history",
     "market_snapshot",
     "onboarding_accounts_draft_update",
     "onboarding_baseline_draft_update",
@@ -444,8 +448,10 @@
     "tool_search",
     "travel_budget_affordability_table",
     "travel_budget_builder",
+    "travel_destination_cost_search",
     "travel_recovery_plan",
     "travel_scenario_compare",
+    "use_tool",
     "valuation_debt_score",
     "valuation_prepay_vs_invest",
     "web_search",
@@ -454,6 +460,16 @@
   "tools": [
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "skills",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:e8634fd233dbe4e74f3403cee5fd91292edea8f7d01fabda4ff072c2dae90cdb",
+        "tool_ref": "Skill@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "skill",
@@ -464,12 +480,12 @@
         "result_surface": "work",
         "user_facing_name": "Skill"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Learning skill",
         "extractors": [
-          "extract_no_facts"
+          "extract_no_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "Skill",
@@ -512,6 +528,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "chat",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:3afee5c4314b5409ce26276f6e8b84145e6aa985d233287b92475a4f7856bbaa",
+        "tool_ref": "ask_user_question@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -522,12 +548,12 @@
         "result_surface": "interaction",
         "user_facing_name": "Clarification"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Ask user question",
         "extractors": [
-          "extract_no_facts"
+          "extract_no_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "ask_user_question",
@@ -653,6 +679,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "proposal",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:98f9b1bbbc82e02298a0625759fe5e2ead520523b0b7233a4995f20c53048f9e",
+        "tool_ref": "bookkeeping_suggest_defaults@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -663,10 +699,10 @@
         "result_surface": "work",
         "user_facing_name": "Transaction Match"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "bookkeeping_suggest_defaults",
@@ -725,6 +761,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "proposal_lookup",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:b760ddbd6ab1fb79012f4495e79a7d1dda3320c7ba2c2625e436792fe9309e02",
+        "tool_ref": "budget_get_plan@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "read",
@@ -735,10 +781,10 @@
         "result_surface": "work",
         "user_facing_name": "Budget Get Plan"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "budget_get_plan",
@@ -777,6 +823,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "cashflow",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:26ccdd50b78281e9b9f3ea29a1befadfaae2640fd069fd3a1a36e4a0092fe2a6",
+        "tool_ref": "cashflow_bankruptcy_prob@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -787,12 +843,12 @@
         "result_surface": "work",
         "user_facing_name": "Cashflow Bankruptcy Prob"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Bankruptcy Monte Carlo",
         "extractors": [
-          "extract_bankruptcy_prob_facts"
+          "extract_bankruptcy_prob_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "cashflow_bankruptcy_prob",
@@ -846,6 +902,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "cashflow",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:08fb6f77d7b6e49105b98f1947a4592c529289bf707731cf0dbd917693fdf921",
+        "tool_ref": "cashflow_project_runway@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -856,12 +922,12 @@
         "result_surface": "work",
         "user_facing_name": "Cashflow Project Runway"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Runway projection",
         "extractors": [
-          "extract_runway_projection_facts"
+          "extract_runway_projection_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "cashflow_project_runway",
@@ -885,7 +951,7 @@
           "additionalProperties": false,
           "properties": {
             "liquid_assets": {
-              "description": "Override: current liquid assets in HKD.",
+              "description": "Override: current liquid assets in the Settings reporting currency.",
               "type": "number"
             },
             "monthly_burn": {
@@ -916,6 +982,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "cashflow",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:928c26a55f23421a99d6032b3240c6ad66d33cd8243b0ac8d43f7cf46e88a3d8",
+        "tool_ref": "cashflow_simulate_life_event@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -926,12 +1002,12 @@
         "result_surface": "work",
         "user_facing_name": "Cashflow Simulate Life Event"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Life event simulation",
         "extractors": [
-          "extract_life_event_facts"
+          "extract_life_event_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "cashflow_simulate_life_event",
@@ -983,6 +1059,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "native",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+        "tool_ref": "code_interpreter@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "command",
@@ -993,10 +1079,10 @@
         "result_surface": "work",
         "user_facing_name": "Code Interpreter"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": true,
       "name": "code_interpreter",
@@ -1019,6 +1105,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+        "tool_ref": "ledger_accounts_read@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "read",
@@ -1029,12 +1125,12 @@
         "result_surface": "work",
         "user_facing_name": "Ledger Accounts Read"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Ledger accounts",
         "extractors": [
-          "extract_accounts_read_facts"
+          "extract_accounts_read_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "ledger_accounts_read",
@@ -1052,7 +1148,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: list the user's ledger accounts and credit-card repayment summaries. Use this for 'what accounts do I have' and 'when is my next card repayment'. Do not use quant_account_snapshot unless the user asks about one specific mentioned account.",
+        "description": "Read-only: list the user's ledger accounts and credit-card repayment summaries. A profile_forecast is an open-cycle forecast, never an amount currently due or overdue; only an actionable pending_statement may support repayment advice. Use this for 'what accounts do I have' and 'when is my next card repayment'. Do not use quant_account_snapshot unless the user asks about one specific mentioned account.",
         "name": "ledger_accounts_read",
         "parameters": {
           "additionalProperties": false,
@@ -1065,6 +1161,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:1e10839c019409649a584a5965ee079287432029dffc840ff1059f6914df063c",
+        "tool_ref": "ledger_card_statement_read@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "read",
@@ -1075,12 +1181,12 @@
         "result_surface": "work",
         "user_facing_name": "Ledger Card Statement Read"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Card statement preview",
         "extractors": [
-          "extract_card_statement_read_facts"
+          "extract_card_statement_read_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "ledger_card_statement_read",
@@ -1098,7 +1204,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: preview next credit-card statement amounts. The main result is the open-cycle forecast (next_statement_amount/new charges/cycle dates); pending closed statements may be included separately. Use this for 'how much is my next card bill'.",
+        "description": "Read-only: preview next credit-card statement amounts. The main result is the open-cycle forecast (next_statement_amount/new charges/cycle dates); actionable finalized statements may be included separately. Statements that are settled or explicitly reminder-suppressed by manual close or disabled carry-forward are omitted from that actionable field. Use this for 'how much is my next card bill'.",
         "name": "ledger_card_statement_read",
         "parameters": {
           "additionalProperties": false,
@@ -1116,6 +1222,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:3ccc1f95d92facfc23861b7ad3769f4606a17ca123a38d88032675229eb82ad9",
+        "tool_ref": "ledger_recent_spending_read@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "read",
@@ -1126,12 +1242,12 @@
         "result_surface": "work",
         "user_facing_name": "Ledger Recent Spending Read"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Recent spending",
         "extractors": [
-          "extract_recent_spending_read_facts"
+          "extract_recent_spending_read_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "ledger_recent_spending_read",
@@ -1202,6 +1318,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:6cd360ce47c2774c7e793b792f887c365a51894b523ea944277a0671907e8c52",
+        "tool_ref": "ledger_subscriptions_read@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "read",
@@ -1212,12 +1338,12 @@
         "result_surface": "work",
         "user_facing_name": "Ledger Subscriptions Read"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Ledger subscriptions",
         "extractors": [
-          "extract_subscriptions_read_facts"
+          "extract_subscriptions_read_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "ledger_subscriptions_read",
@@ -1253,6 +1379,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:8431edb9acd2d5e1850ed8db286b675e0369769e7319b1d813540807ff118897",
+        "tool_ref": "ledger_upcoming_payments_read@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "read",
@@ -1263,12 +1399,12 @@
         "result_surface": "work",
         "user_facing_name": "Ledger Upcoming Payments Read"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Upcoming payments",
         "extractors": [
-          "extract_upcoming_payments_read_facts"
+          "extract_upcoming_payments_read_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "ledger_upcoming_payments_read",
@@ -1286,7 +1422,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: aggregate upcoming and overdue obligations from installments, subscriptions, and credit-card statements. Defaults to overdue plus the next 7 days. Use this for 'what payments are due in the next 7 days'.",
+        "description": "Read-only: aggregate upcoming and overdue obligations from installments, subscriptions, and actionable finalized credit-card statements. Open-cycle forecasts, settled statements, and statements explicitly reminder-suppressed by manual close or disabled carry-forward are excluded. Never infer an overdue recommendation for an excluded statement. Defaults to overdue plus the next 7 days. Use this for 'what payments are due in the next 7 days'.",
         "name": "ledger_upcoming_payments_read",
         "parameters": {
           "additionalProperties": false,
@@ -1310,6 +1446,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "market",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:46a75169d468d5c1bfc3df4224c6528a3dccfe9c7ecb160fc119d5b49d2c5d17",
+        "tool_ref": "market_fx_rates@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -1320,12 +1466,12 @@
         "result_surface": "work",
         "user_facing_name": "Market Fx Rates"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "FX rates",
         "extractors": [
-          "extract_fx_rate_facts"
+          "extract_fx_rate_evidence"
         ],
-        "fact_source_override": "scout"
+        "source_override": "scout"
       },
       "is_native": false,
       "name": "market_fx_rates",
@@ -1337,20 +1483,19 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "FX cross-rates anchored to base_currency (default HKD): each key reports a pair rate and the reciprocal for convenience. Use for conversion context in queries and tools.",
+        "description": "FX cross-rates anchored to base_currency (the Settings reporting currency when omitted): each key reports a pair rate and the reciprocal for convenience. Use for conversion context in queries and tools.",
         "name": "market_fx_rates",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "base_currency": {
-              "default": "HKD",
-              "description": "ISO currency treated as '1 unit' in the returned table (quote currency per pair).",
+              "description": "Optional ISO currency treated as '1 unit' in the returned table. Defaults to the Settings reporting currency.",
               "type": "string"
             }
           },
@@ -1362,6 +1507,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "market",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:2d47a0c5469f111af20e2096a0cf3882be10b3ee96519912ab28944b02ea18e1",
+        "tool_ref": "market_historical_returns@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -1372,12 +1527,12 @@
         "result_surface": "work",
         "user_facing_name": "Market Historical Returns"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Historical return data",
         "extractors": [
-          "extract_no_facts"
+          "extract_historical_return_evidence"
         ],
-        "fact_source_override": "scout"
+        "source_override": "scout"
       },
       "is_native": false,
       "name": "market_historical_returns",
@@ -1389,13 +1544,13 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Historical total-return or price-return series for risk and charting. Risk tools call this automatically; invoke directly when you need the raw window for explanation or visualization.",
+        "description": "Portfolio-risk input returning daily price returns. Risk tools call this automatically. For user-facing price history, trend, or chart questions use market_quote_history instead.",
         "name": "market_historical_returns",
         "parameters": {
           "additionalProperties": false,
@@ -1424,6 +1579,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "market",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+        "tool_ref": "market_macro_indicators@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -1434,12 +1599,12 @@
         "result_surface": "work",
         "user_facing_name": "Market Macro Indicators"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Macro indicators",
         "extractors": [
-          "extract_macro_facts"
+          "extract_macro_evidence"
         ],
-        "fact_source_override": "scout"
+        "source_override": "scout"
       },
       "is_native": false,
       "name": "market_macro_indicators",
@@ -1451,13 +1616,13 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Macro context bundle (e.g. inflation, risk-free proxy, GDP growth) resolved via the market-data stack (Scout/OpenBB when available, else configured defaults). Values may be modelled or cached—state freshness when reporting to end users.",
+        "description": "Macroeconomic context bundle (inflation, risk-free proxy, GDP growth). Call only when the user explicitly asks about macro conditions or their effect; never use it merely to answer a quote or price-history question.",
         "name": "market_macro_indicators",
         "parameters": {
           "additionalProperties": false,
@@ -1470,6 +1635,89 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "market",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:f1d2538f856965b2a924a83e3f89dc646c30d38a04df27f3d033ac26e384214a",
+        "tool_ref": "market_quote_history@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
+        "collapse_kind": "default",
+        "group": "market",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Market Quote History"
+      },
+      "evidence": {
+        "default_summary": "Market quote and history",
+        "extractors": [
+          "extract_market_evidence",
+          "extract_market_history_evidence"
+        ],
+        "source_override": "scout"
+      },
+      "is_native": false,
+      "name": "market_quote_history",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "evidence_only",
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Preferred tool for user-facing market questions that need a latest quote, recent price trend, or both. Fetches one or more tickers once and returns citable quote and period-summary evidence plus chart series. Use one widest requested period; do not also call market_snapshot, market_historical_returns, or market_macro_indicators unless the user explicitly asks for separate macroeconomic context.",
+        "name": "market_quote_history",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "period": {
+              "default": "3mo",
+              "description": "One lookback window: 1mo, 3mo, 6mo, 1y, 2y, 5y, or 10y.",
+              "type": "string"
+            },
+            "tickers": {
+              "description": "Provider symbols (e.g. [\"BTC-USD\", \"AAPL\"]).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "tickers"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "market",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:74f35a204bd98d6c4c061d7870ce4f124d16c8417c51688ae5c4369f27414e9e",
+        "tool_ref": "market_snapshot@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -1480,13 +1728,13 @@
         "result_surface": "work",
         "user_facing_name": "Market Snapshot"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Live market snapshot",
         "extractors": [
-          "extract_market_facts",
-          "extract_scout_facts"
+          "extract_market_evidence",
+          "extract_scout_evidence"
         ],
-        "fact_source_override": "scout"
+        "source_override": "scout"
       },
       "is_native": false,
       "name": "market_snapshot",
@@ -1498,13 +1746,13 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Latest tradable quote snapshot for one or more tickers (equities/ETFs). Treat as market-data delayed snapshots suitable for modeling, not a guaranteed live order price.",
+        "description": "Latest delayed quote only for one or more tickers. For any request that also mentions history, performance, trend, highs/lows, or a chart, use market_quote_history instead and do not call this tool separately.",
         "name": "market_snapshot",
         "parameters": {
           "additionalProperties": false,
@@ -1528,6 +1776,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "onboarding",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:21a19c2098d2c0a3a0facee312b7ada9bcb07390d2ff86e8e713177263f8ba7f",
+        "tool_ref": "onboarding_accounts_draft_update@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -1538,10 +1796,10 @@
         "result_surface": "work",
         "user_facing_name": "onboarding setup"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "onboarding_accounts_draft_update",
@@ -1586,21 +1844,11 @@
                       "name": {
                         "minLength": 1,
                         "type": "string"
-                      },
-                      "subtype": {
-                        "enum": [
-                          "cash",
-                          "checking",
-                          "savings",
-                          "e_wallet"
-                        ],
-                        "type": "string"
                       }
                     },
                     "required": [
                       "draft_id",
                       "name",
-                      "subtype",
                       "currency_code",
                       "balance"
                     ],
@@ -1612,11 +1860,6 @@
                   "items": {
                     "additionalProperties": false,
                     "properties": {
-                      "apr": {
-                        "maximum": 100,
-                        "minimum": 0,
-                        "type": "number"
-                      },
                       "bank_total_exposure": {
                         "description": "Positive outstanding exposure even if the bank UI shows the liability with a minus sign.",
                         "minimum": 0,
@@ -1628,6 +1871,7 @@
                         "type": "string"
                       },
                       "card_network": {
+                        "description": "Required user-supplied network. Use generic only when the user explicitly selects Other; never infer.",
                         "enum": [
                           "visa",
                           "mastercard",
@@ -1661,19 +1905,6 @@
                         "minimum": 1,
                         "type": "integer"
                       },
-                      "planned_monthly_payment": {
-                        "exclusiveMinimum": 0,
-                        "type": "number"
-                      },
-                      "repayment_behavior": {
-                        "description": "Observed or planned repayment behavior only; this does not initiate an external bank payment.",
-                        "enum": [
-                          "full",
-                          "minimum",
-                          "custom"
-                        ],
-                        "type": "string"
-                      },
                       "statement_day": {
                         "maximum": 31,
                         "minimum": 1,
@@ -1689,14 +1920,16 @@
                       "bank_total_exposure",
                       "credit_limit",
                       "statement_day",
-                      "payment_due_day",
-                      "repayment_behavior"
+                      "payment_due_day"
                     ],
                     "type": "object"
                   },
                   "type": "array"
                 },
                 "has_credit_cards": {
+                  "type": "boolean"
+                },
+                "has_subscriptions": {
                   "type": "boolean"
                 },
                 "installments": {
@@ -1766,6 +1999,64 @@
                     "type": "object"
                   },
                   "type": "array"
+                },
+                "subscriptions": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "account_draft_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "amount": {
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      },
+                      "auto_post": {
+                        "type": "boolean"
+                      },
+                      "billing_anchor_date": {
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "type": "string"
+                      },
+                      "currency": {
+                        "pattern": "^[A-Za-z]{3}$",
+                        "type": "string"
+                      },
+                      "draft_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "frequency": {
+                        "enum": [
+                          "weekly",
+                          "monthly",
+                          "quarterly",
+                          "yearly"
+                        ],
+                        "type": "string"
+                      },
+                      "name": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "source_url": {
+                        "maxLength": 2000,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "draft_id",
+                      "name",
+                      "amount",
+                      "currency",
+                      "frequency",
+                      "billing_anchor_date",
+                      "account_draft_id"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 }
               },
               "type": "object"
@@ -1788,6 +2079,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "onboarding",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:412da0d17eac680ab244f29319f3f37ca0638cab91e2f2d9501d661a5f544da6",
+        "tool_ref": "onboarding_baseline_draft_update@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -1798,10 +2099,10 @@
         "result_surface": "work",
         "user_facing_name": "onboarding setup"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "onboarding_baseline_draft_update",
@@ -1897,6 +2198,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "onboarding",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:7228bbdc3b14470c06d707f67379a4829a887afde247abbde2f33ca5839e2117",
+        "tool_ref": "onboarding_budget_draft_update@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -1907,10 +2218,10 @@
         "result_surface": "work",
         "user_facing_name": "onboarding setup"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "onboarding_budget_draft_update",
@@ -2018,6 +2329,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "onboarding",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:c8a45b909be36274d8ec540eb028f7e30f9cb91e8356231820c6eeace0a5130d",
+        "tool_ref": "onboarding_categories_draft_update@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -2028,10 +2349,10 @@
         "result_surface": "work",
         "user_facing_name": "onboarding setup"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "onboarding_categories_draft_update",
@@ -2124,27 +2445,37 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "onboarding",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:dd3001eb36f990a7cf08f5256d298f4a3f243e84b978d3e80ef3dcccce1310c0",
+        "tool_ref": "onboarding_complete@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
         "collapse_kind": "default",
         "group": "onboarding",
-        "interaction_kind": "permission",
-        "result_kind": "approval",
-        "result_surface": "interaction",
+        "interaction_kind": "none",
+        "result_kind": "table",
+        "result_surface": "work",
         "user_facing_name": "complete financial setup"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "onboarding_complete",
       "permission": {
-        "decision": "ask",
-        "reason": "This tool requires explicit user interaction before it can run.",
-        "rule_id": "requires-user-interaction"
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
@@ -2177,6 +2508,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "onboarding",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:cced354faae26a6eac0bbe3a8f919e2ba4e050542abdbd54f4e961dd7eedc945",
+        "tool_ref": "onboarding_profile_draft_update@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -2187,10 +2528,10 @@
         "result_surface": "work",
         "user_facing_name": "onboarding setup"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "onboarding_profile_draft_update",
@@ -2311,6 +2652,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "onboarding",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:20b37aeb2dd886f59d1668a6531d8b4c549141bb45c066352c35307f3684a903",
+        "tool_ref": "onboarding_stage_review@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -2321,10 +2672,10 @@
         "result_surface": "work",
         "user_facing_name": "onboarding review"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "onboarding_stage_review",
@@ -2362,6 +2713,10 @@
                 "budget"
               ],
               "type": "string"
+            },
+            "user_confirmed_next": {
+              "description": "For accounts and categories, true only after the user explicitly chooses to move to the next stage.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -2376,6 +2731,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "onboarding",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+        "tool_ref": "onboarding_state_read@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "read",
@@ -2386,10 +2751,10 @@
         "result_surface": "work",
         "user_facing_name": "onboarding setup"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "onboarding_state_read",
@@ -2420,6 +2785,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:12b067f8fce5f601531f82ef453e1438b089af2b309a73193ee91625e9f1d2b5",
+        "tool_ref": "propose_budget_plan@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -2430,10 +2805,10 @@
         "result_surface": "answer_body",
         "user_facing_name": "Propose Budget Plan"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "propose_budget_plan",
@@ -2488,7 +2863,6 @@
                     "type": "array"
                   },
                   "currency": {
-                    "default": "HKD",
                     "type": "string"
                   },
                   "rationale": {
@@ -2545,6 +2919,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:84467947ec9e70b4c324d8823b42e4a1805a5865d5c31e77f20b311c9a624b9d",
+        "tool_ref": "propose_goal_change@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -2555,10 +2939,10 @@
         "result_surface": "answer_body",
         "user_facing_name": "Propose Goal Change"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "propose_goal_change",
@@ -2793,6 +3177,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:67114eb1f120ab545b98a1228feafb58af3e590318f3b014f7dcd38790052038",
+        "tool_ref": "propose_goal_funds_transfer@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -2803,10 +3197,10 @@
         "result_surface": "answer_body",
         "user_facing_name": "Propose Goal Funds Transfer"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "propose_goal_funds_transfer",
@@ -2886,6 +3280,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:17f5444a0237aadabedc8af1e37c96028a73fb83362aed6e9aca2044d433b3ac",
+        "tool_ref": "propose_installment@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -2896,10 +3300,10 @@
         "result_surface": "answer_body",
         "user_facing_name": "Propose Installment"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "propose_installment",
@@ -2950,7 +3354,6 @@
               "type": "object"
             },
             "currency": {
-              "default": "HKD",
               "type": "string"
             },
             "exclude_from_budget": {
@@ -3033,6 +3436,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:50d45edffaed1c416a805dff89845b48fc67d59817345f8f7aec2ba3f6e22508",
+        "tool_ref": "propose_subscription_change@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -3043,10 +3456,10 @@
         "result_surface": "answer_body",
         "user_facing_name": "Propose Subscription Change"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "propose_subscription_change",
@@ -3155,6 +3568,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:cdff1d073080d2ea1849ff5aa9c83ec32922f760fa8bf3bb03788150bdbba054",
+        "tool_ref": "propose_transaction@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -3165,10 +3588,10 @@
         "result_surface": "answer_body",
         "user_facing_name": "Propose Transaction"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "propose_transaction",
@@ -3199,7 +3622,6 @@
               "type": "string"
             },
             "currency": {
-              "default": "HKD",
               "type": "string"
             },
             "date": {
@@ -3259,6 +3681,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:3affc0949a1bbc330d49dec0b90c729193d410f314f45978ec8386ede2494f53",
+        "tool_ref": "propose_transactions@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "action",
@@ -3269,10 +3701,10 @@
         "result_surface": "answer_body",
         "user_facing_name": "Propose Transactions"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "propose_transactions",
@@ -3306,7 +3738,6 @@
                     "type": "string"
                   },
                   "currency": {
-                    "default": "HKD",
                     "type": "string"
                   },
                   "date": {
@@ -3373,6 +3804,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:ec0be71d215cb427e8eeb1655f4357950aecd54af2511d76a22c75e4a48b7615",
+        "tool_ref": "quant_account_snapshot@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -3383,12 +3824,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Account Snapshot"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Account snapshot",
         "extractors": [
-          "extract_account_snapshot_facts"
+          "extract_account_snapshot_evidence"
         ],
-        "fact_source_override": "quant"
+        "source_override": "quant"
       },
       "is_native": false,
       "name": "quant_account_snapshot",
@@ -3424,6 +3865,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:4cc678a787b213690f8e446adef5694c4e8516ba79d3de3972c47b2437da4357",
+        "tool_ref": "quant_analyze_drawdown@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -3434,12 +3885,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Analyze Drawdown"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Drawdown analysis",
         "extractors": [
-          "extract_drawdown_facts"
+          "extract_drawdown_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "quant_analyze_drawdown",
@@ -3476,6 +3927,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:88bdf1da56b5ab9b7ba5581e52fcb6c6ee56494e4702bad1c2d50ecfd705fbf8",
+        "tool_ref": "quant_deep_scan@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -3486,13 +3947,13 @@
         "result_surface": "work",
         "user_facing_name": "Quant Deep Scan"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Analyzing financials",
         "extractors": [
-          "extract_quant_facts",
-          "extract_deep_scan_balance_facts"
+          "extract_quant_evidence",
+          "extract_deep_scan_balance_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "quant_deep_scan",
@@ -3504,7 +3965,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3562,6 +4023,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:e71a5b9ba6ca1ff6a5e6d90daf44d0e03c5e890b3c0971bce5f74007c0d1a0c3",
+        "tool_ref": "quant_eval_formula@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -3572,12 +4043,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Eval Formula"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Formula evaluation",
         "extractors": [
-          "extract_formula_facts"
+          "extract_formula_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": null
       },
       "is_native": false,
       "name": "quant_eval_formula",
@@ -3595,16 +4066,30 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Safe arithmetic expressions over the live ledger snapshot: variables include net_worth, liquid_assets, total_assets, total_liabilities, and other keys injected from the current financial context. Use for bespoke ratios or checks without inventing numbers. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals.",
+        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total). Evaluates expressions over the live ledger snapshot (net_worth, liquid_assets, total_assets, total_liabilities, …) plus attributed inputs passed in extra_context. Each ad hoc input must include its current-turn evidence alias. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals.",
         "name": "quant_eval_formula",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "extra_context": {
               "additionalProperties": {
-                "type": "number"
+                "additionalProperties": false,
+                "properties": {
+                  "evidence_alias": {
+                    "pattern": "^e_[a-f0-9]{20}$",
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "value",
+                  "evidence_alias"
+                ],
+                "type": "object"
               },
-              "description": "Optional numeric overrides or ad hoc variables merged into the evaluation context.",
+              "description": "Optional ad hoc inputs. Every value must name the current-turn evidence alias that owns that exact quantity.",
               "type": "object"
             },
             "formulas": {
@@ -3612,6 +4097,10 @@
               "items": {
                 "additionalProperties": false,
                 "properties": {
+                  "currency": {
+                    "description": "Three-letter ISO currency when unit=currency; defaults to the ledger reporting currency.",
+                    "type": "string"
+                  },
                   "expected": {
                     "description": "Optional reference value; if set, response includes relative error and match flag (tolerance ~2%). Omit for normal use.",
                     "type": "number"
@@ -3622,6 +4111,19 @@
                   },
                   "label": {
                     "description": "Optional display name for the result row.",
+                    "type": "string"
+                  },
+                  "unit": {
+                    "default": "scalar",
+                    "description": "Canonical result unit. Use currency for amounts, percentage for percent values, month for durations, or scalar when dimensionless.",
+                    "enum": [
+                      "scalar",
+                      "currency",
+                      "percentage",
+                      "ratio",
+                      "month",
+                      "count"
+                    ],
                     "type": "string"
                   }
                 },
@@ -3644,6 +4146,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+        "tool_ref": "quant_get_accounts@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -3654,12 +4166,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Get Accounts"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Account schema",
         "extractors": [
-          "extract_no_facts"
+          "extract_no_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "quant_get_accounts",
@@ -3690,6 +4202,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:cda60e4c2a20786051093c32c972226f956dca656fd6d0f695673d951bfe8e18",
+        "tool_ref": "quant_get_balance@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -3700,12 +4222,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Get Balance"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Checking balance",
         "extractors": [
-          "extract_balance_facts"
+          "extract_balance_evidence"
         ],
-        "fact_source_override": "quant"
+        "source_override": "quant"
       },
       "is_native": false,
       "name": "quant_get_balance",
@@ -3717,7 +4239,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3742,6 +4264,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:b4e0b8c23f7bbd64710236b77f9bcea1defcd1b39e132bd6a7f19c2248c9fb79",
+        "tool_ref": "quant_get_budget_diagnostics@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -3752,12 +4284,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Get Budget Diagnostics"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Budget diagnostics",
         "extractors": [
-          "extract_quant_facts"
+          "extract_quant_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "quant_get_budget_diagnostics",
@@ -3769,7 +4301,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3796,6 +4328,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:809b47f7b4b662d4b372dcd948aaa00aa0595039d47c207ce992a59ff7579a25",
+        "tool_ref": "quant_get_cashflow@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -3806,12 +4348,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Get Cashflow"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Cash flow analysis",
         "extractors": [
-          "extract_quant_facts"
+          "extract_quant_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "quant_get_cashflow",
@@ -3823,7 +4365,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3850,6 +4392,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:bbac28c2c7d900ee1cc6d3772f410258d5a8c0b4b8fa5a6f2748fe5e3ca48285",
+        "tool_ref": "quant_get_expenses@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -3860,12 +4412,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Get Expenses"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Expense breakdown",
         "extractors": [
-          "extract_quant_facts"
+          "extract_quant_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "quant_get_expenses",
@@ -3877,7 +4429,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -3959,6 +4511,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:93c42a7a2e0f8b2c3a5a344221e147238255f4ea34eb3334ae0d48e8be348d2b",
+        "tool_ref": "quant_get_goals@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -3969,12 +4531,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Get Goals"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Listing goals",
         "extractors": [
-          "extract_no_facts"
+          "extract_no_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "quant_get_goals",
@@ -4011,6 +4573,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:4022c1c61b55f92c7d79b2c22918e8372e592f76f7967114f1884aa9019996a4",
+        "tool_ref": "quant_get_income@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4021,12 +4593,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Get Income"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Income breakdown",
         "extractors": [
-          "extract_quant_facts"
+          "extract_quant_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "quant_get_income",
@@ -4038,7 +4610,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4070,6 +4642,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "quant",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:14e1133ca986ff347a7c214708b2d0f821e6cee679d590a4a4cc60efa2e4ac5d",
+        "tool_ref": "quant_simulate_spending@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4080,12 +4662,12 @@
         "result_surface": "work",
         "user_facing_name": "Quant Simulate Spending"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Spending simulation",
         "extractors": [
-          "extract_quant_facts"
+          "extract_quant_evidence"
         ],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "quant_simulate_spending",
@@ -4097,7 +4679,7 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "max_result_chars": 30000,
-        "model_view": "facts_only",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": 12000,
         "reference_kind": "json_ref"
@@ -4113,8 +4695,7 @@
               "type": "number"
             },
             "expense_currency": {
-              "default": "HKD",
-              "description": "ISO currency code for expense_amount.",
+              "description": "Optional ISO currency code for expense_amount. When omitted, the Settings reporting currency is used.",
               "type": "string"
             },
             "fx_rate": {
@@ -4139,6 +4720,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "risk",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:2249c050f6c6a68625913838a8ec1714280bb302823307efb10158f14f256022",
+        "tool_ref": "risk_analyze_drawdown@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4149,12 +4740,12 @@
         "result_surface": "work",
         "user_facing_name": "Risk Analyze Drawdown"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Portfolio drawdown analysis",
         "extractors": [
-          "extract_drawdown_facts"
+          "extract_drawdown_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "risk_analyze_drawdown",
@@ -4209,6 +4800,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "risk",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:f9987753b9ce4e78b6cc49cf8cfadbbc762584c5b22490457ade22292c75765e",
+        "tool_ref": "risk_optimize_allocation@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4219,12 +4820,12 @@
         "result_surface": "work",
         "user_facing_name": "Risk Optimize Allocation"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Allocation optimization",
         "extractors": [
-          "extract_allocation_facts"
+          "extract_allocation_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "risk_optimize_allocation",
@@ -4280,6 +4881,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "risk",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:844eb3468b95e417bd38277cf66349bd68b5a2225115b24e9ad13cb2e243e18e",
+        "tool_ref": "risk_portfolio_analysis@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4290,12 +4901,12 @@
         "result_surface": "work",
         "user_facing_name": "Risk Portfolio Analysis"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Portfolio risk metrics",
         "extractors": [
-          "extract_portfolio_risk_facts"
+          "extract_portfolio_risk_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "risk_portfolio_analysis",
@@ -4341,6 +4952,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "risk",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:e8bb862e9c804f34d45377898ef5ff2d73921a2d20e5068555ca0c38a6f5ca58",
+        "tool_ref": "risk_stress_test@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4351,12 +4972,12 @@
         "result_surface": "work",
         "user_facing_name": "Risk Stress Test"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Stress test",
         "extractors": [
-          "extract_stress_test_facts"
+          "extract_stress_test_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "risk_stress_test",
@@ -4403,6 +5024,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "scoring",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:470ff55907bb8b6bc5f5eca0a8db1606f04d3b71f2a15501d7c7f7ea2a7a2b48",
+        "tool_ref": "scoring_anomaly_detection@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4413,12 +5044,12 @@
         "result_surface": "work",
         "user_facing_name": "Scoring Anomaly Detection"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Anomaly detection",
         "extractors": [
-          "extract_anomaly_facts"
+          "extract_anomaly_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "scoring_anomaly_detection",
@@ -4474,6 +5105,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "scoring",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:43c896a7a4b79b23930e4c34bf79a00c71bb0198c68500940bb51f8e5394fdbd",
+        "tool_ref": "scoring_burn_stats@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4484,12 +5125,12 @@
         "result_surface": "work",
         "user_facing_name": "Scoring Burn Stats"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Burn rate statistics",
         "extractors": [
-          "extract_burn_stats_facts"
+          "extract_burn_stats_evidence"
         ],
-        "fact_source_override": "quant"
+        "source_override": "quant"
       },
       "is_native": false,
       "name": "scoring_burn_stats",
@@ -4533,6 +5174,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "proposal_lookup",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:ce878da2779c34d644900c0957dc42a1ef8a94da271a3f4de7a5245bd4c2b722",
+        "tool_ref": "subscription_search@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "search",
@@ -4543,10 +5194,10 @@
         "result_surface": "work",
         "user_facing_name": "Subscription Search"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "subscription_search",
@@ -4588,6 +5239,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "runtime",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:5bf15ab6968ddd56be594eb00c0f39f40cd723fd079b9c395de5d6c9ab5c611d",
+        "tool_ref": "tool_result_fetch@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "read",
@@ -4598,10 +5259,10 @@
         "result_surface": "work",
         "user_facing_name": "Tool Result Fetch"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "tool_result_fetch",
@@ -4654,6 +5315,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "vestry",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:344cd195e85cba0df2fda665e1ba9601072e63d10f1c9fbc55c3866d4cc59a5d",
+        "tool_ref": "tool_search@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "search",
@@ -4664,10 +5335,10 @@
         "result_surface": "work",
         "user_facing_name": "Tool Search"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": false,
       "name": "tool_search",
@@ -4685,33 +5356,37 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Search the deferred tool catalog and optionally discover selected tools.",
+        "description": "Search the versioned capability catalog. Every returned result is immediately callable with use_tool and includes its complete input schema.",
         "name": "tool_search",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "exact": {
+              "description": "Optional exact tool_ref, canonical name, or alias lookup.",
+              "type": "string"
+            },
             "limit": {
               "default": 5,
-              "description": "Maximum number of deferred tool matches to return.",
-              "maximum": 10,
+              "description": "Maximum number of capability matches to return.",
+              "maximum": 20,
               "minimum": 1,
               "type": "integer"
             },
-            "query": {
-              "description": "Search deferred tools by capability, name, or description.",
+            "namespace": {
+              "description": "Optional exact namespace filter.",
               "type": "string"
             },
-            "select_names": {
-              "description": "Optional tool names or aliases to mark as discovered and load for later tool turns.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
+            "offset": {
+              "default": 0,
+              "description": "Catalog browse/search pagination offset.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "query": {
+              "description": "BM25 query over capability names, aliases, descriptions, namespaces, and parameter names.",
+              "type": "string"
             }
           },
-          "required": [
-            "query"
-          ],
           "type": "object"
         },
         "strict": false,
@@ -4720,6 +5395,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "travel",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:092e25beeb0ca0961be62d2017497ab1d54b30752149b6a7350e216bb1127389",
+        "tool_ref": "travel_budget_affordability_table@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4730,12 +5415,12 @@
         "result_surface": "answer_body",
         "user_facing_name": "Travel Budget Affordability Table"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Building travel affordability table",
         "extractors": [
-          "extract_travel_facts"
+          "extract_travel_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "travel_budget_affordability_table",
@@ -4759,7 +5444,7 @@
           "additionalProperties": false,
           "properties": {
             "currency": {
-              "default": "HKD",
+              "description": "Output currency; the handler enforces the Settings reporting currency.",
               "type": "string"
             },
             "destination": {
@@ -4836,6 +5521,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "travel",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:b730df75344bf0694ce56e42541cbee7b8e7236b2149a50ab1ba2f47dc20e737",
+        "tool_ref": "travel_budget_builder@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4846,12 +5541,12 @@
         "result_surface": "work",
         "user_facing_name": "Travel Budget Builder"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Building travel budget",
         "extractors": [
-          "extract_travel_facts"
+          "extract_travel_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "travel_budget_builder",
@@ -4875,7 +5570,7 @@
           "additionalProperties": false,
           "properties": {
             "currency": {
-              "default": "HKD",
+              "description": "Output currency; the handler enforces the Settings reporting currency.",
               "type": "string"
             },
             "scenarios": {
@@ -4985,6 +5680,108 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "travel",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:850bcff3d56d909f4fa4e26615b95fb22eb85191708eb335d48c461dbbed053a",
+        "tool_ref": "travel_destination_cost_search@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
+        "collapse_kind": "default",
+        "group": "travel",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Travel Destination Cost Search"
+      },
+      "evidence": {
+        "default_summary": "Researching destination costs",
+        "extractors": [
+          "extract_travel_evidence"
+        ],
+        "source_override": "scout"
+      },
+      "is_native": false,
+      "name": "travel_destination_cost_search",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Research destination travel costs before giving travel financial advice. Use for food, lodging, local transport, attractions, seasonality, and flight-pricing context; returns source URLs and confidence.",
+        "name": "travel_destination_cost_search",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "description": "Output currency; the handler enforces the Settings reporting currency.",
+              "type": "string"
+            },
+            "destination": {
+              "type": "string"
+            },
+            "duration_days": {
+              "type": "integer"
+            },
+            "include_flights": {
+              "default": true,
+              "type": "boolean"
+            },
+            "lodging_style": {
+              "default": "normal hotel",
+              "type": "string"
+            },
+            "origin": {
+              "default": "",
+              "type": "string"
+            },
+            "style": {
+              "default": "base",
+              "enum": [
+                "lean",
+                "base",
+                "comfort",
+                "splurge"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "destination"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "travel",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:f66fc7297156e9fe3677f61db4e75532c0b0eefec2963e3dad40bd0dd82d735e",
+        "tool_ref": "travel_recovery_plan@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -4995,12 +5792,12 @@
         "result_surface": "work",
         "user_facing_name": "Travel Recovery Plan"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Calculating travel recovery plan",
         "extractors": [
-          "extract_travel_facts"
+          "extract_travel_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "travel_recovery_plan",
@@ -5024,7 +5821,7 @@
           "additionalProperties": false,
           "properties": {
             "currency": {
-              "default": "HKD",
+              "description": "Output currency; the handler enforces the Settings reporting currency.",
               "type": "string"
             },
             "extra_debt_payment_capacity": {
@@ -5082,6 +5879,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "travel",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:65d3e5a590322b29893f4ecfe127155ea7373029d1d732ae290fff1e412ebc12",
+        "tool_ref": "travel_scenario_compare@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -5092,12 +5899,12 @@
         "result_surface": "work",
         "user_facing_name": "Travel Scenario Compare"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Comparing travel scenarios",
         "extractors": [
-          "extract_travel_facts"
+          "extract_travel_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "travel_scenario_compare",
@@ -5168,6 +5975,84 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "runtime",
+        "permission_class": "dynamic",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:7e609ea22c35dddaf1e7daab3dcd4c693f83a0207bd00567205cba0ef33ace5f",
+        "tool_ref": "use_tool@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "command",
+        "collapse_kind": "default",
+        "group": "runtime",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Use capability"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "use_tool",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Call a searchable capability previously returned by tool_search. Pass its exact tool_ref and schema-valid arguments.",
+        "name": "use_tool",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "arguments": {
+              "additionalProperties": true,
+              "description": "Arguments conforming exactly to the searched capability input_schema.",
+              "type": "object"
+            },
+            "tool_ref": {
+              "description": "Exact versioned tool_ref returned by tool_search.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "tool_ref",
+            "arguments"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "valuation",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:58430d92bf0ad57c624f87a51ca2675c2f92e58eb5624c710aa3b6b9f89e2e52",
+        "tool_ref": "valuation_debt_score@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -5178,12 +6063,12 @@
         "result_surface": "work",
         "user_facing_name": "Valuation Debt Score"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Debt quality score",
         "extractors": [
-          "extract_debt_score_facts"
+          "extract_debt_score_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "valuation_debt_score",
@@ -5241,6 +6126,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "valuation",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:7d4faa8069db515bf8426c2f4574da63bc75e1f72951336b772370d762526a49",
+        "tool_ref": "valuation_prepay_vs_invest@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "analysis",
@@ -5251,12 +6146,12 @@
         "result_surface": "work",
         "user_facing_name": "Valuation Prepay Vs Invest"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "Prepay vs invest comparison",
         "extractors": [
-          "extract_prepay_vs_invest_facts"
+          "extract_prepay_vs_invest_evidence"
         ],
-        "fact_source_override": "calc"
+        "source_override": "calc"
       },
       "is_native": false,
       "name": "valuation_prepay_vs_invest",
@@ -5310,6 +6205,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "native",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+        "tool_ref": "web_search@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "search",
@@ -5320,10 +6225,10 @@
         "result_surface": "work",
         "user_facing_name": "Web Search"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": true,
       "name": "web_search",
@@ -5346,6 +6251,16 @@
     },
     {
       "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "native",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+        "tool_ref": "x_search@1"
+      },
       "display": {
         "activity_surface": "work",
         "capability_kind": "search",
@@ -5356,10 +6271,10 @@
         "result_surface": "work",
         "user_facing_name": "X Search"
       },
-      "facts": {
+      "evidence": {
         "default_summary": "",
         "extractors": [],
-        "fact_source_override": null
+        "source_override": null
       },
       "is_native": true,
       "name": "x_search",

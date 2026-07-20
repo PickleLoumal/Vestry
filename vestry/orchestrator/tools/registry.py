@@ -1,9 +1,8 @@
 """
 Responses-native tool registry for the unified analysis agent.
 
-Every custom tool declares a ToolFactConfig that maps its output to the correct
-fact extractor(s).  ``_attach_facts`` replaces the former ``_attach_quant_facts``
-and uses the per-tool config for source attribution and fact extraction.
+Every custom tool declares a ``ToolEvidenceConfig`` mapping its structured
+output to canonical attribution evidence.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ from vestry.orchestrator.tool_pool import (
     assemble_tool_pool,
 )
 from vestry.orchestrator.tool_search import (
-    apply_deferred_tool_semantics,
+    apply_catalog_exposure_policy,
     build_tool_search_handler,
 )
 from vestry.orchestrator.tools.handlers import (
@@ -68,6 +67,7 @@ from vestry.orchestrator.tools.spec import (
     _tool_result_fetch_def,
     _tool_result_fetch_unavailable,
     _tool_search_def,
+    _use_tool_def,
 )
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
@@ -86,8 +86,8 @@ if TYPE_CHECKING:
     from vestry.orchestrator.onboarding_runtime import OnboardingFacadeFactory
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
-FactExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
-FactSource = Literal["quant", "calc", "scout"]
+EvidenceExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
+EvidenceSource = Literal["quant", "calc", "scout"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +100,12 @@ class ResponseToolRegistry:
     def get_tool_def(self, name: str) -> ToolDef | None:
         for tool_def in self.tool_defs:
             if tool_def.matches_name(name):
+                return tool_def
+        return None
+
+    def get_tool_def_by_ref(self, tool_ref: str) -> ToolDef | None:
+        for tool_def in self.tool_defs:
+            if tool_def.tool_ref == tool_ref:
                 return tool_def
         return None
 
@@ -126,7 +132,7 @@ def _validate_production_tool_contracts(tool_defs: tuple[ToolDef, ...]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Per-tool fact configs
+# Per-tool evidence configs
 # ---------------------------------------------------------------------------
 
 
@@ -155,7 +161,7 @@ def create_tool_registry(
         **build_cashflow_handlers(quant_agent),
         **build_risk_handlers(quant_agent),
         **build_valuation_handlers(quant_agent),
-        **build_market_handlers(quant_agent, scout_agent),
+        **build_market_handlers(quant_agent),
         **build_scoring_handlers(quant_agent),
         **build_travel_handlers(scout_agent),
         **build_ledger_read_handlers(),
@@ -281,10 +287,14 @@ def create_tool_registry(
                 catalog_provider=lambda: tuple(tool_defs),
             )
         )
-    tool_defs = list(apply_deferred_tool_semantics(tool_defs))
+    tool_defs = list(apply_catalog_exposure_policy(tool_defs))
     base_registry = ToolRegistry(tool_defs=tuple(tool_defs))
     tool_search_handler = build_tool_search_handler(base_registry)
-    finalized_tool_defs = (*tool_defs, _tool_search_def(handler=tool_search_handler))
+    finalized_tool_defs = (
+        *tool_defs,
+        _tool_search_def(handler=tool_search_handler),
+        _use_tool_def(),
+    )
     _validate_production_tool_contracts(finalized_tool_defs)
     return ToolRegistry(tool_defs=finalized_tool_defs)
 

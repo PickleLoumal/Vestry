@@ -61,7 +61,9 @@ def test_typed_response_items_preserve_phase_call_identity_and_provider_order() 
         ),
         response_item_from_function_call(
             call_id="call-1",
-            tool_name="transaction_match",
+            wire_tool_name="use_tool",
+            effective_tool_name="transaction_match",
+            tool_ref="transaction_match@2",
             arguments='{"amount":128}',
             run_id="run-1",
             response_id="resp-1",
@@ -81,6 +83,9 @@ def test_typed_response_items_preserve_phase_call_identity_and_provider_order() 
     ]
 
     assert isinstance(items[1], ModelFunctionCallItem)
+    assert items[1].wire_tool_name == "use_tool"
+    assert items[1].effective_tool_name == "transaction_match"
+    assert items[1].tool_ref == "transaction_match@2"
     assert isinstance(items[2], ModelFunctionCallOutputItem)
     assert provider_input_from_response_items(items) == [
         {
@@ -92,7 +97,7 @@ def test_typed_response_items_preserve_phase_call_identity_and_provider_order() 
         {
             "type": "function_call",
             "call_id": "call-1",
-            "name": "transaction_match",
+            "name": "use_tool",
             "arguments": '{"amount":128}',
         },
         {

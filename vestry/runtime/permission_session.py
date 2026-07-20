@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.logging import get_logger
 from vestry.orchestrator.langgraph.types import thaw_json_object
 from vestry.orchestrator.tool_policy import (
@@ -100,11 +103,24 @@ class PermissionSession:
 
     @staticmethod
     def serialize_pending(pending: PendingToolPermission) -> dict[str, Any]:
+        if pending.attribution_snapshot is None:
+            raise ValueError(
+                "Pending tool permission requires an attribution snapshot"
+            )
+        attribution_snapshot = AttributionRunSnapshot.model_validate_json(
+            json.dumps(
+                pending.attribution_snapshot,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        )
         payload = {
             "session_id": pending.session_id,
             "actor": pending.actor,
             "call_id": pending.call_id,
-            "tool_name": pending.tool_name,
+            "wire_tool_name": pending.wire_tool_name,
+            "effective_tool_name": pending.effective_tool_name,
+            "tool_ref": pending.tool_ref,
             "arguments": thaw_json_object(pending.arguments),
             "previous_response_id": pending.previous_response_id,
             "provider": pending.provider,
@@ -121,7 +137,9 @@ class PermissionSession:
                 {
                     "index": call.index,
                     "call_id": call.call_id,
-                    "tool_name": call.tool_name,
+                    "wire_tool_name": call.wire_tool_name,
+                    "effective_tool_name": call.effective_tool_name,
+                    "tool_ref": call.tool_ref,
                     "arguments": thaw_json_object(call.arguments),
                     **(
                         {"item_id": call.item_id}
@@ -146,9 +164,7 @@ class PermissionSession:
                 }
                 for call in pending.deferred_calls
             ],
-            "collected_facts": [
-                thaw_json_object(fact) for fact in pending.collected_facts
-            ],
+            "attribution_snapshot": attribution_snapshot.model_dump(mode="json"),
             "original_query": pending.original_query,
         }
         if pending.item_id is not None:
@@ -184,7 +200,9 @@ class PermissionSession:
             return None
         if payload.get("actor") != actor:
             return None
-        tool_name = payload.get("tool_name")
+        wire_tool_name = payload.get("wire_tool_name")
+        effective_tool_name = payload.get("effective_tool_name")
+        tool_ref = payload.get("tool_ref")
         arguments = payload.get("arguments")
         previous_response_id = payload.get("previous_response_id")
         provider = payload.get("provider")
@@ -192,7 +210,7 @@ class PermissionSession:
         continuation_state = payload.get("continuation_state")
         prepared_outputs = payload.get("prepared_outputs")
         deferred_calls = payload.get("deferred_calls")
-        collected_facts = payload.get("collected_facts")
+        attribution_snapshot = payload.get("attribution_snapshot")
         original_query = payload.get("original_query")
         run_id = payload.get("run_id")
         runtime_metadata = payload.get("runtime_metadata")
@@ -202,20 +220,37 @@ class PermissionSession:
         provider_turn = payload.get("provider_turn")
         raw_arguments = payload.get("raw_arguments")
         if not (
-            isinstance(tool_name, str)
-            and tool_name.strip()
+            isinstance(wire_tool_name, str)
+            and wire_tool_name.strip()
+            and isinstance(effective_tool_name, str)
+            and effective_tool_name.strip()
+            and isinstance(tool_ref, str)
+            and tool_ref.strip()
             and isinstance(arguments, Mapping)
             and isinstance(previous_response_id, str)
             and previous_response_id.strip()
             and isinstance(provider, str)
             and provider.strip()
+            and isinstance(attribution_snapshot, Mapping)
         ):
+            return None
+        try:
+            canonical_attribution_snapshot = AttributionRunSnapshot.model_validate_json(
+                json.dumps(
+                    attribution_snapshot,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            ).model_dump(mode="json")
+        except ValueError:
             return None
         return PendingToolPermission(
             session_id=session_id,
             actor=actor,
             call_id=call_id,
-            tool_name=tool_name,
+            wire_tool_name=wire_tool_name,
+            effective_tool_name=effective_tool_name,
+            tool_ref=tool_ref,
             arguments=thaw_json_object(arguments),
             previous_response_id=previous_response_id,
             provider=provider,
@@ -234,7 +269,9 @@ class PermissionSession:
                 PendingToolInvocation(
                     index=int(item.get("index", index)),
                     call_id=str(item.get("call_id", "")),
-                    tool_name=str(item.get("tool_name", "")),
+                    wire_tool_name=str(item.get("wire_tool_name", "")),
+                    effective_tool_name=str(item.get("effective_tool_name", "")),
+                    tool_ref=str(item.get("tool_ref", "")),
                     arguments=thaw_json_object(item.get("arguments", {})),
                     item_id=(
                         item.get("item_id")
@@ -267,14 +304,16 @@ class PermissionSession:
                 and isinstance(item, Mapping)
                 and isinstance(item.get("call_id"), str)
                 and item.get("call_id")
-                and isinstance(item.get("tool_name"), str)
-                and item.get("tool_name")
+                and isinstance(item.get("wire_tool_name"), str)
+                and item.get("wire_tool_name")
+                and isinstance(item.get("effective_tool_name"), str)
+                and item.get("effective_tool_name")
+                and isinstance(item.get("tool_ref"), str)
+                and item.get("tool_ref")
                 and isinstance(item.get("arguments", {}), Mapping)
             ),
-            collected_facts=(
-                tuple(thaw_json_object(item) for item in collected_facts)
-                if isinstance(collected_facts, list)
-                else ()
+            attribution_snapshot=(
+                canonical_attribution_snapshot
             ),
             original_query=original_query if isinstance(original_query, str) else None,
             run_id=run_id if isinstance(run_id, str) else None,
@@ -424,14 +463,12 @@ class PermissionSession:
         if self._store is None:
             raise RuntimeError("Tool permission session store is not configured")
         existing: PendingToolPermission | None = None
-        try:
+        with suppress(KeyError):
             existing = self._store.get(
                 session_id=session_id,
                 call_id=call_id,
                 actor=actor,
             )
-        except KeyError:
-            pass
 
         has_durable_claim = callable(
             getattr(self._memory_service, "claim_tool_continuation", None)

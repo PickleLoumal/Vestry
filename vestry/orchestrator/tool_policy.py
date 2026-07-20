@@ -16,7 +16,9 @@ class PendingToolInvocation:
 
     index: int
     call_id: str
-    tool_name: str
+    wire_tool_name: str
+    effective_tool_name: str
+    tool_ref: str
     arguments: dict[str, Any]
     item_id: str | None = None
     output_index: int | None = None
@@ -32,7 +34,9 @@ class PendingToolPermission:
     session_id: str
     actor: str
     call_id: str
-    tool_name: str
+    wire_tool_name: str
+    effective_tool_name: str
+    tool_ref: str
     arguments: dict[str, Any]
     previous_response_id: str
     provider: str
@@ -40,7 +44,7 @@ class PendingToolPermission:
     continuation_state: dict[str, Any] | None = None
     prepared_outputs: tuple[dict[str, Any], ...] = ()
     deferred_calls: tuple[PendingToolInvocation, ...] = ()
-    collected_facts: tuple[dict[str, Any], ...] = ()
+    attribution_snapshot: dict[str, Any] | None = None
     original_query: str | None = None
     run_id: str | None = None
     runtime_metadata: dict[str, Any] | None = None
@@ -73,11 +77,12 @@ class PendingToolPermission:
                 for call in self.deferred_calls
             ),
         )
-        object.__setattr__(
-            self,
-            "collected_facts",
-            tuple(dict(fact) for fact in self.collected_facts),
-        )
+        if self.attribution_snapshot is not None:
+            object.__setattr__(
+                self,
+                "attribution_snapshot",
+                dict(self.attribution_snapshot),
+            )
         if isinstance(self.original_query, str):
             object.__setattr__(
                 self,

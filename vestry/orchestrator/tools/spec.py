@@ -1,7 +1,7 @@
 """Tool JSON schemas (Responses API) and ``ToolDef`` builders.
 
 Schema literals plus the per-shape ``*_tool_def`` constructors. Depends only on
-``facts`` (for fact specs / display names); never imports handlers or registry.
+``evidence`` (for evidence specs / display names); never imports handlers or registry.
 """
 
 from __future__ import annotations
@@ -12,7 +12,9 @@ from typing import Any
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
+    ResourceClaim,
     ToolCapabilityKind,
+    ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
@@ -20,7 +22,10 @@ from vestry.orchestrator.tool_contract import (
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
-from vestry.orchestrator.tools.facts import _fact_spec_for_tool, _tool_display_name
+from vestry.orchestrator.tools.evidence import (
+    _evidence_spec_for_tool,
+    _tool_display_name,
+)
 from vestry.orchestrator.tools_remember import (
     REMEMBER_TOOL_NAME,
     REMEMBER_TOOL_SCHEMA,
@@ -29,6 +34,21 @@ from vestry.orchestrator.tools_remember import (
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 ToolHandler = Callable[..., Awaitable[Any]]
+
+
+def _write_claim(resource_type: str, *argument_keys: str):
+    def _resolve(arguments: dict[str, Any]) -> tuple[ResourceClaim, ...]:
+        resource_id = next(
+            (
+                str(arguments[key])
+                for key in argument_keys
+                if arguments.get(key) is not None and str(arguments[key]).strip()
+            ),
+            "*",
+        )
+        return (ResourceClaim(resource_type, resource_id, "write"),)
+
+    return _resolve
 
 
 def _function_tool(
@@ -209,13 +229,21 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
         parameters={
             "type": "object",
             "properties": {
-                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 20,
+                },
                 "period": {
                     "type": "string",
                     "enum": ["this_week", "recent"],
                     "default": "this_week",
                 },
-                "start_date": {"type": "string", "description": "Inclusive YYYY-MM-DD."},
+                "start_date": {
+                    "type": "string",
+                    "description": "Inclusive YYYY-MM-DD.",
+                },
                 "end_date": {"type": "string", "description": "Inclusive YYYY-MM-DD."},
                 "account_id": {"type": "string"},
                 "category_id": {"type": "string"},
@@ -243,9 +271,11 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
         name="ledger_accounts_read",
         description=(
             "Read-only: list the user's ledger accounts and credit-card repayment "
-            "summaries. Use this for 'what accounts do I have' and 'when is my next "
-            "card repayment'. Do not use quant_account_snapshot unless the user asks "
-            "about one specific mentioned account."
+            "summaries. A profile_forecast is an open-cycle forecast, never an amount "
+            "currently due or overdue; only an actionable pending_statement may support "
+            "repayment advice. Use this for 'what accounts do I have' and 'when is my "
+            "next card repayment'. Do not use quant_account_snapshot unless the user "
+            "asks about one specific mentioned account."
         ),
         parameters={"type": "object", "properties": {}, "additionalProperties": False},
     ),
@@ -270,13 +300,18 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
         description=(
             "Read-only: preview next credit-card statement amounts. The main result "
             "is the open-cycle forecast (next_statement_amount/new charges/cycle dates); "
-            "pending closed statements may be included separately. Use this for 'how "
-            "much is my next card bill'."
+            "actionable finalized statements may be included separately. Statements "
+            "that are settled or explicitly reminder-suppressed by manual close or "
+            "disabled carry-forward are omitted from that actionable field. Use this "
+            "for 'how much is my next card bill'."
         ),
         parameters={
             "type": "object",
             "properties": {
-                "account_id": {"type": "string", "description": "Optional card account id."},
+                "account_id": {
+                    "type": "string",
+                    "description": "Optional card account id.",
+                },
             },
             "additionalProperties": False,
         },
@@ -285,8 +320,11 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
         name="ledger_upcoming_payments_read",
         description=(
             "Read-only: aggregate upcoming and overdue obligations from installments, "
-            "subscriptions, and credit-card statements. Defaults to overdue plus the "
-            "next 7 days. Use this for 'what payments are due in the next 7 days'."
+            "subscriptions, and actionable finalized credit-card statements. Open-cycle "
+            "forecasts, settled statements, and statements explicitly reminder-suppressed "
+            "by manual close or disabled carry-forward are excluded. Never infer an "
+            "overdue recommendation for an excluded statement. Defaults to overdue plus "
+            "the next 7 days. Use this for 'what payments are due in the next 7 days'."
         ),
         parameters={
             "type": "object",
@@ -565,8 +603,10 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 },
                 "expense_currency": {
                     "type": "string",
-                    "default": "HKD",
-                    "description": "ISO currency code for expense_amount.",
+                    "description": (
+                        "Optional ISO currency code for expense_amount. When omitted, "
+                        "the Settings reporting currency is used."
+                    ),
                 },
                 "fx_rate": {
                     "type": "number",
@@ -670,9 +710,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         description=(
             "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, "
             "remaining÷days, percent-of-total). Evaluates expressions over the live ledger "
-            "snapshot (net_worth, liquid_assets, total_assets, total_liabilities, …) plus any "
-            "numeric inputs you pass in extra_context—e.g. total_expense and day_count from "
-            "quant_get_expenses, then formula total_expense / day_count. Use this instead of "
+            "snapshot (net_worth, liquid_assets, total_assets, total_liabilities, …) plus "
+            "attributed inputs passed in extra_context. Each ad hoc input must include its "
+            "current-turn evidence alias. Use this instead of "
             "mental math whenever the user needs a specific computed figure. Optional "
             "per-formula expected values enable sanity / regression comparison against a "
             "reference number—not user goals."
@@ -704,6 +744,30 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                                     "error and match flag (tolerance ~2%). Omit for normal use."
                                 ),
                             },
+                            "unit": {
+                                "type": "string",
+                                "enum": [
+                                    "scalar",
+                                    "currency",
+                                    "percentage",
+                                    "ratio",
+                                    "month",
+                                    "count",
+                                ],
+                                "default": "scalar",
+                                "description": (
+                                    "Canonical result unit. Use currency for amounts, "
+                                    "percentage for percent values, month for durations, "
+                                    "or scalar when dimensionless."
+                                ),
+                            },
+                            "currency": {
+                                "type": "string",
+                                "description": (
+                                    "Three-letter ISO currency when unit=currency; "
+                                    "defaults to the ledger reporting currency."
+                                ),
+                            },
                         },
                         "required": ["formula"],
                         "additionalProperties": False,
@@ -711,8 +775,22 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 },
                 "extra_context": {
                     "type": "object",
-                    "additionalProperties": {"type": "number"},
-                    "description": "Optional numeric overrides or ad hoc variables merged into the evaluation context.",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "value": {"type": "number"},
+                            "evidence_alias": {
+                                "type": "string",
+                                "pattern": "^e_[a-f0-9]{20}$",
+                            },
+                        },
+                        "required": ["value", "evidence_alias"],
+                    },
+                    "description": (
+                        "Optional ad hoc inputs. Every value must name the current-turn "
+                        "evidence alias that owns that exact quantity."
+                    ),
                 },
             },
             "required": ["formulas"],
@@ -736,7 +814,9 @@ _CASHFLOW_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "liquid_assets": {
                     "type": "number",
-                    "description": "Override: current liquid assets in HKD.",
+                    "description": (
+                        "Override: current liquid assets in the Settings reporting currency."
+                    ),
                 },
                 "monthly_income": {
                     "type": "number",
@@ -1020,7 +1100,7 @@ _MARKET_TOOLS: list[dict[str, Any]] = [
         description=(
             "Preferred tool for user-facing market questions that need a latest quote, "
             "recent price trend, or both. Fetches one or more tickers once and returns "
-            "citable quote and period-summary facts plus chart series. Use one widest "
+            "citable quote and period-summary evidence plus chart series. Use one widest "
             "requested period; do not also call market_snapshot, "
             "market_historical_returns, or market_macro_indicators unless the user "
             "explicitly asks for separate macroeconomic context."
@@ -1066,7 +1146,8 @@ _MARKET_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="market_fx_rates",
         description=(
-            "FX cross-rates anchored to base_currency (default HKD): each key reports a "
+            "FX cross-rates anchored to base_currency (the Settings reporting currency "
+            "when omitted): each key reports a "
             "pair rate and the reciprocal for convenience. Use for conversion context in "
             "queries and tools."
         ),
@@ -1075,8 +1156,10 @@ _MARKET_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "base_currency": {
                     "type": "string",
-                    "default": "HKD",
-                    "description": "ISO currency treated as '1 unit' in the returned table (quote currency per pair).",
+                    "description": (
+                        "Optional ISO currency treated as '1 unit' in the returned table. "
+                        "Defaults to the Settings reporting currency."
+                    ),
                 },
             },
             "additionalProperties": False,
@@ -1203,7 +1286,10 @@ _TRAVEL_DESTINATION_COST_SEARCH_TOOL = _function_tool(
                 "enum": ["lean", "base", "comfort", "splurge"],
             },
             "lodging_style": {"type": "string", "default": "normal hotel"},
-            "currency": {"type": "string", "default": "HKD"},
+            "currency": {
+                "type": "string",
+                "description": "Output currency; the handler enforces the Settings reporting currency.",
+            },
             "include_flights": {"type": "boolean", "default": True},
         },
         "required": ["destination"],
@@ -1213,9 +1299,7 @@ _TRAVEL_DESTINATION_COST_SEARCH_TOOL = _function_tool(
 
 
 _TRAVEL_TOOLS: list[dict[str, Any]] = [
-    # Temporarily hidden from the model surface. Keep the schema and handler in
-    # place so existing direct tests and future re-enable work stay low-risk.
-    # _TRAVEL_DESTINATION_COST_SEARCH_TOOL,
+    _TRAVEL_DESTINATION_COST_SEARCH_TOOL,
     _function_tool(
         name="travel_budget_builder",
         description=(
@@ -1226,7 +1310,10 @@ _TRAVEL_TOOLS: list[dict[str, Any]] = [
         parameters={
             "type": "object",
             "properties": {
-                "currency": {"type": "string", "default": "HKD"},
+                "currency": {
+                    "type": "string",
+                    "description": "Output currency; the handler enforces the Settings reporting currency.",
+                },
                 "scenarios": {
                     "type": "array",
                     "items": {
@@ -1353,12 +1440,16 @@ _TRAVEL_TOOLS: list[dict[str, Any]] = [
             "fills remaining-to-pay, post-trip assets, spend ratio, recovery months, "
             "and threshold status. The result includes `answer_token`; include that "
             "token exactly once in the final answer where the GenUI table belongs, "
-            "and do not recreate the rows as a Markdown table."
+            "on its own line as a standalone paragraph, and do not recreate the "
+            "rows as a Markdown table."
         ),
         parameters={
             "type": "object",
             "properties": {
-                "currency": {"type": "string", "default": "HKD"},
+                "currency": {
+                    "type": "string",
+                    "description": "Output currency; the handler enforces the Settings reporting currency.",
+                },
                 "destination": {"type": "string"},
                 "liquid_assets": {"type": "number", "minimum": 0},
                 "prepaid_amount": {"type": "number", "default": 0, "minimum": 0},
@@ -1412,7 +1503,10 @@ _TRAVEL_TOOLS: list[dict[str, Any]] = [
         parameters={
             "type": "object",
             "properties": {
-                "currency": {"type": "string", "default": "HKD"},
+                "currency": {
+                    "type": "string",
+                    "description": "Output currency; the handler enforces the Settings reporting currency.",
+                },
                 "trip_spend": {"type": "number", "minimum": 0},
                 "post_trip_liquid_assets": {"type": "number", "minimum": 0},
                 "target_cash_buffer": {"type": "number", "minimum": 0},
@@ -1475,20 +1569,22 @@ _PROPOSAL_LOOKUP_CAPABILITIES: dict[str, ToolCapabilityKind] = {
     "subscription_search": "search",
 }
 
-_FACTS_ONLY_TOOL_NAMES = frozenset({
-    "quant_deep_scan",
-    "quant_get_balance",
-    "quant_get_expenses",
-    "quant_get_income",
-    "quant_get_cashflow",
-    "quant_get_budget_diagnostics",
-    "quant_simulate_spending",
-    "market_snapshot",
-    "market_quote_history",
-    "market_fx_rates",
-    "market_macro_indicators",
-    "market_historical_returns",
-})
+_EVIDENCE_ONLY_TOOL_NAMES = frozenset(
+    {
+        "quant_deep_scan",
+        "quant_get_balance",
+        "quant_get_expenses",
+        "quant_get_income",
+        "quant_get_cashflow",
+        "quant_get_budget_diagnostics",
+        "quant_simulate_spending",
+        "market_snapshot",
+        "market_quote_history",
+        "market_fx_rates",
+        "market_macro_indicators",
+        "market_historical_returns",
+    }
+)
 _NO_PERSIST_FINANCIAL_TOOL_NAMES = frozenset(
     str(tool["name"])
     for tool_group in (
@@ -1508,11 +1604,11 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         return ToolResultSpec(never_persist=True)
     if name in _NO_PERSIST_FINANCIAL_TOOL_NAMES:
         return ToolResultSpec(
-            model_view="facts_only" if name in _FACTS_ONLY_TOOL_NAMES else "full",
+            model_view="evidence_only" if name in _EVIDENCE_ONLY_TOOL_NAMES else "full",
             never_persist=True,
         )
-    if name in _FACTS_ONLY_TOOL_NAMES:
-        return ToolResultSpec(model_view="facts_only")
+    if name in _EVIDENCE_ONLY_TOOL_NAMES:
+        return ToolResultSpec(model_view="evidence_only")
     return ToolResultSpec()
 
 
@@ -1527,7 +1623,9 @@ def _custom_tool_def(
     try:
         capability_kind = _CUSTOM_GROUP_CAPABILITY[group]
     except KeyError as exc:
-        raise ValueError(f"custom tool group {group!r} has no capability contract") from exc
+        raise ValueError(
+            f"custom tool group {group!r} has no capability contract"
+        ) from exc
     return ToolDef(
         name=name,
         input_schema=dict(tool_schema.get("parameters") or {}),
@@ -1543,7 +1641,7 @@ def _custom_tool_def(
             search_hint=description,
             result_kind="table" if name in _INLINE_ARTIFACT_TOOL_NAMES else "text",
         ),
-        facts=_fact_spec_for_tool(name),
+        evidence=_evidence_spec_for_tool(name),
         results=_results_spec_for(name),
     )
 
@@ -1602,7 +1700,6 @@ def _bookkeeping_suggest_tool_def(
         description_builder=description,
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: True,
-            is_concurrent_safe=lambda _ctx: True,
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
@@ -1618,7 +1715,7 @@ def _bookkeeping_suggest_tool_def(
             tool_use_summary=_activity_description,
             result_summary=_result_summary,
         ),
-        facts=_fact_spec_for_tool(name),
+        evidence=_evidence_spec_for_tool(name),
     )
 
 
@@ -1648,7 +1745,6 @@ def _ledger_read_tool_def(
         description_builder=description,
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: True,
-            is_concurrent_safe=lambda _ctx: True,
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
@@ -1665,7 +1761,7 @@ def _ledger_read_tool_def(
             tool_use_summary=_activity_description,
             result_summary=_result_summary,
         ),
-        facts=_fact_spec_for_tool(name),
+        evidence=_evidence_spec_for_tool(name),
     )
 
 
@@ -1698,10 +1794,7 @@ def _ask_user_question_tool_def(
         description_builder=description,
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: True,
-            is_concurrent_safe=lambda _ctx: True,
             requires_user_interaction=True,
-            should_defer=True,
-            always_load=True,
         ),
         permissions=ToolPermissionSpec(),
         results=ToolResultSpec(never_persist=True),
@@ -1718,7 +1811,7 @@ def _ask_user_question_tool_def(
             result_summary=_result_summary,
             error_summary=_error_summary,
         ),
-        facts=_fact_spec_for_tool(name),
+        evidence=_evidence_spec_for_tool(name),
     )
 
 
@@ -1729,7 +1822,7 @@ def _remember_tool_def(
     """Build the ``remember`` ToolDef — kept inline so the description and
     semantics live next to the other custom-tool builders.
 
-    The tool is ``always_load=True`` so the LLM can decide to curate a
+    The tool is catalogued as ``direct`` so the LLM can decide to curate a
     memory in any turn (it does not depend on prior context retrieval),
     and ``is_read_only=False`` because each call writes a new row into
     ``rag_memory_curated``.
@@ -1758,10 +1851,7 @@ def _remember_tool_def(
         description_builder=description,
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: False,
-            is_concurrent_safe=lambda _ctx: True,
             requires_user_interaction=False,
-            should_defer=False,
-            always_load=True,
         ),
         permissions=ToolPermissionSpec(),
         results=ToolResultSpec(
@@ -1779,7 +1869,12 @@ def _remember_tool_def(
             tool_use_summary=_activity_description,
             result_summary=_result_summary,
         ),
-        facts=_fact_spec_for_tool(REMEMBER_TOOL_NAME),
+        evidence=_evidence_spec_for_tool(REMEMBER_TOOL_NAME),
+        catalog=ToolCatalogSpec(
+            namespace="memory",
+            permission_class="write",
+            resource_claims=_write_claim("curated_memory", "memory_type"),
+        ),
     )
 
 
@@ -1798,7 +1893,6 @@ def _proposal_tool_def(
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: False,
             requires_user_interaction=False,
-            is_concurrent_safe=lambda _ctx: False,
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
         results=ToolResultSpec(
@@ -1813,6 +1907,16 @@ def _proposal_tool_def(
             result_surface="answer_body",
             search_hint=description,
             result_kind="approval",
+        ),
+        catalog=ToolCatalogSpec(
+            namespace="ledger",
+            permission_class="write",
+            resource_claims=_write_claim(
+                "ledger",
+                "ledger_id",
+                "account_id",
+                "proposal_group_id",
+            ),
         ),
     )
 
@@ -1834,7 +1938,6 @@ def _proposal_lookup_tool_def(
         description_builder=description,
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: True,
-            is_concurrent_safe=lambda _ctx: True,
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
@@ -1848,7 +1951,7 @@ def _proposal_lookup_tool_def(
             search_hint=description,
             result_kind="text",
         ),
-        facts=_fact_spec_for_tool(name),
+        evidence=_evidence_spec_for_tool(name),
     )
 
 
@@ -1863,32 +1966,36 @@ def _tool_search_def(
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Search deferred tools by capability, name, or description.",
+                    "description": "BM25 query over capability names, aliases, descriptions, namespaces, and parameter names.",
                 },
-                "select_names": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": (
-                        "Optional tool names or aliases to mark as discovered and load "
-                        "for later tool turns."
-                    ),
+                "namespace": {
+                    "type": "string",
+                    "description": "Optional exact namespace filter.",
+                },
+                "exact": {
+                    "type": "string",
+                    "description": "Optional exact tool_ref, canonical name, or alias lookup.",
                 },
                 "limit": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 10,
+                    "maximum": 20,
                     "default": 5,
-                    "description": "Maximum number of deferred tool matches to return.",
+                    "description": "Maximum number of capability matches to return.",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 0,
+                    "description": "Catalog browse/search pagination offset.",
                 },
             },
-            "required": ["query"],
             "additionalProperties": False,
         },
         handler=handler,
         description_builder=(
-            "Search the deferred tool catalog and optionally discover selected tools."
+            "Search the versioned capability catalog. Every returned result is immediately callable with use_tool and includes its complete input schema."
         ),
-        semantics=ToolSemanticsSpec(always_load=True),
         results=ToolResultSpec(
             persist_above_chars=None,
             never_persist=True,
@@ -1898,6 +2005,46 @@ def _tool_search_def(
             group="runtime",
             capability_kind="search",
             collapse_kind="search",
+        ),
+    )
+
+
+def _use_tool_def() -> ToolDef:
+    return ToolDef(
+        name="use_tool",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "tool_ref": {
+                    "type": "string",
+                    "description": "Exact versioned tool_ref returned by tool_search.",
+                },
+                "arguments": {
+                    "type": "object",
+                    "additionalProperties": True,
+                    "description": "Arguments conforming exactly to the searched capability input_schema.",
+                },
+            },
+            "required": ["tool_ref", "arguments"],
+            "additionalProperties": False,
+        },
+        # Invocation resolution consumes this protocol before scheduling. It is
+        # intentionally not a handler and therefore cannot create a nested
+        # lifecycle or duplicate post-processing.
+        handler=None,
+        description_builder=(
+            "Call a searchable capability previously returned by tool_search. Pass its exact tool_ref and schema-valid arguments."
+        ),
+        catalog=ToolCatalogSpec(
+            namespace="runtime",
+            exposure="direct",
+            permission_class="dynamic",
+        ),
+        display=ToolDisplaySpec(
+            user_facing_name="Use capability",
+            group="runtime",
+            capability_kind="command",
+            transparent_wrapper=True,
         ),
     )
 

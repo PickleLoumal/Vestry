@@ -8,7 +8,7 @@ from vestry.orchestrator.tool_policy import (
     build_default_tool_policy_engine,
 )
 from vestry.orchestrator.tool_pool import ToolPoolRequest
-from vestry.orchestrator.tools import TOOL_FACT_CONFIGS, create_all_tools
+from vestry.orchestrator.tools import TOOL_EVIDENCE_CONFIGS, create_all_tools
 
 _GOLDEN = Path(__file__).parent / "golden" / "tools_registry_snapshot.json"
 
@@ -71,21 +71,31 @@ def _serialize(reg) -> dict:
                     "collapse_kind": td.display.collapse_kind,
                     "result_kind": td.display.result_kind,
                 },
-                "facts": {
-                    "extractors": [e.__name__ for e in td.facts.extractors],
-                    "fact_source_override": td.facts.fact_source_override,
-                    "default_summary": td.facts.default_summary,
+                "evidence": {
+                    "extractors": [e.__name__ for e in td.evidence.extractors],
+                    "source_override": td.evidence.source_override,
+                    "default_summary": td.evidence.default_summary,
+                },
+                "catalog": {
+                    "tool_ref": td.tool_ref,
+                    "namespace": td.catalog.namespace,
+                    "contract_version": td.catalog.contract_version,
+                    "schema_digest": td.schema_digest,
+                    "exposure": td.catalog.exposure,
+                    "provider_compatibility": list(td.catalog.provider_compatibility),
+                    "permission_class": td.catalog.permission_class,
+                    "readiness": td.catalog.readiness,
                 },
                 "is_native": td.is_native,
             }
         )
-    facts = {
+    evidence = {
         name: {
             "summary": c.summary,
             "extractors": [e.__name__ for e in c.extractors],
-            "fact_source_override": c.fact_source_override,
+            "source_override": c.source_override,
         }
-        for name, c in sorted(TOOL_FACT_CONFIGS.items())
+        for name, c in sorted(TOOL_EVIDENCE_CONFIGS.items())
     }
     return {
         "tool_names": sorted(td.name for td in reg.tool_defs),
@@ -94,7 +104,7 @@ def _serialize(reg) -> dict:
             t["name"] for t in reg.tools if t.get("type") == "function"
         ),
         "tools": tools,
-        "fact_configs": facts,
+        "evidence_configs": evidence,
     }
 
 
@@ -117,7 +127,6 @@ def test_registered_tools_publish_explicit_capability_and_surface_contracts():
     assert by_name["web_search"].display.capability_kind == "search"
     assert by_name["code_interpreter"].display.capability_kind == "command"
     assert by_name["quant_get_expenses"].display.capability_kind == "analysis"
-
     # These lookup tools used to inherit proposal semantics merely because they
     # were returned by the same factory. Their contract must reflect what they
     # actually do, not which Python list happened to contain them.
@@ -137,3 +146,53 @@ def test_registered_tools_publish_explicit_capability_and_surface_contracts():
     assert question.interaction_kind == "question"
     assert question.activity_surface == "work"
     assert question.result_surface == "interaction"
+
+
+def test_every_model_capability_has_exactly_one_supported_addressing_path():
+    registry = _build_registry()
+    from vestry.orchestrator.tool_pool import (
+        ToolPoolRequest,
+        ToolRegistry,
+        assemble_tool_pool,
+    )
+
+    catalog = ToolRegistry(registry.tool_defs)
+    provider_function_names = {
+        tool["name"]
+        for tool in registry.tools
+        if tool.get("type") == "function"
+    }
+    assert {"tool_search", "use_tool"}.issubset(provider_function_names)
+
+    for tool_def in registry.tool_defs:
+        if tool_def.catalog.exposure == "direct":
+            if not tool_def.is_native:
+                scoped = assemble_tool_pool(
+                    catalog,
+                    ToolPoolRequest(
+                        mode="chat",
+                        enabled_tool_names=frozenset({tool_def.name}),
+                    ),
+                )
+                assert any(
+                    rendered.get("name") == tool_def.name
+                    for rendered in scoped.rendered_tools
+                )
+            continue
+        assert tool_def.name not in provider_function_names
+        if tool_def.catalog.exposure == "searchable":
+            assert tool_def.custom_handler is not None
+
+
+def test_card_payment_tools_forbid_advice_from_suppressed_statements():
+    registry = _build_registry()
+    by_name = {tool.name: tool.render_tool() for tool in registry.tool_defs}
+
+    upcoming_description = by_name["ledger_upcoming_payments_read"]["description"]
+    preview_description = by_name["ledger_card_statement_read"]["description"]
+    accounts_description = by_name["ledger_accounts_read"]["description"]
+
+    assert "explicitly reminder-suppressed" in upcoming_description
+    assert "Never infer an overdue recommendation" in upcoming_description
+    assert "manual close or disabled carry-forward" in preview_description
+    assert "never an amount currently due or overdue" in accounts_description

@@ -1,27 +1,52 @@
 from __future__ import annotations
 
-from typing import Any
+import json
+from collections.abc import Awaitable
+from typing import Any, Protocol
 
-from vestry.application.services.facts import FactCollector
+from vestry.attribution.contracts import EvidenceDraft
+from vestry.attribution.run import AttributionRun
+from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.orchestrator.langgraph.types import freeze_json_value, thaw_json_value
 from vestry.orchestrator.tool_contract import ToolHandler
+
+
+class RuntimeToolHandler(Protocol):
+    """A tool handler bound to the provider's stable invocation identity."""
+
+    def __call__(
+        self,
+        arguments: dict[str, Any],
+        *,
+        call_id: str,
+    ) -> Awaitable[dict[str, Any]]: ...
 
 
 def build_runtime_tool_handlers(
     *,
     custom_tool_handlers: dict[str, ToolHandler],
-    fact_collector: FactCollector,
-) -> dict[str, ToolHandler]:
-    wrapped: dict[str, ToolHandler] = {}
+    attribution_run: AttributionRun,
+) -> dict[str, RuntimeToolHandler]:
+    """Bind raw tool handlers to one run's canonical evidence ledger.
+
+    The execution adapter must pass the provider ``call_id`` as a keyword.
+    Stable call identity is required for retry-idempotent evidence IDs and is
+    intentionally not inferred from tool arguments or completion order.
+    """
+
+    wrapped: dict[str, RuntimeToolHandler] = {}
 
     for tool_name, handler in custom_tool_handlers.items():
 
         async def _wrapped(
             arguments: dict[str, Any],
             *,
+            call_id: str,
             _name: str = tool_name,
             _handler: ToolHandler = handler,
         ) -> dict[str, Any]:
+            if not call_id.strip():
+                raise ValueError("runtime tool handler requires a non-empty call_id")
             try:
                 output = await _handler(arguments)
             except Exception as exc:
@@ -46,25 +71,73 @@ def build_runtime_tool_handlers(
             if not isinstance(output, dict):
                 return {"value": output}
 
-            raw_facts = output.get("facts")
-            if not isinstance(raw_facts, list) or not raw_facts:
-                return output
+            if "facts" in output:
+                raise ValueError(
+                    f"Tool '{_name}' returned legacy 'facts'; emit typed 'evidence'"
+                )
 
-            materialized: list[dict[str, Any]] = []
-            materialized_ids: set[str] = set()
-            for raw_fact in raw_facts:
-                if not isinstance(raw_fact, dict):
-                    continue
-                fact_payload = dict(raw_fact)
-                fact_payload.setdefault("tool_name", _name)
-                fact_row = fact_collector.add(**fact_payload)
-                if fact_row.id in materialized_ids:
-                    continue
-                materialized_ids.add(fact_row.id)
-                materialized.append(fact_row.model_dump(mode="json"))
+            raw_evidence = output.get("evidence")
+            if raw_evidence is None:
+                return output
+            if not isinstance(raw_evidence, list):
+                raise ValueError(f"Tool '{_name}' evidence must be a list")
+
+            drafts = tuple(
+                item
+                if isinstance(item, EvidenceDraft)
+                else EvidenceDraft.model_validate_json(
+                    json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+                )
+                for item in raw_evidence
+            )
+            handles = attribution_run.ingest_tool_result(
+                call_id=call_id,
+                tool_name=_name,
+                drafts=drafts,
+            )
+            snapshot = attribution_run.freeze()
+            items_by_id = {item.evidence_id: item for item in snapshot.evidence}
+            materialized = [
+                MaterializedToolEvidence(
+                    handle=handle,
+                    item=items_by_id[handle.evidence_id],
+                ).model_dump(mode="json")
+                for handle in handles
+            ]
 
             enriched = dict(output)
-            enriched["facts"] = materialized
+            enriched["evidence"] = materialized
+            raw_artifacts = enriched.get("_artifacts")
+            if isinstance(raw_artifacts, list):
+                span_by_id = {span.span_id: span for span in snapshot.evidence_spans}
+                current_source_ids = {
+                    span_by_id[span_id].source_id
+                    for handle in handles
+                    for span_id in items_by_id[handle.evidence_id].source_span_ids
+                }
+                available_source_ids = {source.source_id for source in snapshot.sources}
+                linked_artifacts: list[Any] = []
+                for raw_artifact in raw_artifacts:
+                    if not isinstance(raw_artifact, dict):
+                        linked_artifacts.append(raw_artifact)
+                        continue
+                    supplied = raw_artifact.get("source_ids", [])
+                    if not isinstance(supplied, list) or not all(
+                        isinstance(item, str) for item in supplied
+                    ):
+                        raise ValueError("artifact source_ids must be a string list")
+                    unknown = set(supplied) - available_source_ids
+                    if unknown:
+                        raise ValueError(
+                            "artifact references unknown attribution sources: "
+                            + ", ".join(sorted(unknown))
+                        )
+                    artifact = dict(raw_artifact)
+                    artifact["source_ids"] = sorted(
+                        {*supplied, *current_source_ids}
+                    )
+                    linked_artifacts.append(artifact)
+                enriched["_artifacts"] = linked_artifacts
             return enriched
 
         wrapped[tool_name] = _wrapped
@@ -72,4 +145,4 @@ def build_runtime_tool_handlers(
     return wrapped
 
 
-__all__ = ["build_runtime_tool_handlers"]
+__all__ = ["RuntimeToolHandler", "build_runtime_tool_handlers"]

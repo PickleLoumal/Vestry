@@ -29,7 +29,7 @@ def test_merge_tool_runtime_state_payloads_prefers_newer_replacement_for_same_ca
     from vestry.orchestrator.tool_runtime_state import merge_tool_runtime_state_payloads
 
     older_state = {
-        "discovered_tool_names": [],
+        "discovered_capabilities": [],
         "permission_overrides": {},
         "content_replacements": [
             {
@@ -45,7 +45,15 @@ def test_merge_tool_runtime_state_payloads_prefers_newer_replacement_for_same_ca
         "tool_result_refs": [],
     }
     newer_state = {
-        "discovered_tool_names": ["tool_search"],
+        "discovered_capabilities": [
+            {
+                "tool_ref": "risk_optimize_allocation@1",
+                "schema_digest": "sha256:schema",
+                "catalog_revision": "sha256:catalog",
+                "discovered_at_turn": 1,
+                "source": "bm25",
+            }
+        ],
         "permission_overrides": {},
         "content_replacements": [
             {
@@ -64,7 +72,9 @@ def test_merge_tool_runtime_state_payloads_prefers_newer_replacement_for_same_ca
     merged = merge_tool_runtime_state_payloads([older_state, newer_state])
 
     assert merged is not None
-    assert tuple(merged["discovered_tool_names"]) == ("tool_search",)
+    assert [grant["tool_ref"] for grant in merged["discovered_capabilities"]] == [
+        "risk_optimize_allocation@1"
+    ]
     assert merged["content_replacements"] == [
         {
             "call_id": "call_search_1",
@@ -107,7 +117,7 @@ def test_tool_runtime_state_does_not_persist_active_skills() -> None:
     restored = merge_tool_runtime_state_payloads(
         [
             {
-                "discovered_tool_names": [],
+                "discovered_capabilities": [],
                 "permission_overrides": {},
                 "invoked_skills": [{"skill_id": "budget-reallocation"}],
                 "active_skills": ["budget-reallocation"],
@@ -125,7 +135,15 @@ def test_tool_runtime_state_does_not_persist_active_skills() -> None:
 @pytest.mark.asyncio
 async def test_langgraph_chat_service_restores_tool_runtime_state_from_latest_digest() -> None:
     digest_state = {
-        "discovered_tool_names": ["tool_search"],
+        "discovered_capabilities": [
+            {
+                "tool_ref": "risk_optimize_allocation@1",
+                "schema_digest": "sha256:schema",
+                "catalog_revision": "sha256:catalog",
+                "discovered_at_turn": 1,
+                "source": "bm25",
+            }
+        ],
         "permission_overrides": {"call-gated-1": "deny"},
         "content_replacements": [
             {
@@ -141,7 +159,7 @@ async def test_langgraph_chat_service_restores_tool_runtime_state_from_latest_di
         "tool_result_refs": [_sample_result_ref()],
     }
     recent_state = {
-        "discovered_tool_names": [],
+        "discovered_capabilities": [],
         "permission_overrides": {"call-gated-1": "allow"},
         "content_replacements": [
             {
@@ -174,7 +192,9 @@ async def test_langgraph_chat_service_restores_tool_runtime_state_from_latest_di
     restored = await service._restore_tool_runtime_state("sess-1")
 
     assert restored is not None
-    assert tuple(restored["discovered_tool_names"]) == ("tool_search",)
+    assert [grant["tool_ref"] for grant in restored["discovered_capabilities"]] == [
+        "risk_optimize_allocation@1"
+    ]
     assert restored["permission_overrides"] == {"call-gated-1": "allow"}
     assert {record["call_id"] for record in restored["content_replacements"]} == {
         "call_scan_1",

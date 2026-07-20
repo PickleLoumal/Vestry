@@ -16,6 +16,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vestry.attribution.tool_evidence import MaterializedToolEvidence
+
 
 class ChatMention(BaseModel):
     """Structured entity mention carried alongside the user-visible query."""
@@ -292,8 +294,15 @@ class ToolResultMetadata(BaseModel):
     never_persist: bool
     reference_kind: Literal["json_ref", "text_ref"]
     fetch_tool_name: str | None = None
-    extracts_facts: bool
-    fact_source_override: str | None = None
+    emits_evidence: bool
+    evidence_source_override: Literal[
+        "quant",
+        "calc",
+        "scout",
+        "ledger",
+        "web",
+        "user",
+    ] | None = None
     default_summary: str
 
 
@@ -318,8 +327,12 @@ class ToolCatalogItem(BaseModel):
     is_read_only: bool
     is_destructive: bool
     requires_user_interaction: bool
-    should_defer: bool
-    always_load: bool
+    tool_ref: str
+    namespace: str
+    contract_version: str
+    schema_digest: str
+    exposure: Literal["direct", "searchable", "internal"]
+    readiness: Literal["ready", "partial", "unavailable"]
     is_executable: bool
     disabled_reason: str | None = None
     result_metadata: ToolResultMetadata
@@ -348,12 +361,14 @@ class ToolExecuteResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     tool_name: str
+    run_id: str = Field(min_length=1)
+    call_id: str = Field(min_length=1)
     status: Literal["success", "error"]
     duration_ms: int = Field(ge=0)
     summary: str
     output: Any = None
     display: dict[str, Any] | None = None
-    facts: list[dict[str, Any]] = Field(default_factory=list)
+    evidence: list[MaterializedToolEvidence] = Field(default_factory=list)
 
 
 class InteractionFeedbackRequest(BaseModel):

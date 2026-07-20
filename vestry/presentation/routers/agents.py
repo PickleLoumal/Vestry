@@ -12,7 +12,9 @@ Chat runtime:
 from __future__ import annotations
 
 import asyncio
+import json
 import time
+import uuid
 from typing import Annotated, Any
 from urllib.parse import urlparse
 
@@ -23,6 +25,8 @@ from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.proposal_models import document_to_proposal_group_api
 from vestry.application.services.proposals import ProposalVersionConflictError
 from vestry.application.services.session_read_state import SessionReadStateService
+from vestry.attribution.run import AttributionRun
+from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.tenancy import ledger_owner_scope
@@ -31,6 +35,7 @@ from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_display import build_tool_result_display
 from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
 from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
+from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
@@ -192,6 +197,15 @@ def _tool_status(output: Any) -> str:
     return "success"
 
 
+def _tool_materialized_evidence(output: Any) -> list[MaterializedToolEvidence]:
+    return [
+        MaterializedToolEvidence.model_validate_json(
+            json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+        )
+        for item in ToolOutcomeAdapter.evidence(output) or []
+    ]
+
+
 def _tool_result_metadata(tool_def: ToolDef) -> ToolResultMetadata:
     return ToolResultMetadata(
         output_schema=tool_def.results.output_schema,
@@ -200,9 +214,9 @@ def _tool_result_metadata(tool_def: ToolDef) -> ToolResultMetadata:
         never_persist=tool_def.results.never_persist,
         reference_kind=tool_def.results.reference_kind,
         fetch_tool_name=tool_def.results.fetch_tool_name,
-        extracts_facts=bool(tool_def.facts.extractors),
-        fact_source_override=tool_def.facts.fact_source_override,
-        default_summary=tool_def.facts.default_summary,
+        emits_evidence=bool(tool_def.evidence.extractors),
+        evidence_source_override=tool_def.evidence.source_override,
+        default_summary=tool_def.evidence.default_summary,
     )
 
 
@@ -238,8 +252,12 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
         is_read_only=_tool_is_read_only(tool_def),
         is_destructive=_tool_is_destructive(tool_def),
         requires_user_interaction=tool_def.semantics.requires_user_interaction,
-        should_defer=tool_def.semantics.should_defer,
-        always_load=tool_def.semantics.always_load,
+        tool_ref=tool_def.tool_ref,
+        namespace=tool_def.catalog.namespace,
+        contract_version=tool_def.catalog.contract_version,
+        schema_digest=tool_def.schema_digest,
+        exposure=tool_def.catalog.exposure,
+        readiness=tool_def.catalog.readiness,
         is_executable=disabled_reason is None,
         disabled_reason=disabled_reason,
         result_metadata=_tool_result_metadata(tool_def),
@@ -536,6 +554,7 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
     )
 
     if isinstance(op, UserTurnOpModel):
+        run_id = str(uuid.uuid4())
         actor_handle.submit(
             UserTurnOp(
                 kind="user_turn",
@@ -554,6 +573,7 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
                 expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
                 mode=op.mode,
                 interaction_id=op.interaction_id,
+                run_id=run_id,
             )
         )
     elif isinstance(op, InterruptOpModel):
@@ -890,10 +910,21 @@ async def execute_tool_playground(
                 detail=f"Tool arguments failed validation: {exc}",
             ) from exc
 
+    run_id = str(uuid.uuid4())
+    call_id = str(uuid.uuid4())
+    attribution_run = AttributionRun.open(
+        run_id=run_id,
+        session_id=f"tool-playground:{current_user.actor}",
+    )
+    runtime_handler = build_runtime_tool_handlers(
+        custom_tool_handlers={tool_def.name: handler},
+        attribution_run=attribution_run,
+    )[tool_def.name]
+
     started_at = time.perf_counter()
     try:
         with ledger_owner_scope(current_user.actor):
-            output = await handler(arguments)
+            output = await runtime_handler(arguments, call_id=call_id)
     except Exception as exc:
         output = {
             "error": True,
@@ -904,6 +935,8 @@ async def execute_tool_playground(
     status = _tool_status(output)
     return ToolExecuteResponse(
         tool_name=tool_def.name,
+        run_id=run_id,
+        call_id=call_id,
         status=status,
         duration_ms=duration_ms,
         summary=summary,
@@ -915,7 +948,7 @@ async def execute_tool_playground(
             output=output,
             status=status,
         ),
-        facts=ToolOutcomeAdapter.facts(output) or [],
+        evidence=_tool_materialized_evidence(output),
     )
 
 

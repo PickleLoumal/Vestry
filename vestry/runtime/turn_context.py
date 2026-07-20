@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.ledger.business_date import (
     DEFAULT_LEDGER_TIMEZONE,
     actor_timezone_scope,
@@ -438,8 +440,6 @@ class RuntimeTurnContext:
 
     def tool_pool_request(
         self,
-        *,
-        discovered_tool_names: frozenset[str] | None = None,
     ) -> ToolPoolRequest:
         automation_id = _normalize_optional_str(
             self.extra_metadata.get("automation_id")
@@ -481,7 +481,6 @@ class RuntimeTurnContext:
             route="langgraph",
             mode="automation" if automation_id else "chat",
             enabled_tool_names=frozenset(enabled_tool_names),
-            discovered_tool_names=discovered_tool_names or frozenset(),
             automation_id=automation_id,
             automation_user_id=self.user_id if automation_id else None,
             automation_grants=grants,
@@ -490,11 +489,17 @@ class RuntimeTurnContext:
     def automation_skill_ids(self) -> tuple[str, ...]:
         return _coerce_string_tuple(self.extra_metadata.get("automation_skill_ids"))
 
-    def automation_trigger_facts(self) -> tuple[dict[str, JsonValue], ...]:
-        value = self.extra_metadata.get("automation_trigger_facts")
+    def automation_trigger_evidence(self) -> tuple[EvidenceObservation, ...]:
+        value = self.extra_metadata.get("automation_trigger_evidence")
         if not isinstance(value, (list, tuple)):
             return ()
-        return tuple(dict(item) for item in value if isinstance(item, Mapping))
+        return tuple(
+            EvidenceObservation.model_validate_json(
+                json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+            )
+            for item in value
+            if isinstance(item, Mapping)
+        )
 
     def retrieval_session_id(self) -> str | None:
         return self.session_id

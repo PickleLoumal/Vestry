@@ -1,25 +1,35 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 
 @pytest.mark.asyncio
-async def test_build_runtime_tool_handlers_materializes_facts_and_wraps_errors() -> None:
-    from vestry.application.services.facts import FactCollector
+async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_errors() -> (
+    None
+):
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.attribution.run import AttributionRun
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 
-    async def _factful_handler(_arguments: dict[str, object]) -> dict[str, object]:
+    async def _evidence_handler(_arguments: dict[str, object]) -> dict[str, object]:
         return {
-            "facts": [
-                {
-                    "source": "calc",
-                    "kind": "metric",
-                    "label": "Runway",
-                    "display_value": "8.4 months",
-                    "numeric_value": 8.4,
-                    "fact_scope": "derived",
-                }
-            ]
+            "evidence": [
+                EvidenceDraft(
+                    source="calc",
+                    kind="observation",
+                    label="Runway",
+                    display_value="8.4 months",
+                    quantity=CanonicalQuantity(
+                        decimal_value=Decimal("8.4"),
+                        dimension="duration",
+                        canonical_unit="month",
+                    ),
+                    source_revision="calc-v1",
+                    locator="projection.runway_months",
+                ).model_dump(mode="json")
+            ],
         }
 
     async def _failing_handler(_arguments: dict[str, object]) -> dict[str, object]:
@@ -27,17 +37,19 @@ async def test_build_runtime_tool_handlers_materializes_facts_and_wraps_errors()
 
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={
-            "quant_deep_scan": _factful_handler,
+            "quant_deep_scan": _evidence_handler,
             "market_snapshot": _failing_handler,
         },
-        fact_collector=FactCollector(id_prefix="q", pad_width=3),
+        attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
     )
 
-    factful_result = await handlers["quant_deep_scan"]({})
-    failing_result = await handlers["market_snapshot"]({})
+    evidence_result = await handlers["quant_deep_scan"]({}, call_id="call-1")
+    failing_result = await handlers["market_snapshot"]({}, call_id="call-2")
 
-    assert factful_result["facts"][0]["id"] == "q_001"
-    assert factful_result["facts"][0]["tool_name"] == "quant_deep_scan"
+    materialized = evidence_result["evidence"][0]
+    assert materialized["handle"]["alias"].startswith("e_")
+    assert materialized["item"]["origin_call_id"] == "call-1"
+    assert materialized["item"]["tool_name"] == "quant_deep_scan"
     assert failing_result == {
         "error": True,
         "error_type": "RuntimeError",
@@ -47,39 +59,8 @@ async def test_build_runtime_tool_handlers_materializes_facts_and_wraps_errors()
 
 
 @pytest.mark.asyncio
-async def test_build_runtime_tool_handlers_dedupes_reused_fact_ids() -> None:
-    from vestry.application.services.facts import FactCollector
-    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
-
-    fact = {
-        "source": "quant",
-        "kind": "metric",
-        "label": "Net Worth",
-        "display_value": "HKD 100",
-        "numeric_value": 100.0,
-        "unit": "currency",
-        "currency": "HKD",
-        "fact_scope": "user_financial",
-    }
-
-    async def _duplicate_fact_handler(
-        _arguments: dict[str, object],
-    ) -> dict[str, object]:
-        return {"facts": [fact, dict(fact)]}
-
-    handlers = build_runtime_tool_handlers(
-        custom_tool_handlers={"quant_deep_scan": _duplicate_fact_handler},
-        fact_collector=FactCollector(id_prefix="q", pad_width=3),
-    )
-
-    result = await handlers["quant_deep_scan"]({})
-
-    assert [row["id"] for row in result["facts"]] == ["q_001"]
-
-
-@pytest.mark.asyncio
 async def test_runtime_tool_error_preserves_structured_validation_detail() -> None:
-    from vestry.application.services.facts import FactCollector
+    from vestry.attribution.run import AttributionRun
     from vestry.onboarding.errors import InvalidStageDraftError
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
     from vestry.runtime.contracts import ToolResultEvent
@@ -98,10 +79,10 @@ async def test_runtime_tool_error_preserves_structured_validation_detail() -> No
 
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={"onboarding_stage_review": invalid_review},
-        fact_collector=FactCollector(),
+        attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
     )
 
-    output = await handlers["onboarding_stage_review"]({})
+    output = await handlers["onboarding_stage_review"]({}, call_id="call-1")
 
     assert output["error_detail"] == {
         "code": "invalid_stage_draft",
@@ -127,10 +108,14 @@ async def test_runtime_tool_error_preserves_structured_validation_detail() -> No
 
 
 @pytest.mark.asyncio
-async def test_quant_deep_scan_handler_accepts_cashflow_months_alias(monkeypatch) -> None:
+async def test_quant_deep_scan_handler_accepts_cashflow_months_alias(
+    monkeypatch,
+) -> None:
     from vestry.orchestrator.tools.handlers import quant as quant_handlers_module
 
-    async def _fake_deep_scan_impl(*, agent, cash_flow_months: int) -> dict[str, object]:
+    async def _fake_deep_scan_impl(
+        *, agent, cash_flow_months: int
+    ) -> dict[str, object]:
         return {
             "agent": agent,
             "cash_flow_months": cash_flow_months,

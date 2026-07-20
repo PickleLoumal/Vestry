@@ -28,12 +28,14 @@ class _FakeResponsesClient:
 
 
 @pytest.mark.asyncio
-async def test_responses_agent_loop_buffers_full_turn_before_starting_execution() -> (
+async def test_loop_starts_complete_calls_before_provider_completion() -> (
     None
 ):
     from vestry.orchestrator.responses_loop import ResponsesAgentLoop
 
     handler_calls: list[str] = []
+    tool_a_started = asyncio.Event()
+    tool_b_started = asyncio.Event()
 
     class _StreamingClient:
         def __init__(self) -> None:
@@ -51,13 +53,15 @@ async def test_responses_agent_loop_buffers_full_turn_before_starting_execution(
                         tool_name="tool_a",
                         arguments="{}",
                     )
-                    assert handler_calls == []
+                    await asyncio.wait_for(tool_a_started.wait(), timeout=1)
+                    assert handler_calls == ["tool_a"]
                     yield ResponseToolCall(
                         call_id="call_2",
                         tool_name="tool_b",
                         arguments="{}",
                     )
-                    assert handler_calls == []
+                    await asyncio.wait_for(tool_b_started.wait(), timeout=1)
+                    assert set(handler_calls) == {"tool_a", "tool_b"}
                     yield ResponseCompleted(
                         response_id="resp_1",
                         usage={
@@ -85,11 +89,13 @@ async def test_responses_agent_loop_buffers_full_turn_before_starting_execution(
     async def _tool_a(arguments: dict[str, object]) -> dict[str, object]:
         del arguments
         handler_calls.append("tool_a")
+        tool_a_started.set()
         return {"summary": "ran tool_a"}
 
     async def _tool_b(arguments: dict[str, object]) -> dict[str, object]:
         del arguments
         handler_calls.append("tool_b")
+        tool_b_started.set()
         return {"summary": "ran tool_b"}
 
     loop = ResponsesAgentLoop(
@@ -109,6 +115,63 @@ async def test_responses_agent_loop_buffers_full_turn_before_starting_execution(
     ]
 
     assert handler_calls == ["tool_a", "tool_b"]
+
+
+@pytest.mark.asyncio
+async def test_tool_result_streams_while_provider_turn_is_still_open() -> None:
+    from vestry.orchestrator.responses_loop import ResponsesAgentLoop, RuntimeToolEnd
+
+    release_provider = asyncio.Event()
+    provider_completed = False
+
+    class _GatedClient:
+        turn = 0
+
+        async def create(self, **_kwargs: object):
+            self.turn += 1
+
+            async def _generator():
+                nonlocal provider_completed
+                if self.turn == 1:
+                    yield ResponseToolCall(
+                        call_id="call_fast",
+                        tool_name="fast_tool",
+                        arguments="{}",
+                    )
+                    await asyncio.wait_for(release_provider.wait(), timeout=1)
+                    provider_completed = True
+                    yield ResponseCompleted(
+                        response_id="resp_open",
+                        usage={},
+                        sources=[],
+                    )
+                    return
+                yield ResponseTextDelta(text="done")
+                yield ResponseCompleted(
+                    response_id="resp_final",
+                    usage={},
+                    sources=[],
+                )
+
+            return _generator()
+
+    async def _fast_tool(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"summary": "visible immediately"}
+
+    stream = ResponsesAgentLoop(
+        client=_GatedClient(),
+        custom_tool_handlers={"fast_tool": _fast_tool},
+    ).run(
+        model="grok-test",
+        input=[{"role": "user", "content": "run"}],
+    )
+
+    async for event in stream:
+        if isinstance(event, RuntimeToolEnd):
+            assert provider_completed is False
+            release_provider.set()
+            break
+    await stream.aclose()
 
 
 @pytest.mark.asyncio
@@ -210,7 +273,7 @@ async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None
                 },
                 handler=_tool_a,
                 description_builder="Run tool a.",
-                semantics=ToolSemanticsSpec(is_concurrent_safe=lambda _request: True),
+                semantics=ToolSemanticsSpec(),
             ),
             ToolDef(
                 name="tool_b",
@@ -221,7 +284,7 @@ async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None
                 },
                 handler=_tool_b,
                 description_builder="Run tool b.",
-                semantics=ToolSemanticsSpec(is_concurrent_safe=lambda _request: True),
+                semantics=ToolSemanticsSpec(),
             ),
         ),
         request_ctx=build_orchestrator_tool_pool_request(
@@ -249,6 +312,7 @@ async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None
 
     assert max_active == 2
     assert [type(event).__name__ for event in non_reasoning_events] == [
+        "RuntimeWorkUpdate",
         "RuntimeToolStart",
         "RuntimeToolStart",
         "RuntimeToolEnd",
@@ -256,16 +320,24 @@ async def test_responses_loop_parallel_tools_emit_deterministic_events() -> None
         "RuntimeTextDelta",
         "RuntimeCompleted",
     ]
-    assert [event.call_id for event in non_reasoning_events[:2]] == ["call_1", "call_2"]
+    assert [event.call_id for event in non_reasoning_events[1:3]] == [
+        "call_1",
+        "call_2",
+    ]
     assert [
         event.call_id
-        for event in non_reasoning_events[2:4]
+        for event in non_reasoning_events[3:5]
         if isinstance(event, RuntimeToolEnd)
-    ] == ["call_1", "call_2"]
-    assert non_reasoning_events[4] == RuntimeTextDelta(text="Parallel tools completed.")
-    assert non_reasoning_events[5] == RuntimeCompleted(
+    ] == ["call_2", "call_1"]
+    assert non_reasoning_events[5] == RuntimeTextDelta(text="Parallel tools completed.")
+    assert non_reasoning_events[6] == RuntimeCompleted(
         response_id="resp_2",
-        usage={"input_tokens": 4, "output_tokens": 3, "reasoning_tokens": 0},
+        usage={
+            "input_tokens": 14,
+            "cached_input_tokens": 0,
+            "output_tokens": 11,
+            "reasoning_tokens": 0,
+        },
     )
 
 
@@ -375,7 +447,7 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
                 },
                 handler=_tool_a,
                 description_builder="Run tool a.",
-                semantics=ToolSemanticsSpec(is_concurrent_safe=lambda _request: True),
+                semantics=ToolSemanticsSpec(),
             ),
             ToolDef(
                 name="approval_tool",
@@ -397,7 +469,7 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
                 },
                 handler=_tool_b,
                 description_builder="Run tool b.",
-                semantics=ToolSemanticsSpec(is_concurrent_safe=lambda _request: True),
+                semantics=ToolSemanticsSpec(),
             ),
         ),
         request_ctx=build_orchestrator_tool_pool_request(
@@ -439,17 +511,18 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
 
     assert executed == ["tool_a"]
     assert [type(event).__name__ for event in non_reasoning_events] == [
+        "RuntimeWorkUpdate",
         "RuntimeToolStart",
         "RuntimeToolEnd",
         "RuntimeToolPermissionRequest",
     ]
-    assert non_reasoning_events[0] == RuntimeToolStart(
+    assert non_reasoning_events[1] == RuntimeToolStart(
         call_id="call_ready_1",
         tool_name="tool_a",
         is_native=False,
     )
-    assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
-    assert non_reasoning_events[2] == RuntimeToolPermissionRequest(
+    assert isinstance(non_reasoning_events[2], RuntimeToolEnd)
+    assert non_reasoning_events[3] == RuntimeToolPermissionRequest(
         call_id="call_ask_1",
         tool_name="approval_tool",
         arguments={},

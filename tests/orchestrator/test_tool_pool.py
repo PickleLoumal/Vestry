@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
+    ToolCatalogSpec,
     ToolDef,
     ToolSemanticsSpec,
 )
@@ -91,13 +92,13 @@ def test_automation_empty_enabled_tool_set_exposes_no_tools() -> None:
     assert pool.custom_tool_handlers == {}
 
 
-def test_automation_explicit_tool_bypasses_deferred_catalog_hiding() -> None:
+def test_automation_explicit_tool_bypasses_searchable_catalog_hiding() -> None:
     deferred_tool = ToolDef(
         name="risk_optimize_allocation",
         input_schema={"type": "object", "properties": {}},
         handler=_expenses_handler,
         description_builder="Optimize a portfolio.",
-        semantics=ToolSemanticsSpec(should_defer=True),
+        catalog=ToolCatalogSpec(exposure="searchable"),
     )
 
     pool = assemble_tool_pool(
@@ -113,24 +114,19 @@ def test_automation_explicit_tool_bypasses_deferred_catalog_hiding() -> None:
     ]
 
 
-def test_assemble_tool_pool_skips_deferred_tools_until_discovered() -> None:
-    deferred_tool = ToolDef(
+def test_assemble_tool_pool_never_projects_searchable_tools_as_top_level() -> None:
+    searchable_tool = ToolDef(
         name="tool_search",
         input_schema={"type": "object", "properties": {}},
         handler=_expenses_handler,
         description_builder="Search available tools.",
-        semantics=ToolSemanticsSpec(should_defer=True),
+        catalog=ToolCatalogSpec(exposure="searchable"),
     )
-    registry = ToolRegistry(tool_defs=(deferred_tool,))
+    registry = ToolRegistry(tool_defs=(searchable_tool,))
 
     hidden_pool = assemble_tool_pool(registry, ToolPoolRequest())
-    discovered_pool = assemble_tool_pool(
-        registry,
-        ToolPoolRequest(discovered_tool_names=frozenset({"tool_search"})),
-    )
 
     assert hidden_pool.rendered_tools == ()
-    assert [tool["name"] for tool in discovered_pool.rendered_tools] == ["tool_search"]
 
 
 def test_assemble_tool_pool_uses_request_context_predicates() -> None:
@@ -300,7 +296,7 @@ def test_request_scoped_tool_registry_keeps_deferred_tool_handlers() -> None:
                 input_schema={"type": "object", "properties": {}},
                 handler=_expenses_handler,
                 description_builder="List accounts.",
-                semantics=ToolSemanticsSpec(should_defer=True),
+                catalog=ToolCatalogSpec(exposure="searchable"),
             ),
         ),
         request_ctx=build_langgraph_tool_pool_request(
@@ -359,8 +355,7 @@ def test_automation_resume_keeps_explicit_native_web_tool_enabled() -> None:
     assert scoped.tools == [{"type": "web_search"}]
 
 
-def test_create_all_tools_includes_tool_search_without_deferred_catalog_candidates() -> None:
-    from vestry.orchestrator.tool_search import DEFERRED_TOOL_CANDIDATE_NAMES
+def test_create_all_tools_uses_stable_search_and_dispatch_protocol() -> None:
     from vestry.orchestrator.tools import _ASK_USER_QUESTION_TOOL, create_all_tools
 
     registry = create_all_tools(
@@ -372,20 +367,19 @@ def test_create_all_tools_includes_tool_search_without_deferred_catalog_candidat
     function_tools = [tool for tool in registry.tools if tool.get("type") == "function"]
     function_names = {tool["name"] for tool in function_tools}
 
-    assert DEFERRED_TOOL_CANDIDATE_NAMES == frozenset()
     assert "tool_search" in function_names
+    assert "use_tool" in function_names
     assert "ask_user_question" in function_names
-    assert "risk_optimize_allocation" in function_names
-    assert "quant_eval_formula" in function_names
+    assert "risk_optimize_allocation" not in function_names
+    assert "quant_eval_formula" not in function_names
 
     always_available = registry.get_tool_def("risk_optimize_allocation")
     assert always_available is not None
-    assert always_available.semantics.should_defer is False
+    assert always_available.catalog.exposure == "searchable"
 
     ask_tool = registry.get_tool_def("ask_user_question")
     assert ask_tool is not None
-    assert ask_tool.semantics.should_defer is True
-    assert ask_tool.semantics.always_load is True
+    assert ask_tool.catalog.exposure == "direct"
     assert "ask each transaction separately" in _ASK_USER_QUESTION_TOOL["description"]
 
 

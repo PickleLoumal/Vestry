@@ -6,6 +6,7 @@ import json
 import pytest
 
 from vestry.orchestrator.tool_contract import (
+    ResourceClaim,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
@@ -23,7 +24,7 @@ def _buffered_call(
     handler,
     arguments: dict[str, object] | None = None,
     permission: PermissionDecision | None = None,
-    is_concurrent_safe: bool = True,
+    serial_resource: str | None = None,
     interrupt_behavior: str = "block",
     deadline_seconds: float | None = None,
     prepare_permission_matcher=None,
@@ -33,7 +34,9 @@ def _buffered_call(
     return BufferedToolCall(
         index=index,
         call_id=call_id,
-        tool_name=tool_name,
+        wire_tool_name=tool_name,
+        effective_tool_name=tool_name,
+        tool_ref=f"{tool_name}@1",
         arguments={} if arguments is None else arguments,
         tool_def=ToolDef(
             name=tool_name,
@@ -45,7 +48,6 @@ def _buffered_call(
             handler=handler,
             description_builder=f"Run {tool_name}.",
             semantics=ToolSemanticsSpec(
-                is_concurrent_safe=(lambda _request: is_concurrent_safe),
                 interrupt_behavior=interrupt_behavior,  # type: ignore[arg-type]
                 deadline_seconds=deadline_seconds,
             ),
@@ -55,6 +57,11 @@ def _buffered_call(
         ),
         handler=handler,
         permission=permission,
+        resource_claims=(
+            ()
+            if serial_resource is None
+            else (ResourceClaim("test_serial", serial_resource, "write"),)
+        ),
     )
 
 
@@ -78,7 +85,9 @@ def test_proposal_scheduling_uses_interaction_contract_not_tool_name() -> None:
         return BufferedToolCall(
             index=0,
             call_id=f"call_{name}",
-            tool_name=name,
+            wire_tool_name=name,
+            effective_tool_name=name,
+            tool_ref=f"{name}@1",
             arguments={},
             tool_def=tool_def,
             handler=_handler,
@@ -159,6 +168,62 @@ async def test_parallel_results_stream_in_completion_order_but_provider_outputs_
         "call_slow",
         "call_fast",
     ]
+
+
+@pytest.mark.asyncio
+async def test_tool_start_means_handler_has_acquired_an_execution_slot() -> None:
+    from vestry.orchestrator.tool_scheduler import SchedulerToolStart, ToolSchedulerV2
+
+    release_first = asyncio.Event()
+    first_running = asyncio.Event()
+    live_starts: list[str] = []
+
+    async def _first(_arguments: dict[str, object]) -> dict[str, object]:
+        first_running.set()
+        await release_first.wait()
+        return {"summary": "first done"}
+
+    async def _second(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"summary": "second done"}
+
+    scheduler = ToolSchedulerV2(
+        tool_runtime_state=ToolRuntimeState(),
+        max_concurrency=1,
+    )
+    task = asyncio.create_task(
+        scheduler.execute_turn(
+            (
+                _buffered_call(
+                    index=0,
+                    call_id="call_first_slot",
+                    tool_name="first_slot",
+                    handler=_first,
+                    permission=PermissionDecision.allow(),
+                ),
+                _buffered_call(
+                    index=1,
+                    call_id="call_second_slot",
+                    tool_name="second_slot",
+                    handler=_second,
+                    permission=PermissionDecision.allow(),
+                ),
+            ),
+            session_id=None,
+            event_sink=lambda event: (
+                live_starts.append(event.call_id)
+                if isinstance(event, SchedulerToolStart)
+                else None
+            ),
+        )
+    )
+
+    await asyncio.wait_for(first_running.wait(), timeout=0.5)
+    await asyncio.sleep(0)
+    assert live_starts == ["call_first_slot"]
+
+    release_first.set()
+    await asyncio.wait_for(task, timeout=0.5)
+    assert live_starts == ["call_first_slot", "call_second_slot"]
 
 
 @pytest.mark.asyncio
@@ -280,14 +345,6 @@ async def test_scheduler_runs_safe_batches_with_cap_and_stable_order() -> None:
     )
 
     assert max_active == 2
-    assert [type(event).__name__ for event in result.events] == [
-        "SchedulerToolStart",
-        "SchedulerToolStart",
-        "SchedulerToolStart",
-        "SchedulerToolResult",
-        "SchedulerToolResult",
-        "SchedulerToolResult",
-    ]
     assert [
         event.call_id
         for event in result.events
@@ -298,6 +355,18 @@ async def test_scheduler_runs_safe_batches_with_cap_and_stable_order() -> None:
         for event in result.events
         if isinstance(event, SchedulerToolResult)
     ] == ["call_1", "call_2", "call_3"]
+    event_positions = {
+        (type(event).__name__, event.call_id): index
+        for index, event in enumerate(result.events)
+    }
+    assert event_positions[("SchedulerToolStart", "call_3")] > min(
+        event_positions[("SchedulerToolResult", "call_1")],
+        event_positions[("SchedulerToolResult", "call_2")],
+    )
+    for call_id in ("call_1", "call_2", "call_3"):
+        assert event_positions[("SchedulerToolStart", call_id)] < event_positions[
+            ("SchedulerToolResult", call_id)
+        ]
     grouped_events = [
         event
         for event in result.events
@@ -513,6 +582,8 @@ async def test_scheduler_cancels_cancelable_tools_before_permission_pause() -> N
         {
             "call_id": "call_ask_1",
             "tool_name": "approval_tool",
+            "wire_tool_name": "approval_tool",
+            "tool_ref": "approval_tool@1",
             "arguments": {},
             "reason": "Approval required.",
             "matched_rule": None,
@@ -603,6 +674,8 @@ async def test_scheduler_allows_blocking_tools_before_permission_pause() -> None
         {
             "call_id": "call_ask_1",
             "tool_name": "approval_tool",
+            "wire_tool_name": "approval_tool",
+            "tool_ref": "approval_tool@1",
             "arguments": {},
             "reason": "Approval required.",
             "matched_rule": None,
@@ -840,7 +913,7 @@ async def test_tool_scheduler_emits_serial_start_and_result_in_execution_order()
                 handler=_handler,
                 arguments={"label": "one"},
                 permission=PermissionDecision.allow(),
-                is_concurrent_safe=False,
+                serial_resource="shared",
             ),
             _buffered_call(
                 index=1,
@@ -849,7 +922,7 @@ async def test_tool_scheduler_emits_serial_start_and_result_in_execution_order()
                 handler=_handler,
                 arguments={"label": "two"},
                 permission=PermissionDecision.allow(),
-                is_concurrent_safe=False,
+                serial_resource="shared",
             ),
         ),
         session_id=None,

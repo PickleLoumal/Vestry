@@ -17,6 +17,8 @@ from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, long_business_tag_lab
 from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
+    ResourceClaim,
+    ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
@@ -1226,7 +1228,13 @@ def _tool_def(
         semantics=ToolSemanticsSpec(
             is_enabled=_onboarding_tool_enabled(name),
             is_read_only=lambda _request: read_only,
-            is_concurrent_safe=lambda _request: read_only,
+        ),
+        catalog=ToolCatalogSpec(
+            namespace="onboarding",
+            permission_class="read" if read_only else "write",
+            resource_claims=()
+            if read_only
+            else (ResourceClaim("onboarding_profile", "*", "write"),),
         ),
         # Draft writes are reversible and intentionally bypass the normal
         # formal-ledger permission card. Only the dedicated confirmation tool may
@@ -1343,7 +1351,11 @@ def make_onboarding_tool_defs(
             semantics=ToolSemanticsSpec(
                 is_enabled=_onboarding_tool_enabled(ONBOARDING_STAGE_REVIEW_TOOL_NAME),
                 is_read_only=lambda _request: False,
-                is_concurrent_safe=lambda _request: False,
+            ),
+            catalog=ToolCatalogSpec(
+                namespace="onboarding",
+                permission_class="write",
+                resource_claims=(ResourceClaim("onboarding_profile", "*", "write"),),
             ),
             permissions=ToolPermissionSpec(
                 check_permissions=lambda _context: PermissionDecision.allow()
@@ -1384,7 +1396,14 @@ def make_onboarding_tool_defs(
             semantics=ToolSemanticsSpec(
                 is_enabled=_onboarding_tool_enabled(ONBOARDING_COMPLETE_TOOL_NAME),
                 is_read_only=lambda _request: False,
-                is_concurrent_safe=lambda _request: False,
+            ),
+            catalog=ToolCatalogSpec(
+                namespace="onboarding",
+                permission_class="write",
+                resource_claims=(
+                    ResourceClaim("onboarding_profile", "*", "write"),
+                    ResourceClaim("ledger", "*", "write"),
+                ),
             ),
             permissions=ToolPermissionSpec(
                 check_permissions=lambda _context: PermissionDecision.allow()

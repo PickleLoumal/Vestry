@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from vestry.ledger.tenancy import (
@@ -34,7 +36,15 @@ def test_chat_stream_context_round_trips_graph_metadata_shape() -> None:
         },
     ]
     tool_runtime_state = {
-        "discovered_tool_names": ["tool_search"],
+        "discovered_capabilities": [
+            {
+                "tool_ref": "risk_optimize_allocation@1",
+                "schema_digest": "sha256:schema",
+                "catalog_revision": "sha256:catalog",
+                "discovered_at_turn": 1,
+                "source": "bm25",
+            }
+        ],
         "permission_overrides": {"call-1": "allow"},
     }
 
@@ -148,7 +158,7 @@ def test_graph_request_user_id_falls_back_to_actor() -> None:
 
 def test_permission_resume_context_preserves_resume_payload_and_runtime_state() -> None:
     tool_runtime_state = {
-        "discovered_tool_names": ["tool_search"],
+        "discovered_capabilities": [],
         "content_replacements": [
             {
                 "call_id": "call-heavy",
@@ -171,9 +181,15 @@ def test_permission_resume_context_preserves_resume_payload_and_runtime_state() 
                 "output": '{"ok": true}',
             }
         ],
-        "collected_facts_before_permission": [
-            {"id": "q001", "label": "Cash", "display_value": "HKD 100"}
-        ],
+        "attribution_snapshot_before_permission": {
+            "run_id": "run-resume",
+            "session_id": "sess-resume",
+            "sources": [],
+            "evidence": [],
+            "evidence_spans": [],
+            "handles": [],
+            "formulas": [],
+        },
     }
 
     context = RuntimeTurnContext.from_tool_permission_resume(
@@ -250,7 +266,7 @@ def test_permission_resume_restores_complete_original_turn_context() -> None:
         provider_model=original.provider_model,
         actor="tenant-1",
         user_id="tenant-1",
-        tool_runtime_state={"discovered_tool_names": ["market_data"]},
+        tool_runtime_state={"discovered_capabilities": []},
         extra_metadata=original.to_resume_snapshot(),
     )
 
@@ -272,7 +288,7 @@ def test_permission_resume_restores_complete_original_turn_context() -> None:
         "custom_scope": "private",
     }
     assert resumed.tool_runtime_state == {
-        "discovered_tool_names": ["market_data"]
+        "discovered_capabilities": []
     }
 
 
@@ -288,14 +304,11 @@ def test_turn_context_helpers_build_tool_pool_and_skill_activation_scope() -> No
         active_ledger_id="demo",
     )
 
-    assert context.tool_pool_request(
-        discovered_tool_names=frozenset({"risk_optimize_allocation"}),
-    ) == ToolPoolRequest(
+    assert context.tool_pool_request() == ToolPoolRequest(
         provider="gemini",
         model="gemini-test",
         route="langgraph",
         mode="chat",
-        discovered_tool_names=frozenset({"risk_optimize_allocation"}),
     )
     assert context.skill_activation_context() == {
         "current_route": "/budgets/2026-04",
@@ -326,12 +339,28 @@ def test_automation_context_scopes_tools_skills_and_grants() -> None:
                 "dream_profile_write",
             ],
             "automation_grants": grants,
+            "automation_trigger_evidence": [
+                {
+                    "source": "ledger",
+                    "kind": "metric",
+                    "label": "Cafe",
+                    "display_value": "HKD 400.00",
+                    "locator": "events[id=test].payload.reporting_amount",
+                    "numeric_value": "400.00",
+                    "unit": "currency",
+                    "currency": "HKD",
+                    "scope": "user_financial",
+                }
+            ],
         },
     )
 
     restored = RuntimeTurnContext.from_graph_request(context.to_graph_request())
 
     assert restored.automation_skill_ids() == ("dream",)
+    observation = restored.automation_trigger_evidence()[0]
+    assert observation.numeric_value == Decimal("400.00")
+    assert observation.scope == "user_financial"
     assert restored.tool_pool_request() == ToolPoolRequest(
         provider="gemini",
         model="gemini-test",

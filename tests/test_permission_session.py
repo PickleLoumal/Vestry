@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.infrastructure.rag.memory import (
     MemoryService,
     ToolContinuationResolutionConflict,
@@ -26,7 +27,9 @@ def _pending(**overrides: object) -> PendingToolPermission:
         "session_id": "sess-perm-1",
         "actor": "dev-token",
         "call_id": "call-perm-1",
-        "tool_name": "propose_transaction",
+        "wire_tool_name": "propose_transaction",
+        "effective_tool_name": "propose_transaction",
+        "tool_ref": "propose_transaction@1",
         "arguments": {"amount": 88.2},
         "previous_response_id": "resp-pending-1",
         "provider": "xai",
@@ -43,7 +46,10 @@ def _pending(**overrides: object) -> PendingToolPermission:
                 "output": "{}",
             },
         ),
-        "collected_facts": ({"id": "q_001", "label": "Net Worth"},),
+        "attribution_snapshot": AttributionRunSnapshot(
+            run_id="run-perm-1",
+            session_id="sess-perm-1",
+        ).model_dump(mode="json"),
         "original_query": "Record this transaction.",
     }
     values.update(overrides)
@@ -59,7 +65,9 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
         "session_id": "sess-perm-1",
         "actor": "dev-token",
         "call_id": "call-perm-1",
-        "tool_name": "propose_transaction",
+        "wire_tool_name": "propose_transaction",
+        "effective_tool_name": "propose_transaction",
+        "tool_ref": "propose_transaction@1",
         "arguments": {"amount": 88.2},
         "previous_response_id": "resp-pending-1",
         "provider": "xai",
@@ -77,7 +85,15 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
             }
         ],
         "deferred_calls": [],
-        "collected_facts": [{"id": "q_001", "label": "Net Worth"}],
+        "attribution_snapshot": {
+            "run_id": "run-perm-1",
+            "session_id": "sess-perm-1",
+            "sources": [],
+            "evidence": [],
+            "evidence_spans": [],
+            "handles": [],
+            "formulas": [],
+        },
         "original_query": "Record this transaction.",
     }
 
@@ -110,7 +126,9 @@ def test_permission_snapshot_round_trips_provider_item_identity() -> None:
             PendingToolInvocation(
                 index=3,
                 call_id="call-next",
-                tool_name="read_after_approval",
+                wire_tool_name="read_after_approval",
+                effective_tool_name="read_after_approval",
+                tool_ref="read_after_approval@1",
                 arguments={"scope": "ledger"},
                 item_id="fc-next",
                 output_index=3,
@@ -136,6 +154,7 @@ def test_permission_snapshot_round_trips_provider_item_identity() -> None:
     assert restored.deferred_calls[0].item_id == "fc-next"
     assert restored.deferred_calls[0].output_index == 3
     assert restored.deferred_calls[0].provider_turn == 4
+
 
 def test_permission_session_preserves_automation_resume_boundary() -> None:
     pending = _pending(
@@ -379,7 +398,7 @@ async def test_private_continuation_persists_decision_and_claims_after_restart()
         run_id="run-private-1",
         sequence=0,
         call_id=pending.call_id,
-        tool_name=pending.tool_name,
+        tool_name=pending.effective_tool_name,
         arguments=pending.arguments,
     )
 

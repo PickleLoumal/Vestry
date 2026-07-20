@@ -8,6 +8,8 @@ from uuid import UUID
 
 from vestry.orchestrator.runtime_context import get_runtime_user_id
 from vestry.orchestrator.tool_contract import (
+    ResourceClaim,
+    ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolSemanticsSpec,
@@ -110,6 +112,11 @@ def make_dream_profile_tool_defs(
             "using revision safety."
         ),
         semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+        catalog=ToolCatalogSpec(
+            namespace="dream_profile",
+            permission_class="write",
+            resource_claims=(ResourceClaim("dream_profile", "*", "write"),),
+        ),
         display=ToolDisplaySpec(
             user_facing_name="Dream profile write",
             group="memory",

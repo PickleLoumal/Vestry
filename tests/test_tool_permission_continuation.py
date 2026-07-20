@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.orchestrator.langgraph.types import (
     GraphRunRequest,
     GraphRunResult,
@@ -28,7 +29,7 @@ from vestry.orchestrator.tool_policy import (
 )
 from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
 from vestry.orchestrator.tools import ResponseToolRegistry
-from vestry.runtime import AnswerPayload, RunCompletedEvent, RunOutput
+from vestry.runtime import RunCompletedEvent, RunOutput
 from vestry.runtime.chat_service import LangGraphChatService
 from vestry.runtime.graph_service import GraphStreamUpdate
 
@@ -49,14 +50,19 @@ class _FakeRuntimeService:
 
     async def stream(self, request: GraphRunRequest):
         self.requests.append(request)
+        answer = AnswerAttributor.compile(
+            raw_markdown="已保存这条长期记忆。",
+            evidence=AttributionRun.open(
+                run_id=request.run_id,
+                session_id=request.thread_id or request.run_id,
+            ).freeze(),
+        )
         completed = RunCompletedEvent(
             run_id=request.run_id,
             sequence=7,
             output=RunOutput(
-                answer=AnswerPayload(
-                    format="markdown",
-                    text="已保存这条长期记忆。",
-                ),
+                document=answer.document,
+                attribution=answer.attribution,
                 duration_ms=80,
             ),
         )
@@ -86,15 +92,26 @@ class _FakeRuntimeService:
 
 
 @pytest.mark.asyncio
-async def test_detached_permission_resume_preserves_multiple_blockers_and_deferred_calls(
+async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.chat_service.load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="Asia/Hong_Kong"),
+    )
     permission_store = InMemoryToolPermissionStore()
     permission_store.put(
         PendingToolPermission(
             session_id="sess-memory-1",
             actor="dev-token",
             call_id="call_remember_1",
-            tool_name="remember",
+            wire_tool_name="remember",
+            effective_tool_name="remember",
+            tool_ref="remember@1",
             arguments={
                 "memory_type": "financial_state",
                 "title": "花呗逾期",
@@ -117,7 +134,9 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                 PendingToolInvocation(
                     index=1,
                     call_id="call_second_approval",
-                    tool_name="second_approval",
+                    wire_tool_name="second_approval",
+                    effective_tool_name="second_approval",
+                    tool_ref="second_approval@1",
                     arguments={"amount": 12.5},
                     item_id="fc-second",
                     output_index=1,
@@ -127,7 +146,9 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                 PendingToolInvocation(
                     index=2,
                     call_id="call_read_after_remember",
-                    tool_name="read_after_remember",
+                    wire_tool_name="read_after_remember",
+                    effective_tool_name="read_after_remember",
+                    tool_ref="read_after_remember@1",
                     arguments={"scope": "memory"},
                     item_id="fc-read",
                     output_index=2,
@@ -135,7 +156,10 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                     raw_arguments='{"scope":"memory"}',
                 ),
             ),
-            collected_facts=(),
+            attribution_snapshot=AttributionRun.open(
+                run_id="run-original-memory-1",
+                session_id="sess-memory-1",
+            ).freeze().model_dump(mode="json"),
             original_query="记住我的花呗仍逾期",
             run_id="run-original-memory-1",
             runtime_metadata={
@@ -164,7 +188,7 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                 "original_query": "记住我的花呗仍逾期",
             },
             loop_state={
-                "schema_version": 2,
+                "schema_version": 3,
                 "emitted_source_urls": ["https://example.com/source"],
                 "emitted_source_count": 1,
                 "accumulated_usage": {
@@ -176,7 +200,6 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
                 "turn_index": 2,
                 "onboarding_text_only_closeout": False,
                 "resolved_max_tool_calls": 8,
-                "accumulated_facts": [],
                 "response_items": [
                     {
                         "type": "function_call",
@@ -381,6 +404,8 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
     assert [call.call_id for call in next_pending.deferred_calls] == [
         "call_read_after_remember"
     ]
+    assert next_pending.attribution_snapshot is not None
+    assert next_pending.attribution_snapshot["run_id"] == "run-original-memory-1"
 
     second_events = [
         event
@@ -395,8 +420,8 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
     assert [event.event for event in second_events] == [
         "tool_permission_resolved",
         "tool_call",
-        "tool_call",
         "tool_result",
+        "tool_call",
         "tool_result",
         "run_completed",
     ]
@@ -417,6 +442,9 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
         "provider": "xai_sdk",
         "messages": [{"role": "assistant", "tool_calls": ["call_remember_1"]}],
     }
+    assert resume["attribution_snapshot_before_permission"]["run_id"] == (
+        "run-original-memory-1"
+    )
     assert [
         function_output["call_id"]
         for function_output in resume["prepared_outputs"]
@@ -473,14 +501,26 @@ async def test_detached_permission_resume_preserves_multiple_blockers_and_deferr
 
 
 @pytest.mark.asyncio
-async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget() -> None:
+async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.chat_service.load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="Asia/Hong_Kong"),
+    )
     permission_store = InMemoryToolPermissionStore()
     permission_store.put(
         PendingToolPermission(
             session_id="sess-onboarding-1",
             actor="dev-token",
             call_id="call-risk-question",
-            tool_name="ask_user_question",
+            wire_tool_name="ask_user_question",
+            effective_tool_name="ask_user_question",
+            tool_ref="ask_user_question@1",
             arguments={
                 "request_id": "call-risk-question",
                 "questions": [
@@ -499,6 +539,10 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget() -> None:
             previous_response_id="resp-risk-question",
             provider="xai",
             provider_model="grok-test",
+            attribution_snapshot=AttributionRun.open(
+                run_id="run-onboarding-1",
+                session_id="sess-onboarding-1",
+            ).freeze().model_dump(mode="json"),
             original_query="18-24岁",
             run_id="run-onboarding-1",
             runtime_metadata={
@@ -510,7 +554,7 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget() -> None:
                 "current_route": "/onboarding",
             },
             loop_state={
-                "schema_version": 2,
+                "schema_version": 3,
                 "accumulated_usage": {
                     "input_tokens": 20,
                     "output_tokens": 10,
@@ -520,7 +564,6 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget() -> None:
                 "turn_index": 6,
                 "onboarding_text_only_closeout": False,
                 "resolved_max_tool_calls": 6,
-                "accumulated_facts": [],
                 "response_items": [
                     {
                         "type": "function_call",

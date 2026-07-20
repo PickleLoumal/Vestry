@@ -313,7 +313,7 @@ def project_model_output(output: Any, model_view: str) -> Any:
             for key in ("summary", "answer_part", "answer_token", "render_contract")
             if key in output
         }
-    if model_view != "facts_only":
+    if model_view != "evidence_only":
         return output
     projected: dict[str, Any] = {}
     tool_name = output.get("tool_name")
@@ -323,9 +323,9 @@ def project_model_output(output: Any, model_view: str) -> Any:
     projected["summary_text"] = (
         summary_text if isinstance(summary_text, str) and summary_text.strip() else ""
     )
-    facts = output.get("facts")
-    if isinstance(facts, list):
-        projected["facts"] = facts
+    evidence = output.get("evidence")
+    if isinstance(evidence, list):
+        projected["evidence"] = evidence
     return projected
 
 

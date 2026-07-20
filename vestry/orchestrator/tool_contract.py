@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, TypeAlias
+
+from vestry.attribution.tool_evidence import EvidenceObservation
 
 ToolArgs: TypeAlias = dict[str, Any]
 ToolHandler: TypeAlias = Callable[..., Awaitable[Any]]
@@ -14,8 +18,8 @@ PermissionMatcherFactory: TypeAlias = Callable[[Any], Any]
 DisplayFormatter: TypeAlias = Callable[[Any], str]
 ToolDescriptionBuilder: TypeAlias = Callable[[Any], str] | str
 ToolPromptBuilder: TypeAlias = Callable[[Any], str] | str
-FactExtractor: TypeAlias = Callable[[dict[str, Any]], list[dict[str, Any]]]
-FactSource = Literal["quant", "calc", "scout"]
+EvidenceExtractor: TypeAlias = Callable[[dict[str, Any]], list[EvidenceObservation]]
+EvidenceSource = Literal["quant", "calc", "scout", "ledger", "web", "user"]
 ToolCapabilityKind: TypeAlias = Literal[
     "skill",
     "read",
@@ -26,6 +30,32 @@ ToolCapabilityKind: TypeAlias = Literal[
 ]
 ToolInteractionKind: TypeAlias = Literal["none", "question", "permission", "proposal"]
 ToolSurface: TypeAlias = Literal["work", "interaction", "answer_body"]
+ToolExposure: TypeAlias = Literal["direct", "searchable", "internal"]
+ToolReadiness: TypeAlias = Literal["ready", "partial", "unavailable"]
+ResourceAccess: TypeAlias = Literal["read", "write"]
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceClaim:
+    resource_type: str
+    resource_id: str = "*"
+    access: ResourceAccess = "read"
+
+
+ResourceClaimBuilder: TypeAlias = Callable[[ToolArgs], tuple[ResourceClaim, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCatalogSpec:
+    """Versioned catalog metadata, independent from provider rendering."""
+
+    namespace: str = "vestry"
+    contract_version: str = "1"
+    exposure: ToolExposure = "direct"
+    provider_compatibility: tuple[str, ...] = ()
+    readiness: ToolReadiness = "ready"
+    permission_class: Literal["read", "write", "dynamic"] = "read"
+    resource_claims: tuple[ResourceClaim, ...] | ResourceClaimBuilder = ()
 
 
 def always_true(_context: Any = None) -> bool:
@@ -38,13 +68,10 @@ class ToolSemanticsSpec:
     inputs_equivalent: InputComparator | None = None
     is_read_only: ToolBoolFn = always_true
     is_destructive: ToolBoolFn | None = None
-    is_concurrent_safe: ToolBoolFn = always_true
     interrupt_behavior: Literal["cancel", "block"] = "block"
     deadline_seconds: float | None = None
     is_open_world: ToolBoolFn | None = None
     requires_user_interaction: bool = False
-    should_defer: bool = False
-    always_load: bool = False
     aliases: tuple[str, ...] = ()
 
 
@@ -63,7 +90,7 @@ class ToolResultSpec:
     never_persist: bool = False
     fetch_tool_name: str | None = "tool_result_fetch"
     reference_kind: Literal["json_ref", "text_ref"] = "json_ref"
-    model_view: Literal["full", "facts_only", "interaction_ref"] = "full"
+    model_view: Literal["full", "evidence_only", "interaction_ref"] = "full"
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +112,9 @@ class ToolDisplaySpec:
     activity_surface: ToolSurface = "work"
     result_surface: ToolSurface = "work"
     collapse_kind: Literal["default", "search", "read", "list", "skill"] = "default"
-    result_kind: Literal["text", "metric", "table", "document", "artifact_ref", "approval"] = "text"
+    result_kind: Literal[
+        "text", "metric", "table", "document", "artifact_ref", "approval"
+    ] = "text"
     transparent_wrapper: bool = False
     render_grouped: bool = False
     activity_description: DisplayFormatter | None = None
@@ -97,9 +126,9 @@ class ToolDisplaySpec:
 
 
 @dataclass(frozen=True, slots=True)
-class ToolFactSpec:
-    extractors: tuple[FactExtractor, ...] = ()
-    fact_source_override: FactSource | None = None
+class ToolEvidenceSpec:
+    extractors: tuple[EvidenceExtractor, ...] = ()
+    source_override: EvidenceSource | None = None
     default_summary: str = ""
 
 
@@ -117,7 +146,9 @@ class NativeToolAdapter:
         return {"type": self.name}
 
 
-def _resolve_text(builder: ToolDescriptionBuilder | ToolPromptBuilder | None, context: Any = None) -> str | None:
+def _resolve_text(
+    builder: ToolDescriptionBuilder | ToolPromptBuilder | None, context: Any = None
+) -> str | None:
     if builder is None:
         return None
     if callable(builder):
@@ -136,7 +167,32 @@ class ToolDef:
     permissions: ToolPermissionSpec = field(default_factory=ToolPermissionSpec)
     results: ToolResultSpec = field(default_factory=ToolResultSpec)
     display: ToolDisplaySpec = field(default_factory=ToolDisplaySpec)
-    facts: ToolFactSpec = field(default_factory=ToolFactSpec)
+    evidence: ToolEvidenceSpec = field(default_factory=ToolEvidenceSpec)
+    catalog: ToolCatalogSpec = field(default_factory=ToolCatalogSpec)
+
+    @property
+    def tool_ref(self) -> str:
+        return f"{self.name}@{self.catalog.contract_version}"
+
+    @property
+    def schema_digest(self) -> str:
+        encoded = json.dumps(
+            self.input_schema or {"type": "object", "properties": {}},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+    def supports_provider(self, provider: str | None) -> bool:
+        compatibility = self.catalog.provider_compatibility
+        return not compatibility or provider is None or provider in compatibility
+
+    def resolve_resource_claims(self, arguments: ToolArgs) -> tuple[ResourceClaim, ...]:
+        claims = self.catalog.resource_claims
+        if callable(claims):
+            return tuple(claims(dict(arguments)))
+        return tuple(claims)
 
     @property
     def is_native(self) -> bool:
