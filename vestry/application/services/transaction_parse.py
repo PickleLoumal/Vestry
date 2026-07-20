@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date
 from typing import Any
 
 from vestry.infrastructure.clients.llm import AsyncLLMClient
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.logging import get_logger
 from vestry.runtime.model_routing import ModelSlot, open_llm, resolve_binding
-from vestry.ledger.business_date import ledger_business_date
 
 logger = get_logger(__name__)
 
@@ -59,7 +58,11 @@ def _resolve_category_identity(
     raw: dict[str, Any],
     categories: list[dict[str, Any]],
 ) -> tuple[str | None, str | None, str | None]:
-    by_id = {str(category.get("id")): category for category in categories if category.get("id")}
+    by_id = {
+        str(category.get("id")): category
+        for category in categories
+        if category.get("id")
+    }
     by_path = {
         str(category.get("full_path")).strip().lower(): category
         for category in categories
@@ -130,8 +133,8 @@ class TransactionParseService:
 
         Returns:
             Dict with: type, amount, description, date, source_account_id,
-            category_id, category_name, category_path, confidence. Ready for create API when source_account_id
-            is set.
+            category_id, category_name, category_path, confidence. Ready for
+            create API when source_account_id is set.
         """
         if self._llm is None:
             llm, binding = open_llm(ModelSlot.TRANSACTION_PARSE)
@@ -140,6 +143,24 @@ class TransactionParseService:
             llm = self._llm
             binding = resolve_binding(ModelSlot.TRANSACTION_PARSE)
 
+        owns_llm = self._llm is None
+        try:
+            return await self._parse_with_llm(
+                text=text,
+                llm=llm,
+                model=binding.model,
+            )
+        finally:
+            if owns_llm:
+                await llm.close()
+
+    async def _parse_with_llm(
+        self,
+        *,
+        text: str,
+        llm: AsyncLLMClient,
+        model: str,
+    ) -> dict[str, Any]:
         repo = LedgerTransactionRepository()
         accounts_data = await repo.get_all_accounts()
         categories_data = await repo.get_categories()
@@ -197,7 +218,7 @@ class TransactionParseService:
                 ],
                 max_tokens=256,
                 temperature=0.1,
-                model=binding.model,
+                model=model,
             )
 
         raw = _parse_json_from_llm(content)
