@@ -31,7 +31,7 @@ export interface AccountCreateRequest {
    * @minLength 3
    * @maxLength 3
    */
-  currency_code?: string
+  currency_code: string
   opening_balance?: number
   opening_balance_as_of?: AccountCreateRequestOpeningBalanceAsOf
   include_net_worth?: boolean

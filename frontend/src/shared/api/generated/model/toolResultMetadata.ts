@@ -9,7 +9,7 @@ import type { ToolResultMetadataOutputSchema } from './toolResultMetadataOutputS
 import type { ToolResultMetadataPersistAboveChars } from './toolResultMetadataPersistAboveChars'
 import type { ToolResultMetadataReferenceKind } from './toolResultMetadataReferenceKind'
 import type { ToolResultMetadataFetchToolName } from './toolResultMetadataFetchToolName'
-import type { ToolResultMetadataFactSourceOverride } from './toolResultMetadataFactSourceOverride'
+import type { ToolResultMetadataEvidenceSourceOverride } from './toolResultMetadataEvidenceSourceOverride'
 
 /**
  * Result handling metadata for one runtime tool.
@@ -21,7 +21,7 @@ export interface ToolResultMetadata {
   never_persist: boolean
   reference_kind: ToolResultMetadataReferenceKind
   fetch_tool_name?: ToolResultMetadataFetchToolName
-  extracts_facts: boolean
-  fact_source_override?: ToolResultMetadataFactSourceOverride
+  emits_evidence: boolean
+  evidence_source_override?: ToolResultMetadataEvidenceSourceOverride
   default_summary: string
 }

@@ -8,6 +8,7 @@
 import type { LedgerAccountRepaymentSummaryDueDate } from './ledgerAccountRepaymentSummaryDueDate'
 import type { LedgerAccountRepaymentSummaryAmountDue } from './ledgerAccountRepaymentSummaryAmountDue'
 import type { LedgerAccountRepaymentSummaryMinimumPaymentDue } from './ledgerAccountRepaymentSummaryMinimumPaymentDue'
+import type { LedgerAccountRepaymentSummaryAmountKind } from './ledgerAccountRepaymentSummaryAmountKind'
 
 export interface LedgerAccountRepaymentSummary {
   account_id: string
@@ -18,4 +19,6 @@ export interface LedgerAccountRepaymentSummary {
   minimum_payment_due?: LedgerAccountRepaymentSummaryMinimumPaymentDue
   status: string
   source: string
+  amount_kind: LedgerAccountRepaymentSummaryAmountKind
+  recommendation_allowed: boolean
 }

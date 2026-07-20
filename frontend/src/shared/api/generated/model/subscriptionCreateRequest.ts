@@ -25,7 +25,7 @@ export interface SubscriptionCreateRequest {
    * @minLength 3
    * @maxLength 3
    */
-  currency?: string
+  currency: string
   frequency?: SubscriptionCreateRequestFrequency
   billing_anchor_date: string
   category_id?: SubscriptionCreateRequestCategoryId

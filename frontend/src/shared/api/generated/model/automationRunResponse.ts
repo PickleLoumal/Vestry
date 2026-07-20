@@ -10,7 +10,7 @@ import type { AutomationRunStatus } from './automationRunStatus'
 import type { AutomationRunResponseScheduledFor } from './automationRunResponseScheduledFor'
 import type { AutomationRunResponseReviewedAt } from './automationRunResponseReviewedAt'
 import type { AutomationRunResponseError } from './automationRunResponseError'
-import type { AutomationRunResponseTriggerFactsSnapshotItem } from './automationRunResponseTriggerFactsSnapshotItem'
+import type { EvidenceObservation } from './evidenceObservation'
 import type { AutomationAttemptResponse } from './automationAttemptResponse'
 
 export interface AutomationRunResponse {
@@ -24,7 +24,7 @@ export interface AutomationRunResponse {
   coalesced_count: number
   reviewed_at: AutomationRunResponseReviewedAt
   error: AutomationRunResponseError
-  trigger_facts_snapshot?: AutomationRunResponseTriggerFactsSnapshotItem[]
+  trigger_evidence_snapshot?: EvidenceObservation[]
   contributing_event_ids?: string[]
   attempts?: AutomationAttemptResponse[]
   created_at: string

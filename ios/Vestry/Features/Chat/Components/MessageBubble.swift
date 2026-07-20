@@ -8,8 +8,9 @@ struct MessageBubble: View {
             if message.isUser { Spacer() }
             
             VStack(alignment: message.isUser ? .trailing : .leading, spacing: 4) {
-                if let markdown = message.markdown {
-                    Text(LocalizedStringKey(markdown))
+                if let answer = message.attributedAnswer {
+                    // AnswerDocument.plainText is the canonical, validated iOS projection.
+                    Text(answer.document.plainText)
                         .font(.body)
                         .padding(12)
                         .background(message.isUser ? VestryTheme.zinc200 : VestryTheme.zinc800)

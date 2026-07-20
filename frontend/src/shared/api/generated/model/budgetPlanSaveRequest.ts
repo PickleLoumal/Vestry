@@ -22,7 +22,7 @@ export interface BudgetPlanSaveRequest {
    * @minLength 3
    * @maxLength 3
    */
-  currency?: string
+  currency: string
   allocations?: BudgetPlanCategoryAllocation[]
   tag_allocations?: BudgetPlanTagAllocation[]
 }

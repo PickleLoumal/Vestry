@@ -3,9 +3,9 @@ import Observation
 
 struct ChatMessage: Identifiable, Equatable {
     let id = UUID()
-    let text: String
+    var text: String
     let isUser: Bool
-    var markdown: String? = nil
+    var attributedAnswer: AttributedAnswer? = nil
 }
 
 @Observable
@@ -21,7 +21,7 @@ final class ChatViewModel {
         isThinking = true
         logs = []
         
-        var assistantMessage = ChatMessage(text: "", isUser: false)
+        let assistantMessage = ChatMessage(text: "", isUser: false)
         messages.append(assistantMessage)
         
         do {
@@ -29,33 +29,36 @@ final class ChatViewModel {
             
             for try await chunk in stream {
                 switch chunk {
-                case .log(let log):
+                case .phase(let phase):
                     await MainActor.run {
-                        self.logs.append(log.message)
+                        if let message = phase.message {
+                            self.logs.append(message)
+                        }
                     }
-                case .textStream(let text):
+                case .workUpdate:
+                    await MainActor.run {
+                        self.logs.append("Working")
+                    }
+                case .assistantMessageDelta(let message):
                     await MainActor.run {
                         let lastIndex = self.messages.count - 1
-                        self.messages[lastIndex] = ChatMessage(
-                            text: self.messages[lastIndex].text + text.text,
-                            isUser: false
-                        )
+                        self.messages[lastIndex].text += message.delta
                     }
-                case .result(let result):
+                case .assistantMessage(let message):
                     await MainActor.run {
                         let lastIndex = self.messages.count - 1
-                        self.messages[lastIndex] = ChatMessage(
-                            text: self.messages[lastIndex].text,
-                            isUser: false,
-                            markdown: result.markdown
-                        )
+                        self.messages[lastIndex].text = message.text
+                    }
+                case .answerDocument(let event):
+                    await MainActor.run {
+                        let lastIndex = self.messages.count - 1
+                        self.messages[lastIndex].text = event.answer.document.plainText
+                        self.messages[lastIndex].attributedAnswer = event.answer
                     }
                 case .error(let error):
                     await MainActor.run {
-                        self.errorMessage(error.error)
+                        self.errorMessage(error.message)
                     }
-                default:
-                    break
                 }
             }
             

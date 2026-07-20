@@ -15,6 +15,13 @@ import type { CreditCardStatementResponseCarryForwardUpdatedAt } from './creditC
 import type { CreditCardStatementResponseManualCloseDate } from './creditCardStatementResponseManualCloseDate'
 import type { CreditCardStatementResponseManualCloseNote } from './creditCardStatementResponseManualCloseNote'
 import type { CreditCardStatementResponseManualCloseUpdatedAt } from './creditCardStatementResponseManualCloseUpdatedAt'
+import type { CreditCardStatementResponseCycleState } from './creditCardStatementResponseCycleState'
+import type { CreditCardStatementResponseObligationState } from './creditCardStatementResponseObligationState'
+import type { CreditCardStatementResponseReminderDisposition } from './creditCardStatementResponseReminderDisposition'
+import type { CreditCardStatementResponseReminderSuppressionReason } from './creditCardStatementResponseReminderSuppressionReason'
+import type { CreditCardStatementResponseReminderDispositionUpdatedAt } from './creditCardStatementResponseReminderDispositionUpdatedAt'
+import type { CreditCardStatementResponseReminderSuppressedByActor } from './creditCardStatementResponseReminderSuppressedByActor'
+import type { CreditCardStatementResponseReminderState } from './creditCardStatementResponseReminderState'
 import type { CreditCardStatementResponseNotes } from './creditCardStatementResponseNotes'
 
 export interface CreditCardStatementResponse {
@@ -31,8 +38,10 @@ export interface CreditCardStatementResponse {
   minimum_payment_due: number
   paid_amount: number
   cash_paid_amount?: number
+  effective_paid_amount?: number
   statement_credit_amount?: number
   remaining_due?: number
+  settlement_remaining_due?: number
   payment_progress_label: string
   payment_progress_kind: CreditCardStatementResponsePaymentProgressKind
   /**
@@ -55,5 +64,15 @@ export interface CreditCardStatementResponse {
   manual_close_note?: CreditCardStatementResponseManualCloseNote
   manual_close_updated_at?: CreditCardStatementResponseManualCloseUpdatedAt
   manual_close_actionable?: boolean
+  cycle_state: CreditCardStatementResponseCycleState
+  obligation_state: CreditCardStatementResponseObligationState
+  payment_attribution_basis: 'effective_fifo_allocated'
+  reminder_disposition?: CreditCardStatementResponseReminderDisposition
+  reminder_suppression_reason?: CreditCardStatementResponseReminderSuppressionReason
+  reminder_disposition_updated_at?: CreditCardStatementResponseReminderDispositionUpdatedAt
+  reminder_suppressed_by_actor?: CreditCardStatementResponseReminderSuppressedByActor
+  reminder_state: CreditCardStatementResponseReminderState
+  reminder_reason: string
+  recommendation_allowed: boolean
   notes?: CreditCardStatementResponseNotes
 }

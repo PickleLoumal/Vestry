@@ -32,12 +32,11 @@ var theme = {
 
 // src/components/StatusBar.tsx
 import { jsx, jsxs } from "react/jsx-runtime";
-function StatusBar({ ledgerName, currency, connected, version }) {
-  const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+function StatusBar({ ledgerName, currency, connected, version, dateKey }) {
   const right = `${version} | ${connected ? "ONLINE" : "OFFLINE"}`;
   return /* @__PURE__ */ jsxs(Box, { justifyContent: "space-between", borderStyle: "single", borderColor: theme.panel, paddingX: 1, children: [
     /* @__PURE__ */ jsx(Text, { children: theme.primary(`LEDGER ${ledgerName} [${currency}]`) }),
-    /* @__PURE__ */ jsx(Text, { children: theme.muted(today) }),
+    /* @__PURE__ */ jsx(Text, { children: theme.muted(dateKey) }),
     /* @__PURE__ */ jsx(Text, { children: connected ? theme.muted(right) : theme.error(right) })
   ] });
 }
@@ -57,6 +56,18 @@ function renderTransactionRows(transactions) {
   return lines;
 }
 
+// src/timezone.ts
+function dateKeyInTimezone(date, timezone) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+  const value = (type) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
+
 // src/interactive/app.tsx
 import { jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
 var SLASH_COMMANDS = [
@@ -65,34 +76,28 @@ var SLASH_COMMANDS = [
   { command: "/help", description: "Show command help", template: "/help" },
   { command: "/exit", description: "Exit terminal", template: "/exit" }
 ];
-function todayIso() {
-  return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-}
-function isoDate(value) {
-  return value.toISOString().slice(0, 10);
-}
 function extractAmountFromText(text) {
   const matches = text.match(/\d+(?:\.\d+)?/g);
   if (!matches || matches.length === 0) return 0;
   const last = Number(matches[matches.length - 1]);
   return Number.isFinite(last) ? last : 0;
 }
-function computeRange(scope) {
-  const now = /* @__PURE__ */ new Date();
+function computeRange(scope, timezone) {
+  const today = dateKeyInTimezone(/* @__PURE__ */ new Date(), timezone);
+  const [year, month, day] = today.split("-").map(Number);
+  const now = new Date(Date.UTC(year, month - 1, day));
   const normalized = scope.trim().toLowerCase();
   if (normalized === "today") {
-    const t = isoDate(now);
-    return { start: t, end: t, label: "today" };
+    return { start: today, end: today, label: "today" };
   }
   if (normalized === "week") {
     const monday = new Date(now);
-    const day = monday.getDay();
-    const diff = day === 0 ? 6 : day - 1;
+    const day2 = monday.getDay();
+    const diff = day2 === 0 ? 6 : day2 - 1;
     monday.setDate(monday.getDate() - diff);
-    return { start: isoDate(monday), end: isoDate(now), label: "week" };
+    return { start: monday.toISOString().slice(0, 10), end: today, label: "week" };
   }
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  return { start: isoDate(monthStart), end: isoDate(now), label: "month" };
+  return { start: `${year}-${String(month).padStart(2, "0")}-01`, end: today, label: "month" };
 }
 function VestryInkApp({ api, initialCommand }) {
   const { exit } = useApp();
@@ -102,8 +107,9 @@ function VestryInkApp({ api, initialCommand }) {
   const [ledgers, setLedgers] = useState([]);
   const [ledgerId, setLedgerId] = useState(null);
   const [ledgerName, setLedgerName] = useState("Loading...");
-  const [ledgerCurrency, setLedgerCurrency] = useState("HKD");
+  const [ledgerCurrency, setLedgerCurrency] = useState("\u2014");
   const [connected, setConnected] = useState(true);
+  const [profileTimezone, setProfileTimezone] = useState(null);
   const [needLedgerSelect, setNeedLedgerSelect] = useState(false);
   const [ledgerSelectionIndex, setLedgerSelectionIndex] = useState(0);
   const [pendingBooking, setPendingBooking] = useState(null);
@@ -119,7 +125,7 @@ function VestryInkApp({ api, initialCommand }) {
     (ledger) => {
       setLedgerId(ledger.id);
       setLedgerName(ledger.name);
-      setLedgerCurrency(ledger.reporting_currency ?? "HKD");
+      setLedgerCurrency(ledger.reporting_currency);
       setNeedLedgerSelect(false);
       appendLine(theme.success(`Using ledger: ${ledger.name}`));
     },
@@ -226,7 +232,11 @@ function VestryInkApp({ api, initialCommand }) {
         appendLine(theme.error("Select a ledger first."));
         return;
       }
-      const { start, end, label } = computeRange(scopeRaw || "month");
+      if (!profileTimezone) {
+        appendLine(theme.error("User profile timezone is unavailable."));
+        return;
+      }
+      const { start, end, label } = computeRange(scopeRaw || "month", profileTimezone);
       setBusy(true);
       appendLine(theme.muted(`Querying ${label} transactions...`));
       try {
@@ -273,12 +283,16 @@ function VestryInkApp({ api, initialCommand }) {
         setBusy(false);
       }
     },
-    [api, appendLine, ledgerId]
+    [api, appendLine, ledgerId, profileTimezone]
   );
   const runBook = useCallback(
     async (text) => {
       if (!ledgerId) {
         appendLine(theme.error("Select a ledger first."));
+        return;
+      }
+      if (!profileTimezone) {
+        appendLine(theme.error("User profile timezone is unavailable."));
         return;
       }
       setBusy(true);
@@ -321,7 +335,7 @@ function VestryInkApp({ api, initialCommand }) {
           type: parsedType,
           amount: parsedAmount,
           description: parsed.description || text,
-          date: parsed.date || todayIso(),
+          date: parsed.date || dateKeyInTimezone(/* @__PURE__ */ new Date(), profileTimezone),
           source_account_id: sourceAccountId,
           destination_account_id: destinationAccountId,
           category_name: parsed.category_name || null,
@@ -348,7 +362,7 @@ function VestryInkApp({ api, initialCommand }) {
         setBusy(false);
       }
     },
-    [api, appendLine, ledgerCurrency, ledgerId, ledgerName]
+    [api, appendLine, ledgerCurrency, ledgerId, ledgerName, profileTimezone]
   );
   const handleBookingConfirmation = useCallback(
     async (answer) => {
@@ -441,7 +455,11 @@ function VestryInkApp({ api, initialCommand }) {
     appendLine(theme.panelTitle("VESTRY TERMINAL"));
     appendLine(theme.muted("Type /help. Press / to open command menu."));
     void loadLedgers();
-  }, [appendLine, loadLedgers]);
+    void api.get("/auth/me").then((value) => {
+      const timezone = value.timezone?.trim();
+      if (timezone) setProfileTimezone(timezone);
+    }).catch((error) => appendLine(theme.error(`Failed to load profile timezone: ${String(error)}`)));
+  }, [api, appendLine, loadLedgers]);
   useEffect(() => {
     if (initialCommand) {
       void runCommand(initialCommand);
@@ -454,7 +472,8 @@ function VestryInkApp({ api, initialCommand }) {
         ledgerName,
         currency: ledgerCurrency,
         connected,
-        version
+        version,
+        dateKey: profileTimezone ? dateKeyInTimezone(/* @__PURE__ */ new Date(), profileTimezone) : "---- -- --"
       }
     ),
     /* @__PURE__ */ jsxs2(Box2, { borderStyle: "single", borderColor: theme.panel, flexDirection: "column", marginTop: 1, paddingX: 1, children: [
@@ -472,7 +491,7 @@ function VestryInkApp({ api, initialCommand }) {
         children: [
           /* @__PURE__ */ jsx2(Text2, { children: theme.panelTitle("LEDGER PICKER") }),
           ledgers.map((ledger, idx) => {
-            const row = `${idx + 1}. ${ledger.name} [${ledger.reporting_currency ?? "HKD"}]`;
+            const row = `${idx + 1}. ${ledger.name} [${ledger.reporting_currency}]`;
             return /* @__PURE__ */ jsx2(Text2, { children: idx === ledgerSelectionIndex ? theme.inverse(row) : theme.muted(row) }, `${ledger.id}-${idx}`);
           }),
           /* @__PURE__ */ jsx2(Text2, { children: theme.dim("Use \u2191/\u2193 + Enter, or type a number then Enter.") })
@@ -601,8 +620,46 @@ var requireEnum = (value, allowed, field, event) => {
   return value;
 };
 var optionalString = (value) => typeof value === "string" ? value : null;
-var optionalNumber = (value) => typeof value === "number" ? value : null;
-var toJsonObject = (value) => isRecord(value) ? value : {};
+var requireNumber = (value, field, event) => {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`SSE ${event} payload missing ${field}`);
+  }
+  return value;
+};
+var requireInteger = (value, field, event) => {
+  const parsed = requireNumber(value, field, event);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new Error(`SSE ${event} payload has invalid ${field}`);
+  }
+  return parsed;
+};
+var requireBoolean = (value, field, event) => {
+  if (typeof value !== "boolean") {
+    throw new Error(`SSE ${event} payload missing ${field}`);
+  }
+  return value;
+};
+var requireArray = (value, field, event) => {
+  if (!Array.isArray(value)) {
+    throw new Error(`SSE ${event} payload missing ${field}`);
+  }
+  return value;
+};
+var requireHash = (value, field, event) => {
+  const hash = requireString(value, field, event);
+  if (!/^[a-f0-9]{64}$/.test(hash)) {
+    throw new Error(`SSE ${event} payload has invalid ${field}`);
+  }
+  return hash;
+};
+var requireStringArray = (value, field, event) => requireArray(value, field, event).map(
+  (entry, index) => requireString(entry, `${field}[${index}]`, event)
+);
+var rejectField = (record, field, event) => {
+  if (field in record) {
+    throw new Error(`SSE ${event} payload contains removed field ${field}`);
+  }
+};
 var splitSseFrames = (buffer) => {
   const frames = [];
   let normalized = buffer.replace(/\r\n/g, "\n");
@@ -635,272 +692,389 @@ var parseSseFrame = (rawFrame) => {
   }
   return { event, data: dataLines.join("\n") };
 };
-var toRuntimeBase = (record, event) => ({
-  event,
-  run_id: requireString(record.run_id, "run_id", event),
-  sequence: typeof record.sequence === "number" ? record.sequence : 0,
-  node: typeof record.node === "string" ? record.node : null
-});
-var toTokenUsage = (value) => {
-  if (!isRecord(value)) {
-    return null;
+var validateRuntimeBase = (record, event) => {
+  if (record.event !== event) {
+    throw new Error(`SSE ${event} payload event mismatch`);
   }
-  return {
-    input_tokens: typeof value.input_tokens === "number" ? value.input_tokens : 0,
-    output_tokens: typeof value.output_tokens === "number" ? value.output_tokens : 0,
-    reasoning_tokens: typeof value.reasoning_tokens === "number" ? value.reasoning_tokens : 0
-  };
+  requireString(record.run_id, "run_id", event);
+  requireInteger(record.sequence, "sequence", event);
+  if (record.node !== null && typeof record.node !== "string") {
+    throw new Error(`SSE ${event} payload has invalid node`);
+  }
 };
-var toProvenanceLocator = (value) => {
-  if (!isRecord(value)) {
-    return null;
+var validateInline = (value, event) => {
+  const inline = requireRecord(value, event);
+  requireString(inline.node_id, "document.blocks[].inlines[].node_id", event);
+  const type = requireEnum(
+    inline.type,
+    [
+      "text",
+      "link",
+      "inline_math",
+      "soft_break",
+      "hard_break",
+      "evidence_value",
+      "citation"
+    ],
+    "document.blocks[].inlines[].type",
+    event
+  );
+  if (type === "text" || type === "link") {
+    requireString(inline.text, "document.blocks[].inlines[].text", event, true);
+    requireArray(inline.marks, "document.blocks[].inlines[].marks", event);
   }
-  return {
-    uri: optionalString(value.uri),
-    path: optionalString(value.path),
-    record_key: optionalString(value.record_key),
-    start_char: optionalNumber(value.start_char),
-    end_char: optionalNumber(value.end_char)
-  };
+  if (type === "link") {
+    requireString(inline.href, "document.blocks[].inlines[].href", event);
+  }
+  if (type === "inline_math") {
+    requireString(inline.value, "document.blocks[].inlines[].value", event, true);
+  }
+  if (type === "evidence_value") {
+    requireString(inline.mention_id, "document evidence mention_id", event);
+    requireString(inline.evidence_id, "document evidence evidence_id", event);
+    requireString(inline.claim_id, "document evidence claim_id", event);
+    requireString(inline.edge_id, "document evidence edge_id", event);
+    requireArray(inline.marks, "document evidence marks", event);
+  }
+  if (type === "citation") {
+    requireString(inline.mention_id, "document citation mention_id", event);
+    requireStringArray(inline.evidence_ids, "document citation evidence_ids", event);
+    requireString(inline.claim_id, "document citation claim_id", event);
+    requireString(inline.edge_id, "document citation edge_id", event);
+  }
 };
-var toProvenanceRecord = (value) => {
-  if (!isRecord(value)) {
-    return null;
-  }
-  return {
-    provenance_id: requireString(value.provenance_id, "provenance_id", "provenance"),
-    source_kind: requireString(value.source_kind, "source_kind", "provenance"),
-    title: requireString(value.title, "title", "provenance"),
-    snippet: optionalString(value.snippet),
-    locator: toProvenanceLocator(value.locator),
-    metadata: toJsonObject(value.metadata)
-  };
+var validateTableCell = (value, event) => {
+  const cell = requireRecord(value, event);
+  requireString(cell.cell_id, "document table cell_id", event);
+  requireArray(cell.inlines, "document table inlines", event).forEach(
+    (inline) => validateInline(inline, event)
+  );
 };
-var toProvenanceRecords = (value) => Array.isArray(value) ? value.flatMap((entry) => {
-  try {
-    const record = toProvenanceRecord(entry);
-    return record ? [record] : [];
-  } catch {
-    return [];
+var validateAnswerBlock = (value, event) => {
+  const block = requireRecord(value, event);
+  requireString(block.block_id, "document.blocks[].block_id", event);
+  const type = requireEnum(
+    block.type,
+    [
+      "paragraph",
+      "heading",
+      "code_block",
+      "math_block",
+      "thematic_break",
+      "notice",
+      "artifact_ref",
+      "proposal_ref",
+      "table",
+      "list",
+      "blockquote"
+    ],
+    "document.blocks[].type",
+    event
+  );
+  if (type === "paragraph" || type === "heading" || type === "notice") {
+    requireArray(block.inlines, "document.blocks[].inlines", event).forEach(
+      (inline) => validateInline(inline, event)
+    );
   }
-}) : [];
-var toEvidenceRecord = (value) => {
-  if (!isRecord(value)) {
-    return null;
+  if (type === "heading") {
+    const level = requireInteger(block.level, "document heading level", event);
+    if (level < 1 || level > 6) {
+      throw new Error(`SSE ${event} payload has invalid document heading level`);
+    }
   }
-  return {
-    record_id: requireString(value.record_id, "record_id", "evidence"),
-    kind: requireString(value.kind, "kind", "evidence"),
-    label: requireString(value.label, "label", "evidence"),
-    summary: requireString(value.summary, "summary", "evidence"),
-    value: value.value ?? null,
-    confidence: optionalNumber(value.confidence),
-    provenance_ids: Array.isArray(value.provenance_ids) ? value.provenance_ids.filter((entry) => typeof entry === "string") : [],
-    metadata: toJsonObject(value.metadata)
-  };
+  if (type === "code_block" || type === "math_block") {
+    requireString(block.value, "document block value", event, true);
+  }
+  if (type === "artifact_ref") {
+    requireString(block.artifact_id, "document artifact_id", event);
+  }
+  if (type === "proposal_ref") {
+    requireString(block.group_id, "document group_id", event);
+  }
+  if (type === "table") {
+    requireArray(block.header, "document table header", event).forEach(
+      (cell) => validateTableCell(cell, event)
+    );
+    requireArray(block.rows, "document table rows", event).forEach(
+      (row) => requireArray(row, "document table row", event).forEach(
+        (cell) => validateTableCell(cell, event)
+      )
+    );
+  }
+  if (type === "list") {
+    requireBoolean(block.ordered, "document list ordered", event);
+    requireArray(block.items, "document list items", event).forEach((value2) => {
+      const item = requireRecord(value2, event);
+      requireString(item.item_id, "document list item_id", event);
+      requireArray(item.blocks, "document list blocks", event).forEach(
+        (child) => validateAnswerBlock(child, event)
+      );
+    });
+  }
+  if (type === "blockquote") {
+    requireArray(block.blocks, "document blockquote blocks", event).forEach(
+      (child) => validateAnswerBlock(child, event)
+    );
+  }
 };
-var toEvidenceRecords = (value) => Array.isArray(value) ? value.flatMap((entry) => {
-  try {
-    const record = toEvidenceRecord(entry);
-    return record ? [record] : [];
-  } catch {
-    return [];
+var toAnswerDocument = (value, event) => {
+  const document = requireRecord(value, event);
+  if (document.schema_version !== 1) {
+    throw new Error(`SSE ${event} payload has unsupported document schema_version`);
   }
-}) : [];
-var toArtifactPayload = (value) => {
-  if (!isRecord(value)) {
-    return null;
+  requireString(document.document_id, "document.document_id", event);
+  const revision = requireInteger(document.revision, "document.revision", event);
+  if (revision < 1) {
+    throw new Error(`SSE ${event} payload has invalid document.revision`);
   }
-  return {
-    artifact_id: requireString(value.artifact_id, "artifact_id", "artifact"),
-    kind: requireString(value.kind, "kind", "artifact"),
-    title: optionalString(value.title),
-    mime_type: requireString(value.mime_type, "mime_type", "artifact"),
-    data: value.data ?? null,
-    provenance_ids: Array.isArray(value.provenance_ids) ? value.provenance_ids.filter((entry) => typeof entry === "string") : [],
-    metadata: toJsonObject(value.metadata)
-  };
+  requireEnum(document.visibility, ["user", "transient"], "document.visibility", event);
+  requireArray(document.blocks, "document.blocks", event).forEach(
+    (block) => validateAnswerBlock(block, event)
+  );
+  requireString(document.plain_text, "document.plain_text", event, true);
+  requireHash(document.digest, "document.digest", event);
+  return document;
 };
-var toArtifactPayloads = (value) => Array.isArray(value) ? value.flatMap((entry) => {
-  try {
-    const payload = toArtifactPayload(entry);
-    return payload ? [payload] : [];
-  } catch {
-    return [];
+var toAttributionGraph = (value, event) => {
+  const graph = requireRecord(value, event);
+  if (graph.schema_version !== 1) {
+    throw new Error(`SSE ${event} payload has unsupported attribution schema_version`);
   }
-}) : [];
-var toVerificationIssues = (value) => Array.isArray(value) ? value.flatMap((entry) => {
-  if (!isRecord(entry)) {
-    return [];
+  requireString(graph.graph_id, "attribution.graph_id", event);
+  requireString(graph.run_id, "attribution.run_id", event);
+  requireString(graph.session_id, "attribution.session_id", event);
+  requireString(graph.document_id, "attribution.document_id", event);
+  const revision = requireInteger(graph.revision, "attribution.revision", event);
+  if (revision < 1) {
+    throw new Error(`SSE ${event} payload has invalid attribution.revision`);
   }
-  try {
-    return [
-      {
-        severity: entry.severity === "warning" || entry.severity === "error" ? entry.severity : "info",
-        message: requireString(entry.message, "message", "verification"),
-        evidence_id: optionalString(entry.evidence_id)
-      }
-    ];
-  } catch {
-    return [];
+  for (const field of [
+    "sources",
+    "evidence",
+    "evidence_spans",
+    "claims",
+    "answer_spans",
+    "edges",
+    "assessments",
+    "formulas",
+    "issues",
+    "metrics"
+  ]) {
+    requireArray(graph[field], `attribution.${field}`, event);
   }
-}) : [];
-var toRunOutput = (value) => {
-  const record = requireRecord(value, "run_completed");
-  const answer = requireRecord(record.answer, "run_completed");
-  const evidence = isRecord(record.evidence) ? record.evidence : {};
-  return {
-    answer: {
-      format: answer.format === "text" ? "text" : "markdown",
-      text: requireString(answer.text, "output.answer.text", "run_completed", true)
-    },
-    evidence: {
-      records: toEvidenceRecords(evidence.records),
-      provenance: toProvenanceRecords(evidence.provenance)
-    },
-    artifacts: toArtifactPayloads(record.artifacts),
-    usage: toTokenUsage(record.usage),
-    duration_ms: optionalNumber(record.duration_ms)
-  };
+  requireHash(graph.graph_hash, "attribution.graph_hash", event);
+  return graph;
+};
+var validateAttributedAnswer = (document, attribution, runId, event) => {
+  if (document.document_id !== attribution.document_id) {
+    throw new Error(`SSE ${event} document and attribution ids differ`);
+  }
+  if (document.revision !== attribution.revision) {
+    throw new Error(`SSE ${event} document and attribution revisions differ`);
+  }
+  if (runId !== attribution.run_id) {
+    throw new Error(`SSE ${event} run_id and attribution.run_id differ`);
+  }
+};
+var toArtifactPayload = (value, event) => {
+  const artifact = requireRecord(value, event);
+  requireString(artifact.artifact_id, "artifact.artifact_id", event);
+  requireEnum(
+    artifact.kind,
+    ["table", "chart", "json", "markdown", "text", "formula", "timeseries", "other"],
+    "artifact.kind",
+    event
+  );
+  requireString(artifact.mime_type, "artifact.mime_type", event);
+  if (!("data" in artifact)) {
+    throw new Error(`SSE ${event} payload missing artifact.data`);
+  }
+  requireStringArray(artifact.source_ids, "artifact.source_ids", event);
+  requireRecord(artifact.metadata, event);
+  return artifact;
+};
+var toRunOutput = (value, runId) => {
+  const event = "run_completed";
+  const output2 = requireRecord(value, event);
+  const document = toAnswerDocument(output2.document, event);
+  const attribution = toAttributionGraph(output2.attribution, event);
+  validateAttributedAnswer(document, attribution, runId, event);
+  requireArray(output2.artifacts, "output.artifacts", event).forEach(
+    (artifact) => toArtifactPayload(artifact, event)
+  );
+  if (output2.usage !== null) {
+    const usage = requireRecord(output2.usage, event);
+    requireInteger(usage.input_tokens, "output.usage.input_tokens", event);
+    requireInteger(usage.cached_input_tokens, "output.usage.cached_input_tokens", event);
+    requireInteger(usage.output_tokens, "output.usage.output_tokens", event);
+    requireInteger(usage.reasoning_tokens, "output.usage.reasoning_tokens", event);
+  }
+  if (output2.duration_ms !== null) {
+    requireInteger(output2.duration_ms, "output.duration_ms", event);
+  }
+  if (output2.provider_model !== null) {
+    requireString(output2.provider_model, "output.provider_model", event);
+  }
+  return output2;
+};
+var validateToolDisplay = (value, event) => {
+  if (value === null) return;
+  const display = requireRecord(value, event);
+  if (display.schema_version !== 2) {
+    throw new Error(`SSE ${event} payload has unsupported display schema_version`);
+  }
+  requireString(display.user_facing_name, "display.user_facing_name", event);
+  requireString(display.group, "display.group", event);
+  requireEnum(
+    display.capability_kind,
+    ["skill", "read", "search", "command", "analysis", "action"],
+    "display.capability_kind",
+    event
+  );
+  requireEnum(
+    display.interaction_kind,
+    ["none", "question", "permission", "proposal"],
+    "display.interaction_kind",
+    event
+  );
+  requireEnum(
+    display.activity_surface,
+    ["work", "interaction", "answer_body"],
+    "display.activity_surface",
+    event
+  );
+  requireEnum(
+    display.result_surface,
+    ["work", "interaction", "answer_body"],
+    "display.result_surface",
+    event
+  );
 };
 var toAnalysisSseEvent = (event, payload) => {
   const record = requireRecord(payload, event);
+  validateRuntimeBase(record, event);
+  const envelope = () => ({
+    event: record.event,
+    data: record
+  });
   switch (event) {
     case "run_started":
-      return {
-        event: "run_started",
-        data: {
-          ...toRuntimeBase(record, event),
-          graph: requireString(record.graph, "graph", event),
-          input: requireString(record.input, "input", event),
-          thread_id: optionalString(record.thread_id),
-          assistant_id: optionalString(record.assistant_id),
-          metadata: toJsonObject(record.metadata)
-        }
-      };
+      requireString(record.graph, "graph", event);
+      requireString(record.input, "input", event);
+      requireRecord(record.metadata, event);
+      return envelope();
     case "phase":
-      return {
-        event: "phase",
-        data: {
-          ...toRuntimeBase(record, event),
-          phase: requireString(record.phase, "phase", event),
-          status: requireEnum(record.status, ["started", "completed", "failed"], "status", event),
-          message: optionalString(record.message),
-          metadata: toJsonObject(record.metadata)
-        }
-      };
+      requireString(record.phase, "phase", event);
+      requireEnum(record.status, ["started", "completed", "failed"], "status", event);
+      requireRecord(record.metadata, event);
+      return envelope();
+    case "work_update":
+      requireString(record.item_id, "item_id", event);
+      requireInteger(record.provider_turn, "provider_turn", event);
+      requireEnum(record.state, ["working"], "state", event);
+      requireEnum(record.label_key, ["working"], "label_key", event);
+      requireStringArray(record.related_call_ids, "related_call_ids", event);
+      requireEnum(record.source, ["runtime_policy"], "source", event);
+      return envelope();
     case "retrieval":
-      return {
-        event: "retrieval",
-        data: {
-          ...toRuntimeBase(record, event),
-          source: requireString(record.source, "source", event),
-          query: requireString(record.query, "query", event),
-          items: Array.isArray(record.items) ? record.items.flatMap((entry) => {
-            if (!isRecord(entry)) {
-              return [];
-            }
-            try {
-              const provenance = toProvenanceRecord(entry.provenance);
-              return provenance ? [
-                {
-                  provenance,
-                  score: optionalNumber(entry.score)
-                }
-              ] : [];
-            } catch {
-              return [];
-            }
-          }) : [],
-          duration_ms: optionalNumber(record.duration_ms)
-        }
-      };
+      requireEnum(
+        record.source,
+        ["memory", "knowledge", "success_cases", "domain_knowledge", "web", "market", "ledger", "skill", "other"],
+        "source",
+        event
+      );
+      requireString(record.query, "query", event);
+      requireArray(record.items, "items", event);
+      return envelope();
     case "tool_call":
-      return {
-        event: "tool_call",
-        data: {
-          ...toRuntimeBase(record, event),
-          call_id: requireString(record.call_id, "call_id", event),
-          tool_name: requireString(record.tool_name, "tool_name", event),
-          arguments: toJsonObject(record.arguments)
-        }
-      };
+      requireString(record.call_id, "call_id", event);
+      requireString(record.tool_name, "tool_name", event);
+      requireRecord(record.arguments, event);
+      validateToolDisplay(record.display, event);
+      return envelope();
+    case "tool_permission_request":
+      requireString(record.call_id, "call_id", event);
+      requireString(record.tool_name, "tool_name", event);
+      requireRecord(record.arguments, event);
+      validateToolDisplay(record.display, event);
+      return envelope();
+    case "tool_permission_resolved":
+      requireString(record.call_id, "call_id", event);
+      requireString(record.tool_name, "tool_name", event);
+      requireEnum(record.decision, ["allow", "ask", "deny", "passthrough"], "decision", event);
+      validateToolDisplay(record.display, event);
+      return envelope();
     case "tool_result":
-      return {
-        event: "tool_result",
-        data: {
-          ...toRuntimeBase(record, event),
-          call_id: requireString(record.call_id, "call_id", event),
-          tool_name: requireString(record.tool_name, "tool_name", event),
-          status: requireEnum(record.status, ["success", "error"], "status", event),
-          summary: optionalString(record.summary),
-          output: record.output ?? null,
-          provenance: toProvenanceRecords(record.provenance),
-          evidence: toEvidenceRecords(record.evidence),
-          artifacts: toArtifactPayloads(record.artifacts),
-          duration_ms: optionalNumber(record.duration_ms)
-        }
-      };
+      rejectField(record, "provenance", event);
+      rejectField(record, "evidence", event);
+      requireString(record.call_id, "call_id", event);
+      requireString(record.tool_name, "tool_name", event);
+      requireEnum(record.status, ["success", "error"], "status", event);
+      requireArray(record.artifacts, "artifacts", event).forEach(
+        (artifact) => toArtifactPayload(artifact, event)
+      );
+      validateToolDisplay(record.display, event);
+      return envelope();
     case "verification":
-      return {
-        event: "verification",
-        data: {
-          ...toRuntimeBase(record, event),
-          verifier: requireString(record.verifier, "verifier", event),
-          status: requireEnum(record.status, ["passed", "flagged", "failed"], "status", event),
-          summary: requireString(record.summary, "summary", event),
-          provenance: toProvenanceRecords(record.provenance),
-          issues: toVerificationIssues(record.issues),
-          evidence: toEvidenceRecords(record.evidence)
-        }
-      };
-    case "answer_delta":
-      return {
-        event: "answer_delta",
-        data: {
-          ...toRuntimeBase(record, event),
-          format: requireEnum(record.format, ["markdown", "text"], "format", event),
-          delta: requireString(record.delta, "delta", event, true)
-        }
-      };
-    case "artifact": {
-      const artifact = toArtifactPayload(record.artifact);
-      if (!artifact) {
-        throw new Error("SSE artifact payload missing artifact");
-      }
-      return {
-        event: "artifact",
-        data: {
-          ...toRuntimeBase(record, event),
-          provenance: toProvenanceRecords(record.provenance),
-          artifact
-        }
-      };
+      rejectField(record, "provenance", event);
+      rejectField(record, "evidence", event);
+      requireString(record.verifier, "verifier", event);
+      requireEnum(record.status, ["passed", "flagged", "failed"], "status", event);
+      requireString(record.summary, "summary", event);
+      requireHash(record.graph_hash, "graph_hash", event);
+      requireArray(record.issues, "issues", event);
+      requireInteger(record.checked_claim_count, "checked_claim_count", event);
+      requireInteger(record.checked_mention_count, "checked_mention_count", event);
+      requireInteger(record.checked_formula_count, "checked_formula_count", event);
+      return envelope();
+    case "reasoning_delta":
+      requireString(record.delta, "delta", event, true);
+      return envelope();
+    case "reasoning":
+      requireInteger(record.reasoning_tokens, "reasoning_tokens", event);
+      return envelope();
+    case "assistant_message_started":
+      requireString(record.item_id, "item_id", event);
+      requireEnum(record.phase, ["commentary"], "phase", event);
+      requireInteger(record.output_index, "output_index", event);
+      return envelope();
+    case "assistant_message_delta":
+      requireString(record.item_id, "item_id", event);
+      requireEnum(record.phase, ["commentary"], "phase", event);
+      requireInteger(record.output_index, "output_index", event);
+      requireString(record.delta, "delta", event, true);
+      return envelope();
+    case "assistant_message":
+      requireString(record.item_id, "item_id", event);
+      requireEnum(record.phase, ["commentary"], "phase", event);
+      requireInteger(record.output_index, "output_index", event);
+      requireString(record.text, "text", event);
+      return envelope();
+    case "answer_document": {
+      const document = toAnswerDocument(record.document, event);
+      const attribution = toAttributionGraph(record.attribution, event);
+      validateAttributedAnswer(
+        document,
+        attribution,
+        requireString(record.run_id, "run_id", event),
+        event
+      );
+      return envelope();
     }
+    case "artifact":
+      rejectField(record, "provenance", event);
+      toArtifactPayload(record.artifact, event);
+      return envelope();
     case "run_completed":
-      return {
-        event: "run_completed",
-        data: {
-          ...toRuntimeBase(record, event),
-          output: toRunOutput(record.output)
-        }
-      };
-    case "run_failed":
-      return {
-        event: "run_failed",
-        data: {
-          ...toRuntimeBase(record, event),
-          error: (() => {
-            const errorRecord = requireRecord(record.error, event);
-            return {
-              code: optionalString(errorRecord.code),
-              message: requireString(errorRecord.message, "message", event),
-              retryable: typeof errorRecord.retryable === "boolean" ? errorRecord.retryable : false,
-              details: toJsonObject(errorRecord.details)
-            };
-          })()
-        }
-      };
+      toRunOutput(record.output, requireString(record.run_id, "run_id", event));
+      return envelope();
+    case "run_failed": {
+      const errorRecord = requireRecord(record.error, event);
+      requireString(errorRecord.message, "error.message", event);
+      requireBoolean(errorRecord.retryable, "error.retryable", event);
+      requireRecord(errorRecord.details, event);
+      return envelope();
+    }
     default:
       return null;
   }
@@ -1800,10 +1974,14 @@ function registerLedgerCommands(yargs2) {
         }
         if (action === "create") {
           const name = requireValue(argv.name, "Missing required option: --name");
+          const reportingCurrency = requireValue(
+            argv.reportingCurrency,
+            "Missing required option: --reporting-currency"
+          );
           const res2 = await api.post("/ledgers", {
             body: {
               name,
-              reporting_currency: argv.reportingCurrency ?? "HKD"
+              reporting_currency: reportingCurrency
             }
           });
           output(argv, res2);
@@ -1909,6 +2087,9 @@ function registerSubscriptionCommands(yargs2) {
         }
         if (action === "create") {
           const ledgerId2 = await resolveLedgerId(api, argv.ledgerId);
+          const ledger = await api.get("/ledgers/{ledger_id}", {
+            path: { ledger_id: ledgerId2 }
+          });
           const name = requireValue(argv.name, "Missing required option: --name");
           const accountId = requireValue(argv.accountId, "Missing required option: --account-id");
           const billingAnchorDate = requireValue(
@@ -1925,7 +2106,7 @@ function registerSubscriptionCommands(yargs2) {
               ledger_id: ledgerId2,
               name,
               amount,
-              currency: argv.currency ?? "HKD",
+              currency: argv.currency ?? ledger.reporting_currency,
               frequency,
               billing_anchor_date: billingAnchorDate,
               category_id: argv.categoryId,
@@ -2066,13 +2247,14 @@ function registerTransactionCommands(yargs2) {
           if (!source) {
             fail("Provide at least one of --source-account-id or --destination-account-id.");
           }
+          const profile = argv.date ? null : await api.get("/auth/me");
           const res2 = await api.post("/transactions", {
             query: { ledger_id: argv.ledgerId },
             body: {
               type,
               amount,
               description,
-              date: argv.date || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+              date: argv.date || dateKeyInTimezone(/* @__PURE__ */ new Date(), profile.timezone),
               source_account_id: source,
               destination_account_id: destination,
               category_name: argv.categoryName,

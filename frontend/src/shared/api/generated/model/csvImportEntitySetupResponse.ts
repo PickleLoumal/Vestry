@@ -5,12 +5,14 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CsvImportEntitySetupResponseMappingConfirmedAt } from './csvImportEntitySetupResponseMappingConfirmedAt'
 import type { CsvImportEntitySetupResponseAccountsConfirmedAt } from './csvImportEntitySetupResponseAccountsConfirmedAt'
 import type { CsvImportEntitySetupResponseCategoriesConfirmedAt } from './csvImportEntitySetupResponseCategoriesConfirmedAt'
 import type { CsvImportEntitySetupResponseCategorySource } from './csvImportEntitySetupResponseCategorySource'
 import type { CsvImportEntitySetupResponseStrategyId } from './csvImportEntitySetupResponseStrategyId'
 
 export interface CsvImportEntitySetupResponse {
+  mapping_confirmed_at?: CsvImportEntitySetupResponseMappingConfirmedAt
   accounts_confirmed_at?: CsvImportEntitySetupResponseAccountsConfirmedAt
   categories_confirmed_at?: CsvImportEntitySetupResponseCategoriesConfirmedAt
   category_source?: CsvImportEntitySetupResponseCategorySource

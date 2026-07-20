@@ -31,7 +31,7 @@ export interface InstallmentSettleRequest {
    * @minLength 3
    * @maxLength 3
    */
-  currency?: string
+  currency: string
   frequency?: InstallmentSettleRequestFrequency
   /**
    * @maximum 600

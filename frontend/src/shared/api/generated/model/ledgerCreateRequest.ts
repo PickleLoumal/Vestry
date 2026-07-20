@@ -19,5 +19,5 @@ export interface LedgerCreateRequest {
    * @minLength 3
    * @maxLength 3
    */
-  reporting_currency?: string
+  reporting_currency: string
 }
