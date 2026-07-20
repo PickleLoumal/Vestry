@@ -53,12 +53,14 @@ def test_app_user_carries_profile_fields() -> None:
         password_hash="hash",
         is_admin=True,
         is_active=True,
+        timezone="America/New_York",
         created_at=datetime.now(timezone.utc),
         updated_at=datetime.now(timezone.utc),
     )
 
     assert user.display_name == "J"
     assert user.avatar_url == "https://example.test/avatar.png"
+    assert user.timezone == "America/New_York"
 
 
 def test_normalize_avatar_accepts_upload_path_with_query() -> None:
@@ -443,6 +445,7 @@ async def test_profile_update_writes_supabase_user_profiles(monkeypatch) -> None
             username,
             display_name,
             avatar_url,
+            timezone,
         ):
             seen.update(
                 {
@@ -450,6 +453,7 @@ async def test_profile_update_writes_supabase_user_profiles(monkeypatch) -> None
                     "username": username,
                     "display_name": display_name,
                     "avatar_url": avatar_url,
+                    "timezone": timezone,
                 }
             )
             return UserProfile(
@@ -461,9 +465,18 @@ async def test_profile_update_writes_supabase_user_profiles(monkeypatch) -> None
                 is_admin=False,
                 is_active=True,
                 legacy_app_user_id=None,
-                created_at=datetime.now(timezone.utc),
-                updated_at=datetime.now(timezone.utc),
+                timezone=timezone,
+                created_at=datetime.now().astimezone(),
+                updated_at=datetime.now().astimezone(),
             )
+
+    class FakeAutomationService:
+        async def rebase_user_timezone(self, *, user_id, timezone_name):
+            seen["automation_timezone"] = {
+                "user_id": user_id,
+                "timezone_name": timezone_name,
+            }
+            return []
 
     monkeypatch.setattr(
         auth_router.settings,
@@ -480,6 +493,7 @@ async def test_profile_update_writes_supabase_user_profiles(monkeypatch) -> None
                 "https://project.supabase.co/storage/v1/object/public/"
                 "avatars/a/avatar.png"
             ),
+            timezone="America/New_York",
         ),
         user_write_header=USER_WRITE_HEADER_VALUE,
         user=CurrentUser(
@@ -490,6 +504,7 @@ async def test_profile_update_writes_supabase_user_profiles(monkeypatch) -> None
             is_admin=False,
         ),
         memory=None,
+        automation_service=FakeAutomationService(),
     )
 
     assert response.id == str(auth_user_id)
@@ -502,6 +517,11 @@ async def test_profile_update_writes_supabase_user_profiles(monkeypatch) -> None
         "avatar_url": (
             "https://project.supabase.co/storage/v1/object/public/avatars/a/avatar.png"
         ),
+        "timezone": "America/New_York",
+        "automation_timezone": {
+            "user_id": str(auth_user_id),
+            "timezone_name": "America/New_York",
+        },
     }
 
 
@@ -522,6 +542,7 @@ async def test_avatar_upload_updates_supabase_user_profile(monkeypatch) -> None:
                 is_admin=False,
                 is_active=True,
                 legacy_app_user_id=None,
+                timezone="Asia/Hong_Kong",
                 created_at=datetime.now(timezone.utc),
                 updated_at=datetime.now(timezone.utc),
             )

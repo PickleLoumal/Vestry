@@ -19,21 +19,36 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+def _column_names(inspector: sa.Inspector, table_name: str) -> set[str]:
+    return {str(column["name"]) for column in inspector.get_columns(table_name)}
+
+
 def upgrade() -> None:
-    op.add_column(
-        "user_profiles",
-        sa.Column(
-            "timezone",
-            sa.Text(),
-            nullable=False,
-            server_default="Asia/Hong_Kong",
-        ),
-    )
-    op.execute(
-        "UPDATE user_profiles SET timezone = 'Asia/Hong_Kong' "
-        "WHERE timezone IS NULL OR BTRIM(timezone) = ''"
-    )
+    inspector = sa.inspect(op.get_bind())
+    for table_name in ("user_profiles", "app_users"):
+        if table_name not in inspector.get_table_names():
+            continue
+        if "timezone" not in _column_names(inspector, table_name):
+            op.add_column(
+                table_name,
+                sa.Column(
+                    "timezone",
+                    sa.Text(),
+                    nullable=False,
+                    server_default="Asia/Hong_Kong",
+                ),
+            )
+        op.execute(
+            f"UPDATE {table_name} SET timezone = 'Asia/Hong_Kong' "
+            "WHERE timezone IS NULL OR BTRIM(timezone) = ''"
+        )
 
 
 def downgrade() -> None:
-    op.drop_column("user_profiles", "timezone")
+    inspector = sa.inspect(op.get_bind())
+    for table_name in ("app_users", "user_profiles"):
+        if (
+            table_name in inspector.get_table_names()
+            and "timezone" in _column_names(inspector, table_name)
+        ):
+            op.drop_column(table_name, "timezone")

@@ -40,6 +40,7 @@ from vestry.application.services.profiles import (
 )
 from vestry.config import get_settings
 from vestry.infrastructure.auth.supabase import SupabaseJwtError, SupabaseJwtVerifier
+from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -166,7 +167,7 @@ class CurrentUser:
     display_name: str | None
     avatar_url: str | None
     is_admin: bool
-    timezone: str = "Asia/Hong_Kong"
+    timezone: str = DEFAULT_LEDGER_TIMEZONE
     via: Literal["bearer", "session", "supabase"] = "session"
 
     @property
@@ -415,14 +416,14 @@ async def get_current_user(
                 status_code=401,
                 detail="User session is no longer active",
             )
-        set_actor_timezone(DEFAULT_LEDGER_TIMEZONE)
+        set_actor_timezone(user.timezone)
         return CurrentUser(
             id=user.id,
             username=user.username,
             display_name=user.display_name,
             avatar_url=user.avatar_url,
             is_admin=user.is_admin,
-            timezone=DEFAULT_LEDGER_TIMEZONE,
+            timezone=user.timezone,
             via="session",
         )
 

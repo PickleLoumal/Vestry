@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE, normalize_timezone_name
+from vestry.ledger.business_date import normalize_timezone_name
 
 
 class UserLoginRequest(BaseModel):
@@ -21,7 +21,7 @@ class UserMeResponse(BaseModel):
     display_name: str | None = None
     avatar_url: str | None = None
     is_admin: bool
-    timezone: str = DEFAULT_LEDGER_TIMEZONE
+    timezone: str
     expires_in_seconds: int | None = None
 
 

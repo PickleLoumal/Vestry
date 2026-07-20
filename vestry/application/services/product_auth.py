@@ -104,6 +104,7 @@ class ProductAuthFacade:
             username=username,
             display_name=display_name,
             avatar_url=avatar_url,
+            timezone=timezone,
         )
         return _app_user_to_auth_user(updated)
 
@@ -131,5 +132,5 @@ def _app_user_to_auth_user(user: AppUser) -> ProductAuthUser:
         display_name=user.display_name,
         avatar_url=user.avatar_url,
         is_admin=user.is_admin,
-        timezone=DEFAULT_LEDGER_TIMEZONE,
+        timezone=user.timezone,
     )

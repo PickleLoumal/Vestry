@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, Depends
 
 from vestry.logging import get_logger
-from vestry.presentation.dependencies import get_current_user
+from vestry.presentation.dependencies import CurrentUser, get_current_user
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -21,7 +21,6 @@ logger = get_logger(__name__)
 # ── Fixed location ──────────────────────────────────────────────────────────
 
 _CITY = "Hong Kong"
-_TIMEZONE = "Asia/Hong_Kong"
 _LAT = 22.3193
 _LON = 114.1694
 
@@ -71,8 +70,10 @@ def _weather_label(code: int) -> str:
 # ── Endpoint ────────────────────────────────────────────────────────────────
 
 
-@router.get("/environment", dependencies=[Depends(get_current_user)])
-async def get_environment() -> dict[str, Any]:
+@router.get("/environment")
+async def get_environment(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
     """
     Return environment context for Hong Kong: city, timezone, temperature, weather.
 
@@ -80,13 +81,13 @@ async def get_environment() -> dict[str, Any]:
     """
     global _cache
 
-    # Cache hit
+    # Weather is location-scoped and cacheable. Timezone is user-scoped and
+    # must always come from the authenticated profile, never from this cache.
     if _cache and (time.time() - _cache[0]) < _CACHE_TTL:
-        return _cache[1]
+        return {**_cache[1], "timezone": current_user.timezone}
 
     result: dict[str, Any] = {
         "city": _CITY,
-        "timezone": _TIMEZONE,
         "temperature": None,
         "weather": None,
     }
@@ -112,4 +113,4 @@ async def get_environment() -> dict[str, Any]:
         logger.warning("open-meteo.com request failed", error=str(exc))
 
     _cache = (time.time(), result)
-    return result
+    return {**result, "timezone": current_user.timezone}

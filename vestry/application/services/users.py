@@ -13,10 +13,15 @@ from uuid import UUID
 from asyncpg.exceptions import UniqueViolationError
 
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.ledger.business_date import normalize_timezone_name
 
 _PBKDF2_ALGORITHM = "pbkdf2_sha256"
 _PBKDF2_ITERATIONS = 310_000
 _SALT_BYTES = 16
+_DUMMY_PASSWORD_HASH = (
+    "pbkdf2_sha256$310000$dmVzdHJ5LWF1dGgtZHVtbXk=$"
+    "Y8rDDFBTEaleEN23s7BpCP7yWTzM5DxX2CpXscjFeGk="
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +33,7 @@ class AppUser:
     password_hash: str
     is_admin: bool
     is_active: bool
+    timezone: str
     created_at: datetime
     updated_at: datetime
 
@@ -116,9 +122,13 @@ class UserService:
 
     async def authenticate(self, *, username: str, password: str) -> AppUser | None:
         user = await self.get_by_username(username)
-        if user is None or not user.is_active:
-            return None
-        if not verify_password(password, user.password_hash):
+        encoded = (
+            user.password_hash
+            if user is not None and user.is_active
+            else _DUMMY_PASSWORD_HASH
+        )
+        password_matches = verify_password(password, encoded)
+        if user is None or not user.is_active or not password_matches:
             return None
         return user
 
@@ -152,10 +162,14 @@ class UserService:
         username: str,
         display_name: str | None,
         avatar_url: str | None,
+        timezone: str | None = None,
     ) -> AppUser:
         normalized_username = self._normalize_username(username)
         normalized_display_name = self._normalize_display_name(display_name)
         normalized_avatar_url = self._normalize_avatar_url(avatar_url)
+        normalized_timezone = (
+            normalize_timezone_name(timezone) if timezone is not None else None
+        )
         async with self._memory._connection() as conn:
             existing = await conn.fetchrow(
                 "SELECT id FROM app_users WHERE username = $1 AND id <> $2",
@@ -171,6 +185,7 @@ class UserService:
                     SET username = $2,
                         display_name = $3,
                         avatar_url = $4,
+                        timezone = COALESCE($5, timezone),
                         updated_at = NOW()
                     WHERE id = $1
                     RETURNING *
@@ -179,6 +194,7 @@ class UserService:
                     normalized_username,
                     normalized_display_name,
                     normalized_avatar_url,
+                    normalized_timezone,
                 )
             except UniqueViolationError as exc:
                 raise ValueError("username is already taken") from exc
@@ -251,6 +267,7 @@ class UserService:
             password_hash=data["password_hash"],
             is_admin=bool(data["is_admin"]),
             is_active=bool(data["is_active"]),
+            timezone=normalize_timezone_name(data.get("timezone")),
             created_at=data["created_at"],
             updated_at=data["updated_at"],
         )

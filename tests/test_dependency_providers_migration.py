@@ -43,8 +43,8 @@ def test_get_guardian_agent_builds_stateless_deterministic_guardian():
         _clear_provider_caches()
 
 
-def test_ai_critic_is_disabled_by_default_for_chat_runtime():
-    assert Settings.model_fields["ai_critic_enabled"].default is False
+def test_attribution_evaluator_is_disabled_by_default_for_chat_runtime():
+    assert Settings.model_fields["attribution_evaluator_enabled"].default is False
 
 
 def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_nodes():
@@ -117,6 +117,7 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
         mock_runtime_cls.assert_called_once_with(
             node_services=node_services,
             provider_registry=provider_registry,
+            shadow_evaluation_runner=ANY,
         )
     finally:
         _clear_provider_caches()
