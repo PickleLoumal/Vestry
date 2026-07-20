@@ -1,0 +1,4 @@
+interface:
+  display_name: "Credit card statement lifecycle"
+  short_description: "审查 Vestry 信用卡账单状态、金额与提醒语义"
+  default_prompt: "Use $credit-card-statement-lifecycle to review this Vestry credit-card statement change against the domain lifecycle and reminder rules."
